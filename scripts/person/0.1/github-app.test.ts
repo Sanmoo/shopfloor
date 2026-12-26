@@ -38,7 +38,10 @@ const installation = {
   permissions: exactPermissions,
 };
 
-/** Whether the JWT is signed by the key of App 42 and has a validity that GitHub takes. */
+/** With a fraction of a second, which the token cannot have. */
+const now = () => 1_800_000_000_700;
+
+/** Whether the JWT is signed by the key of App 42 and has the validity counted from `now`. */
 function isFromTheApp(authorization: string | null): boolean {
   const [header = "", claims = "", signature = ""] = (authorization ?? "")
     .replace("Bearer ", "")
@@ -55,8 +58,7 @@ function isFromTheApp(authorization: string | null): boolean {
     iat: number;
     exp: number;
   };
-  const now = Date.now() / 1000;
-  return iss === "42" && iat < now && exp > now && exp < now + 600;
+  return iss === "42" && iat === 1_800_000_000 - 60 && exp === 1_800_000_000 + 300;
 }
 
 function github({
@@ -96,7 +98,7 @@ await test("a checked App is stored, and the downloaded key is deleted after a y
   const machine = fakeMachine(t);
   const path = downloadKey(machine);
   const terminal = fakeTerminal("42", "~/app.private-key.pem", "", "s");
-  await githubApp(terminal, github()).run();
+  await githubApp(terminal, github(), now).run();
 
   assert.deepEqual(
     machine.ghCalls().map(({ args, stdin }) => [args[2], stdin]),
@@ -114,7 +116,7 @@ await test("the registration page asks for a private App, without webhook, and f
   const machine = fakeMachine(t);
   downloadKey(machine);
   const terminal = fakeTerminal("42", "~/app.private-key.pem", "", "n");
-  await githubApp(terminal, github()).run();
+  await githubApp(terminal, github(), now).run();
   const page = new URL(terminal.opened[0] ?? "");
   assert.equal(page.origin + page.pathname, "https://github.com/settings/apps/new");
   assert.deepEqual(Object.fromEntries(page.searchParams), {
@@ -126,11 +128,20 @@ await test("the registration page asks for a private App, without webhook, and f
   });
 });
 
+await test("the person already knows of the file when they are asked, and may leave there", async (t) => {
+  const machine = fakeMachine(t);
+  const path = downloadKey(machine);
+  const terminal = fakeTerminal("42", path, "");
+  await assert.rejects(githubApp(terminal, github(), now).run(), /no answer left for: Apagar/);
+  assert.match(terminal.shown.at(-2) ?? "", /precisa ser apagado/);
+  assert.ok(terminal.shown.at(-2)?.includes(path));
+});
+
 await test("without a yes the downloaded key stays, and the person learns it", async (t) => {
   const machine = fakeMachine(t);
   const path = downloadKey(machine);
   const terminal = fakeTerminal("42", path, "", "n");
-  await githubApp(terminal, github()).run();
+  await githubApp(terminal, github(), now).run();
   assert.equal(existsSync(path), true);
   assert.match(terminal.shown.at(-1) ?? "", /continua em/);
 });
@@ -161,7 +172,7 @@ for (const [why, app, message] of [
     const machine = fakeMachine(t);
     const path = downloadKey(machine);
     await assert.rejects(
-      githubApp(fakeTerminal("42", path, ""), github(app as FakeApp)).run(),
+      githubApp(fakeTerminal("42", path, ""), github(app as FakeApp), now).run(),
       message,
     );
     assert.deepEqual(machine.ghCalls(), []);
@@ -173,15 +184,20 @@ for (const [why, app, message] of [
 await test("the key of another App, a file that is not a key and a missing file are refused", async (t) => {
   const machine = fakeMachine(t);
   const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
-  const run = (path: string): Promise<void> => githubApp(fakeTerminal("42", path), github()).run();
+  const run = (path: string): Promise<void> =>
+    githubApp(fakeTerminal("42", path), github(), now).run();
   const otherKey = downloadKey(machine, other.export({ type: "pkcs1", format: "pem" }));
   await assert.rejects(
-    githubApp(fakeTerminal("42", otherKey, ""), github()).run(),
+    githubApp(fakeTerminal("42", otherKey, ""), github(), now).run(),
     /GET \/app respondeu 401/,
   );
-  await assert.rejects(run(downloadKey(machine, "segredo")), /não é uma chave privada/);
-  await assert.rejects(run("/nada.pem"), /não consegui ler \/nada\.pem/);
-  await assert.rejects(githubApp(fakeTerminal("Iv23abc"), github()).run(), /só tem algarismos/);
+  await assert.rejects(run(downloadKey(machine, "segredo")), /não é uma chave privada.*: ERR_/);
+  await assert.rejects(run("/nada.pem"), /não consegui ler \/nada\.pem: ENOENT$/);
+  await assert.rejects(run(machine.home), /não consegui ler .*: EISDIR$/);
+  await assert.rejects(
+    githubApp(fakeTerminal("Iv23abc"), github(), now).run(),
+    /só tem algarismos/,
+  );
   assert.deepEqual(machine.ghCalls(), []);
 });
 

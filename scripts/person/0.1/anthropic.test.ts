@@ -38,6 +38,20 @@ await test("a value without the form of the token is not stored, and the termina
   assert.deepEqual(machine.ghCalls(), []);
 });
 
+await test("a window where the token would break in two lines is refused before the token exists", async (t) => {
+  const machine = fakeMachine(t);
+  const terminal = Object.assign(fakeTerminal("s", ""), { columns: 119 });
+  await assert.rejects(anthropic(terminal).run(), /119 colunas/);
+  assert.equal(machine.claudeRan("setup-token"), false);
+});
+
+await test("the person learns that the form of the token is not documented", async (t) => {
+  fakeMachine(t);
+  const terminal = fakeTerminal("s", "", token);
+  await anthropic(terminal).run();
+  assert.match(terminal.shown.join("\n"), /Não confirmado na documentação: .*sk-ant-oat/);
+});
+
 await test("without Claude Code on the machine, the part waits", async (t) => {
   const machine = fakeMachine(t);
   assert.deepEqual(await anthropic(fakeTerminal()).missing(), []);

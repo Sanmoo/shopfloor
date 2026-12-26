@@ -69,6 +69,9 @@ async function checkReach(terminal: Terminal, fetch: Fetch, token: string): Prom
       "O `gh` não mostra outro repositório privado na conta: o alcance do token não foi conferido.",
     );
     terminal.open("https://github.com/settings/personal-access-tokens");
+    terminal.say(
+      "Não confirmado na documentação: o endereço que abri. Se ele falhar, vá a Settings > Developer settings > Personal access tokens > Fine-grained tokens.",
+    );
     await terminal.ask(
       "Abra o token nessa página, confira que ele só alcança os três repositórios e tecle Enter para gravar (Ctrl+C desiste)",
     );

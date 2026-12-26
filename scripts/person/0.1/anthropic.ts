@@ -5,6 +5,9 @@ import type { Terminal } from "../terminal.ts";
 
 const writes = ["CLAUDE_CODE_OAUTH_TOKEN"];
 
+/** The first line of a broken token has the form of a whole one. */
+const tokenColumns = 120;
+
 export function anthropic(terminal: Terminal): Part {
   return {
     name: "Anthropic",
@@ -21,8 +24,14 @@ export function anthropic(terminal: Terminal): Part {
       terminal.say(`
 Agora vou rodar \`claude setup-token\`. Ele abre o navegador, pede a sua autorização e MOSTRA O TOKEN NA TELA: confira
 que ninguém a vê e que ela não está sendo gravada. Use a mesma conta. O token vale um ano: anote o mês de renovar.
-Deixe a janela larga, com pelo menos 120 colunas, para copiar o token numa linha só.`);
+Deixe a janela larga, com pelo menos ${tokenColumns} colunas, para copiar o token numa linha só.
+Não confirmado na documentação: que o token começa com sk-ant-oat e tem 80 caracteres ou mais depois do prefixo. Um
+valor sem essa forma não é gravado.`);
       await terminal.ask("Enter para continuar");
+      if (terminal.columns < tokenColumns)
+        throw new Error(
+          `a janela tem ${terminal.columns} colunas, e o token quebraria em duas linhas: deixe-a com pelo menos ${tokenColumns}`,
+        );
       try {
         await storeNewToken(terminal);
       } finally {
@@ -35,9 +44,10 @@ Deixe a janela larga, com pelo menos 120 colunas, para copiar o token numa linha
 }
 
 async function storeNewToken(terminal: Terminal): Promise<void> {
-  if (!(await claude("setup-token", "inherit"))) throw new Error("`claude setup-token` falhou");
+  const created = await terminal.lend(() => claude("setup-token", "inherit"));
+  if (!created) throw new Error("`claude setup-token` falhou");
   const token = await terminal.askSecret("Cole o token, que começa com sk-ant-oat");
-  // The form is not documented, and trying the token would spend quota: this only catches a wrong or cut paste.
+  // The form is not documented, and trying the token would spend quota: this only catches a wrong paste.
   if (!/^sk-ant-oat\d+-[\w-]{80,}$/.test(token))
     throw new Error("o valor não tem a forma do token de `claude setup-token`, e não foi gravado");
   await store({ CLAUDE_CODE_OAUTH_TOKEN: token });

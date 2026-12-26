@@ -30,10 +30,22 @@ export function lizard(terminal: Terminal, fetch: Fetch): Part {
       });
       if (account.status !== 200 || account.body === undefined)
         throw new Error(`a Lizard respondeu ${account.status} à chave, que não foi gravada`);
-      const { scoped } = account.body as { scoped?: boolean };
-      if (scoped !== true)
-        terminal.say("Atenção: esta chave não é limitada a um projeto, e alcança a conta inteira.");
+      terminal.say(reachOf(account.body));
       await store({ LIZARD_API_KEY: key });
     },
   };
+}
+
+/** A scope that is not one project, such as a workspace, reaches every project inside it. */
+function reachOf(account: unknown): string {
+  const { scoped, scopes = [] } = account as {
+    scoped?: boolean;
+    scopes?: readonly { type: string; name: string }[];
+  };
+  if (scoped !== true)
+    return "Atenção: esta chave não é limitada a um projeto, e alcança a conta inteira.";
+  const reached = scopes.map(({ type, name }) => `${type} ${name}`).join(", ") || "não sei o quê";
+  if (scopes.length === 1 && scopes[0]?.type === "project")
+    return `A chave alcança ${reached}. Confira que é o projeto do aceite.`;
+  return `Atenção: esta chave não é limitada a um só projeto. Ela alcança ${reached}.`;
 }
