@@ -164,7 +164,7 @@ process.on("exit", () => {
 });
 if (files.length === 0) throw new Error("no test file");
 for (const file of files)
-  describe(file, async () => {
+  await describe(file, async () => {
     await import(pathToFileURL(resolve(file)).href);
   });
 after(() => {
