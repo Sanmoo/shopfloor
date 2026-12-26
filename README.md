@@ -1,0 +1,21 @@
+# Software Factory
+
+Fábrica local que transforma tickets autorizados em PRs revisáveis, com agentes e merge humano.
+
+`shopfloor` é o nome deste repositório; o produto se chama Software Factory.
+
+## Situação
+
+Em construção: ainda não há código nem Release. A versão em uso é a anterior, em
+[software-factory-durable](https://github.com/Sanmoo/software-factory-durable).
+
+## Onde está cada coisa
+
+- **Especificações e tickets:** nas [issues](https://github.com/Sanmoo/shopfloor/issues) deste repositório. Cada
+  especificação é uma issue, e os tickets são sub-issues dela.
+- **Decisões que deram origem a esta versão:** no
+  [mapa do redesenho](https://github.com/Sanmoo/software-factory-durable/issues/1294).
+
+## Licença
+
+[MIT](LICENSE).
