@@ -1,6 +1,8 @@
 import {
   isCallExpression,
+  isExportDeclaration,
   isFunctionDeclaration,
+  isImportDeclaration,
   isStringLiteral,
   isVariableStatement,
   type Expression,
@@ -25,6 +27,7 @@ export function casesLimit(tree: Tree): readonly Accusation[] {
     ...contracts.flatMap((file) => refusedContract(tree, file)),
     ...repeatedSubjects(contracts),
     ...cases.flatMap((file) => refusedCases(tree, file)),
+    ...cases.flatMap((file) => otherContracts(tree, file)),
     ...folders(tree).flatMap((part) => casesListedAlone(tree, part)),
   ];
 }
@@ -102,6 +105,19 @@ function refusedCalls(
       .filter((part) => !runsCases(tree, part, cases, "real"))
       .map((part) => missingCall(part, cases, "real", "not-run-with-real")),
   ];
+}
+
+/** The linter compares no names: for it, every file of `api/` is the same. */
+function otherContracts(tree: Tree, file: string): readonly Accusation[] {
+  const own = ["types.ts", file.split("/").at(-1)];
+  return tree.parse(file).statements.flatMap((statement) => {
+    if (!isImportDeclaration(statement) && !isExportDeclaration(statement)) return [];
+    const { moduleSpecifier } = statement;
+    const path = moduleSpecifier && isStringLiteral(moduleSpecifier) ? moduleSpecifier.text : "";
+    if (!path.startsWith("../api/") || own.includes(path.slice("../api/".length))) return [];
+    const reason = `importa ${path}: os casos usam só o próprio assunto e types.ts`;
+    return [{ file, rule: "cases/other-contract", reason }];
+  });
 }
 
 function missingCall(part: string, cases: string, implementation: string, rule: string) {

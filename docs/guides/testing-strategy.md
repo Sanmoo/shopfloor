@@ -95,9 +95,9 @@ Um teste em particular roda direto: `node --test src/steering/test/application/s
 
 O mecanismo fica em `scripts/validation/`, com os testes ao lado. `scripts/`, `acceptance/` e `test/architecture/` têm cada um o próprio `tsconfig.json`, que só estende `tsconfig.base.json` e inclui a própria pasta, menos `scripts/validation/example/` e `test/architecture/violations/`. As duas ficam fora também do linter e dos links do repositório: quem as lê é o mecanismo de validação. Os tipos e o linter deles rodam em «tudo» e na integral.
 
-**O que é comparado.** A diferença entre a árvore de trabalho e o ancestral comum de `HEAD` com a base: commits, edições sem commit e arquivos novos que o Git não ignora. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. O mecanismo não busca nada na rede. Um arquivo renomeado conta pelos dois caminhos.
+**O que é comparado.** A diferença entre a árvore de trabalho e o ancestral comum de `HEAD` com a base: commits, edições sem commit e arquivos novos que o Git não ignora. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Vale a branch remota, mesmo que haja uma branch ou tag local com esse nome. O mecanismo não busca nada na rede. Um arquivo renomeado conta pelos dois caminhos.
 
-**Quando não dá para saber, roda tudo:** a base não existe, não há história comum ou não há diferença nenhuma. O relatório dá o motivo. Uma lista de permissões que não se lê faz a validação falhar.
+**Quando não dá para saber, roda tudo:** a base não existe, não há história comum ou não há diferença nenhuma. O relatório dá o motivo. Sem a base, as mensagens de commit não são conferidas, e um aviso diz isso; no Actions, a falta dela reprova o job. Uma lista de permissões que não se lê faz a validação falhar.
 
 **Quem é alcançado.** Uma parte é alcançada quando muda um arquivo que o `include` dela cobre: aquele caminho e tudo abaixo dele, com qualquer extensão, também o apagado. A alcançada não alcança outras. A montagem fica fora dessa regra e segue só as linhas que a citam.
 
@@ -115,7 +115,7 @@ O mecanismo fica em `scripts/validation/`, com os testes ao lado. `scripts/`, `a
 | Documentação: `docs/`, os `.md` da raiz, o `GLOSSARY.md` e o `AGENTS.md` de cada parte                                        | —                                  | Só o teste que lê aquele guia, se houver                        | Não conta; sozinha, sem classe                         |
 | Qualquer outro: configuração da raiz, dependências, `scripts/`, `test/architecture/`, violações plantadas, pasta desconhecida | Todas                              | Tudo                                                            | Transversal                                            |
 
-- Várias linhas se somam. Entre classes misturadas, vale a mais ampla: interna, contrato, transversal.
+- Várias linhas se somam. Entre classes misturadas, vale a mais ampla: interna, contrato, transversal. Um arquivo alterado em `src/assembly/test/full/` roda também junto de todos os da montagem.
 - **Os tipos e o linter da montagem rodam em toda mudança de `src/`:** só ela acusa um `module.ts` que mudou de forma.
 - **«Tudo»** são os tipos, o linter e os testes de todas as partes, os tipos e o linter de `scripts/`, `acceptance/` e `test/architecture/`, todos os da montagem e o que a coluna `ci` abaixo manda rodar em «tudo». Não inclui `test/full/`.
 - Uma parte sem arquivo de teste não é executada, e o relatório diz «sem testes».
@@ -140,7 +140,8 @@ O mecanismo fica em `scripts/validation/`, com os testes ao lado. `scripts/`, `a
 - **Complexidade:** regra do linter, limite 10, variante `modified`: um `switch` conta como um caminho.
 - **Duplicação:** jscpd com 50 tokens e 5 linhas, até 3% das linhas de cada parte, sem `test/` nem `api-test/`. Entre partes, só informa.
 - **Mensagem de commit:** `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
-- **Links:** todo link relativo de um `.md` aponta para um arquivo que existe.
+- **Formatação:** o oxfmt com a configuração padrão. Reprova também o que tiraria um arquivo dela ou do linter: um arquivo versionado que o Git ignora e, em qualquer pasta, `.oxfmtrc.json`, `oxfmt.config.*`, `.prettierignore`, `.eslintignore` e `.editorconfig`.
+- **Links:** todo link relativo de um `.md` aponta para um arquivo que existe no repositório.
 - No `fast`, documentação não conta como arquivo alterado de uma parte. Um arquivo fora das partes só roda a formatação, e o relatório manda usar o `ci`. Sem base ou sem história comum, o `fast` falha.
 - `fast` e `ci` executam tudo o que escolheram, mesmo depois de uma falha, e relatam todas.
 
@@ -182,12 +183,14 @@ O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por test
 
 **Cucumber.** Os `.feature` são divididos por arquivo, em até um processo por CPU; na integral, um processo por arquivo. Ele sai com 0 em casos de falha: o mecanismo lê as mensagens dele e só aceita uma execução com `testRunFinished` e ao menos um cenário, em que cada cenário terminou como `PASSED`. Para rodar só os principais, separa antes os arquivos que têm a marca. Enquanto não há nenhum, o relatório diz isso.
 
+Uma `NODE_OPTIONS` do terminal não chega a nenhum programa da validação: com ela, um teste sairia sem deixar rastro.
+
 **Um teste só conta como aprovado se passou de verdade**
 
 | Situação                                                      | `fast` e `ci`                                         | Integral |
 | ------------------------------------------------------------- | ----------------------------------------------------- | -------- |
 | `skip` com motivo `contract: …`                               | Passa, e o relatório mostra                           | Idem     |
-| `skip` com motivo `missing: <peças>`                          | Passa, e o relatório diz «não rodou: falta `<peças>`» | Falha    |
+| `skip` com motivo `missing: <peças>`, só as da tabela abaixo  | Passa, e o relatório diz «não rodou: falta `<peças>`» | Falha    |
 | Outro `skip`; todo `todo` e `expectFailure`                   | Falha                                                 | Falha    |
 | Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                                                 | Falha    |
 | Arquivo ou verificação que devia rodar e não deixou resultado | Falha                                                 | Falha    |

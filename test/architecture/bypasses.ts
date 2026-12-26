@@ -1,4 +1,5 @@
 import {
+  isCallExpression,
   isElementAccessExpression,
   isImportDeclaration,
   isImportSpecifier,
@@ -7,10 +8,12 @@ import {
   isPropertyAssignment,
   isRegularExpressionLiteral,
   isShorthandPropertyAssignment,
+  isStringLiteral,
   isStringLiteralLikeNode,
   isTemplateHead,
   isTemplateMiddle,
   isTemplateTail,
+  SyntaxKind,
   type Node,
   type SourceFile,
 } from "typescript/ast";
@@ -21,6 +24,7 @@ const boundaryRules = [
   "no-restricted-imports",
   "no-restricted-globals",
   "no-restricted-properties",
+  "no-restricted-types",
   "no-undef",
   "no-cycle",
   "no-dynamic-require",
@@ -40,10 +44,11 @@ export function bypassesLimit(tree: Tree): readonly Accusation[] {
   return files.flatMap((file) => {
     const source = tree.parse(file);
     const nodes = [...nodesOf(source)];
-    const inTests = /(^|\/)(test|api-test)\/|^scripts\/validation\//.test(file);
+    const inTests = /(^|\/)(test|api-test)\/|^scripts\/validation\/|\.test\.ts$/.test(file);
     return [
       ...commentsOf(source, nodes).flatMap((comment) => refusedComment(comment) ?? []),
       ...nodes.flatMap((node) => refusedDeclaration(node, source) ?? []),
+      ...(file.startsWith("src/") ? nodes.flatMap((node) => refusedImport(node) ?? []) : []),
       ...(inTests ? nodes.flatMap((node) => refusedOnly(node, source) ?? []) : []),
     ].map((refusal) => ({ file, ...refusal }));
   });
@@ -58,6 +63,14 @@ function refusedDeclaration(node: Node, source: SourceFile): Refusal | null {
   const [text] = /^(export\s+)?declare\s+(module|global)\b/.exec(node.getText(source)) ?? [];
   if (!text) return null;
   return refusedAs("ambient-declaration", `${text} muda os tipos de outros arquivos`);
+}
+
+/** The rules of the linter about paths only read a text in quotes, and not one between backticks. */
+function refusedImport(node: Node): Refusal | null {
+  if (!isCallExpression(node) || node.expression.kind !== SyntaxKind.ImportKeyword) return null;
+  const [path] = node.arguments;
+  if (path && isStringLiteral(path)) return null;
+  return refusedAs("import-without-quotes", "o caminho de import() é um texto entre aspas");
 }
 
 /** The ways to make `node:test` run only some of the tests. */
