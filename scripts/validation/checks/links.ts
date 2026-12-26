@@ -25,12 +25,29 @@ function brokenLinks({ root, files }: Context): readonly Failure[] {
     .filter((file) => !notRepositoryCode.some((path) => file.startsWith(`${path}/`)))
     .flatMap((file) =>
       relativeLinks(readFileSync(join(root, file), "utf8")).flatMap(({ path, line }) => {
+        const where = `${file}:${line}`;
+        const decoded = decode(path);
+        if (decoded === null) {
+          return { where, reason: `o link aponta para ${path}, com um % solto` };
+        }
         // A path that begins with a slash starts at the root of the repository, as in GitHub.
-        const target = posix.resolve("/", posix.dirname(file), path).slice(1);
-        if (target === "" || existing.has(target)) return [];
-        return { where: `${file}:${line}`, reason: `o link aponta para ${target}, que não existe` };
+        const folder = decoded.startsWith("/") ? "." : posix.dirname(file);
+        // Outside the root, it keeps the `..` at the beginning, and no file has it.
+        const target = posix.join(folder, decoded).replace(/\/$/, "");
+        if (target === "." || existing.has(target)) return [];
+        return { where, reason: `o link aponta para ${target}, que não existe` };
       }),
     );
+}
+
+/** Null when a `%` does not begin the code of a character. */
+function decode(path: string): string | null {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    // The only error it has, and who called tells where.
+    return null;
+  }
 }
 
 const fencedCode = /^([ \t]*)(`{3,}|~{3,})[^]*?(?:^[ \t]*\2[`~]*[ \t]*$|$(?![^]))/gm;
@@ -48,6 +65,6 @@ function relativeLinks(markdown: string): readonly { path: string; line: number 
     const [path = ""] = (match[1] ?? match[2] ?? "").split(/[#?]/);
     // Empty: a part of the same file. With a scheme, or two slashes: another place.
     if (path === "" || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(path)) return [];
-    return { path: decodeURIComponent(path), line: text.slice(0, match.index).split("\n").length };
+    return { path, line: text.slice(0, match.index).split("\n").length };
   });
 }

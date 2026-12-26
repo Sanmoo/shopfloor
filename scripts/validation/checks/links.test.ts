@@ -52,6 +52,20 @@ A \` alone.
   );
 });
 
+await test("a link that leaves the repository, or whose address nobody can read, fails", async () => {
+  assert.deepEqual(
+    await broken({
+      "README.md": "\n[out](../README.md) [in](docs/../README.md) [root](.) [folder](/)\n",
+      "docs/a.md": "\n\n[loose](100%.md) [out](../../shopfloor/README.md)\n",
+    }),
+    [
+      "README.md:2: o link aponta para ../README.md, que não existe",
+      "docs/a.md:3: o link aponta para 100%.md, com um % solto",
+      "docs/a.md:3: o link aponta para ../shopfloor/README.md, que não existe",
+    ],
+  );
+});
+
 await test("what exists, what is not relative and what is code pass", async () => {
   const text = `[file](guides/installation.md#part) [folder](guides/) [root](/src) [itself](#part)
 [site](https://example.invalid/none.md) [mail](mailto:a@example.invalid)
