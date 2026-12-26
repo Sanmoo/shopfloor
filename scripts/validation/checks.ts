@@ -13,7 +13,7 @@ import { types } from "./checks/types.ts";
  * line below. Each one decides by itself, in `jobs`, when it runs. They start in this order.
  */
 export const checks: readonly Check[] = [
-  tests, // The longest: it starts first
+  tests, // The longest: it starts first. It also measures the coverage
   scenarios,
   types,
   linter,

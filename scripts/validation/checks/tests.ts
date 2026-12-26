@@ -1,6 +1,15 @@
-import { testFiles, toolingFolders, type Check, type Context, type Outcome } from "../check.ts";
+import { join } from "node:path";
+import {
+  noteSections,
+  testFiles,
+  toolingFolders,
+  type Check,
+  type Context,
+  type Outcome,
+} from "../check.ts";
 import { acceptedSkip, judge } from "../judge.ts";
 import { runTests, type ProcessResult, type TestGroup } from "../run.ts";
+import { judgeCoverage, measuresCoverage } from "./coverage.ts";
 
 /** The two files that go through every path of a table. Above two seconds, they deserve attention. */
 const watchedFiles = [
@@ -13,37 +22,85 @@ export const tests: Check = {
   jobs: (context) =>
     groups(context).map((group) => ({
       name: `testes: ${group.name}`,
-      async run() {
-        const results = await runTests([group], "ci", context.programs);
-        return { failures: judge(results, group.files, "ci"), notes: notesOf(results) };
-      },
+      run: () => runGroup(context, group),
     })),
 };
 
+/** Only the tests of a part measure coverage. */
+type Group = TestGroup & { readonly measuredPart?: string };
+
+async function runGroup(context: Context, { measuredPart, ...group }: Group): Promise<Outcome> {
+  const { programs } = context;
+  if (!measuredPart) return judged(await runTests([group], "ci", programs), group);
+  const coverageFolder = join(programs.folder, `coverage-${measuredPart}`);
+  const results = await runTests([{ ...group, coverageFolder }], "ci", programs);
+  const missing = acceptedSkips(results).filter(({ kind }) => kind === "missing");
+  return addUp(
+    judged(results, group),
+    judgeCoverage(
+      context,
+      measuredPart,
+      coverageFolder,
+      missing.map(({ detail }) => detail),
+    ),
+  );
+}
+
+function judged(results: readonly ProcessResult[], { files }: TestGroup): Outcome {
+  return { failures: judge(results, files, "ci"), notes: notesOf(results) };
+}
+
+function addUp(one: Outcome, other: Outcome): Outcome {
+  const notes = noteSections.map((section) => [
+    section,
+    [one, other].flatMap((outcome) => outcome.notes?.[section] ?? []),
+  ]);
+  return { failures: [...one.failures, ...other.failures], notes: Object.fromEntries(notes) };
+}
+
 /** The longest first, so that none is left alone at the end. */
-function groups(context: Context): readonly TestGroup[] {
+function groups(context: Context): readonly Group[] {
   const { assemblyTests, checks, tests: parts } = context.selection;
   const whole = [
     ...(checks.tooling ? toolingFolders(context) : []),
     ...(assemblyTests.suite === "all" ? ["src/assembly"] : []),
-    ...parts.map(({ part }) => `src/${part}`),
   ].map((name) => ({ name, files: testFiles(context, name) }));
   const alone = {
     name: "src/assembly",
     files: assemblyTests.files.filter((file) => file.endsWith(".test.ts")),
   };
-  return [...whole, alone]
+  return [...whole, ...parts.flatMap(({ part }) => partGroups(context, part)), alone]
     .filter(({ files }) => files.length > 0)
     .map((group) => ({ ...group, root: context.root }));
 }
 
-export function notesOf(results: readonly ProcessResult[]): NonNullable<Outcome["notes"]> {
-  const skips = results
+/** What `test/full/` runs is not coverage, and what a process ran has no owner: it takes another one. */
+function partGroups(context: Context, part: string): readonly Omit<Group, "root">[] {
+  const name = `src/${part}`;
+  const full = `${name}/test/full`;
+  const files = testFiles(context, name);
+  const isFull = (file: string) => file.startsWith(`${full}/`);
+  return [
+    {
+      name,
+      files: files.filter((file) => !isFull(file)),
+      ...(measuresCoverage(context, part) && { measuredPart: part }),
+    },
+    { name: full, files: files.filter(isFull) },
+  ];
+}
+
+function acceptedSkips(results: readonly ProcessResult[]) {
+  return results
     .flatMap(({ lines }) => lines)
     .flatMap((line) => {
       const skip = acceptedSkip(line);
       return skip ? [{ ...skip, where: `${line.file} > ${line.name}` }] : [];
     });
+}
+
+export function notesOf(results: readonly ProcessResult[]): NonNullable<Outcome["notes"]> {
+  const skips = acceptedSkips(results);
   return {
     Dispensados: skips
       .filter(({ kind }) => kind === "contract")

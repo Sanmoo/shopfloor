@@ -6,6 +6,7 @@ import {
   type Context,
   type NoteSection,
 } from "./check.ts";
+import { measuresCoverage } from "./checks/coverage.ts";
 import { features } from "./checks/scenarios.ts";
 import { assemblyReachedBy, filesOutsideParts, type ChangeClass } from "./select.ts";
 import { everythingReasons, type Validation } from "./validate.ts";
@@ -74,7 +75,10 @@ function reachedParts(context: Context): readonly string[] {
     .filter(({ part }) => part !== "assembly")
     .map(({ part, file }) => {
       const runsTests = tests.some((reached) => reached.part === part);
-      const ran = runsTests ? ownTests(context, `src/${part}`) : "só tipos e linter";
+      const coverage = measuresCoverage(context, part) ? ", com cobertura" : "";
+      const ran = runsTests
+        ? `${ownTests(context, `src/${part}`)}${coverage}`
+        : "só tipos e linter";
       return `${part}${by(file)}: ${ran}`;
     });
   const tooling = toolingFolders(context).map(

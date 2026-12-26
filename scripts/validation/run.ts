@@ -11,6 +11,8 @@ export type TestGroup = {
   readonly name: string;
   readonly root: string;
   readonly files: readonly string[];
+  /** Where V8 writes what the processes ran. Without it, nothing is measured. */
+  readonly coverageFolder?: string;
 };
 
 export type ProcessResult = {
@@ -34,7 +36,7 @@ export async function runTests(
   mode: Mode,
   programs: Programs,
 ): Promise<readonly ProcessResult[]> {
-  const processes =
+  const processes: readonly TestGroup[] =
     mode === "full"
       ? groups.flatMap(({ root, files }) =>
           files.map((file) => ({ name: file, root, files: [file] })),
@@ -44,7 +46,7 @@ export async function runTests(
 }
 
 async function runProcess(
-  { name, root, files }: TestGroup,
+  { name, root, files, coverageFolder }: TestGroup,
   programs: Programs,
 ): Promise<ProcessResult> {
   const linesFile = join(await mkdtemp(join(programs.folder, "tests-")), "lines");
@@ -60,7 +62,11 @@ async function runProcess(
     {
       cwd: root,
       // With this variable, which `node --test` gives to its children, Node ignores the reporter.
-      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      env: {
+        ...process.env,
+        NODE_TEST_CONTEXT: undefined,
+        ...(coverageFolder && { NODE_V8_COVERAGE: coverageFolder }),
+      },
       ignoreStdout: true,
     },
   );
