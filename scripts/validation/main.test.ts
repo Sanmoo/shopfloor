@@ -125,8 +125,11 @@ await describe("the quick cycle", async () => {
     ]);
     assert.deepEqual(ci.section("Verificações"), [
       "- cenários: 1",
+      "- duplicação: 5",
       "- formatação: 1",
+      "- links: 1",
       "- linter: 1",
+      "- mensagem de commit: 1",
       "- testes: 1",
       "- tipos: 4",
     ]);

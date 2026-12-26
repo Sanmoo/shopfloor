@@ -28,6 +28,18 @@ export function changedFiles(base: string, root: string): Difference {
   return { kind: "known", files: [...new Set(files)].toSorted() };
 }
 
+/** The commits of `HEAD` that the base does not have, without the merges. The base must exist. */
+export function commitsSince(base: string, root: string) {
+  const format = ["--no-commit-header", "--format=%h %s"];
+  return git(root, ["rev-list", "--no-merges", ...format, "--end-of-options", `${base}..HEAD`])
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => {
+      const space = line.indexOf(" ");
+      return { hash: line.slice(0, space), subject: line.slice(space + 1) };
+    });
+}
+
 /** Every file of the working tree that Git does not ignore, by paths from `root`. */
 export function repositoryFiles(root: string): readonly string[] {
   const listed = git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);

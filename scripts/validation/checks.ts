@@ -1,6 +1,9 @@
 import type { Check } from "./check.ts";
+import { commitMessages } from "./checks/commit-messages.ts";
+import { duplication } from "./checks/duplication.ts";
 import { formatting } from "./checks/formatting.ts";
 import { linter } from "./checks/linter.ts";
+import { links } from "./checks/links.ts";
 import { scenarios } from "./checks/scenarios.ts";
 import { tests } from "./checks/tests.ts";
 import { types } from "./checks/types.ts";
@@ -15,4 +18,7 @@ export const checks: readonly Check[] = [
   types,
   linter,
   formatting,
+  duplication,
+  links,
+  commitMessages,
 ];

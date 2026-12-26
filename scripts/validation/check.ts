@@ -19,6 +19,7 @@ export type Context = {
 export const noteSections = [
   "Dispensados", // What a contract or a comment lets pass
   "Não rodou", // What the machine could not run
+  "Duplicação entre partes",
   "Avisos", // What deserves attention and does not fail
 ] as const;
 export type NoteSection = (typeof noteSections)[number];
@@ -79,6 +80,17 @@ export function testFiles({ files, selection }: Context, folder: string): readon
       file.startsWith(`${folder}/`) &&
       file.endsWith(".test.ts") &&
       !skipped.some((path) => file.startsWith(`${path}/`)),
+  );
+}
+
+/** The code of a part, without what only tests use. */
+export function productionCode({ files }: Context, part: string): readonly string[] {
+  return files.filter(
+    (file) =>
+      file.startsWith(`src/${part}/`) &&
+      /\.(ts|go)$/.test(file) &&
+      !file.endsWith("_test.go") &&
+      !/^src\/(shared\/)?[^/]+\/(test|api-test)\//.test(file),
   );
 }
 
