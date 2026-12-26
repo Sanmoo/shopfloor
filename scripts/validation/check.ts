@@ -55,11 +55,15 @@ export type Check = {
 /** Code of mistakes on purpose, or that is only input for a test: the checks of the repository skip it. */
 export const notRepositoryCode = ["scripts/validation/example", "test/architecture/violations"];
 
+export function isRepositoryCode(file: string): boolean {
+  return !notRepositoryCode.some((path) => file.startsWith(`${path}/`));
+}
+
 /** The folders with code outside `src/`. They only count when everything runs. */
 export function toolingFolders({ files, selection }: Context): readonly string[] {
   if (!selection.everything) return [];
   return ["scripts", "acceptance", "test/architecture"].filter((folder) =>
-    files.some((file) => file.startsWith(`${folder}/`)),
+    files.some((file) => file.startsWith(`${folder}/`) && isRepositoryCode(file)),
   );
 }
 
@@ -71,15 +75,13 @@ export function codeFolders(context: Context): readonly string[] {
 
 /** The `*.test.ts` that run when a folder runs all of its own. */
 export function testFiles({ files, selection }: Context, folder: string): readonly string[] {
-  const skipped = [...notRepositoryCode];
-  if (!selection.checks.full.some((part) => folder === `src/${part}`)) {
-    skipped.push(`${folder}/test/full`);
-  }
+  const runsFull = selection.checks.full.some((part) => folder === `src/${part}`);
   return files.filter(
     (file) =>
       file.startsWith(`${folder}/`) &&
       file.endsWith(".test.ts") &&
-      !skipped.some((path) => file.startsWith(`${path}/`)),
+      isRepositoryCode(file) &&
+      (runsFull || !file.startsWith(`${folder}/test/full/`)),
   );
 }
 

@@ -1,17 +1,18 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
+import { contractCases } from "../../shared/contract-cases/index.ts";
 import type { Slots } from "../api/slots.ts";
 
-export async function slotsCases(
-  implementation: "stand-in" | "real",
-  create: (limit: number) => Slots,
-) {
-  await test(`slots, ${implementation}: grants up to the limit and then answers full`, async () => {
-    const slots = create(1);
-    assert.deepEqual(await slots.request({ work: "w1" }), { kind: "granted" });
-    assert.deepEqual(await slots.request({ work: "w2" }), { kind: "full" });
-  });
-}
+/** Every case starts with a single slot. */
+export const slotsCases = contractCases<Slots, Slots>("slots", "provided", {
+  request: {
+    granted: { "while there is a slot": (slots) => slots.request({ work: "w1" }) },
+    full: {
+      "after the last slot": async (slots) => {
+        await slots.request({ work: "w1" });
+        return slots.request({ work: "w2" });
+      },
+    },
+  },
+});
 
 export function slotsStandIn(limit: number): Slots {
   let taken = 0;

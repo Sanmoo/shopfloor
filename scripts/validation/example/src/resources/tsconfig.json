@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": [".", "../shared/sqlite"]
+  "include": [".", "../shared/sqlite", "../shared/contract-cases"]
 }

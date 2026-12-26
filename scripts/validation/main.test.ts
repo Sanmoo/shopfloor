@@ -126,6 +126,7 @@ await describe("the quick cycle", async () => {
       `- assembly, por ${slots}: cenários principais`,
     ]);
     assert.deepEqual(ci.section("Verificações"), [
+      "- arquitetura: 1",
       "- cenários: 1",
       "- duplicação: 5",
       "- formatação: 1",
