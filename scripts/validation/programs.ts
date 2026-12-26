@@ -31,12 +31,38 @@ export type Programs = Disposable & {
 /** Whoever inherits this variable came from a program that this command started. */
 const marker = "SHOPFLOOR_VALIDATION";
 
-/** The programs of one validation. The end of its scope kills every process that they left. */
+/** Without a listener, a signal ends the process without its `exit` event. */
+const interruptions = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+const exitOnSignal = () => process.exit(1);
+/** One listener for all of them: tests that run at the same time have many. */
+const active = new Set<() => void>();
+const disposeAll = () => {
+  for (const dispose of active) dispose();
+};
+
+/**
+ * The programs of one validation. The end of its scope, or of this process before that, kills every
+ * process that they left. Only a SIGKILL of this process leaves them behind.
+ */
 export function createPrograms(): Programs {
   const folder = mkdtempSync(join(tmpdir(), "validation-"));
   const id = randomUUID();
   const running = new Set<number>();
   let count = 0;
+  const dispose = () => {
+    active.delete(dispose);
+    if (active.size === 0) {
+      process.off("exit", disposeAll);
+      for (const name of interruptions) process.off(name, exitOnSignal);
+    }
+    killTree(running, id);
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  };
+  if (active.size === 0) {
+    process.on("exit", disposeAll);
+    for (const name of interruptions) process.on(name, exitOnSignal);
+  }
+  active.add(dispose);
   return {
     folder,
     async run(command, args, { cwd, env = process.env, ignoreStdout }) {
@@ -58,10 +84,7 @@ export function createPrograms(): Programs {
       const [stdout, stderr] = await Promise.all(files.map((file) => readFile(file, "utf8")));
       return { exitCode: exitCode ?? null, stdout: stdout ?? "", stderr: stderr ?? "" };
     },
-    [Symbol.dispose]() {
-      killTree(running, id);
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-    },
+    [Symbol.dispose]: dispose,
   };
 }
 

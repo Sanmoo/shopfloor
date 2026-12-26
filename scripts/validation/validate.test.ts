@@ -162,9 +162,11 @@ await test("the ceiling kills a program in a synchronous loop, and what it start
   const script = `
     const { spawn } = require("node:child_process");
     const { writeFileSync } = require("node:fs");
-    const child = spawn(process.execPath, ["-e", "while (true);"], { detached: true });
+    // It ends by itself: nothing can clean up after a SIGKILL of the whole validation.
+    const loop = "for (const end = Date.now() + 60_000; Date.now() < end; );";
+    const child = spawn(process.execPath, ["-e", loop], { detached: true });
     writeFileSync("pids", process.pid + " " + child.pid);
-    while (true);`;
+    eval(loop);`;
   const example = exampleRepository();
   example.change("src/cli/command.ts");
   const file = join(example.root, "pids");
