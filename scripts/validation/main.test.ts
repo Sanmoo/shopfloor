@@ -170,10 +170,37 @@ await describe("the quick cycle", async () => {
   });
 });
 
+await test("the full validation runs everything, without a base", slow, async () => {
+  const example = exampleRepository();
+  example.git("update-ref", "-d", "refs/remotes/origin/main");
+  const { exitCode, report, section } = await run(example, "full");
+  assert.equal(exitCode, 0, report);
+  assert.match(
+    report,
+    /^# test:full: verde\n\n- Rodou tudo: a validação integral não usa a seleção\n\n## Partes alcançadas\n/,
+  );
+  assert.doesNotMatch(report, /só na integral/);
+  assert.deepEqual(section("Verificações"), [
+    "- arquitetura: 1",
+    "- cenários: 2",
+    "- duplicação: 13",
+    // Of the eleven parts besides the assembly: their types, and one process per file.
+    "- execução isolada: 26",
+    "- formatação: 1",
+    "- links: 1",
+    "- linter: 1",
+    // Of the assembly: one process per file.
+    "- testes: 2",
+    "- tipos: 12",
+    "- violações plantadas: 1",
+  ]);
+});
+
 await test("an option that does not exist, and a broken permission list, fail", slow, async () => {
   const example = exampleRepository();
   assert.equal((await run(example, "ci", "--bases=x")).exitCode, 1);
   assert.equal((await run(example, "fast", "--base=x")).exitCode, 1);
+  assert.equal((await run(example, "full", "--base=x")).exitCode, 1);
   example.write("src/steering/tsconfig.json", "{");
   const { exitCode, section } = await run(example, "ci");
   assert.equal(exitCode, 1);

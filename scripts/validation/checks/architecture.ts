@@ -21,6 +21,7 @@ export type Accusation = {
 
 export const architecture: Check = {
   name: "arquitetura",
+  full: true,
   jobs({ selection, root, files, programs }) {
     if (!selection.checks.architecture) return [];
     return [

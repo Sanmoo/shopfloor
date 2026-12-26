@@ -60,6 +60,7 @@ const pieces: Readonly<Record<string, Piece>> = {
 
 export const plantedViolations: Check = {
   name: "violações plantadas",
+  full: true,
   jobs(context) {
     if (!context.selection.checks.plantedViolations) return [];
     const names = plantedNames(context.files);

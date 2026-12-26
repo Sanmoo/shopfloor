@@ -13,6 +13,7 @@ type Report = {
 
 export const duplication: Check = {
   name: "duplicação",
+  full: true,
   jobs(context) {
     const reached = context.selection.typesAndLint.map(({ part }) => part);
     if (context.mode === "fast" || reached.length === 0) return [];

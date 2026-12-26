@@ -11,7 +11,9 @@ export type ChangeClass = (typeof classes)[number];
 
 /** Why everything runs. */
 export type Everything =
-  | { readonly reason: "base not found" | "no common history" | "no difference" }
+  | {
+      readonly reason: "base not found" | "no common history" | "no difference" | "full validation";
+    }
   | { readonly reason: "file"; readonly file: string };
 
 export type Selection = {
@@ -124,6 +126,24 @@ export function selectParts(base: string, root: string): Selection {
   const effects = files.map((file) => effectOf(file, parts));
   const file = effects.find((effect) => effect.everything)?.file;
   return addUp(effects, files, file ? { reason: "file", file } : null, root);
+}
+
+/** What the full validation runs. It compares nothing, so it needs no base. */
+export function selectEverything(root: string): Selection {
+  const parts = readParts(root);
+  const selection = addUp([wholeEffect(null, parts)], [], { reason: "full validation" }, root);
+  const checks = { ...selection.checks, full: parts.map(({ name }) => name) };
+  return { ...selection, checks };
+}
+
+/** Of `files`, the ones of the part and the ones that its permission list allows. */
+export function filesAllowedTo(
+  part: string,
+  files: readonly string[],
+  root: string,
+): readonly string[] {
+  const listed = readPermissionList(root, part);
+  return files.filter((file) => listed.some((path) => covers(path, file)));
 }
 
 /** What the quick cycle runs: the parts with a changed file, and the changed tests of the assembly. */

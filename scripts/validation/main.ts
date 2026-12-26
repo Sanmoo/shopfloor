@@ -17,10 +17,11 @@ const clock: Clock = {
 };
 
 async function main([mode, ...args]: readonly string[]): Promise<boolean> {
-  if (mode !== "fast" && mode !== "ci") throw new Error(`unknown command: ${mode}`);
+  if (mode !== "fast" && mode !== "ci" && mode !== "full")
+    throw new Error(`unknown command: ${mode}`);
   const { values } = parseArgs({
     args,
-    // The quick cycle takes no option: it always compares with the default base.
+    // The quick cycle always compares with the default base, and the full validation with none.
     options: mode === "ci" ? { base: { type: "string" } } : {},
   });
   const base = typeof values.base === "string" ? values.base : "origin/main";

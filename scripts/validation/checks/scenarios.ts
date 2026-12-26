@@ -9,6 +9,7 @@ const mainTag = "@principal";
 
 export const scenarios: Check = {
   name: "cenários",
+  full: true,
   jobs: (context) =>
     chosenFeatures(context).map((file) => ({
       name: `cenários: ${file}`,
@@ -49,7 +50,8 @@ async function runFeature({ root, files, programs }: Context, feature: string): 
     { cwd: root },
   );
   const messages = existsSync(messagesFile) ? await readFile(messagesFile, "utf8") : "";
-  return judgeScenarios(feature, messages, `${stdout}${stderr}`.trim());
+  const outcome = judgeScenarios(feature, messages, `${stdout}${stderr}`.trim());
+  return { ...outcome, judgedFiles: [feature] };
 }
 
 /** Only the fields that the judgement reads. */
