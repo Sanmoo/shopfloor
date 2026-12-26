@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
+import { isRunning } from "./is-running.ts";
 import { createPrograms } from "./programs.ts";
 
 const cwd = import.meta.dirname;
@@ -14,12 +15,6 @@ const loop = `require("node:fs").writeFileSync(process.argv[1], String(process.p
 async function textIn(file: string): Promise<string> {
   while (!existsSync(file) || readFileSync(file, "utf8") === "") await setTimeout(10);
   return readFileSync(file, "utf8").trim();
-}
-
-/** A killed process stays as a zombie until its new parent collects it. */
-function isRunning(pid: string): boolean {
-  if (!existsSync(`/proc/${pid}`)) return false;
-  return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
 }
 
 await test("a program gives its exit code and what it wrote", async () => {
@@ -77,13 +72,14 @@ for (const [end, exitCode] of [
     const [ownerFile, loopFile] = ["owner", "loop"].map((name) => join(programs.folder, name));
     assert.ok(ownerFile && loopFile);
     const owner = `
-      import { existsSync, writeFileSync } from "node:fs";
+      import { existsSync, readFileSync, writeFileSync } from "node:fs";
       import { createPrograms } from ${JSON.stringify(import.meta.resolve("./programs.ts"))};
       const [ownerFile, loopFile, loop, end] = process.argv.slice(1);
       using programs = createPrograms();
       const options = { cwd: programs.folder };
       const running = programs.run("setsid", [process.execPath, "-e", loop, loopFile], options);
-      if (end === "exit") setInterval(() => existsSync(loopFile) && process.exit(5), 10);
+      const started = () => existsSync(loopFile) && readFileSync(loopFile, "utf8") !== "";
+      if (end === "exit") setInterval(() => started() && process.exit(5), 10);
       writeFileSync(ownerFile, process.pid + " " + programs.folder);
       await running;`;
     const args = ["--input-type=module", "-e", owner, ownerFile, loopFile, loop, end];
