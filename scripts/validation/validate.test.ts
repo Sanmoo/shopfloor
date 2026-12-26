@@ -9,6 +9,7 @@ import { tests } from "./checks/tests.ts";
 import { types } from "./checks/types.ts";
 import { exampleRepository } from "./example-repository.ts";
 import { fakeClock } from "./fake-clock.ts";
+import { isRunning } from "./is-running.ts";
 import { formatReport } from "./report.ts";
 import { validate } from "./validate.ts";
 
@@ -192,9 +193,6 @@ await test("the ceiling kills a program in a synchronous loop, and what it start
   const { unfinished } = await validate({ ...options, checks: [loop], clock });
   assert.deepEqual(unfinished, ["loop"]);
   assert.equal(started.length, 2);
-  // A killed process stays as a zombie until its new parent collects it.
-  const isRunning = (pid: string) =>
-    existsSync(`/proc/${pid}`) && !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
   while (started.some(isRunning)) await setTimeout(10);
 });
 
