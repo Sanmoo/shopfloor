@@ -20,20 +20,24 @@ export type Lines = { readonly first: number; readonly last: number };
  * which is the root of the repository. A renamed file comes with both paths.
  */
 export function changedFiles(base: string, root: string): Difference {
-  const commit = ask(root, [
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    "--end-of-options",
-    `${base}^{commit}`,
-  ]);
+  const commit = commitOf(base, root);
   if (commit === null) return { kind: "unknown", reason: "base not found" };
-  const ancestor = ask(root, ["merge-base", "HEAD", commit.trim()])?.trim();
+  const ancestor = ask(root, ["merge-base", "HEAD", commit])?.trim();
   if (ancestor === undefined) return { kind: "unknown", reason: "no common history" };
   const tracked = git(root, ["diff", "--name-only", "--no-renames", "-z", ancestor, "--"]);
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
   const files = `${tracked}${untracked}`.split("\0").filter((file) => file !== "");
   return { kind: "known", ancestor, files: [...new Set(files)].toSorted() };
+}
+
+/** A branch or a tag of this machine may also be called `origin/main`, and Git would prefer it. */
+function commitOf(base: string, root: string): string | null {
+  for (const name of [`refs/remotes/${base}`, base]) {
+    const options = ["--verify", "--quiet", "--end-of-options"];
+    const commit = ask(root, ["rev-parse", ...options, `${name}^{commit}`]);
+    if (commit !== null) return commit.trim();
+  }
+  return null;
 }
 
 /** The lines of a changed file that the change added or altered. None when it only removed lines. */
@@ -55,13 +59,19 @@ export function changedLines(ancestor: string, root: string, file: string): read
 /** The commits of `HEAD` that the base does not have, without the merges. The base must exist. */
 export function commitsSince(base: string, root: string) {
   const format = ["--no-commit-header", "--format=%h %s"];
-  return git(root, ["rev-list", "--no-merges", ...format, "--end-of-options", `${base}..HEAD`])
+  return git(root, ["rev-list", "--no-merges", ...format, `${commitOf(base, root)}..HEAD`])
     .split("\n")
     .slice(0, -1)
     .map((line) => {
       const space = line.indexOf(" ");
       return { hash: line.slice(0, space), subject: line.slice(space + 1) };
     });
+}
+
+/** The versioned files that a `.gitignore` also ignores, by paths from `root`. */
+export function ignoredFiles(root: string): readonly string[] {
+  const listed = git(root, ["ls-files", "--cached", "--ignored", "--exclude-standard", "-z"]);
+  return listed.split("\0").filter((file) => file !== "");
 }
 
 /** Every file of the working tree that Git does not ignore, by paths from `root`. */
@@ -74,7 +84,7 @@ export function repositoryFiles(root: string): readonly string[] {
 
 function git(root: string, args: readonly string[]): string {
   const output = ask(root, args);
-  if (output === null) throw new Error(`git ${args.join(" ")} failed`);
+  if (output === null) throw new Error(`o comando git ${args.join(" ")} falhou`);
   return output;
 }
 
@@ -90,5 +100,5 @@ function ask(root: string, args: readonly string[]): string | null {
   if (error) throw error;
   if (status === 0) return stdout;
   if (status === 1) return null;
-  throw new Error(`git ${args.join(" ")} failed: ${stderr}`);
+  throw new Error(`o comando git ${args.join(" ")} falhou: ${stderr}`);
 }

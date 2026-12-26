@@ -7,8 +7,9 @@ import {
   type NoteSection,
 } from "./check.ts";
 import { measuresCoverage } from "./checks/coverage.ts";
-import { features } from "./checks/scenarios.ts";
-import { assemblyReachedBy, filesOutsideParts, type ChangeClass } from "./select.ts";
+import { lacksBase } from "./checks/commit-messages.ts";
+import { features, mainFeatures } from "./checks/scenarios.ts";
+import { assemblyReachedBy, filesOutsideParts, isOnlyForFull, type ChangeClass } from "./select.ts";
 import { everythingReasons, type Validation } from "./validate.ts";
 
 const commands = { fast: "test:fast", ci: "test:ci", full: "test:full" };
@@ -24,13 +25,13 @@ export function formatReport(validation: Validation): string {
   const { context, results, failures } = validation;
   const notes = (section: NoteSection) =>
     results.flatMap(({ outcome }) => outcome.notes?.[section] ?? []);
-  const sections: [title: string, lines: readonly string[]][] = [
+  const sections: readonly Section[] = [
     ["Partes alcançadas", reachedParts(context)],
     ["Verificações", ranChecks(validation)],
     ["Cenários principais", mainScenarios(validation)],
     ...noteSections
       .filter((section) => section !== "Avisos")
-      .map((section): [string, readonly string[]] => [section, notes(section)]),
+      .map((section): Section => [section, notes(section)]),
     ["Integral", leftForFull(context)],
     ["Tempo", times(validation)],
     ["Avisos", [...warnings(validation), ...notes("Avisos")]],
@@ -39,10 +40,17 @@ export function formatReport(validation: Validation): string {
   return [
     `# ${commands[context.mode]}: ${verdict(validation)}`,
     ...header(context),
-    ...sections
-      .filter(([, lines]) => lines.length > 0)
-      .map(([title, lines]) => `## ${title}\n\n${lines.map((line) => `- ${line}`).join("\n")}`),
+    ...formatSections(sections),
   ].join("\n\n");
+}
+
+type Section = readonly [title: string, lines: readonly string[]];
+
+/** Without the empty ones. */
+export function formatSections(sections: readonly Section[]): readonly string[] {
+  return sections
+    .filter(([, lines]) => lines.length > 0)
+    .map(([title, lines]) => `## ${title}\n\n${lines.map((line) => `- ${line}`).join("\n")}`);
 }
 
 function verdict({ failures, milliseconds, limits }: Validation): string {
@@ -116,6 +124,9 @@ function ranChecks({ results }: Validation): readonly string[] {
 function mainScenarios({ context, results }: Validation): readonly string[] {
   if (features(context).length === 0) return ["ainda não há nenhum `.feature` no repositório"];
   const ran = results.flatMap(({ outcome }) => outcome.mainScenarios ?? []);
+  if (mainFeatures(context).length === 0) {
+    return ["ainda não há nenhum: nenhum `.feature` tem a marca `@principal`"];
+  }
   if (ran.length === 0) return ["nenhum rodou"];
   const sum = ran.reduce((total, { milliseconds }) => total + milliseconds, 0);
   return [...ran.map(({ name, file }) => `${name} (${file})`), `soma do tempo: ${seconds(sum)}`];
@@ -123,10 +134,14 @@ function mainScenarios({ context, results }: Validation): readonly string[] {
 
 function leftForFull({ mode, files, selection }: Context): readonly string[] {
   if (mode === "full") return [];
-  const left = files.filter((file) => {
-    const part = /^src\/([^/]+)\/test\/full\/.*\.test\.ts$/.exec(file)?.[1];
-    return part !== undefined && !selection.checks.full.includes(part);
-  });
+  const { checks, assemblyTests } = selection;
+  const left = files.filter(
+    (file) =>
+      isOnlyForFull(file) &&
+      file.endsWith(".test.ts") &&
+      !checks.full.some((part) => file.startsWith(`src/${part}/`)) &&
+      !assemblyTests.files.includes(file),
+  );
   return [`só na integral: ${left.join(", ") || "nada"}`];
 }
 
@@ -152,6 +167,11 @@ function warnings({ context, milliseconds, limits, cache }: Validation): readonl
   const lines = [];
   if (cache === "warm" && target !== null && milliseconds > target) {
     lines.push(`acima da meta: ${seconds(milliseconds)}, e a meta é ${seconds(target)}`);
+  }
+  if (lacksBase(context)) {
+    lines.push(
+      `as mensagens de commit não foram conferidas: ${everythingReasons["base not found"]}`,
+    );
   }
   if (context.mode === "fast") {
     const outside = filesOutsideParts(context.selection);

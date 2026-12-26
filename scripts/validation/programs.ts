@@ -72,8 +72,13 @@ export function createPrograms(): Programs {
       const [out, err] = [openSync(files[0], "w"), openSync(files[1], "w")];
       const child = spawn(command, args, {
         cwd,
-        // A validation inside another belongs to both.
-        env: { ...env, [marker]: `${process.env[marker] ?? ""} ${id}` },
+        env: {
+          ...env,
+          // Forgotten in a terminal, an option such as `--test-skip-pattern` takes tests out in silence.
+          NODE_OPTIONS: undefined,
+          // A validation inside another belongs to both.
+          [marker]: `${process.env[marker] ?? ""} ${id}`,
+        },
         stdio: ["ignore", ignoreStdout ? "ignore" : out, err],
       });
       closeSync(out);

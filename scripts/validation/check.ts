@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Failure } from "./judge.ts";
 import type { Programs } from "./programs.ts";
-import type { Selection } from "./select.ts";
+import { isOnlyForFull, type Selection } from "./select.ts";
 
 /** What each check receives to decide its jobs. */
 export type Context = {
@@ -85,7 +85,7 @@ export function testFiles({ files, selection }: Context, folder: string): readon
       file.startsWith(`${folder}/`) &&
       file.endsWith(".test.ts") &&
       isRepositoryCode(file) &&
-      (runsFull || !file.startsWith(`${folder}/test/full/`)),
+      (runsFull || !isOnlyForFull(file)),
   );
 }
 

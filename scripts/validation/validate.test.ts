@@ -12,6 +12,7 @@ import { fakeClock } from "./fake-clock.ts";
 import { isRunning } from "./is-running.ts";
 import { formatReport } from "./report.ts";
 import { validate } from "./validate.ts";
+import { waitUntil } from "./wait-until.ts";
 
 const caches = ["src/assembly/tsconfig.tsbuildinfo", "src/resources/tsconfig.tsbuildinfo"];
 
@@ -180,7 +181,7 @@ await test("the ceiling kills a program in a synchronous loop, and what it start
         name: "loop",
         async run() {
           const ended = programs.run(process.execPath, ["-e", script], { cwd: root });
-          while (!existsSync(file) || readFileSync(file, "utf8") === "") await setTimeout(10);
+          await waitUntil("the pids", () => existsSync(file) && readFileSync(file, "utf8") !== "");
           started = readFileSync(file, "utf8").split(" ");
           clock.advance(181_000);
           await ended;
@@ -193,7 +194,7 @@ await test("the ceiling kills a program in a synchronous loop, and what it start
   const { unfinished } = await validate({ ...options, checks: [loop], clock });
   assert.deepEqual(unfinished, ["loop"]);
   assert.equal(started.length, 2);
-  while (started.some(isRunning)) await setTimeout(10);
+  await waitUntil("the end of both", () => !started.some(isRunning));
 });
 
 await test("a job that breaks fails, and does not stop the others", async () => {

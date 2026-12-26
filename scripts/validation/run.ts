@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Mode } from "./judge.ts";
 import { onePerCpu } from "./pool.ts";
 import type { Programs } from "./programs.ts";
 import type { FileTime, TestLine } from "./reporter.ts";
+
+export type Mode = "ci" | "full";
 
 /** The test files of one part, by paths from `root`, which is where they run. */
 export type TestGroup = {

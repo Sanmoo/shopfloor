@@ -20,7 +20,7 @@ const clock: Clock = {
 async function main([mode, ...args]: readonly string[]): Promise<boolean> {
   if (mode === "mutation") return await mutation(args);
   if (mode !== "fast" && mode !== "ci" && mode !== "full")
-    throw new Error(`unknown command: ${mode}`);
+    throw new Error(`comando desconhecido: ${mode}`);
   const { values } = parseArgs({
     args,
     // The quick cycle always compares with the default base, and the full validation with none.

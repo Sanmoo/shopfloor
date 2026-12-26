@@ -1,7 +1,5 @@
 import type { TestLine } from "./reporter.ts";
-import type { ProcessResult } from "./run.ts";
-
-export type Mode = "ci" | "full";
+import type { Mode, ProcessResult } from "./run.ts";
 
 export type Failure = {
   /** The test, as `<file> > <names>`, the file or the process. */
@@ -56,9 +54,17 @@ function lineFailure(line: Omit<TestLine, "file" | "name">, mode: Mode): string 
   return `não rodou: falta ${accepted.detail}`;
 }
 
+/** The pieces that `needs` of `machine-needs` looks for. Any other lack, such as Go, is a failure. */
+const piece = "(?:user-namespaces|bubblewrap|git-2\\.31)";
+const acceptedReason = new RegExp(
+  `^(?:contract: (.*\\S.*)|missing: (${piece}(?:, ${piece})*))$`,
+  "s",
+);
+
 /** Null when the test ran, and when its reason to skip is not one of the two. */
 export function acceptedSkip({ skip }: Pick<TestLine, "skip">) {
-  const [, kind, detail] = /^(contract|missing): (.*\S.*)$/s.exec(String(skip)) ?? [];
-  if (!detail || (kind !== "contract" && kind !== "missing")) return null;
-  return { kind, detail } as const;
+  const [, contract, missing] = acceptedReason.exec(String(skip)) ?? [];
+  if (contract) return { kind: "contract", detail: contract } as const;
+  if (missing) return { kind: "missing", detail: missing } as const;
+  return null;
 }

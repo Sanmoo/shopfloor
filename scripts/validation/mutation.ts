@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { changedFiles, changedLines, repositoryFiles, type Lines } from "./changed-files.ts";
 import { judge, type Failure } from "./judge.ts";
 import { createPrograms, type Programs } from "./programs.ts";
-import { indented, seconds } from "./report.ts";
+import { formatSections, indented, seconds } from "./report.ts";
 import { runTests } from "./run.ts";
+import { isOnlyForFull } from "./select.ts";
 import { runStryker, type Mutants, type Target } from "./stryker.ts";
-import type { Clock } from "./times.ts";
+import { mutationCeiling as ceiling, untilCeiling, type Clock } from "./times.ts";
 import { ceilingFailure, everythingReasons } from "./validate.ts";
 
 export type Options = {
@@ -36,9 +37,6 @@ export type Mutation = Pick<Options, "base" | "part"> & {
 
 type LinesByFile = ReadonlyMap<string, readonly Lines[]>;
 
-/** Only a decision of a person changes this number. */
-const ceiling = 600_000;
-
 /** Puts mistakes on purpose in the code. Each one that no test of the same part accuses is a failure. */
 export async function mutate({ base, part, root, clock }: Options): Promise<Mutation> {
   const files = repositoryFiles(root);
@@ -51,11 +49,7 @@ export async function mutate({ base, part, root, clock }: Options): Promise<Muta
     // One part at a time: Stryker by itself already takes the CPUs.
     for (const target of targets) results.push(await resultOf(target, root, programs));
   })();
-  const over = new AbortController();
-  await Promise.race([all, clock.past(ceiling, over.signal)]);
-  over.abort();
-
-  const milliseconds = clock.elapsed();
+  const milliseconds = await untilCeiling(all, ceiling, clock);
   const unfinished = targets.slice(results.length).map((target) => target.part);
   const failures = results.flatMap((result) => result.failures);
   if (milliseconds > ceiling) failures.push(ceilingFailure(ceiling, unfinished));
@@ -106,10 +100,7 @@ function targetsOf(
     part,
     mutate: own.map(({ pattern }) => pattern),
     tests: files.filter(
-      (file) =>
-        partOf(file) === part &&
-        file.endsWith(".test.ts") &&
-        !file.startsWith(`src/${part}/test/full/`),
+      (file) => partOf(file) === part && file.endsWith(".test.ts") && !isOnlyForFull(file),
     ),
   }));
 }
@@ -150,17 +141,14 @@ export function formatMutation(mutation: Mutation): string {
   const { base, part, results, unfinished, milliseconds, failures } = mutation;
   const reached = results.map((result) => `${result.part}: ${countOf(result)}`);
   if (reached.length === 0 && unfinished.length === 0) reached.push("não há código a alterar");
-  const sections: [title: string, lines: readonly string[]][] = [
-    ["Mutantes", [...reached, ...unfinished.map((name) => `${name}: não terminou`)]],
-    ["Falhas", failures.map(({ where, reason }) => `**${where}**: ${indented(reason)}`)],
-  ];
   const scope = part === undefined ? `linhas alteradas, com a base ${base}` : `parte ${part}, toda`;
   return [
     `# test:mutation: ${verdict(mutation)}`,
     `- Alcance: ${scope}\n- Tempo: ${seconds(milliseconds)}, com o teto de ${seconds(ceiling)}`,
-    ...sections
-      .filter(([, lines]) => lines.length > 0)
-      .map(([title, lines]) => `## ${title}\n\n${lines.map((line) => `- ${line}`).join("\n")}`),
+    ...formatSections([
+      ["Mutantes", [...reached, ...unfinished.map((name) => `${name}: não terminou`)]],
+      ["Falhas", failures.map(({ where, reason }) => `**${where}**: ${indented(reason)}`)],
+    ]),
   ].join("\n\n");
 }
 

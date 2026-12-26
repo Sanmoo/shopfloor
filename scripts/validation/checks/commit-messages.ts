@@ -1,5 +1,5 @@
 import { commitsSince } from "../changed-files.ts";
-import type { Check } from "../check.ts";
+import type { Check, Context } from "../check.ts";
 
 /** The length is of characters, and not of units of the text: hence the `u`. */
 const form =
@@ -8,9 +8,9 @@ const form =
 export const commitMessages: Check = {
   name: "mensagem de commit",
   full: false,
-  jobs({ mode, base, root, selection }) {
-    // Without the base, nothing says which commits are of this change.
-    if (mode !== "ci" || selection.everything?.reason === "base not found") return [];
+  jobs(context) {
+    const { mode, base, root } = context;
+    if (mode !== "ci" || lacksBase(context)) return [];
     return [
       {
         name: "mensagem de commit",
@@ -27,3 +27,8 @@ export const commitMessages: Check = {
     ];
   },
 };
+
+/** Without the base, nothing says which commits are of this change: the report warns about it. */
+export function lacksBase({ selection }: Context): boolean {
+  return selection.everything?.reason === "base not found";
+}
