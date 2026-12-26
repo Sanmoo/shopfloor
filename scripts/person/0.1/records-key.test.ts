@@ -9,6 +9,8 @@ await test("the key is 32 random bytes in base64, new at each run", async (t) =>
   await recordsKey().run();
   const keys = machine.ghCalls().map(({ stdin }) => stdin);
   assert.equal(new Set(keys).size, 2);
+  await recordsKey(() => Buffer.alloc(32, 1)).run();
+  assert.equal(machine.ghCalls().at(-1)?.stdin, Buffer.alloc(32, 1).toString("base64"));
   for (const key of keys) {
     assert.match(key, /^[A-Za-z0-9+/]{43}=$/);
     assert.equal(Buffer.from(key, "base64").length, 32);

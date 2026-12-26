@@ -82,5 +82,6 @@ await test("without another private repository, the person checks the page and t
   await personToken(terminal, github(...privateOnes)).run();
   assert.match(terminal.shown.join("\n"), /alcance do token não foi conferido/);
   assert.equal(terminal.opened.at(-1), "https://github.com/settings/personal-access-tokens");
+  assert.match(terminal.shown.join("\n"), /Não confirmado na documentação: o endereço que abri/);
   assert.equal(existsSync(join(machine.copies, "ACCEPTANCE_PERSON_TOKEN")), true);
 });

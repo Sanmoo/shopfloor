@@ -14,16 +14,18 @@ export interface Part {
 
 type Outcome = "done" | "waiting";
 
-/** Runs every part, whatever happens to the others. False when at least one failed. */
+/** Runs every part, whatever happens to the others, until the person gives up. False when at least one failed. */
 export async function runParts(parts: readonly Part[], terminal: Terminal): Promise<boolean> {
   const failed: string[] = [];
   const waiting: string[] = [];
   for (const part of parts) {
+    terminal.givenUp.throwIfAborted();
     const secrets = part.writes.length === 0 ? "" : ` (grava ${part.writes.join(", ")})`;
     terminal.say(`\n== ${part.name}${secrets} ==`);
     try {
       if ((await runPart(part, terminal)) === "waiting") waiting.push(part.name);
     } catch (error) {
+      terminal.givenUp.throwIfAborted();
       failed.push(part.name);
       terminal.say(`Falhou: ${error instanceof Error ? error.message : String(error)}`);
     }

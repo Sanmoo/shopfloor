@@ -48,7 +48,7 @@ Agora instale o App:
 4. Clique em «Install».
 Não confirmado na documentação: o endereço que abri. Se ele falhar, siga o caminho do passo 1.`;
 
-export function githubApp(terminal: Terminal, fetch: Fetch): Part {
+export function githubApp(terminal: Terminal, fetch: Fetch, now = Date.now): Part {
   return {
     name: "GitHub App",
     writes,
@@ -66,9 +66,11 @@ export function githubApp(terminal: Terminal, fetch: Fetch): Part {
       terminal.say(installing);
       await terminal.ask("Enter quando o App estiver instalado");
 
-      await check(fetch, createToken(appId, privateKey));
+      await check(fetch, createToken(appId, privateKey, now()));
       await store({ ACCEPTANCE_APP_ID: appId, ACCEPTANCE_APP_PRIVATE_KEY: privateKey });
-      if (await terminal.confirm(`A chave está gravada. Apagar ${path}?`)) rmSync(path);
+      // Before the question: the person may leave there, and nothing else will remember the file.
+      terminal.say(`A chave está gravada. O arquivo ${path} ainda a tem, e precisa ser apagado.`);
+      if (await terminal.confirm(`Apagar ${path}?`)) rmSync(path);
       else terminal.say(`A chave continua em ${path}: apague-a.`);
     },
   };
@@ -78,22 +80,27 @@ function readKey(path: string): string {
   let content: string;
   try {
     content = readFileSync(path, "utf8");
-  } catch {
-    throw new Error(`não consegui ler ${path}`);
+  } catch (error) {
+    throw new Error(`não consegui ler ${path}: ${codeOf(error)}`);
   }
   try {
     createPrivateKey(content);
-  } catch {
-    throw new Error(`${path} não é uma chave privada`);
+  } catch (error) {
+    throw new Error(`${path} não é uma chave privada que eu consiga abrir: ${codeOf(error)}`);
   }
   return content;
 }
 
+/** Only the code: a message could bring a piece of the key with it. */
+function codeOf(error: unknown): string {
+  return error instanceof Error && "code" in error ? String(error.code) : "erro sem código";
+}
+
 /** The JWT with which an App identifies itself, valid for less than the ten minutes that GitHub takes. */
-function createToken(appId: string, privateKey: string): string {
+function createToken(appId: string, privateKey: string, milliseconds: number): string {
   const encode = (value: object): string =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(milliseconds / 1000);
   const content = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iss: appId, iat: now - 60, exp: now + 300 })}`;
   const signature = sign("RSA-SHA256", Buffer.from(content), privateKey);
   return `${content}.${signature.toString("base64url")}`;

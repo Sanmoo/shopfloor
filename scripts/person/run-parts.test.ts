@@ -49,6 +49,22 @@ await test("a failed part does not stop the next, and the end lists it; the next
   assert.equal(second.runs(), 2);
 });
 
+await test("when the person gives up, no other part runs, and it is not a failure of the part", async () => {
+  const abandonment = new AbortController();
+  const terminal = { ...fakeTerminal(), givenUp: abandonment.signal };
+  const [first, second] = [fakePart("Primeira"), fakePart("Segunda")];
+  const run = (): Promise<void> => {
+    abandonment.abort(new Error("a pessoa desistiu"));
+    return Promise.reject(new Error("a pergunta foi interrompida"));
+  };
+  await assert.rejects(runParts([{ ...first, run }, second], terminal), /a pessoa desistiu/);
+  assert.equal(second.runs(), 0);
+  assert.doesNotMatch(terminal.shown.join("\n"), /Falhou/);
+  // Also when it happens where nothing asks.
+  await assert.rejects(runParts([second], terminal), /a pessoa desistiu/);
+  assert.equal(second.runs(), 0);
+});
+
 await test("a done part runs again when the person asks for it", async () => {
   const part = fakePart("Primeira");
   await runParts([part], fakeTerminal());

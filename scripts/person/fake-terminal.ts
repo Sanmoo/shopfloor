@@ -4,6 +4,7 @@ export interface FakeTerminal extends Terminal {
   /** Everything shown to the person, questions included. */
   readonly shown: string[];
   readonly opened: string[];
+  columns: number;
 }
 
 /** Answers the questions in order. A secret never reaches `shown`, so a leak found there came from the script. */
@@ -21,6 +22,9 @@ export function fakeTerminal(...answers: readonly string[]): FakeTerminal {
   return {
     shown,
     opened,
+    columns: 120,
+    givenUp: new AbortController().signal,
+    lend: (work) => work(),
     say: (text) => {
       shown.push(text);
     },
