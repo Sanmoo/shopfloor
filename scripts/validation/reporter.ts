@@ -14,6 +14,9 @@ export type TestLine = {
   readonly error?: string | undefined;
 };
 
+/** What the whole file took. */
+export type FileTime = { readonly file: string; readonly milliseconds: number };
+
 type Outcome = Extract<TestEvent, { type: "test:pass" | "test:fail" }>;
 
 /** Writes one JSON text per line. */
@@ -25,6 +28,12 @@ export default async function* reporter(source: AsyncIterable<TestEvent>): Async
     } else if (event.type === "test:pass" || event.type === "test:fail") {
       const line = lineOf(event, path.slice(0, event.data.nesting + 1));
       if (line) yield `${JSON.stringify(line)}\n`;
+      // The entry point gives each file a group of its own, at the top.
+      if (event.data.nesting === 0) {
+        const { name: file, details } = event.data;
+        const time: FileTime = { file, milliseconds: details.duration_ms };
+        yield `${JSON.stringify(time)}\n`;
+      }
     } else if (event.type === "test:diagnostic") {
       // An error after the end of its test has no test left to fail: Node only tells it here.
       if (event.data.message.startsWith("Error: ")) console.error(event.data.message);

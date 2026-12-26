@@ -50,8 +50,15 @@ function lineFailure(line: Omit<TestLine, "file" | "name">, mode: Mode): string 
   if (line.todo !== undefined) return "marcado com todo";
   if (line.expectFailure !== undefined) return "marcado com expectFailure";
   if (line.skip === undefined) return null;
-  const [, kind, detail] = /^(contract|missing): (.*\S.*)$/s.exec(String(line.skip)) ?? [];
-  if (kind === "contract") return null;
-  if (kind === "missing") return mode === "full" ? `não rodou: falta ${detail}` : null;
-  return `skip sem um motivo aceito: ${line.skip}`;
+  const accepted = acceptedSkip(line);
+  if (!accepted) return `skip sem um motivo aceito: ${line.skip}`;
+  if (accepted.kind === "contract" || mode === "ci") return null;
+  return `não rodou: falta ${accepted.detail}`;
+}
+
+/** Null when the test ran, and when its reason to skip is not one of the two. */
+export function acceptedSkip({ skip }: Pick<TestLine, "skip">) {
+  const [, kind, detail] = /^(contract|missing): (.*\S.*)$/s.exec(String(skip)) ?? [];
+  if (!detail || (kind !== "contract" && kind !== "missing")) return null;
+  return { kind, detail } as const;
 }

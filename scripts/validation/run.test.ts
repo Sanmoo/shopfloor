@@ -5,11 +5,17 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
 import { judge, type Mode } from "./judge.ts";
-import { runTests } from "./run.ts";
+import { createPrograms } from "./programs.ts";
+import { runTests as run, type TestGroup } from "./run.ts";
 
 const temporary = mkdtempSync(join(tmpdir(), "run-"));
 // Not an `after` hook: outside a group, Node runs it between two awaited groups.
 process.on("exit", () => rmSync(temporary, { recursive: true }));
+
+async function runTests(groups: readonly TestGroup[], mode: Mode) {
+  using programs = createPrograms();
+  return await run(groups, mode, programs);
+}
 
 type Files = Readonly<Record<string, string>>;
 
@@ -43,6 +49,14 @@ await describe("entry point", { concurrency: true }, async () => {
       "b.test.ts": passes,
     });
     assert.deepEqual(failures, []);
+    const times = results.flatMap((result) => result.times);
+    assert.deepEqual(
+      times.map(({ file, milliseconds }) => [file, milliseconds > 0]),
+      [
+        ["a.test.ts", true],
+        ["b.test.ts", true],
+      ],
+    );
     assert.deepEqual(results, [
       {
         name: "part",
@@ -52,6 +66,7 @@ await describe("entry point", { concurrency: true }, async () => {
           { file: "a.test.ts", name: "in > deep", result: "pass" },
           { file: "b.test.ts", name: "passes", result: "pass" },
         ],
+        times,
         exitCode: 0,
         stderr: "",
       },

@@ -54,6 +54,7 @@ type Rule = {
 };
 
 const documentation = /^(docs\/|[^/]+\.md$|src\/[^/]+\/(GLOSSARY|AGENTS)\.md$)/;
+const assemblyTest = /^src\/assembly\/test\/.*\.(test\.ts|feature)$/;
 const modelDefinition = /^model-definition\//;
 
 /**
@@ -61,7 +62,7 @@ const modelDefinition = /^model-definition\//;
  * the linter need no column: they always run for the part, for who lists the file and for the assembly.
  */
 const partRules: readonly Rule[] = [
-  { files: /^src\/assembly\/test\/.*\.(test\.ts|feature)$/, assembly: "this file" },
+  { files: assemblyTest, assembly: "this file" },
   { files: /^src\/assembly\//, assembly: "all", class: "cross-cutting" },
   {
     files: /^src\/shared\/[^/]+\//,
@@ -123,6 +124,42 @@ export function selectParts(base: string, root: string): Selection {
   const effects = files.map((file) => effectOf(file, parts));
   const file = effects.find((effect) => effect.everything)?.file;
   return addUp(effects, files, file ? { reason: "file", file } : null, root);
+}
+
+/** What the quick cycle runs: the parts with a changed file, and the changed tests of the assembly. */
+export function narrowToChangedParts(selection: Selection, root: string): Selection {
+  const { changedFiles: files, changedParts } = selection;
+  const parts = changedParts.map((part) => ({
+    part,
+    file: files.find((file) => isCodeOf(part, file)) ?? null,
+  }));
+  return {
+    ...selection,
+    everything: null,
+    typesAndLint: parts,
+    tests: parts.filter(({ part }) => part !== "assembly"),
+    assemblyTests: {
+      suite: "none",
+      files: files.filter((file) => assemblyTest.test(file) && existsSync(join(root, file))),
+    },
+    checks: { architecture: false, plantedViolations: false, tooling: false, go: false, full: [] },
+  };
+}
+
+/** The changed files that belong to no part. Documentation is always one of them. */
+export function filesOutsideParts({ changedFiles: files, changedParts }: Selection) {
+  return files.filter((file) => !changedParts.some((part) => isCodeOf(part, file)));
+}
+
+function isCodeOf(part: string, file: string): boolean {
+  return file.startsWith(`src/${part}/`) && !documentation.test(file);
+}
+
+/** The file that reached the assembly. It may reach only its tests, and then it is out of `typesAndLint`. */
+export function assemblyReachedBy({ typesAndLint, changedFiles: files }: Selection) {
+  const reached = typesAndLint.find(({ part }) => part === "assembly");
+  if (reached) return reached.file;
+  return files.find((file) => file in guideTests || modelDefinition.test(file)) ?? null;
 }
 
 /** A folder of `src/` without a permission list is not a part: a change there is one in an unknown folder. */
