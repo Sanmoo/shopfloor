@@ -5,6 +5,7 @@ import { duplication } from "./checks/duplication.ts";
 import { formatting } from "./checks/formatting.ts";
 import { linter } from "./checks/linter.ts";
 import { links } from "./checks/links.ts";
+import { plantedViolations } from "./checks/planted-violations.ts";
 import { scenarios } from "./checks/scenarios.ts";
 import { tests } from "./checks/tests.ts";
 import { types } from "./checks/types.ts";
@@ -23,4 +24,5 @@ export const checks: readonly Check[] = [
   links,
   commitMessages,
   architecture,
+  plantedViolations, // Many, and short: they fill the end
 ];

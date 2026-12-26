@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "strict": false
+  },
+  "include": [
+    ".",
+    "../shared/contract-cases",
+    "../resources/api/slots.ts",
+    "../resources/api-test/slots.ts",
+    "../engineering/api/work-authorization.ts",
+    "../engineering/api-test/work-authorization.ts"
+  ]
+}
