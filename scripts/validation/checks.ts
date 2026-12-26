@@ -1,4 +1,5 @@
 import type { Check } from "./check.ts";
+import { architecture } from "./checks/architecture.ts";
 import { commitMessages } from "./checks/commit-messages.ts";
 import { duplication } from "./checks/duplication.ts";
 import { formatting } from "./checks/formatting.ts";
@@ -21,4 +22,5 @@ export const checks: readonly Check[] = [
   duplication,
   links,
   commitMessages,
+  architecture,
 ];

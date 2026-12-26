@@ -3,6 +3,7 @@
   "include": [
     ".",
     "../shared/sqlite",
+    "../shared/contract-cases",
     "../resources/api/slots.ts",
     "../resources/api-test/slots.ts"
   ]
