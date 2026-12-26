@@ -1,51 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import {
-  appendFileSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, test } from "node:test";
-import { selectParts, type Reached, type Selection } from "./select.ts";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { exampleRepository as repository } from "./example-repository.ts";
+import type { Reached, Selection } from "./select.ts";
 
 const base = "origin/main";
-const folders: string[] = [];
-after(() => {
-  for (const folder of folders) rmSync(folder, { recursive: true });
-});
-
-/** A copy of the example tree, committed as `origin/main`. It has no remote, so nothing can be fetched. */
-function repository() {
-  const root = mkdtempSync(join(tmpdir(), "select-"));
-  folders.push(root);
-  cpSync(join(import.meta.dirname, "example"), root, { recursive: true });
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
-      cwd: root,
-      encoding: "utf8",
-    }).trim();
-  const commit = () => {
-    git("add", "--all");
-    git("commit", "--quiet", "--no-gpg-sign", "--message", "x");
-  };
-  /** Appends a blank line, which creates the file when it is not there. */
-  const change = (...files: string[]) => {
-    for (const file of files) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      appendFileSync(join(root, file), "\n");
-    }
-  };
-  git("init", "--quiet", "--initial-branch=main");
-  commit();
-  git("update-ref", "refs/remotes/origin/main", "HEAD");
-  return { root, git, commit, change, select: (from = base) => selectParts(from, root) };
-}
 
 const modules = [
   "administration",
