@@ -12,7 +12,9 @@ async function run({ root }: Example, ...args: readonly string[]) {
   const main = join(import.meta.dirname, "main.ts");
   // This test may itself run inside a test of Node.
   const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
-  const output = await programs.run(process.execPath, [main, ...args], { cwd: root, env });
+  // As in `package.json`: the coverage takes the types out of the code with a function under this warning.
+  const options = ["--disable-warning=ExperimentalWarning", main, ...args];
+  const output = await programs.run(process.execPath, options, { cwd: root, env });
   assert.equal(output.stderr, "");
   const report = output.stdout;
   return {
@@ -68,10 +70,10 @@ export type Slots = {
 
 await describe("traps: the exact set of failures of each change", async () => {
   const rows: readonly [change: string, files: Record<string, string>, failures: string[]][] = [
-    ["internal", { "src/resources/adapters/note.ts": "export const note = 1;\n" }, []],
+    ["internal", { "src/resources/adapters/note.ts": "export type Note = string;\n" }, []],
     [
       "a shared mechanism",
-      { "src/shared/sqlite/note.ts": "export const note = 1;\n" },
+      { "src/shared/sqlite/note.ts": "export type Note = string;\n" },
       [administration, scenario],
     ],
     ["a comment in a contract", { [slots]: slotsText("granted", "// A comment.\n") }, [scenario]],
@@ -118,7 +120,7 @@ await describe("the quick cycle", async () => {
     const ci = await run(example, "ci", "--base=origin/main");
     assert.equal(ci.exitCode, 0, ci.report);
     assert.deepEqual(ci.section("Partes alcançadas"), [
-      `- resources, por ${slots}: todos os testes`,
+      `- resources, por ${slots}: todos os testes, com cobertura`,
       `- retrospective, por ${slots}: só tipos e linter`,
       `- steering, por ${slots}: só tipos e linter`,
       `- assembly, por ${slots}: cenários principais`,

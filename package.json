@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "person": "node scripts/person/main.ts",
-    "test:ci": "node scripts/validation/main.ts ci",
+    "test:ci": "node --disable-warning=ExperimentalWarning scripts/validation/main.ts ci",
     "test:fast": "node scripts/validation/main.ts fast"
   },
   "devDependencies": {

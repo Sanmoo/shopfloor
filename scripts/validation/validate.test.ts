@@ -181,7 +181,7 @@ await test("the report has everything, in order, with the failures at the end", 
 
 ## Partes alcançadas
 
-- resources, por src/resources/api/slots.ts: todos os testes
+- resources, por src/resources/api/slots.ts: todos os testes, com cobertura
 - retrospective, por src/resources/api/slots.ts: só tipos e linter
 - steering, por src/resources/api/slots.ts: só tipos e linter
 - assembly, por src/resources/api/slots.ts: cenários principais
