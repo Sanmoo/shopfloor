@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 export type Difference =
   | { readonly kind: "known"; readonly files: readonly string[] }
@@ -24,6 +26,14 @@ export function changedFiles(base: string, root: string): Difference {
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
   const files = `${tracked}${untracked}`.split("\0").filter((file) => file !== "");
   return { kind: "known", files: [...new Set(files)].toSorted() };
+}
+
+/** Every file of the working tree that Git does not ignore, by paths from `root`. */
+export function repositoryFiles(root: string): readonly string[] {
+  const listed = git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
+  // A deleted file stays in the list until its removal is staged, and one in conflict comes many times.
+  const files = new Set(listed.split("\0").filter((file) => file !== ""));
+  return [...files].filter((file) => existsSync(join(root, file))).toSorted();
 }
 
 function git(root: string, args: readonly string[]): string {

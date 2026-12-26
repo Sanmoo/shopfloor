@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
-import { availableParallelism, tmpdir } from "node:os";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Mode } from "./judge.ts";
-import type { TestLine } from "./reporter.ts";
+import { onePerCpu } from "./pool.ts";
+import type { Programs } from "./programs.ts";
+import type { FileTime, TestLine } from "./reporter.ts";
 
 /** The test files of one part, by paths from `root`, which is where they run. */
 export type TestGroup = {
@@ -18,6 +18,8 @@ export type ProcessResult = {
   readonly name: string;
   readonly files: readonly string[];
   readonly lines: readonly TestLine[];
+  /** How long each file that ended took. */
+  readonly times: readonly FileTime[];
   /** Null when a signal killed the process. */
   readonly exitCode: number | null;
   readonly stderr: string;
@@ -30,6 +32,7 @@ const reporter = join(import.meta.dirname, "reporter.ts");
 export async function runTests(
   groups: readonly TestGroup[],
   mode: Mode,
+  programs: Programs,
 ): Promise<readonly ProcessResult[]> {
   const processes =
     mode === "full"
@@ -37,54 +40,43 @@ export async function runTests(
           files.map((file) => ({ name: file, root, files: [file] })),
         )
       : groups;
-  const results: ProcessResult[] = [];
-  const pending = processes.entries();
-  const takeTurns = async () => {
-    for (const [index, group] of pending) results[index] = await runProcess(group);
-  };
-  await Promise.all(Array.from({ length: availableParallelism() }, takeTurns));
-  return results;
+  return onePerCpu(processes, (group) => runProcess(group, programs));
 }
 
-async function runProcess({ name, root, files }: TestGroup): Promise<ProcessResult> {
-  const folder = await mkdtemp(join(tmpdir(), "validation-"));
-  try {
-    // Files, and not pipes: a process that a test left behind would keep a pipe open forever.
-    const linesFile = join(folder, "lines");
-    const errorsFile = join(folder, "errors");
-    await writeFile(linesFile, "");
-    await using errors = await open(errorsFile, "w");
-    const child = spawn(
-      process.execPath,
-      [
-        "--test-timeout=10000",
-        `--test-reporter=${reporter}`,
-        `--test-reporter-destination=${linesFile}`,
-        entry,
-        ...files,
-      ],
-      {
-        cwd: root,
-        // With this variable, which `node --test` gives to its children, Node ignores the reporter.
-        env: { ...process.env, NODE_TEST_CONTEXT: undefined },
-        stdio: ["ignore", "ignore", errors.fd],
-      },
-    );
-    const [exitCode]: (number | null)[] = await once(child, "exit");
-    return {
-      name,
-      files,
-      lines: parseLines(await readFile(linesFile, "utf8")),
-      exitCode: exitCode ?? null,
-      stderr: await readFile(errorsFile, "utf8"),
-    };
-  } finally {
-    await rm(folder, { recursive: true });
-  }
+async function runProcess(
+  { name, root, files }: TestGroup,
+  programs: Programs,
+): Promise<ProcessResult> {
+  const linesFile = join(await mkdtemp(join(programs.folder, "tests-")), "lines");
+  const { exitCode, stderr } = await programs.run(
+    process.execPath,
+    [
+      "--test-timeout=10000",
+      `--test-reporter=${reporter}`,
+      `--test-reporter-destination=${linesFile}`,
+      entry,
+      ...files,
+    ],
+    {
+      cwd: root,
+      // With this variable, which `node --test` gives to its children, Node ignores the reporter.
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      ignoreStdout: true,
+    },
+  );
+  const written = existsSync(linesFile) ? parseLines(await readFile(linesFile, "utf8")) : [];
+  return {
+    name,
+    files,
+    lines: written.filter((line) => "result" in line),
+    times: written.filter((line) => "milliseconds" in line),
+    exitCode,
+    stderr,
+  };
 }
 
 /** A process that died may have left half a line at the end. */
-function parseLines(text: string): readonly TestLine[] {
+function parseLines(text: string): readonly (TestLine | FileTime)[] {
   return text
     .split("\n")
     .slice(0, -1)

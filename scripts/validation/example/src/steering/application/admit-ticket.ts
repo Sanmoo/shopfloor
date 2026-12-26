@@ -9,10 +9,5 @@ export async function admitTicket(
 ): Promise<"started" | "queued" | "ignored"> {
   if (!isAdmissible(ticket.labels)) return "ignored";
   const answer = await slots.request({ work: ticket.id });
-  switch (answer.kind) {
-    case "granted":
-      return "started";
-    case "full":
-      return "queued";
-  }
+  return answer.kind === "granted" ? "started" : "queued";
 }

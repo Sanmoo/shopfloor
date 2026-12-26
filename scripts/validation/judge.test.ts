@@ -15,6 +15,7 @@ const ended = (extra: Partial<ProcessResult> = {}): ProcessResult => ({
   name: "resources",
   files: [file],
   lines: [line()],
+  times: [],
   exitCode: 0,
   stderr: "",
   ...extra,
