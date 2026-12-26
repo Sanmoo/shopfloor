@@ -9,9 +9,16 @@ import { plantedViolations } from "./planted-violations.ts";
 
 const folder = "test/architecture/violations";
 
+/** Reading the types of Node and of the newest language takes most of the time of the compiler, and no case here uses them. */
+const smallBase = `${JSON.stringify({
+  compilerOptions: { strict: true, composite: true, noEmit: true, lib: ["es5"], types: [] },
+})}\n`;
+
 /** The failures of the check, with only these files in the set. */
-async function check(violations: Readonly<Record<string, string>>) {
+async function check(violations: Readonly<Record<string, string>>, linterConfiguration?: string) {
   const example = exampleRepository();
+  example.write("tsconfig.base.json", smallBase);
+  if (linterConfiguration) example.write(".oxlintrc.json", linterConfiguration);
   rmSync(join(example.root, folder), { recursive: true, force: true });
   for (const [file, text] of Object.entries(violations)) example.write(`${folder}/${file}`, text);
   const { failures } = await validate({
@@ -71,6 +78,12 @@ await test("the linter sees many at once, and each one answers only for its own 
     `${folder}/${debug}/clean-in-the-same-file`,
   ]);
   for (const { reason } of failures) assert.match(reason, /O que acusou: nada/);
+});
+
+await test("a linter that does not run says why", async () => {
+  const violation = { "oxlint/eslint/no-debugger/a/src/cli/a.ts": "debugger;\n" };
+  const [failure] = await check(violation, '{ "rules": { "eslint/nope-nope": "error" } }\n');
+  assert.match(failure?.reason ?? "", /oxlint: .*Rule 'nope-nope' not found/s);
 });
 
 await test("a set without a violation fails, even with allowed cases", async () => {
