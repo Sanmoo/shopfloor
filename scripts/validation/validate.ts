@@ -67,13 +67,8 @@ export async function validate({ checks, clock, ...options }: Options): Promise<
   const ended = new Set(results.map(({ job }) => job));
   const unfinished = jobs.map(({ job }) => job.name).filter((name) => !ended.has(name));
   const failures = results.flatMap(({ outcome }) => outcome.failures);
-  if (milliseconds > limits.ceiling) {
-    const reason = `a execução passou do teto de ${limits.ceiling / 1000} s e parou`;
-    const left = unfinished.length > 0 ? `. Não terminou: ${unfinished.join("; ")}` : "";
-    failures.push({ where: "incompleta", reason: `${reason}${left}` });
-  } else if (mode === "full") {
-    failures.push(...forgottenFiles(context, results));
-  }
+  if (milliseconds > limits.ceiling) failures.push(ceilingFailure(limits.ceiling, unfinished));
+  else if (mode === "full") failures.push(...forgottenFiles(context, results));
   // A copy: what the end kills may still leave a result.
   return {
     context,
@@ -83,6 +78,14 @@ export async function validate({ checks, clock, ...options }: Options): Promise<
     limits,
     cache,
     failures,
+  };
+}
+
+export function ceilingFailure(ceiling: number, unfinished: readonly string[]): Failure {
+  const left = unfinished.length > 0 ? `. Não terminou: ${unfinished.join("; ")}` : "";
+  return {
+    where: "incompleta",
+    reason: `a execução passou do teto de ${ceiling / 1000} s e parou${left}`,
   };
 }
 

@@ -1,6 +1,7 @@
 import { setTimeout } from "node:timers/promises";
 import { format, parseArgs } from "node:util";
 import { checks } from "./checks.ts";
+import { formatMutation, mutate } from "./mutation.ts";
 import { formatReport } from "./report.ts";
 import type { Clock } from "./times.ts";
 import { validate } from "./validate.ts";
@@ -17,6 +18,7 @@ const clock: Clock = {
 };
 
 async function main([mode, ...args]: readonly string[]): Promise<boolean> {
+  if (mode === "mutation") return await mutation(args);
   if (mode !== "fast" && mode !== "ci" && mode !== "full")
     throw new Error(`unknown command: ${mode}`);
   const { values } = parseArgs({
@@ -28,6 +30,16 @@ async function main([mode, ...args]: readonly string[]): Promise<boolean> {
   const validation = await validate({ mode, base, root: process.cwd(), checks, clock });
   console.log(formatReport(validation));
   return validation.failures.length === 0;
+}
+
+async function mutation(args: readonly string[]): Promise<boolean> {
+  const { values } = parseArgs({
+    args,
+    options: { base: { type: "string", default: "origin/main" }, part: { type: "string" } },
+  });
+  const result = await mutate({ ...values, root: process.cwd(), clock });
+  console.log(formatMutation(result));
+  return result.failures.length === 0;
 }
 
 let approved = false;
