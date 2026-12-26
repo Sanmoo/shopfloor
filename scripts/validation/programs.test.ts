@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout } from "node:timers/promises";
 import { isRunning } from "./is-running.ts";
 import { createPrograms } from "./programs.ts";
+import { waitUntil } from "./wait-until.ts";
 
 const cwd = import.meta.dirname;
 
@@ -13,7 +13,7 @@ const loop = `require("node:fs").writeFileSync(process.argv[1], String(process.p
   for (const end = Date.now() + 60_000; Date.now() < end; );`;
 
 async function textIn(file: string): Promise<string> {
-  while (!existsSync(file) || readFileSync(file, "utf8") === "") await setTimeout(10);
+  await waitUntil(`a text in ${file}`, () => existsSync(file) && readFileSync(file, "utf8") !== "");
   return readFileSync(file, "utf8").trim();
 }
 
@@ -56,7 +56,7 @@ await test("the end kills the whole tree: a synchronous loop, an orphan and a ne
     assert.deepEqual(pids.map(isRunning), [true, true, true, true]);
   }
   assert.equal(await exitCode, null);
-  while (pids.some(isRunning)) await setTimeout(10);
+  await waitUntil("the end of the whole tree", () => !pids.some(isRunning));
   assert.equal(existsSync(folder), false);
 });
 
@@ -88,7 +88,7 @@ for (const [end, exitCode] of [
     const loopPid = await textIn(loopFile);
     if (end !== "exit") process.kill(Number(pid), end);
     assert.equal((await ended).exitCode, exitCode);
-    while (isRunning(loopPid)) await setTimeout(10);
+    await waitUntil("the end of the loop", () => !isRunning(loopPid));
     assert.equal(existsSync(folder), false);
   });
 }

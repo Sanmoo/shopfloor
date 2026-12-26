@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exampleRepository } from "../example-repository.ts";
 import { fakeClock } from "../fake-clock.ts";
+import { formatReport } from "../report.ts";
 import { validate } from "../validate.ts";
 import { commitMessages } from "./commit-messages.ts";
 
@@ -64,4 +65,10 @@ await test("without a known base, nobody knows what the commits of the change ar
   const example = exampleRepository();
   commit(example, "mudança");
   assert.deepEqual(await refused(example, "absent"), []);
+  const options = { mode: "ci", base: "absent", root: example.root } as const;
+  const validation = await validate({ ...options, checks: [], clock: fakeClock() });
+  assert.match(
+    formatReport(validation),
+    /^- as mensagens de commit não foram conferidas: a base não existe neste repositório$/m,
+  );
 });

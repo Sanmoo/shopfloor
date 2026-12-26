@@ -6,7 +6,7 @@ import type { Failure } from "./judge.ts";
 import { onePerCpu } from "./pool.ts";
 import { createPrograms } from "./programs.ts";
 import { narrowToChangedParts, selectEverything, selectParts, type Selection } from "./select.ts";
-import { limitsOf, type Clock, type Limits } from "./times.ts";
+import { limitsOf, untilCeiling, type Clock, type Limits } from "./times.ts";
 
 export type JobResult = {
   readonly check: string;
@@ -59,11 +59,7 @@ export async function validate({ checks, clock, ...options }: Options): Promise<
     const outcome = await outcomeOf(job);
     results.push({ check, job: job.name, milliseconds: clock.elapsed() - start, outcome });
   });
-  const over = new AbortController();
-  await Promise.race([all, clock.past(limits.ceiling, over.signal)]);
-  over.abort();
-
-  const milliseconds = clock.elapsed();
+  const milliseconds = await untilCeiling(all, limits.ceiling, clock);
   const ended = new Set(results.map(({ job }) => job));
   const unfinished = jobs.map(({ job }) => job.name).filter((name) => !ended.has(name));
   const failures = results.flatMap(({ outcome }) => outcome.failures);

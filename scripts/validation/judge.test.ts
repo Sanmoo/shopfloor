@@ -42,7 +42,17 @@ const rows: readonly {
     ci: [],
     full: ["não rodou: falta bubblewrap, git-2.31"],
   },
-  ...[true, "", "later", "missing: ", "contract:", "not missing: git"].map((skip) => ({
+  ...[
+    true,
+    "",
+    "later",
+    "missing: ",
+    "contract:",
+    "not missing: git-2.31",
+    "missing: go",
+    "missing: bubblewrap, git",
+    "missing: bubblewrap,git-2.31",
+  ].map((skip) => ({
     situation: `another skip: ${JSON.stringify(skip)}`,
     results: [ended({ lines: [line({ skip })] })],
     ci: [`skip sem um motivo aceito: ${skip}`],

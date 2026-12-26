@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { productionCode, testFiles, type Context, type Outcome } from "../check.ts";
 import type { Failure } from "../judge.ts";
+import { isOnlyForFull } from "../select.ts";
 
 /** A stretch of a text, from `start` to before `end`. */
 type Span = { readonly start: number; readonly end: number };
@@ -38,7 +39,7 @@ export function measuresCoverage(context: Context, part: string): boolean {
   const folder = `src/${part}`;
   return (
     context.mode === "ci" &&
-    testFiles(context, folder).some((file) => !file.startsWith(`${folder}/test/full/`)) &&
+    testFiles(context, folder).some((file) => !isOnlyForFull(file)) &&
     filesToCover(context, part).length > 0
   );
 }

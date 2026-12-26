@@ -31,7 +31,7 @@ export type Selection = {
   readonly tests: readonly Reached[];
   readonly assemblyTests: {
     readonly suite: "none" | "main" | "all";
-    /** The files that run besides the suite. With `all`, it is empty. */
+    /** The files that run besides the suite. With `all`, only those of `test/full/`, which it leaves out. */
     readonly files: readonly string[];
   };
   readonly checks: {
@@ -58,6 +58,11 @@ type Rule = {
 const documentation = /^(docs\/|[^/]+\.md$|src\/[^/]+\/(GLOSSARY|AGENTS)\.md$)/;
 const assemblyTest = /^src\/assembly\/test\/.*\.(test\.ts|feature)$/;
 const modelDefinition = /^model-definition\//;
+
+/** Whether it is in the `test/full/` of a part, which a change runs only when it alters something there. */
+export function isOnlyForFull(file: string): boolean {
+  return /^src\/[^/]+\/test\/full\//.test(file);
+}
 
 /**
  * For the files of a part. The first rule that matches is the only one that counts. The types and
@@ -198,11 +203,11 @@ function readPermissionList(root: string, part: string): readonly string[] {
   try {
     list = JSON.parse(readFileSync(join(root, file), "utf8"));
   } catch (cause) {
-    throw new Error(`cannot read the permission list ${file}: ${String(cause)}`, { cause });
+    throw new Error(`não consegui ler a lista de permissões ${file}: ${String(cause)}`, { cause });
   }
   const include = typeof list === "object" && list && "include" in list ? list.include : null;
   if (!Array.isArray(include) || !include.every((entry) => typeof entry === "string")) {
-    throw new Error(`the permission list ${file} has no "include" with only texts`);
+    throw new Error(`a lista de permissões ${file} não tem um "include" só com textos`);
   }
   return include.map((entry) => posix.resolve("/src", part, entry).slice(1));
 }
@@ -272,18 +277,16 @@ function addUp(
   const checks = new Set(effects.flatMap((effect) => effect.checks ?? []));
   const suites = new Set(effects.map((effect) => effect.suite));
   const suite = suites.has("all") ? "all" : suites.has("main") ? "main" : "none";
-  const assemblyFiles = effects.flatMap((effect) => effect.assemblyFile ?? []);
+  const assemblyFiles = effects
+    .flatMap((effect) => effect.assemblyFile ?? [])
+    .filter((file) => existsSync(join(root, file)) && (suite !== "all" || isOnlyForFull(file)));
   return {
     everything,
     changedFiles: files,
     changedParts: unique(effects.flatMap((effect) => effect.changedPart ?? [])),
     typesAndLint: reachedParts(effects, "typesAndLint"),
     tests: reachedParts(effects, "tests"),
-    assemblyTests: {
-      suite,
-      files:
-        suite === "all" ? [] : unique(assemblyFiles.filter((file) => existsSync(join(root, file)))),
-    },
+    assemblyTests: { suite, files: unique(assemblyFiles) },
     checks: {
       architecture: checks.has("architecture"),
       plantedViolations: checks.has("plantedViolations"),

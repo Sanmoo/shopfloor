@@ -4,9 +4,9 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
-import { judge, type Mode } from "./judge.ts";
+import { judge } from "./judge.ts";
 import { createPrograms } from "./programs.ts";
-import { runTests as run, type TestGroup } from "./run.ts";
+import { runTests as run, type Mode, type TestGroup } from "./run.ts";
 
 const temporary = mkdtempSync(join(tmpdir(), "run-"));
 // Not an `after` hook: outside a group, Node runs it between two awaited groups.
@@ -84,6 +84,16 @@ await describe("entry point", { concurrency: true }, async () => {
   await test("a test that fails", async () => {
     const files = { "a.test.ts": `${passes} test("bad", () => { throw new Error("boom"); });` };
     assert.deepEqual(await failuresOf(files), ["a.test.ts > bad: Error: boom"]);
+  });
+
+  await test("a test that fails, with an option of Node forgotten in the terminal", async () => {
+    process.env["NODE_OPTIONS"] = "--test-skip-pattern=bad";
+    try {
+      const files = { "a.test.ts": `${passes} test("bad", () => { throw new Error("boom"); });` };
+      assert.deepEqual(await failuresOf(files), ["a.test.ts > bad: Error: boom"]);
+    } finally {
+      delete process.env["NODE_OPTIONS"];
+    }
   });
 
   await test("a hook that fails", async () => {

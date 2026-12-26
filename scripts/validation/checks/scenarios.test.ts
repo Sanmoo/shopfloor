@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exampleRepository } from "../example-repository.ts";
 import { fakeClock } from "../fake-clock.ts";
+import { formatReport } from "../report.ts";
 import { validate } from "../validate.ts";
 import { scenarios } from "./scenarios.ts";
 
@@ -87,13 +88,36 @@ await test("a hook of the whole run that fails belongs to no scenario, and fails
 });
 
 await test("a contract change runs only the main scenarios, and names them", async () => {
-  const example = exampleRepository();
+  const example = exampleRepository({
+    // Gherkin does not ask for a space between two tags, and a comment may follow them.
+    "src/assembly/test/glued.feature": feature("@lento@principal # x", "Cenário: colada", passes),
+    "src/assembly/test/other.feature": feature(
+      "@principal-não # @principal",
+      "Cenário: x",
+      "Dado z",
+    ),
+  });
   example.change("src/resources/api/slots.ts");
   const { failures, results } = await run(example);
   assert.deepEqual(failures, []);
   const main = results.flatMap(({ outcome }) => outcome.mainScenarios ?? []);
   assert.deepEqual(
-    main.map(({ file, name, milliseconds }) => [file, name, milliseconds > 0]),
-    [["src/assembly/test/slots.feature", "Um Ticket espera a Vaga que outro ocupa", true]],
+    main
+      .map(({ file, name, milliseconds }) => [file, name, milliseconds > 0] as const)
+      .toSorted(([a], [b]) => a.localeCompare(b)),
+    [
+      ["src/assembly/test/glued.feature", "colada", true],
+      ["src/assembly/test/slots.feature", "Um Ticket espera a Vaga que outro ocupa", true],
+    ],
   );
+});
+
+await test("the report tells no main scenario yet from none in this change", async () => {
+  const example = exampleRepository();
+  const told = async () =>
+    /## Cenários principais\n\n(.*)/.exec(formatReport(await run(example)))?.[1];
+  example.change("src/resources/adapters/slot-store.ts");
+  assert.equal(await told(), "- nenhum rodou");
+  example.git("rm", "--quiet", "src/assembly/test/slots.feature");
+  assert.equal(await told(), "- ainda não há nenhum: nenhum `.feature` tem a marca `@principal`");
 });

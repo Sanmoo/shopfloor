@@ -23,14 +23,22 @@ export function features({ files }: Context): readonly string[] {
 
 function chosenFeatures(context: Context): readonly string[] {
   const { suite, files } = context.selection.assemblyTests;
+  const main = mainFeatures(context);
   return features(context).filter(
-    (file) =>
-      suite === "all" || files.includes(file) || (suite === "main" && hasMain(context.root, file)),
+    (file) => suite === "all" || files.includes(file) || (suite === "main" && main.includes(file)),
   );
 }
 
-function hasMain(root: string, file: string): boolean {
-  return /^\s*(@\S+\s+)*@principal(\s|$)/m.test(readFileSync(join(root, file), "utf8"));
+export function mainFeatures(context: Context): readonly string[] {
+  return features(context).filter((file) =>
+    readFileSync(join(context.root, file), "utf8").split("\n").flatMap(tagsOf).includes(mainTag),
+  );
+}
+
+/** As in Gherkin: a space between two tags is optional, and a comment may follow them. */
+function tagsOf(line: string): readonly string[] {
+  const [tags = ""] = line.trim().split(/\s#/);
+  return tags.startsWith("@") ? tags.split(/(?=@)/).map((tag) => tag.trim()) : [];
 }
 
 async function runFeature({ root, files, programs }: Context, feature: string): Promise<Outcome> {

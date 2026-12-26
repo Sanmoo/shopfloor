@@ -262,6 +262,24 @@ await test("the steps and support of the scenarios run every test of the assembl
   assert.deepEqual(example.select().assemblyTests, { suite: "all", files: [] });
 });
 
+await test("a changed file of test/full/ of the assembly stays beside every other test", () => {
+  const example = repository();
+  const file = "src/assembly/test/full/every-queue.test.ts";
+  example.change(file, "src/assembly/test/program.test.ts", "src/assembly/program.ts");
+  assert.deepEqual(example.select().assemblyTests, { suite: "all", files: [file] });
+});
+
+await test("a branch or a tag of this machine does not take the place of the remote base", () => {
+  const example = repository();
+  example.change("src/cli/command.ts");
+  example.commit();
+  example.git("branch", "origin/main");
+  example.git("tag", "origin/main");
+  assert.deepEqual(example.select().changedFiles, ["src/cli/command.ts"]);
+  assert.deepEqual(example.select("HEAD~1").changedFiles, ["src/cli/command.ts"]);
+  assert.deepEqual(example.select("HEAD").changedFiles, []);
+});
+
 await test("a contract change and a new scenario add up", () => {
   const example = repository();
   const file = "src/assembly/test/queued.feature";

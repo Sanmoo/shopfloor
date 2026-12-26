@@ -7,8 +7,9 @@ import {
   type Context,
   type Outcome,
 } from "../check.ts";
-import { acceptedSkip, judge, type Mode } from "../judge.ts";
-import { onePerFile, runTests, type ProcessResult, type TestGroup } from "../run.ts";
+import { acceptedSkip, judge } from "../judge.ts";
+import { onePerFile, runTests, type Mode, type ProcessResult, type TestGroup } from "../run.ts";
+import { isOnlyForFull } from "../select.ts";
 import { judgeCoverage, measuresCoverage } from "./coverage.ts";
 
 /** The two files that go through every path of a table. Above two seconds, they deserve attention. */
@@ -73,15 +74,18 @@ function groups(context: Context): readonly Group[] {
   const { assemblyTests, checks } = selection;
   // In the full validation, the parts run their tests in isolation, which is another check.
   const parts = mode === "full" ? [] : selection.tests;
-  const whole = [
-    ...(checks.tooling ? toolingFolders(context) : []),
-    ...(assemblyTests.suite === "all" ? ["src/assembly"] : []),
-  ].map((name) => ({ name, files: testFiles(context, name) }));
-  const alone = {
+  const tooling = (checks.tooling ? toolingFolders(context) : []).map((name) => ({
+    name,
+    files: testFiles(context, name),
+  }));
+  const assembly = {
     name: "src/assembly",
-    files: assemblyTests.files.filter((file) => file.endsWith(".test.ts")),
+    files: [
+      ...(assemblyTests.suite === "all" ? testFiles(context, "src/assembly") : []),
+      ...assemblyTests.files.filter((file) => file.endsWith(".test.ts")),
+    ],
   };
-  const chosen = [...whole, ...parts.flatMap(({ part }) => partGroups(context, part)), alone]
+  const chosen = [...tooling, assembly, ...parts.flatMap(({ part }) => partGroups(context, part))]
     .filter(({ files }) => files.length > 0)
     .map((group) => ({ ...group, root }));
   return mode === "full" ? chosen.flatMap(onePerFile) : chosen;
@@ -90,16 +94,14 @@ function groups(context: Context): readonly Group[] {
 /** What `test/full/` runs is not coverage, and what a process ran has no owner: it takes another one. */
 function partGroups(context: Context, part: string): readonly Omit<Group, "root">[] {
   const name = `src/${part}`;
-  const full = `${name}/test/full`;
   const files = testFiles(context, name);
-  const isFull = (file: string) => file.startsWith(`${full}/`);
   return [
     {
       name,
-      files: files.filter((file) => !isFull(file)),
+      files: files.filter((file) => !isOnlyForFull(file)),
       ...(measuresCoverage(context, part) && { measuredPart: part }),
     },
-    { name: full, files: files.filter(isFull) },
+    { name: `${name}/test/full`, files: files.filter(isOnlyForFull) },
   ];
 }
 
