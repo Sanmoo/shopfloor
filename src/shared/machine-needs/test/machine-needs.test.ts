@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { missingPieces, needs } from "../index.ts";
 import { machineNeeds, run } from "../machine.ts";
@@ -47,8 +48,19 @@ await test("a program that is absent or fails gives no output, and does not thro
   assert.equal(run(process.execPath, ["--version"]), `${process.version}\n`);
 });
 
-await test("on the real machine, both functions agree", () => {
-  const missing = missingPieces();
+await test("on the real machine, both functions say what a direct probe says", () => {
+  const output = (program: string, ...args: readonly string[]) => {
+    const { status, stdout } = spawnSync(program, args, { encoding: "utf8" });
+    return status === 0 ? stdout : null;
+  };
+  const found = {
+    "user-namespaces": output("unshare", "--user", "--map-auto", "--map-root-user", "true") === "",
+    bubblewrap:
+      output("bwrap", "--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true") === "",
+    "git-2.31": output("/opt/git-2.31.8/bin/git", "--version") === "git version 2.31.8\n",
+  };
+  const missing = Object.entries(found).flatMap(([piece, isThere]) => (isThere ? [] : piece));
+  assert.deepEqual(missingPieces(), missing);
   assert.deepEqual(
     needs("user-namespaces", "bubblewrap", "git-2.31"),
     missing.length === 0 ? {} : { skip: `missing: ${missing.join(", ")}` },
