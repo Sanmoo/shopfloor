@@ -7,6 +7,7 @@ const form =
 
 export const commitMessages: Check = {
   name: "mensagem de commit",
+  full: false,
   jobs({ mode, base, root, selection }) {
     // Without the base, nothing says which commits are of this change.
     if (mode !== "ci" || selection.everything?.reason === "base not found") return [];

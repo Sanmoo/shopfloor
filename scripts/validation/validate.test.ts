@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,17 +16,30 @@ const caches = ["src/assembly/tsconfig.tsbuildinfo", "src/resources/tsconfig.tsb
 
 type FakeRun = (clock: ReturnType<typeof fakeClock>) => Promise<Outcome>;
 
+const inExample = (pattern: string) =>
+  globSync(pattern, { cwd: join(import.meta.dirname, "example") });
+const allCaches = inExample("src/*/tsconfig.json").map((file) =>
+  file.replace(/json$/, "tsbuildinfo"),
+);
+/** The full validation fails when it misses one. */
+const allTests = inExample("**/*.{test.ts,feature}");
+
 /** An internal change, with the jobs of the real types check and their real caches, but another `run`. */
-async function validateInternal(preparedCaches: readonly string[], run: FakeRun) {
+async function validateInternal(
+  preparedCaches: readonly string[],
+  run: FakeRun,
+  mode: "ci" | "full" = "ci",
+) {
   const example = exampleRepository();
   example.change("src/resources/adapters/slot-store.ts");
   for (const file of preparedCaches) writeFileSync(join(example.root, file), "");
   const clock = fakeClock();
   const check: Check = {
     name: "tipos",
+    full: true,
     jobs: (context) => types.jobs(context).map((job) => ({ ...job, run: () => run(clock) })),
   };
-  const options = { mode: "ci", base: "origin/main", root: example.root } as const;
+  const options = { mode, base: "origin/main", root: example.root } as const;
   return await validate({ ...options, checks: [check], clock });
 }
 
@@ -93,6 +106,57 @@ for (const { milliseconds, prepared, ceiling } of [
   });
 }
 
+for (const { situation, prepared, ceiling } of [
+  { situation: "warm", prepared: allCaches, ceiling: 600 },
+  { situation: "cold", prepared: allCaches.slice(1), ceiling: 900 },
+]) {
+  await test(`the full validation has its own ceiling: ${situation}`, async () => {
+    const atTheCeiling = await validateInternal(
+      prepared,
+      async (clock) => {
+        clock.advance(ceiling * 1000);
+        return { failures: [], judgedFiles: allTests };
+      },
+      "full",
+    );
+    assert.equal(verdictOf(formatReport(atTheCeiling)), "# test:full: verde");
+    assert.deepEqual(section(formatReport(atTheCeiling), "Avisos"), []);
+
+    let count = 0;
+    const above = await validateInternal(
+      prepared,
+      async (clock) => {
+        count += 1;
+        if (count < allCaches.length) return { failures: [] };
+        // The others leave their results before.
+        await setTimeout();
+        clock.advance(ceiling * 1000 + 1);
+        return await new Promise(() => {});
+      },
+      "full",
+    );
+    assert.equal(verdictOf(formatReport(above)), "# test:full: incompleta");
+    assert.deepEqual(above.failures, [
+      {
+        where: "incompleta",
+        reason: `a execução passou do teto de ${ceiling} s e parou. Não terminou: tipos: src/steering`,
+      },
+    ]);
+  });
+}
+
+await test("the full validation leaves out the check that says so", async () => {
+  const { root } = exampleRepository();
+  const job = { name: "a", run: async () => ({ failures: [] }) };
+  const checks = [true, false].map((full) => ({ name: `full: ${full}`, full, jobs: () => [job] }));
+  const ran = async (mode: "ci" | "full") => {
+    const options = { mode, base: "origin/main", root, checks, clock: fakeClock() } as const;
+    return (await validate(options)).results.map(({ check }) => check);
+  };
+  assert.deepEqual(await ran("ci"), ["full: true", "full: false"]);
+  assert.deepEqual(await ran("full"), ["full: true"]);
+});
+
 await test("the ceiling kills a program in a synchronous loop, and what it started", async () => {
   let started: readonly string[] = [];
   const script = `
@@ -107,6 +171,7 @@ await test("the ceiling kills a program in a synchronous loop, and what it start
   const clock = fakeClock();
   const loop: Check = {
     name: "loop",
+    full: false,
     jobs: ({ programs, root }) => [
       {
         name: "loop",
@@ -150,6 +215,7 @@ await test("the report has everything, in order, with the failures at the end", 
   const clock = fakeClock();
   const fake: Check = {
     name: "falsa",
+    full: false,
     jobs: () => [
       {
         name: "falsa: a",

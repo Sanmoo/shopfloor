@@ -7,8 +7,8 @@ import {
   type Context,
   type Outcome,
 } from "../check.ts";
-import { acceptedSkip, judge } from "../judge.ts";
-import { runTests, type ProcessResult, type TestGroup } from "../run.ts";
+import { acceptedSkip, judge, type Mode } from "../judge.ts";
+import { onePerFile, runTests, type ProcessResult, type TestGroup } from "../run.ts";
 import { judgeCoverage, measuresCoverage } from "./coverage.ts";
 
 /** The two files that go through every path of a table. Above two seconds, they deserve attention. */
@@ -19,6 +19,7 @@ const watchedFiles = [
 
 export const tests: Check = {
   name: "testes",
+  full: true,
   jobs: (context) =>
     groups(context).map((group) => ({
       name: `testes: ${group.name}`,
@@ -29,14 +30,18 @@ export const tests: Check = {
 /** Only the tests of a part measure coverage. */
 type Group = TestGroup & { readonly measuredPart?: string };
 
-async function runGroup(context: Context, { measuredPart, ...group }: Group): Promise<Outcome> {
+export async function runGroup(
+  context: Context,
+  { measuredPart, ...group }: Group,
+): Promise<Outcome> {
   const { programs } = context;
-  if (!measuredPart) return judged(await runTests([group], "ci", programs), group);
+  const mode = context.mode === "full" ? "full" : "ci";
+  if (!measuredPart) return judged(await runTests([group], mode, programs), group, mode);
   const coverageFolder = join(programs.folder, `coverage-${measuredPart}`);
-  const results = await runTests([{ ...group, coverageFolder }], "ci", programs);
+  const results = await runTests([{ ...group, coverageFolder }], mode, programs);
   const missing = acceptedSkips(results).filter(({ kind }) => kind === "missing");
   return addUp(
-    judged(results, group),
+    judged(results, group, mode),
     judgeCoverage(
       context,
       measuredPart,
@@ -46,8 +51,8 @@ async function runGroup(context: Context, { measuredPart, ...group }: Group): Pr
   );
 }
 
-function judged(results: readonly ProcessResult[], { files }: TestGroup): Outcome {
-  return { failures: judge(results, files, "ci"), notes: notesOf(results) };
+function judged(results: readonly ProcessResult[], { files }: TestGroup, mode: Mode): Outcome {
+  return { failures: judge(results, files, mode), notes: notesOf(results), judgedFiles: files };
 }
 
 function addUp(one: Outcome, other: Outcome): Outcome {
@@ -55,12 +60,19 @@ function addUp(one: Outcome, other: Outcome): Outcome {
     section,
     [one, other].flatMap((outcome) => outcome.notes?.[section] ?? []),
   ]);
-  return { failures: [...one.failures, ...other.failures], notes: Object.fromEntries(notes) };
+  return {
+    ...one,
+    failures: [...one.failures, ...other.failures],
+    notes: Object.fromEntries(notes),
+  };
 }
 
 /** The longest first, so that none is left alone at the end. */
 function groups(context: Context): readonly Group[] {
-  const { assemblyTests, checks, tests: parts } = context.selection;
+  const { mode, root, selection } = context;
+  const { assemblyTests, checks } = selection;
+  // In the full validation, the parts run their tests in isolation, which is another check.
+  const parts = mode === "full" ? [] : selection.tests;
   const whole = [
     ...(checks.tooling ? toolingFolders(context) : []),
     ...(assemblyTests.suite === "all" ? ["src/assembly"] : []),
@@ -69,9 +81,10 @@ function groups(context: Context): readonly Group[] {
     name: "src/assembly",
     files: assemblyTests.files.filter((file) => file.endsWith(".test.ts")),
   };
-  return [...whole, ...parts.flatMap(({ part }) => partGroups(context, part)), alone]
+  const chosen = [...whole, ...parts.flatMap(({ part }) => partGroups(context, part)), alone]
     .filter(({ files }) => files.length > 0)
-    .map((group) => ({ ...group, root: context.root }));
+    .map((group) => ({ ...group, root }));
+  return mode === "full" ? chosen.flatMap(onePerFile) : chosen;
 }
 
 /** What `test/full/` runs is not coverage, and what a process ran has no owner: it takes another one. */

@@ -11,7 +11,7 @@ import { features } from "./checks/scenarios.ts";
 import { assemblyReachedBy, filesOutsideParts, type ChangeClass } from "./select.ts";
 import { everythingReasons, type Validation } from "./validate.ts";
 
-const commands = { fast: "test:fast", ci: "test:ci" };
+const commands = { fast: "test:fast", ci: "test:ci", full: "test:full" };
 const classNames: Readonly<Record<ChangeClass, string>> = {
   internal: "interna",
   contract: "contrato",
@@ -31,7 +31,7 @@ export function formatReport(validation: Validation): string {
     ...noteSections
       .filter((section) => section !== "Avisos")
       .map((section): [string, readonly string[]] => [section, notes(section)]),
-    ["Integral", [`só na integral: ${onlyInFull(context).join(", ") || "nada"}`]],
+    ["Integral", leftForFull(context)],
     ["Tempo", times(validation)],
     ["Avisos", [...warnings(validation), ...notes("Avisos")]],
     ["Falhas", failures.map(({ where, reason }) => `**${where}**: ${indented(reason)}`)],
@@ -52,12 +52,11 @@ function verdict({ failures, milliseconds, limits }: Validation): string {
 
 function header({ mode, base, selection }: Context): readonly string[] {
   const { everything, class: changeClass } = selection;
-  const lines = [
-    `Base: ${base}`,
-    changeClass
-      ? `Classe: ${classNames[changeClass.name]}${by(changeClass.file)}`
-      : "Classe: sem classe",
-  ];
+  const lines = [];
+  if (mode !== "full") {
+    const reached = changeClass && `${classNames[changeClass.name]}${by(changeClass.file)}`;
+    lines.push(`Base: ${base}`, `Classe: ${reached ?? "sem classe"}`);
+  }
   if (everything) {
     const reason =
       everything.reason === "file"
@@ -122,11 +121,13 @@ function mainScenarios({ context, results }: Validation): readonly string[] {
   return [...ran.map(({ name, file }) => `${name} (${file})`), `soma do tempo: ${seconds(sum)}`];
 }
 
-function onlyInFull({ files, selection }: Context): readonly string[] {
-  return files.filter((file) => {
+function leftForFull({ mode, files, selection }: Context): readonly string[] {
+  if (mode === "full") return [];
+  const left = files.filter((file) => {
     const part = /^src\/([^/]+)\/test\/full\/.*\.test\.ts$/.exec(file)?.[1];
     return part !== undefined && !selection.checks.full.includes(part);
   });
+  return [`só na integral: ${left.join(", ") || "nada"}`];
 }
 
 function times(validation: Validation): readonly string[] {

@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { repositoryFiles } from "./changed-files.ts";
-import type { Check, Context, Job, Outcome } from "./check.ts";
+import { isRepositoryCode, type Check, type Context, type Job, type Outcome } from "./check.ts";
 import type { Failure } from "./judge.ts";
 import { onePerCpu } from "./pool.ts";
 import { createPrograms } from "./programs.ts";
-import { narrowToChangedParts, selectParts, type Selection } from "./select.ts";
+import { narrowToChangedParts, selectEverything, selectParts, type Selection } from "./select.ts";
 import { limitsOf, type Clock, type Limits } from "./times.ts";
 
 export type JobResult = {
@@ -46,9 +46,9 @@ export async function validate({ checks, clock, ...options }: Options): Promise<
     selection,
     programs,
   };
-  const jobs = checks.flatMap((check) =>
-    check.jobs(context).map((job) => ({ check: check.name, job })),
-  );
+  const jobs = checks
+    .filter(({ full }) => mode !== "full" || full)
+    .flatMap((check) => check.jobs(context).map((job) => ({ check: check.name, job })));
   const isCold = jobs.some(({ job }) => job.cache && !existsSync(join(root, job.cache)));
   const cache = isCold ? "cold" : "warm";
   const limits = limitsOf(context, cache);
@@ -71,6 +71,8 @@ export async function validate({ checks, clock, ...options }: Options): Promise<
     const reason = `a execução passou do teto de ${limits.ceiling / 1000} s e parou`;
     const left = unfinished.length > 0 ? `. Não terminou: ${unfinished.join("; ")}` : "";
     failures.push({ where: "incompleta", reason: `${reason}${left}` });
+  } else if (mode === "full") {
+    failures.push(...forgottenFiles(context, results));
   }
   // A copy: what the end kills may still leave a result.
   return {
@@ -84,7 +86,17 @@ export async function validate({ checks, clock, ...options }: Options): Promise<
   };
 }
 
+/** The tests that Git knows and that no check took: outside every part, for example. */
+function forgottenFiles({ files }: Context, results: readonly JobResult[]): readonly Failure[] {
+  const judged = new Set(results.flatMap(({ outcome }) => outcome.judgedFiles ?? []));
+  return files
+    .filter((file) => /\.(test\.ts|feature)$/.test(file) && isRepositoryCode(file))
+    .filter((file) => !judged.has(file))
+    .map((file) => ({ where: file, reason: "devia rodar e não deixou resultado" }));
+}
+
 function select({ mode, base, root }: Pick<Context, "mode" | "base" | "root">): Selection {
+  if (mode === "full") return selectEverything(root);
   const selection = selectParts(base, root);
   if (mode === "ci") return selection;
   const reason = selection.everything?.reason;
@@ -98,6 +110,7 @@ export const everythingReasons = {
   "base not found": "a base não existe neste repositório",
   "no common history": "não há história comum com a base",
   "no difference": "não há diferença para a base",
+  "full validation": "a validação integral não usa a seleção",
 };
 
 /** A job that breaks leaves no result, and that is a failure. */

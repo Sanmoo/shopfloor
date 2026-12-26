@@ -5,6 +5,7 @@ import type { Failure } from "../judge.ts";
 
 export const links: Check = {
   name: "links",
+  full: true,
   jobs(context) {
     if (context.mode === "fast") return [];
     return [{ name: "links", run: async () => ({ failures: brokenLinks(context) }) }];

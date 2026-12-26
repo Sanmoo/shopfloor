@@ -7,7 +7,8 @@
   "scripts": {
     "person": "node scripts/person/main.ts",
     "test:ci": "node --disable-warning=ExperimentalWarning scripts/validation/main.ts ci",
-    "test:fast": "node scripts/validation/main.ts fast"
+    "test:fast": "node scripts/validation/main.ts fast",
+    "test:full": "node scripts/validation/main.ts full"
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.3.0",

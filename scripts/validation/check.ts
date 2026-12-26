@@ -5,7 +5,7 @@ import type { Selection } from "./select.ts";
 
 /** What each check receives to decide its jobs. */
 export type Context = {
-  readonly mode: "fast" | "ci";
+  readonly mode: "fast" | "ci" | "full";
   readonly base: string;
   readonly root: string;
   /** Every file of the working tree that Git does not ignore, by paths from `root`. */
@@ -35,6 +35,8 @@ export type Outcome = {
   readonly failures: readonly Failure[];
   readonly notes?: Partial<Readonly<Record<NoteSection, readonly string[]>>>;
   readonly mainScenarios?: readonly MainScenario[];
+  /** The `*.test.ts` and `*.feature` that it answers for. The full validation fails when nobody answers for one. */
+  readonly judgedFiles?: readonly string[];
 };
 
 /** The unit that takes one CPU. When it throws, it fails. */
@@ -48,6 +50,8 @@ export type Job = {
 
 export type Check = {
   readonly name: string;
+  /** Whether the full validation runs it. There, `selection` has everything. */
+  readonly full: boolean;
   /** What this change asks of the check. Empty: it does not run, and the report does not name it. */
   jobs(context: Context): readonly Job[];
 };

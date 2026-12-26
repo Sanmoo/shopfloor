@@ -36,13 +36,12 @@ export async function runTests(
   mode: Mode,
   programs: Programs,
 ): Promise<readonly ProcessResult[]> {
-  const processes: readonly TestGroup[] =
-    mode === "full"
-      ? groups.flatMap(({ root, files }) =>
-          files.map((file) => ({ name: file, root, files: [file] })),
-        )
-      : groups;
+  const processes: readonly TestGroup[] = mode === "full" ? groups.flatMap(onePerFile) : groups;
   return onePerCpu(processes, (group) => runProcess(group, programs));
+}
+
+export function onePerFile({ root, files }: TestGroup): readonly TestGroup[] {
+  return files.map((file) => ({ name: file, root, files: [file] }));
 }
 
 async function runProcess(

@@ -6,6 +6,7 @@ export const linterOptions = ["--disable-nested-config", "--type-aware"];
 /** One process for every folder: most of its time is the start, and it already uses every CPU. */
 export const linter: Check = {
   name: "linter",
+  full: true,
   jobs(context) {
     const folders = codeFolders(context);
     if (folders.length === 0) return [];
