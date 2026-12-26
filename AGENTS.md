@@ -15,13 +15,11 @@
 
 ## Trabalho no repositório
 
-Este fluxo substitui qualquer regra global de integração, como o merge local por fast-forward.
-
 | Passo                                                                                                   | Quem                               |
 | ------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Reivindicar o ticket (assignee e comentário com a branch) e criar a worktree em `.worktrees/`           | Agente                             |
 | Implementar, com `test:fast` no ciclo; depois `test:ci`, `test:mutation` e uma revisão em contexto novo | Agente                             |
-| Fazer o push da própria branch e abrir o PR, sem pedir confirmação                                      | Agente                             |
+| Fazer o push da própria branch e abrir o PR                                                             | Agente                             |
 | Validar                                                                                                 | Actions                            |
 | Revisar e fazer o merge, por rebase                                                                     | Usuário. Um agente nunca faz merge |
 
@@ -34,12 +32,12 @@ Este fluxo substitui qualquer regra global de integração, como o merge local p
   O resultado do `ci` fica fora: vale o check.
 
 - **Fluxo completo:** o PR que completa um fluxo de ponta a ponta traz o cenário principal dele, com a marca `@principal`.
-- **Conflito com a `main`:** rebase, `test:ci` de novo e `git push --force-with-lease` na própria branch, sem pedir confirmação. Sem conflito, a branch não é atualizada.
+- **Conflito com a `main`:** rebase, `test:ci` de novo e `git push --force-with-lease` na própria branch. Sem conflito, a branch não é atualizada.
 - **Controles** são os arquivos que decidem se uma mudança passa: o mecanismo de validação (`scripts/validation/`), o teste de arquitetura, as violações plantadas, a configuração do linter e dos tipos, os scripts de aceite que já existem, o `AGENTS.md`, `docs/agents/` e `.factory/`. **Um PR só altera um controle, ou `.github/workflows/`, se o ticket pede,** com uma frase que diz isso. Senão, quem revisa devolve o PR.
 - **Falta uma decisão, ou a spec se contradiz:** pare e comente no próprio ticket.
 - **Actions fora do ar:** o usuário tira o check da exigência do ruleset, integra com o relatório local do `ci` colado no PR e religa a exigência.
 - **Token de teste** é escrito em partes, porque o push protection recusa um push com credencial de formato conhecido.
-- **Resultado de prova e de pesquisa** fica em comentário da issue. O repositório só recebe código, documentação e amostras.
+- **Resultado de prova e de pesquisa** fica em comentário da issue. O repositório só recebe código, documentação e amostras: nem arquivo nem branch de pesquisa, mesmo que uma skill peça.
 - **Um módulo só ganha `AGENTS.md` próprio** quando tem algo que só vale nele.
 
 ## Validação
