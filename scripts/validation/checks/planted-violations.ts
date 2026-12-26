@@ -236,7 +236,9 @@ async function accuseWithLinter(root: string, files: readonly string[], { progra
   const folders = new Set(files.flatMap((file) => /^[^/]+(?=\/)/.exec(file)?.[0] ?? []));
   const tool = join(root, "node_modules/.bin/oxlint");
   const args = [...linterOptions, "--format=json", ...folders];
-  const { stdout } = await programs.run(tool, args, { cwd: root });
+  const { stdout, stderr } = await programs.run(tool, args, { cwd: root });
+  // With a wrong configuration, it says so in plain text.
+  if (!stdout.trimStart().startsWith("{")) throw new Error(`oxlint: ${stdout}${stderr}`);
   const { diagnostics }: { diagnostics: readonly Diagnostic[] } = JSON.parse(stdout);
   return diagnostics.map(({ message, code = "", filename }) => ({
     // `eslint(no-undef)` in the output is `eslint/no-undef` in the configuration.
