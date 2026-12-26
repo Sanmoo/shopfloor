@@ -49,9 +49,23 @@ if (one === two) throw new Error("never");
     assert.deepEqual(accused(domain(text)), []);
   });
 
+  await test("import() takes a text in quotes, except in the tools", () => {
+    const text = (path: string) => `export const loaded = await import(${path});\n`;
+    assert.deepEqual(accused(domain(text('"./two.ts"'))), []);
+    for (const path of ["`./two.ts`", "name", '"./two" + ".ts"']) {
+      const refused = ["src/steering/domain/one.ts bypass/import-without-quotes"];
+      assert.deepEqual(accused(domain(text(path))), refused, path);
+    }
+    assert.deepEqual(accused({ "scripts/validation/one.ts": text("name") }), []);
+  });
+
   await test("only is refused in tests, and is a common name in the rest", () => {
     const text = "export const only = (list: { only: number }) => list.only;\n";
     assert.deepEqual(accused(domain(text)), []);
+    assert.deepEqual(accused({ "scripts/person/one.ts": text }), []);
+    assert.deepEqual(accused({ "scripts/person/one.test.ts": text }), [
+      "scripts/person/one.test.ts bypass/only",
+    ]);
     assert.deepEqual(accused({ "scripts/validation/one.ts": text }), [
       "scripts/validation/one.ts bypass/only",
     ]);
@@ -135,6 +149,21 @@ export const slotChangesStandIn = () => {};
     "src/resources/test/application/slot-changes.test.ts": "slotChangesCases('stand-in', setup);\n",
   };
   const lister = list(".", "../resources/api/slot-changes.ts");
+
+  await test("the cases use their own subject and the common types", () => {
+    const cases = "src/resources/api-test/slot-changes.ts";
+    const withImports = (...paths: readonly string[]) => ({
+      ...inverted,
+      [cases]: `${paths.map((path) => `import type {} from "${path}";\n`).join("")}${inverted[cases]}`,
+    });
+    const own = ["../api/slot-changes.ts", "../api/types.ts"];
+    assert.deepEqual(accused(withImports(...own)), []);
+    const refused = [`${cases} cases/other-contract`];
+    assert.deepEqual(accused(withImports(...own, "../api/images.ts")), refused);
+    const exported = `export type * from "../api/images.ts";\n${inverted[cases]}`;
+    assert.deepEqual(accused({ ...inverted, [cases]: exported }), refused);
+  });
+
   const real = "await slotChangesCases('real', setup);\n";
 
   await test("every part that lists an inverted contract runs the real one, except the assembly", () => {
