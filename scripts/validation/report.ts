@@ -167,11 +167,11 @@ function by(file: string | null): string {
   return file === null ? "" : `, por ${file}`;
 }
 
-function seconds(milliseconds: number): string {
+export function seconds(milliseconds: number): string {
   return `${(milliseconds / 1000).toFixed(1).replace(".", ",")} s`;
 }
 
 /** Inside its item of the list, whatever the text has. */
-function indented(text: string): string {
+export function indented(text: string): string {
   return text.replaceAll("\n", "\n  ");
 }

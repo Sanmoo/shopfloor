@@ -8,10 +8,13 @@
     "person": "node scripts/person/main.ts",
     "test:ci": "node --disable-warning=ExperimentalWarning scripts/validation/main.ts ci",
     "test:fast": "node scripts/validation/main.ts fast",
-    "test:full": "node scripts/validation/main.ts full"
+    "test:full": "node scripts/validation/main.ts full",
+    "test:mutation": "node scripts/validation/main.ts mutation"
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.3.0",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/tap-runner": "10.2.0",
     "@types/node": "26.6.12",
     "jscpd": "5.4.4",
     "oxfmt": "0.84.0",
