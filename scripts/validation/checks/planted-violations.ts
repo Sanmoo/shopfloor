@@ -12,15 +12,20 @@ import { linterOptions } from "./linter.ts";
  * - `tsc/<code>/<name>/`, `oxlint/<plugin>/<rule>/<name>/` and `architecture/<limit>/<rule>/<name>/`:
  *   the files of a violation, and who has to accuse it;
  * - `allowed/<name>/`: files that nobody may accuse;
+ * - `allowed-by-<piece>/<name>/`: files that only this piece checks, and may not accuse. For code that
+ *   imports a package that is not installed;
  * - `modules/`: what is below all of them. Nobody may accuse it either, so whatever is accused in a
  *   violation comes from its own files.
  *
- * Inside, the paths are those of the repository. Each one is checked alone, in a temporary folder,
- * with the real configuration and the real `src/shared/`.
+ * Inside, the paths are those of the repository. Each one is checked in a temporary folder, with the
+ * real configuration and the real `src/shared/`. The ones of the linter whose files are not the same
+ * share a folder: a new one should have a file name that no other has.
  */
 const folder = "test/architecture/violations/";
 
 type Planted = Site & {
+  /** Its files, without what is below it. */
+  readonly own: readonly string[];
   /** The parts that its own files touch. */
   readonly parts: readonly string[];
 };
@@ -45,7 +50,7 @@ const pieces: Readonly<Record<string, Piece>> = {
   },
   oxlint: {
     ruleDepth: 2,
-    accuse: (planted, context) => Promise.all(planted.map((one) => accuseWithLinter(one, context))),
+    accuse: accuseTogetherWithLinter,
   },
   architecture: {
     ruleDepth: 2,
@@ -58,28 +63,31 @@ const pieces: Readonly<Record<string, Piece>> = {
   },
 };
 
+const allowedFolders = ["allowed", ...Object.keys(pieces).map((kind) => `allowed-by-${kind}`)];
+
 export const plantedViolations: Check = {
   name: "violações plantadas",
   full: true,
   jobs(context) {
     if (!context.selection.checks.plantedViolations) return [];
     const names = plantedNames(context.files);
-    const allowed = names.filter((name) => name === "modules" || name.startsWith("allowed/"));
+    const allowed = names.filter(
+      (name) => name === "modules" || allowedFolders.includes(name.split("/")[0] ?? ""),
+    );
     const violations = names.filter((name) => !allowed.includes(name));
     if (violations.length === 0) {
       const failure = failureOf("", "o conjunto de violações plantadas está vazio");
       return [{ name: folder, run: async () => ({ failures: [failure] }) }];
     }
-    // The architecture test looks at all of its own at once. The others start one program for each.
-    const together = violations.filter((name) => name.startsWith("architecture/"));
-    const alone = violations.filter((name) => !together.includes(name));
+    // The compiler starts one program for each. The others look at all of their own at once.
+    const groups = Object.groupBy(violations, (name) =>
+      name.startsWith("tsc/") ? name : (name.split("/")[0] ?? ""),
+    );
     return [
-      ...[...alone.map((name) => [name]), together]
-        .filter((group) => group.length > 0)
-        .map((group) => ({
-          name: `violações: ${group.length > 1 ? "architecture" : group[0]}`,
-          run: () => checkViolations(group, context),
-        })),
+      ...Object.entries(groups).map(([piece, group = []]) => ({
+        name: `violações: ${group.length > 1 ? piece : group[0]}`,
+        run: () => checkViolations(group, context),
+      })),
       ...allowed.map((name) => ({
         name: `tem de passar: ${name}`,
         run: () => checkAllowed(name, context),
@@ -127,6 +135,7 @@ async function checkAllowed(name: string, context: Context): Promise<Outcome> {
   const failures: Failure[] = [];
   // One piece at a time: this job has one CPU.
   for (const [kind, piece] of Object.entries(pieces)) {
+    if (name.startsWith("allowed-by-") && !name.startsWith(`allowed-by-${kind}/`)) continue;
     for (const { rule, text } of (await piece.accuse([planted], context)).flat()) {
       failures.push(failureOf(name, `tem de passar, e ${kind} acusou ${rule}: ${text}`));
     }
@@ -164,6 +173,7 @@ async function plant(name: string, { root, files, programs }: Context): Promise<
   return {
     root: site,
     files: all,
+    own,
     parts: [...parts].filter((part) => all.includes(`${part}/tsconfig.json`)),
   };
 }
@@ -184,7 +194,45 @@ async function accuseWithCompiler({ root, parts }: Planted, { programs }: Contex
 /** Only the fields that matter here. A syntax error has no code. */
 type Diagnostic = { readonly message: string; readonly code?: string; readonly filename: string };
 
-async function accuseWithLinter({ root, files }: Planted, { programs }: Context) {
+/** Most of the time of the linter is its start, so one process sees every one that fits together. */
+async function accuseTogetherWithLinter(planted: readonly Planted[], context: Context) {
+  const groups: Planted[][] = [];
+  for (const one of planted) {
+    const group = groups.find((others) => others.every((other) => !overlap(one, other)));
+    if (group) group.push(one);
+    else groups.push([one]);
+  }
+  const found = new Map<Planted, readonly Accusation[]>();
+  for (const group of groups) {
+    const [{ root }] = group as [Planted];
+    for (const one of group.slice(1)) {
+      for (const file of one.own) {
+        await mkdir(dirname(join(root, file)), { recursive: true });
+        await cp(join(one.root, file), join(root, file));
+      }
+    }
+    const files = group.flatMap((one) => one.files);
+    const accusations = await accuseWithLinter(root, files, context);
+    for (const one of group) {
+      const others = new Set(group.flatMap((other) => (other === one ? [] : other.own)));
+      found.set(
+        one,
+        accusations.filter(({ file }) => !others.has(file)),
+      );
+    }
+  }
+  return planted.map((one) => found.get(one) ?? []);
+}
+
+/** One of them has a file that is also in the other, be it of its own or below it. */
+function overlap(one: Planted, other: Planted): boolean {
+  return (
+    one.own.some((file) => other.files.includes(file)) ||
+    other.own.some((file) => one.files.includes(file))
+  );
+}
+
+async function accuseWithLinter(root: string, files: readonly string[], { programs }: Context) {
   const folders = new Set(files.flatMap((file) => /^[^/]+(?=\/)/.exec(file)?.[0] ?? []));
   const tool = join(root, "node_modules/.bin/oxlint");
   const args = [...linterOptions, "--format=json", ...folders];
@@ -193,6 +241,7 @@ async function accuseWithLinter({ root, files }: Planted, { programs }: Context)
   return diagnostics.map(({ message, code = "", filename }) => ({
     // `eslint(no-undef)` in the output is `eslint/no-undef` in the configuration.
     rule: code.replace(/\((.*)\)$/, "/$1"),
+    file: filename,
     text: `${filename}: ${message}`,
   }));
 }

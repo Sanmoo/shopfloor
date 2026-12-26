@@ -56,6 +56,23 @@ await test("a violation that only another piece, or another rule, accuses fails"
   assert.match(reasons, /tsc não acusou TS6307\. O que acusou:\nTS2322: src\/cli\/a\.ts/);
 });
 
+await test("the linter sees many at once, and each one answers only for its own files", async () => {
+  const debug = "oxlint/eslint/no-debugger";
+  const failures = await check({
+    "modules/src/cli/tsconfig.json": tsconfig,
+    "modules/src/cli/base.ts": "export const base = 1;\n",
+    [`${debug}/accused/src/cli/a.ts`]: "debugger;\n",
+    [`${debug}/clean/src/cli/b.ts`]: "export const b = 1;\n",
+    [`${debug}/clean-in-the-same-file/src/cli/a.ts`]: "export const a = 1;\n",
+    [`${debug}/over-a-module/src/cli/base.ts`]: "debugger;\n",
+  });
+  assert.deepEqual(failures.map(({ where }) => where).toSorted(), [
+    `${folder}/${debug}/clean`,
+    `${folder}/${debug}/clean-in-the-same-file`,
+  ]);
+  for (const { reason } of failures) assert.match(reason, /O que acusou: nada/);
+});
+
 await test("a set without a violation fails, even with allowed cases", async () => {
   for (const files of [{}, { "allowed/a/src/shared/a/index.ts": "export const a = 1;\n" }]) {
     assert.deepEqual(await check(files), [
@@ -81,6 +98,20 @@ await test("an allowed case that is accused fails, whoever accuses it", async ()
     `${folder}/allowed/loose`,
     `${folder}/allowed/type`,
   ]);
+});
+
+await test("a case allowed by one piece is only shown to that piece", async () => {
+  const failures = await check({
+    ...looseFile,
+    "allowed-by-oxlint/type/src/cli/tsconfig.json": tsconfig,
+    "allowed-by-oxlint/type/src/cli/a.ts": wrongType,
+    "allowed-by-oxlint/debugger/src/cli/tsconfig.json": tsconfig,
+    "allowed-by-oxlint/debugger/src/cli/a.ts": "debugger;\n",
+  });
+  assert.deepEqual(
+    failures.map(({ where }) => where),
+    [`${folder}/allowed-by-oxlint/debugger`],
+  );
 });
 
 await test("the modules below the violations cannot be accused", async () => {
