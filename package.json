@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "scripts": {
+    "person": "node scripts/person/main.ts"
+  },
   "devDependencies": {
     "@types/node": "26.6.12",
     "oxfmt": "0.84.0",
