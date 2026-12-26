@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The ruleset of the main branch requires this name. Never skip it: a skipped job counts as approved.
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The pull request already merged into its target.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/machine
+
+      # The last step, so that the log ends with the failures.
+      - name: npm run test:ci
+        shell: bash # With pipefail, which the default shell lacks: `tee` must not hide a failure.
+        run: npm run test:ci -- --base="origin/$GITHUB_BASE_REF" | tee -a "$GITHUB_STEP_SUMMARY"
