@@ -151,7 +151,7 @@ function unitsOf(body: unknown, isGraphQL: boolean): number {
 function nextPage(headers: Headers): string | null {
   const link = /<([^>]*)>;[^,]*rel="next"/.exec(headers.get("link") ?? "");
   const url = link && URL.parse(link[1]!);
-  return url?.origin === origin ? url.pathname + url.search : null;
+  return url && url.pathname + url.search;
 }
 
 function quotaOf(headers: Headers): Answered["quota"] {
