@@ -167,8 +167,8 @@ function refusedFile(tree: Tree, file: string): readonly Refusal[] {
 }
 
 function tsconfigOf(file: string): Json | undefined {
-  if (file === "test/architecture/tsconfig.json") return { ...tsconfig, exclude: ["violations"] };
-  return /^(packages|scripts)\/[^/]+\/tsconfig\.json$/.test(file) ? tsconfig : undefined;
+  const isPackage = /^((packages|scripts)\/[^/]+|test\/architecture)\/tsconfig\.json$/.test(file);
+  return isPackage ? tsconfig : undefined;
 }
 
 function refusedJson(tree: Tree, file: string, expected: Json | undefined): readonly Refusal[] {

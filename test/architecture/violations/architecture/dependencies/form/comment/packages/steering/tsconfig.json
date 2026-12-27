@@ -1,5 +1,0 @@
-{
-  // Not only JSON
-  "extends": "../../tsconfig.base.json",
-  "include": ["."]
-}

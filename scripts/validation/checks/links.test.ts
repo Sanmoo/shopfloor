@@ -84,12 +84,10 @@ await test("what exists, what is not relative and what is code pass", () => {
   assert.deepEqual(broken({ "docs/a.md": text, "docs/guides/com espaço.md": "" }), []);
 });
 
-await test("a file that Git ignores does not exist, and planted code does not count", () => {
-  const text = "[none](none.md)\n";
+await test("a file that Git ignores does not exist", () => {
   assert.deepEqual(
     broken({
       "a.md": "[ignored](node_modules/jscpd/README.md)\n",
-      "test/architecture/violations/a.md": text,
     }),
     ["a.md:1: o link aponta para node_modules/jscpd/README.md, que não existe"],
   );

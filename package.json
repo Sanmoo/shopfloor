@@ -15,7 +15,7 @@
     "test:full": "node scripts/validation/main.ts full",
     "test:mutation": "node scripts/validation/main.ts mutation",
     "formatting": "node scripts/validation/checks/formatting.ts && oxfmt --check .",
-    "linter": "oxlint --disable-nested-config --type-aware --ignore-pattern=test/architecture/violations",
+    "linter": "oxlint --disable-nested-config --type-aware",
     "architecture": "node test/architecture/main.ts",
     "links": "node scripts/validation/checks/links.ts",
     "duplication": "node scripts/validation/checks/duplication.ts",

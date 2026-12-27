@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "types": "tsc -p . --pretty false",
-    "test": "node ../../scripts/validation/test-package.ts",
-    "violations": "node planted-violations.ts"
+    "test": "node ../../scripts/validation/test-package.ts"
   },
   "devDependencies": {
     "@factory/validation": "*",
