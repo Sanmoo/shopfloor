@@ -70,7 +70,7 @@
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
               { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
               { "regex": "^@factory/[a-z-]+/module$" },
-              { "regex": "/(api-test|test|adapters/agent)/" }
+              { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
           }
         ]
@@ -92,30 +92,7 @@
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
               { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
               { "regex": "^@factory/[a-z-]+/module$" },
-              { "regex": "/(api-test|test|adapters/agent)/" }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["packages/execution/src/adapters/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
-              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
-              { "regex": "^@factory/[a-z-]+/module$" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
-              { "regex": "^(\\.\\.?/)+agent/" }
+              { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
           }
         ]
@@ -135,7 +112,7 @@
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
               { "regex": "^@factory/[a-z-]+/module$" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
+              { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" },
               {
                 "group": [
                   "!@factory/shared/clock",
@@ -166,7 +143,7 @@
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
               { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
-              { "regex": "/(api-test|test|adapters/agent)/" }
+              { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
           }
         ]
