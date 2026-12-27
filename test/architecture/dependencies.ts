@@ -52,6 +52,7 @@ export function dependenciesLimit(tree: Tree): readonly Accusation[] {
   return [
     ...parts.flatMap((part) => refusedManifest(tree, part)),
     ...parts.flatMap((part) => undeclaredLibraries(tree, part)),
+    ...tree.files.flatMap((file) => importsThroughNodeModules(tree, file)),
     ...tree.files.flatMap((file) =>
       refusedFile(tree, file).map((refusal) => ({ file, ...refusal })),
     ),
@@ -63,9 +64,13 @@ function refusedManifest(tree: Tree, part: string): readonly Accusation[] {
   if (!tree.files.includes(file)) return [];
   const manifest = parse(tree, file);
   const form = refusedForm(part, manifest);
+  const dependencies = namesIn(manifest, "dependencies");
+  const lacksShared = part !== "shared" && !dependencies.includes("@factory/shared");
+  const withoutShared = "sem @factory/shared em dependencies, uma mudança ali não alcança a parte";
   const refusals = [
     ...(form ? [refusedAs("form", form)] : []),
-    ...namesIn(manifest, "dependencies").flatMap((name) => refusedDependency(part, name) ?? []),
+    ...(lacksShared ? [refusedAs("without-shared", withoutShared)] : []),
+    ...dependencies.flatMap((name) => refusedDependency(part, name) ?? []),
     ...namesIn(manifest, "devDependencies")
       .filter((name) => name.startsWith("@factory/"))
       .map((name) => refusedAs("form", `${name} fica em dependencies, e não em devDependencies`)),
@@ -132,6 +137,17 @@ function undeclaredLibraries(tree: Tree, part: string): readonly Accusation[] {
     });
 }
 
+/** Through the folder, everything in every other part is in reach, whatever its `exports` says. */
+function importsThroughNodeModules(tree: Tree, file: string): readonly Accusation[] {
+  if (!/^packages\/.*\.[cm]?[jt]sx?$/.test(file)) return [];
+  return importsOf(tree.parse(file))
+    .filter((path) => path.includes("node_modules"))
+    .map((path) => ({
+      file,
+      ...refusedAs("through-node-modules", `o import é pelo nome do pacote, e não por ${path}`),
+    }));
+}
+
 /** Of the files that say what runs, and of the tests that would not run. */
 function refusedFile(tree: Tree, file: string): readonly Refusal[] {
   if (/(^|\/)tsconfig\.json$/.test(file)) return refusedJson(tree, file, tsconfigOf(file));
@@ -139,17 +155,18 @@ function refusedFile(tree: Tree, file: string): readonly Refusal[] {
   if (file.endsWith(".feature") && !file.startsWith("packages/assembly/test/")) {
     return [refusedAs("forgotten-test", "só os cenários de packages/assembly/test/ rodam")];
   }
-  if (!file.endsWith(".test.ts") || /^packages\/[^/]+\/test\//.test(file)) return [];
-  // In the tools, the tests are beside the code.
-  const [folder = ""] = /^(scripts|test)\/[^/]+/.exec(file) ?? [];
+  // Also the ones with an ending that no task looks for.
+  if (!/(\.(test|spec)\.[cm]?[jt]sx?|_test\.go)$/.test(file)) return [];
+  if (/^packages\/[^/]+\/test\/.*\.test\.ts$/.test(file)) return [];
+  // In the tools, which are the other `workspaces` of the root, the tests are beside the code.
+  const [, folder = ""] = /^(scripts\/[^/]+|test\/architecture)\/.*\.test\.ts$/.exec(file) ?? [];
   const own = parse(tree, `${folder}/package.json`)["scripts"];
   if (isDeepStrictEqual({ ...scripts, ...Object(own) }, { ...Object(own) })) return [];
-  return [refusedAs("forgotten-test", "nenhuma tarefa roda os testes desta pasta")];
+  return [refusedAs("forgotten-test", "nenhuma tarefa roda este teste")];
 }
 
 function tsconfigOf(file: string): Json | undefined {
   if (file === "test/architecture/tsconfig.json") return { ...tsconfig, exclude: ["violations"] };
-  if (file === "acceptance/tsconfig.json") return { ...tsconfig, extends: "../tsconfig.base.json" };
   return /^(packages|scripts)\/[^/]+\/tsconfig\.json$/.test(file) ? tsconfig : undefined;
 }
 

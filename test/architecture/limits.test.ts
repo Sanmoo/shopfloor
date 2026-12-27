@@ -20,8 +20,9 @@ const scripts = {
   test: "node ../../scripts/validation/test-package.ts",
 };
 
-/** The two files that make a part, with what it depends on. */
-function part(name: string, dependencies: readonly string[] = [], others: object = {}) {
+/** The two files that make a part, with what it depends on besides `shared`. */
+function part(name: string, others: readonly string[] = [], fields: object = {}) {
+  const dependencies = name === "shared" ? others : ["@factory/shared", ...others];
   const manifest = {
     name: `@factory/${name}`,
     version: "0.0.0",
@@ -29,7 +30,7 @@ function part(name: string, dependencies: readonly string[] = [], others: object
     type: "module",
     scripts,
     dependencies: Object.fromEntries(dependencies.map((other) => [other, "*"])),
-    ...others,
+    ...fields,
   };
   return {
     [`packages/${name}/package.json`]: json(manifest),
@@ -103,10 +104,10 @@ await describe("parts and dependencies", async () => {
   await test("each form that a part may have passes", () => {
     const main = { ...scripts, "test:main": `${scripts.test} --main` };
     const files = {
-      ...part("assembly", ["@factory/shared", "@factory/dashboard"], { scripts: main }),
+      ...part("assembly", ["@factory/dashboard"], { scripts: main }),
       "packages/assembly/src/factory.mjs": "",
       "packages/assembly/test/queue.feature": "",
-      ...part("dashboard", ["@factory/queries", "@factory/shared"], {
+      ...part("dashboard", ["@factory/queries"], {
         exports: { "./module": "./src/module.ts" },
       }),
       "packages/dashboard/test/pages/page.test.ts": "",
@@ -160,6 +161,20 @@ await describe("parts and dependencies", async () => {
     assert.deepEqual(accused({ [file]: "" }), refused);
     assert.deepEqual(accused({ "acceptance/one.test.ts": "" }), [
       "acceptance/one.test.ts dependencies/forgotten-test",
+    ]);
+    // It is not in the `workspaces` of the root.
+    const outside = "test/e2e/one.test.ts";
+    assert.deepEqual(accused({ "test/e2e/package.json": json({ scripts }), [outside]: "" }), [
+      `${outside} dependencies/forgotten-test`,
+    ]);
+  });
+
+  await test("a test with another ending would not run", () => {
+    const [spec, module] = ["packages/steering/test/one.spec.ts", "scripts/person/one.test.mts"];
+    const manifest = { "scripts/person/package.json": json({ scripts }) };
+    assert.deepEqual(accused({ ...part("steering"), ...manifest, [spec]: "", [module]: "" }), [
+      `${spec} dependencies/forgotten-test`,
+      `${module} dependencies/forgotten-test`,
     ]);
   });
 });
