@@ -49,7 +49,7 @@
 | `npm run test:full`     | No job de Release, ou quando alguém pede                                                                             | Condição para publicar | 15 min |
 
 - **O Turborepo escolhe** o que roda, pelos arquivos alterados, e guarda o que passou: repetir o `test:ci` só roda o que mudou.
-- **A base** é `origin/main`. Num PR empilhado, passe a branch de baixo ao `ci` e à mutação: `-- --base=<ref>`. O comando não busca nada na rede: faça `git fetch` antes.
+- **A base** é `origin/main`. Num PR empilhado, passe a branch de baixo ao `ci` e à mutação: `-- --base=<ref>`. O comando não busca nada na rede: faça `git fetch` antes. Sem nenhuma diferença para a base, o `ci` reprova, porque não validaria nada.
 - **Acima do limite,** a execução para e nunca é verde. Ache a causa antes de rodar de novo: só se repete quando ela é da infraestrutura. Senão, corrija a mudança. A mutação que chega ao limite não impede o PR.
 - Não se ganha tempo tirando cobertura ou verificação. Só o usuário muda os limites.
 
