@@ -25,7 +25,7 @@ function part(name: string, others: readonly string[] = [], fields: object = {})
     version: "0.0.0",
     private: true,
     type: "module",
-    scripts,
+    scripts: { ...scripts, duplication: "jscpd --threshold 3 src" },
     dependencies: Object.fromEntries(dependencies.map((other) => [other, "*"])),
     ...fields,
   };

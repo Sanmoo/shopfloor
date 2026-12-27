@@ -109,12 +109,12 @@ O limite é um só por comando, contado do começo ao fim. Passou, a execução 
 - **«Tudo»** são todos os testes, os em Go inclusive. Os testes em Go rodam também quando a pasta deles muda.
 - **Documentação:** `docs/`, os `.md` da raiz, o `GLOSSARY.md` e o `AGENTS.md` de cada parte. `docs/guides/installation.md` tem um teste que o lê: o do `config.yaml` de exemplo.
 
-**No repositório inteiro, a cada `test:ci`,** porque levam segundos: formatação, linter, teste de arquitetura, links, duplicação e mensagem de commit.
+**No repositório inteiro, a cada `test:ci`,** porque levam segundos: formatação, linter, teste de arquitetura, links e mensagem de commit. A duplicação roda em cada parte que mudou.
 
 O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, «Tudo» e as verificações do repositório inteiro, menos a mensagem de commit. As provas contra provedores reais não rodam em nenhum dos dois. O `test:ci` executa tudo o que escolheu, mesmo depois de uma falha, e mostra todas.
 
 - **Complexidade:** regra do linter, limite 10, variante `modified`: um `switch` conta como um caminho.
-- **Duplicação:** jscpd com 50 tokens e 5 linhas, até 3% das linhas de cada parte, sem `test/` nem `api-test/`. Entre partes, só informa.
+- **Duplicação:** o jscpd, no `src/` de cada parte, até 3% das linhas. Entre partes, pode repetir.
 - **Mensagem de commit:** `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. `npm run format` formata, e o `format:check` confere.
 - **Links:** todo link relativo de um `.md` aponta para um arquivo que existe no repositório.

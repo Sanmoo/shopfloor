@@ -18,7 +18,6 @@
     "linter": "oxlint --disable-nested-config --type-aware",
     "architecture": "node test/architecture/main.ts",
     "links": "node scripts/validation/checks/links.ts",
-    "duplication": "node scripts/validation/checks/duplication.ts",
     "commit-messages": "node scripts/validation/checks/commit-messages.ts"
   },
   "devDependencies": {
