@@ -45,7 +45,7 @@
   // another is in the `exports` and `dependencies` of each `package.json`, and not here.
   "overrides": [
     {
-      "files": ["**/*.test.ts", "test/**", "packages/*/{test,api-test}/**"],
+      "files": ["**/*.test.ts", "packages/*/{test,api-test}/**"],
       "rules": { "eslint/no-empty": "off", "eslint/no-empty-function": "off" }
     },
     {

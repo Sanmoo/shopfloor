@@ -5,8 +5,7 @@
   "license": "MIT",
   "workspaces": [
     "packages/*",
-    "scripts/*",
-    "test/architecture"
+    "scripts/*"
   ],
   "type": "module",
   "scripts": {

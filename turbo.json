@@ -33,8 +33,6 @@
 
     "duplication": { "inputs": ["src/**"] },
 
-    "@factory/architecture#test": { "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/**"] },
-
     // Of the whole repository, on every change.
     "//#format:check": { "inputs": ["**"], "cache": false },
     "//#lint": { "inputs": ["**"], "cache": false },
