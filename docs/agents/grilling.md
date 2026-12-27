@@ -18,8 +18,8 @@ O raciocínio caro fica na sessão; quem implementa recebe um problema delimitad
   por caso. Ela responde aos cenários que se aplicam: falha, concorrência, reinício do Controlador, mudança da
   Definição no meio do caminho, registro gravado antes da mudança.
 - **Orçamentos.** Toda spec que muda comportamento diz o nível mais barato de teste que prova cada comportamento, os
-  módulos envolvidos, o orçamento de tempo que se aplica e o risco de o custo crescer com módulos alheios. As metas e os
-  tetos estão no `AGENTS.md`, em «Validação».
+  módulos envolvidos, o orçamento de tempo que se aplica e o risco de o custo crescer com módulos alheios. Os
+  limites estão no `AGENTS.md`, em «Validação».
 - **Cada ticket diz** o comportamento de hoje e o esperado, as decisões já tomadas, o precedente no código a
   reaproveitar, o que preservar e o que fica fora. Os critérios de aceitação trazem cenários concretos, com valores,
   horários e a ordem dos eventos.
