@@ -115,7 +115,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 
 - **Complexidade:** regra do linter, limite 10, variante `modified`: um `switch` conta como um caminho.
 - **Duplicação:** o jscpd, no `src/` de cada parte, até 3% das linhas. Entre partes, pode repetir.
-- **Mensagem de commit:** `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
+- **Mensagem de commit:** o commitlint, com `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. `npm run format` formata, e o `format:check` confere.
 - **Links:** todo link relativo de um `.md` aponta para um arquivo que existe no repositório.
 

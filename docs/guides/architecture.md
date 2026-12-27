@@ -62,7 +62,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | Banco                 | SQLite, pelo `node:sqlite`, com SQL escrito à mão. Sem ORM                                                                                                                  |
 | Dados que vêm de fora | `zod`: arquivos do time, respostas de provedores, mensagens do processo de agente e texto produzido na Sandbox. O registro do próprio módulo não é dado de fora             |
 | HTTP e Git            | `fetch` do Node; o programa `git` da máquina. O programa `gh` não é usado                                                                                                   |
-| Só em desenvolvimento | Turborepo, jscpd, git-cliff, Stryker, `graphql`, `@octokit/graphql-schema`                                                                                                  |
+| Só em desenvolvimento | Turborepo, jscpd, commitlint, git-cliff, Stryker, `graphql`, `@octokit/graphql-schema`                                                                                      |
 
 - Todo import relativo leva `.ts`; entre partes, o import é pelo nome do pacote. `enum`, `namespace` com código, propriedade declarada no construtor, alias em `import` e decorator são proibidos.
 - O Node recusa `.ts` de dentro de `node_modules`: o código da Factory nunca é copiado para lá.

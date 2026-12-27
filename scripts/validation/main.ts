@@ -22,7 +22,7 @@ async function main([mode, ...args]: readonly string[]): Promise<number> {
         `não há nenhuma diferença para ${base}, e nada seria validado. Para validar tudo: npm run test:full`,
       );
     }
-    const tasks = [...ofPackages, ...ofRepository, "commit-messages"];
+    const tasks = [...ofPackages, ...ofRepository, "commits"];
     return await turbo(limits.ci, [...tasks, "--affected"], { TURBO_SCM_BASE: ancestor });
   }
   if (mode === "full") {

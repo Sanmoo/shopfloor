@@ -18,9 +18,11 @@
     "linter": "oxlint --disable-nested-config --type-aware",
     "architecture": "node test/architecture/main.ts",
     "links": "node scripts/validation/checks/links.ts",
-    "commit-messages": "node scripts/validation/checks/commit-messages.ts"
+    "commits": "commitlint --from ${TURBO_SCM_BASE:-origin/main}"
   },
   "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@types/node": "26.6.12",
     "jscpd": "5.4.4",
     "oxfmt": "0.84.0",
