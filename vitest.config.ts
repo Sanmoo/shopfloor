@@ -13,7 +13,7 @@ export default defineConfig({
     coverage: {
       enabled: isCovered,
       include: ["src/**/*.ts"],
-      exclude: ["src/{contract-tests,controlled-clock,provider-double}/**"],
+      exclude: ["src/{contract-tests,controlled-clock,github-fake}/**"],
       reporter: ["text"],
       thresholds: { 100: true },
     },
