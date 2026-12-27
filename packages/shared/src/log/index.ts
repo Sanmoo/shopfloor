@@ -50,7 +50,13 @@ export function createLog(
   };
 }
 
-/** One line, up to 500 characters, without credentials. */
+/** One line, up to 500 characters, without credentials. Never throws. */
 export function describe(error: unknown): string {
-  return maskSecrets(String(error)).replace(/\s+/g, " ").slice(0, 500);
+  let text = "an error without a text";
+  try {
+    text = String(error);
+  } catch {
+    // Anything can be thrown, also what does not become text. The log shows it whole.
+  }
+  return maskSecrets(text).replace(/\s+/g, " ").slice(0, 500);
 }
