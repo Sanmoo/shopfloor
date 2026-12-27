@@ -32,6 +32,7 @@ const cli = (place: string) => ({
       types: "tsc -p . --pretty false",
       test: "node ../../scripts/validation/test-package.ts",
     },
+    dependencies: { "@factory/shared": "*" },
   }),
 });
 /** The compiler does not take it, and nobody else cares. */
