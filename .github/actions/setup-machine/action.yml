@@ -1,4 +1,4 @@
-name: machine
+name: setup-machine
 description: Everything that a job of this repository needs. It runs after the checkout, on ubuntu-24.04.
 
 runs:
@@ -6,7 +6,7 @@ runs:
   steps:
     - uses: actions/setup-node@v7
       with:
-        node-version-file: .node-version
+        node-version-file: mise.toml
         cache: npm
 
     - name: Dependencies
@@ -38,12 +38,12 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: /opt/git-2.31.8
-        key: ubuntu-24.04-git-2.31.8-${{ hashFiles('.github/actions/machine/build-git.sh') }}
+        key: ubuntu-24.04-git-2.31.8-${{ hashFiles('.github/actions/setup-machine/build-git.sh') }}
 
     - name: Build git 2.31.8
       if: steps.git.outputs.cache-hit != 'true'
       shell: bash
-      run: .github/actions/machine/build-git.sh
+      run: .github/actions/setup-machine/build-git.sh
 
     # Right after the build, and not at the end of the job: a job that fails also leaves the cache.
     - if: steps.git.outputs.cache-hit != 'true'

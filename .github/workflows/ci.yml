@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: ./.github/actions/machine
+      - uses: ./.github/actions/setup-machine
 
       # The last step, so that the log ends with the failures.
       - name: npm run test:ci
