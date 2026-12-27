@@ -15,6 +15,7 @@ Em construção: ainda não há código nem Release. A versão em uso é a anter
   especificação é uma issue, e os tickets são sub-issues dela.
 - **Decisões que deram origem a esta versão:** no
   [mapa do redesenho](https://github.com/Sanmoo/software-factory-durable/issues/1294).
+- **Como trabalhar aqui:** no [AGENTS.md](AGENTS.md).
 
 ## Licença
 
