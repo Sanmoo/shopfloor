@@ -8,7 +8,7 @@ Os dois provedores recomendam webhooks, que reduzem as chamadas e o atraso. Só 
 
 ## Decisão
 
-A Factory pergunta. A cada ciclo, de 60 a 900 segundos conforme a configuração, cada módulo que depende do provedor lê o estado atual do que acompanha e o compara com o último que guardou.
+A Factory pergunta. A cada ciclo, de 60 a 900 segundos conforme a configuração, Condução e Engenharia leem o estado atual do que acompanham e o comparam com o último que guardaram.
 
 Um exemplo: o time integra um PR às 10:00:10, e o último ciclo de Engenharia começou às 10:00:00. Com a cadência de 60 segundos, a Factory descobre no ciclo das 10:01:00.
 
