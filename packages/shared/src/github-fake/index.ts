@@ -42,7 +42,10 @@ export type GitHubFake = {
   readonly calls: readonly Call[];
   /** Broken rules: an invalid query, no `rateLimit { cost }`, a world that threw. `send` also rejects. */
   readonly problems: readonly string[];
-  /** What the App may do, in the tokens issued from now on. By default, all that 0.1 asks for. */
+  /**
+   * What the App may do, in the tokens issued from now on. By default, all that 0.1 asks for.
+   * The fake does not check it at each request: the 403 is of the `World`.
+   */
   setPermissions(permissions: Permissions): void;
   /** What happens to the next `times` requests that match. The ones of `app` and `git` have no module. */
   trouble(what: Trouble, when: { module?: string; bucket?: Bucket | "git"; times: number }): void;
@@ -177,8 +180,12 @@ export function gitHubFake(deps: {
     return response;
   }
 
+  // As an address, and not as a path: only so `git` obeys `--depth`.
   const local = () =>
-    [...repositories].map(async ([name, path]) => [`${gitAddress}${name}.git`, await path]);
+    [...repositories].map(async ([name, path]) => [
+      `${gitAddress}${name}.git`,
+      `file://${await path}`,
+    ]);
 
   return {
     calls,
