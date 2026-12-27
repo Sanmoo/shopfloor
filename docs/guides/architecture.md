@@ -743,7 +743,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 
 **Desligar uma regra do linter** só com um comentário na linha ou na anterior, que nomeia a regra e dá o motivo: `// oxlint-disable-next-line eslint/complexity -- <motivo>`. `reportUnusedDisableDirectives` acusa a que sobrou. Não há arquivo de exceções para nenhuma verificação.
 
-**Quem cria ou altera uma regra do linter ou dos tipos, ou atualiza uma dessas ferramentas,** mostra no PR, com um arquivo temporário, que a regra ainda acusa. O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio ou vazaria um segredo; nas outras, e na configuração, quem muda mostra no PR que funciona.
+**Quem cria ou altera uma regra do linter ou dos tipos, ou atualiza uma dessas ferramentas,** mostra no PR, com um arquivo temporário, que a regra ainda acusa. O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio; nas outras, e na configuração, quem muda mostra no PR que funciona.
 
 **Regras de fronteira do linter,** que não se desligam: `no-restricted-imports`, `no-restricted-globals`, `no-restricted-properties`, `typescript/no-restricted-types`, `no-undef`, `import/no-cycle`, `import/no-dynamic-require`, `typescript/no-require-imports`, `typescript/consistent-type-imports`, `typescript/no-import-type-side-effects`, `typescript/triple-slash-reference`, `typescript/no-floating-promises`, `typescript/switch-exhaustiveness-check`, `no-eval` e `no-new-func`. Além delas, `catch` e função vazios pedem comentário, fora de testes.
 

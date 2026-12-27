@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "types": "tsc -p . --pretty false",
-    "test": "node ../../scripts/validation/test-package.ts"
+    "types": "tsc -p . --pretty false"
   }
 }

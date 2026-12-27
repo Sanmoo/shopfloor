@@ -1,4 +1,4 @@
-import type { Terminal } from "./terminal.ts";
+import { confirm, GaveUp } from "./terminal.ts";
 
 /** One thing of a stage that only a person can do. It stores its own result. */
 export interface Part {
@@ -15,34 +15,33 @@ export interface Part {
 type Outcome = "done" | "waiting";
 
 /** Runs every part, whatever happens to the others, until the person gives up. False when at least one failed. */
-export async function runParts(parts: readonly Part[], terminal: Terminal): Promise<boolean> {
+export async function runParts(parts: readonly Part[]): Promise<boolean> {
   const failed: string[] = [];
   const waiting: string[] = [];
   for (const part of parts) {
-    terminal.givenUp.throwIfAborted();
     const secrets = part.writes.length === 0 ? "" : ` (grava ${part.writes.join(", ")})`;
-    terminal.say(`\n== ${part.name}${secrets} ==`);
+    console.log(`\n== ${part.name}${secrets} ==`);
     try {
-      if ((await runPart(part, terminal)) === "waiting") waiting.push(part.name);
+      if ((await runPart(part)) === "waiting") waiting.push(part.name);
     } catch (error) {
-      terminal.givenUp.throwIfAborted();
+      if (error instanceof GaveUp) throw error;
       failed.push(part.name);
-      terminal.say(`Falhou: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`Falhou: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  if (waiting.length > 0) terminal.say(`Ainda não dá: ${waiting.join(", ")}.`);
-  if (failed.length > 0) terminal.say(`Falhou: ${failed.join(", ")}.`);
+  if (waiting.length > 0) console.log(`Ainda não dá: ${waiting.join(", ")}.`);
+  if (failed.length > 0) console.log(`Falhou: ${failed.join(", ")}.`);
   return failed.length === 0;
 }
 
-async function runPart(part: Part, terminal: Terminal): Promise<Outcome> {
-  if ((await part.isDone()) && !(await terminal.confirm("Já foi feita. Refazer?"))) return "done";
+async function runPart(part: Part): Promise<Outcome> {
+  if ((await part.isDone()) && !(await confirm("Já foi feita. Refazer?"))) return "done";
   const missing = await part.missing();
   if (missing.length > 0) {
-    terminal.say(`Ainda não dá. Falta: ${missing.join(", ")}.`);
+    console.log(`Ainda não dá. Falta: ${missing.join(", ")}.`);
     return "waiting";
   }
   await part.run();
-  terminal.say("Feito.");
+  console.log("Feito.");
   return "done";
 }

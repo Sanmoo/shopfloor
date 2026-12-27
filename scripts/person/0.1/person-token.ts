@@ -1,15 +1,14 @@
 import { callGithub } from "../github-api.ts";
 import { owner } from "../github-cli.ts";
-import type { Fetch } from "../request.ts";
 import type { Part } from "../run-parts.ts";
 import { areStored, store } from "../secret-store.ts";
-import type { Terminal } from "../terminal.ts";
 import {
   acceptanceRepositories,
   accountRepositories,
   missingRepositories,
   repositoryNames,
 } from "./repositories.ts";
+import { ask, askSecret, openPage } from "../terminal.ts";
 
 const writes = ["ACCEPTANCE_PERSON_TOKEN"];
 
@@ -30,28 +29,26 @@ const instructions = `
 3. Clique em «Generate token» e copie o token. Anote o mês em que ele vence.
 O roteiro confere o alcance do token, mas não o nível das permissões nem a validade: confira-os na página.`;
 
-export function personToken(terminal: Terminal, fetch: Fetch): Part {
-  return {
-    name: "Token de pessoa",
-    writes,
-    missing: missingRepositories,
-    isDone: () => areStored(writes),
-    run: async () => {
-      terminal.open(creationPage);
-      terminal.say(instructions);
-      const token = await terminal.askSecret("Cole o token, que começa com github_pat_");
-      if (!token.startsWith("github_pat_"))
-        throw new Error("não é um token restrito: ele começa com github_pat_");
-      await checkReach(terminal, fetch, token);
-      await store({ ACCEPTANCE_PERSON_TOKEN: token });
-    },
-  };
-}
+export const personToken: Part = {
+  name: "Token de pessoa",
+  writes,
+  missing: missingRepositories,
+  isDone: () => areStored(writes),
+  run: async () => {
+    openPage(creationPage);
+    console.log(instructions);
+    const token = await askSecret("Cole o token, que começa com github_pat_");
+    if (!token.startsWith("github_pat_"))
+      throw new Error("não é um token restrito: ele começa com github_pat_");
+    await checkReach(token);
+    await store({ ACCEPTANCE_PERSON_TOKEN: token });
+  },
+};
 
 /** Only private repositories prove anything: every token reads the public ones. */
-async function checkReach(terminal: Terminal, fetch: Fetch, token: string): Promise<void> {
+async function checkReach(token: string): Promise<void> {
   const read = async (name: string): Promise<number> =>
-    (await callGithub(fetch, token, `/repos/${owner}/${name}`)).status;
+    (await callGithub(token, `/repos/${owner}/${name}`)).status;
 
   for (const name of repositoryNames.filter((each) => acceptanceRepositories[each] === "PRIVATE")) {
     const status = await read(name);
@@ -65,14 +62,14 @@ async function checkReach(terminal: Terminal, fetch: Fetch, token: string): Prom
     ([name, visibility]) => visibility === "PRIVATE" && !(name in acceptanceRepositories),
   )?.[0];
   if (other === undefined) {
-    terminal.say(
+    console.log(
       "O `gh` não mostra outro repositório privado na conta: o alcance do token não foi conferido.",
     );
-    terminal.open("https://github.com/settings/personal-access-tokens");
-    terminal.say(
+    openPage("https://github.com/settings/personal-access-tokens");
+    console.log(
       "Não confirmado na documentação: o endereço que abri. Se ele falhar, vá a Settings > Developer settings > Personal access tokens > Fine-grained tokens.",
     );
-    await terminal.ask(
+    await ask(
       "Abra o token nessa página, confira que ele só alcança os três repositórios e tecle Enter para gravar (Ctrl+C desiste)",
     );
     return;

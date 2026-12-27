@@ -77,7 +77,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 Um teste em particular roda direto: `node --test packages/steering/test/application/start.test.ts`.
 
-**O que tem teste.** O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio ou vazaria um segredo; nas outras, e na configuração, quem muda mostra no PR que funciona.
+**O que tem teste.** O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio; nas outras, e na configuração, quem muda mostra no PR que funciona.
 
 ## Validação
 

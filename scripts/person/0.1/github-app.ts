@@ -4,11 +4,10 @@ import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { callGithub } from "../github-api.ts";
 import { owner } from "../github-cli.ts";
-import type { Fetch } from "../request.ts";
 import type { Part } from "../run-parts.ts";
 import { areStored, store } from "../secret-store.ts";
-import type { Terminal } from "../terminal.ts";
 import { missingRepositories, repositoryNames } from "./repositories.ts";
+import { ask, confirm, openPage } from "../terminal.ts";
 
 type Permissions = Readonly<Record<string, string>>;
 
@@ -48,33 +47,31 @@ Agora instale o App:
 4. Clique em «Install».
 Não confirmado na documentação: o endereço que abri. Se ele falhar, siga o caminho do passo 1.`;
 
-export function githubApp(terminal: Terminal, fetch: Fetch, now = Date.now): Part {
-  return {
-    name: "GitHub App",
-    writes,
-    missing: missingRepositories,
-    isDone: () => areStored(writes),
-    run: async () => {
-      terminal.open(registrationPage);
-      terminal.say(registration);
-      const appId = await terminal.ask("App ID");
-      if (!/^\d+$/.test(appId)) throw new Error("o App ID só tem algarismos");
-      const path = (await terminal.ask("Caminho do arquivo .pem baixado")).replace(/^~/, homedir());
-      const privateKey = readKey(path);
+export const githubApp: Part = {
+  name: "GitHub App",
+  writes,
+  missing: missingRepositories,
+  isDone: () => areStored(writes),
+  run: async () => {
+    openPage(registrationPage);
+    console.log(registration);
+    const appId = await ask("App ID");
+    if (!/^\d+$/.test(appId)) throw new Error("o App ID só tem algarismos");
+    const path = (await ask("Caminho do arquivo .pem baixado")).replace(/^~/, homedir());
+    const privateKey = readKey(path);
 
-      terminal.open("https://github.com/settings/apps");
-      terminal.say(installing);
-      await terminal.ask("Enter quando o App estiver instalado");
+    openPage("https://github.com/settings/apps");
+    console.log(installing);
+    await ask("Enter quando o App estiver instalado");
 
-      await check(fetch, createToken(appId, privateKey, now()));
-      await store({ ACCEPTANCE_APP_ID: appId, ACCEPTANCE_APP_PRIVATE_KEY: privateKey });
-      // Before the question: the person may leave there, and nothing else will remember the file.
-      terminal.say(`A chave está gravada. O arquivo ${path} ainda a tem, e precisa ser apagado.`);
-      if (await terminal.confirm(`Apagar ${path}?`)) rmSync(path);
-      else terminal.say(`A chave continua em ${path}: apague-a.`);
-    },
-  };
-}
+    await check(createToken(appId, privateKey));
+    await store({ ACCEPTANCE_APP_ID: appId, ACCEPTANCE_APP_PRIVATE_KEY: privateKey });
+    // Before the question: the person may leave there, and nothing else will remember the file.
+    console.log(`A chave está gravada. O arquivo ${path} ainda a tem, e precisa ser apagado.`);
+    if (await confirm(`Apagar ${path}?`)) rmSync(path);
+    else console.log(`A chave continua em ${path}: apague-a.`);
+  },
+};
 
 function readKey(path: string): string {
   let content: string;
@@ -97,23 +94,23 @@ function codeOf(error: unknown): string {
 }
 
 /** The JWT with which an App identifies itself, valid for less than the ten minutes that GitHub takes. */
-function createToken(appId: string, privateKey: string, milliseconds: number): string {
+function createToken(appId: string, privateKey: string): string {
   const encode = (value: object): string =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
-  const now = Math.floor(milliseconds / 1000);
+  const now = Math.floor(Date.now() / 1000);
   const content = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iss: appId, iat: now - 60, exp: now + 300 })}`;
   const signature = sign("RSA-SHA256", Buffer.from(content), privateKey);
   return `${content}.${signature.toString("base64url")}`;
 }
 
 /** Refuses an App that can do or reach anything besides what the acceptance needs. */
-async function check(fetch: Fetch, appToken: string): Promise<void> {
+async function check(appToken: string): Promise<void> {
   const call = async (
     credential: string,
     path: string,
     method: "GET" | "POST" = "GET",
   ): Promise<unknown> => {
-    const { status, body } = await callGithub(fetch, credential, path, method);
+    const { status, body } = await callGithub(credential, path, method);
     if (status >= 300 || body === undefined)
       throw new Error(`${method} ${path} respondeu ${status}, e nada foi gravado`);
     return body;
