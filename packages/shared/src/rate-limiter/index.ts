@@ -228,6 +228,7 @@ export async function openRateLimiter(deps: {
         const ahead = queue.waiting.findIndex((other) => isFirst && !other.isFirst);
         queue.waiting.splice(ahead === -1 ? queue.waiting.length : ahead, 0, turn);
         signal?.addEventListener("abort", leave);
+        if (signal?.aborted) leave();
         const hasTurn = await promise;
         signal?.removeEventListener("abort", leave);
         if (!hasTurn) return undefined;
