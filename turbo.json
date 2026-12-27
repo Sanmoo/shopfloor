@@ -6,6 +6,8 @@
   "globalDependencies": [
     "package.json",
     "package-lock.json",
+    // What is installed, which may not be what the lockfile says.
+    "node_modules/.package-lock.json",
     ".npmrc",
     ".gitignore",
     "mise.toml",
@@ -29,8 +31,9 @@
       "dependsOn": ["^cases", "@factory/validation#source"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
     },
-    // The main scenarios. Only the assembly has them.
-    "test:main": { "dependsOn": ["^api", "^cases", "^doubles"] },
+    // The main scenarios. Only the assembly has them, and its `test` runs them too: this is for what
+    // does not reach it. Never cached, because they run the code of every part.
+    "test:main": { "dependsOn": ["^api", "^doubles"], "inputs": ["package.json"], "cache": false },
 
     "@factory/architecture#types": { "dependsOn": ["^source"] },
     "@factory/architecture#violations": { "dependsOn": ["^source"] },
