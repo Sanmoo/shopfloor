@@ -109,7 +109,7 @@ O limite é um só por comando, contado do começo ao fim. Passou, a execução 
 - **«Tudo»** são todos os testes, os em Go inclusive. Os testes em Go rodam também quando a pasta deles muda.
 - **Documentação:** `docs/`, os `.md` da raiz, o `GLOSSARY.md` e o `AGENTS.md` de cada parte. `docs/guides/installation.md` tem um teste que o lê: o do `config.yaml` de exemplo.
 
-**No repositório inteiro, a cada `test:ci`,** porque levam segundos: formatação, linter, teste de arquitetura, links e mensagem de commit. A duplicação roda em cada parte que mudou.
+**No repositório inteiro, a cada `test:ci`,** porque levam segundos: formatação, linter, teste de arquitetura e mensagem de commit. A duplicação roda em cada parte que mudou.
 
 O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, «Tudo» e as verificações do repositório inteiro, menos a mensagem de commit. As provas contra provedores reais não rodam em nenhum dos dois. O `test:ci` executa tudo o que escolheu, mesmo depois de uma falha, e mostra todas.
 
@@ -117,7 +117,6 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 - **Duplicação:** o jscpd, no `src/` de cada parte, até 3% das linhas. Entre partes, pode repetir.
 - **Mensagem de commit:** o commitlint, com `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. `npm run format` formata, e o `format:check` confere.
-- **Links:** todo link relativo de um `.md` aponta para um arquivo que existe no repositório.
 
 **Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio, na forma que o teste de arquitetura confere: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
 

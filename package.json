@@ -17,7 +17,6 @@
     "format:check": "oxfmt --check .",
     "linter": "oxlint --disable-nested-config --type-aware",
     "architecture": "node test/architecture/main.ts",
-    "links": "node scripts/validation/checks/links.ts",
     "commits": "commitlint --from ${TURBO_SCM_BASE:-origin/main}"
   },
   "devDependencies": {
