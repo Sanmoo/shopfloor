@@ -178,7 +178,7 @@ O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por test
 
 | Situação                                                      | Resultado, no `ci` e na integral |
 | ------------------------------------------------------------- | -------------------------------- |
-| `skip` com motivo `contract: …`                               | Passa, e a saída mostra          |
+| `skip` com motivo `contract: …`                               | Passa                            |
 | Outro `skip`; todo `todo` e `expectFailure`                   | Falha                            |
 | Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                            |
 | Arquivo ou verificação que devia rodar e não deixou resultado | Falha                            |
@@ -191,7 +191,7 @@ O que devia rodar são todos os `*.test.ts` e `.feature` da pasta que a tarefa c
 
 ## Cobertura e mutação
 
-**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual; a saída mostra o número.
+**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual.
 
 - Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
 - O E2E da solução não soma. Mede-se na tarefa `test` de cada parte.
@@ -206,7 +206,7 @@ if (profiles.length === 0) throw new Error("no profile");
 1. Alcança a linha seguinte e as consecutivas com recuo maior que o do comentário, mais a que fecha o bloco no mesmo recuo. Na primeira linha de um bloco de controle, vale para o bloco inteiro.
 2. Sobre função, método ou classe, falha. Também falha a que não cobre nada descoberto.
 3. Só há dois motivos: o compilador exige o código, mas o tipo ou uma conferência anterior torna o caminho impossível; ou o caminho só acontece por uma falha da máquina que nem um dublê provoca.
-4. Não precisa do ticket. A saída lista cada uma, e a revisão do PR julga.
+4. Não precisa do ticket. A revisão do PR julga cada uma, pelo diff.
 
 **Mutação.** `npm run test:mutation`, fora do `ci` e da integral. Quem implementa a roda uma vez, com o `ci` verde, antes de abrir o PR.
 
