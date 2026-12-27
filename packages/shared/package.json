@@ -12,6 +12,8 @@
     "duplication": "jscpd --threshold 3 src"
   },
   "devDependencies": {
+    "@octokit/graphql-schema": "16.0.0",
+    "graphql": "16.15.0",
     "vitest": "5.1.2"
   }
 }
