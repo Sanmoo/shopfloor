@@ -1,7 +1,33 @@
 # 0005. Dois módulos não gravam decisões contraditórias porque passam por uma fila em memória
 
-Os bancos são separados, e não há transação entre eles. O dono de um fato executa, um por vez, o trabalho de quem depende dele.
+## Contexto
 
-**Opções consideradas.** Travas gravadas, que sobrariam de uma queda. Reconferir depois, que não termina sob concorrência constante.
+Cada módulo tem o próprio banco, e nenhuma transação alcança dois bancos. Às vezes, porém, um módulo decide com base num fato que é de outro, e esse fato pode mudar no meio.
 
-**Consequências.** Só um Controlador pode atuar por Instalação. Dentro da região não há rede. A ordem entre regiões é a dos contextos, conferida ao rodar.
+Um exemplo. A Definição é o repositório em que o time diz como a Factory trabalha. A versão aplicada é a D1, e a D2 está pronta para substituí-la:
+
+1. Condução vai começar um Trabalho. Pergunta qual é a Definição aplicada, e a resposta é D1.
+2. Ao mesmo tempo, o módulo Definição confere quem ainda usa a D1. Não acha ninguém e aplica a D2.
+3. Condução grava que o Trabalho usa a D1.
+
+Cada módulo agiu certo com o que sabia, e os dois bancos ficaram contraditórios: há um Trabalho preso a uma versão que o dono dela julga sem uso.
+
+## Decisão
+
+O dono do fato oferece uma **região protegida**: uma função que recebe o trabalho do outro módulo e o executa enquanto garante que o fato não muda. É uma fila em memória, em `shared/region/`, em que entra um de cada vez, na ordem de chegada.
+
+No exemplo, Condução pergunta e grava **dentro** da região de Definição, e a troca para a D2 passa pela mesma fila. Ou a troca vem antes, e Condução já lê D2, ou vem depois, e Definição já encontra o Trabalho que usa a D1.
+
+São duas regiões: a da Configuração vigente, de Administração, e a da Definição aplicada, de Definição.
+
+## Alternativas
+
+- **Uma trava gravada no banco.** Se o Controlador caísse com ela fechada, a trava sobraria, e alguém teria de decidir quando é seguro abri-la.
+- **Gravar e conferir depois se o fato mudou,** recomeçando se mudou. Com o fato mudando sempre, um módulo poderia recomeçar sem nunca terminar.
+- **Um banco só para todos.** Uma transação resolveria, mas os módulos deixariam de ser independentes, o que a [ADR 0001](0001-typescript-on-node-without-build-one-sqlite-per-context.md) decidiu.
+
+## Consequências
+
+- **Só um processo pode atuar por Instalação,** porque a fila está na memória dele. Quem garante isso é a trava de arquivo da Instalação, de Administração.
+- **Dentro da região, só trabalho rápido:** o próprio banco e leituras locais. Uma chamada de rede ali faria todos os outros esperarem.
+- **As regiões têm ordem.** Quem está na de Administração pode entrar na de Definição, e nunca o contrário. Sem isso, dois módulos poderiam esperar um pelo outro para sempre. Entrar na ordem errada é um erro na hora.
