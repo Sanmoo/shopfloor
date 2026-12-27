@@ -11,11 +11,11 @@
   "type": "module",
   "scripts": {
     "person": "node scripts/person/main.ts",
-    "test:ci": "node scripts/validation/main.ts ci",
-    "test:full": "node scripts/validation/main.ts full",
+    "test:ci": "TURBO_SCM_BASE=${TURBO_SCM_BASE:-origin/main} turbo run types test duplication format:check lint architecture commits --affected --continue --output-logs=errors-only",
+    "test:full": "turbo run types test duplication format:check lint architecture --force --continue --output-logs=errors-only",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
-    "linter": "oxlint --disable-nested-config --type-aware",
+    "lint": "oxlint --disable-nested-config --type-aware",
     "architecture": "node test/architecture/main.ts",
     "commits": "commitlint --from ${TURBO_SCM_BASE:-origin/main}"
   },
