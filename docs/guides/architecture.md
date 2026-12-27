@@ -57,7 +57,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | Assunto               | Escolha                                                                                                                                                         |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Linguagem e execução  | TypeScript em tudo o que roda na Instalação. O Node roda os `.ts` direto: não há JavaScript gerado, nem em desenvolvimento nem na Release                       |
-| Node                  | `>= 26.15.1 < 27`. O `.node-version` traz `26.15.1`, o piso da faixa.                                                                                           |
+| Node                  | `>= 26.15.1 < 27`. O `mise.toml` traz `26.15.1`, o piso da faixa.                                                                                               |
 | Tipos                 | TypeScript 7, `tsc --noEmit`, incremental, com `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` e `erasableSyntaxOnly`  |
 | Linter e formatador   | oxlint com regras de tipos; oxfmt                                                                                                                               |
 | Testes                | `node:test`. O Cucumber só no E2E da solução                                                                                                                    |
