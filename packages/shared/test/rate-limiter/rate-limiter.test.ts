@@ -173,6 +173,18 @@ test("a write that fails does not undo the window, nor hold the next write", asy
   expect(await stored()).toMatchObject({ windows: [{ until: at("10:30:00") }] });
 });
 
+test("a signal that aborted before the queue does not wait for a turn", async () => {
+  const limiter = await open();
+  const { promise, resolve } = Promise.withResolvers<string>();
+  const r = { credential, isFirst: false, signal: undefined };
+  const busy = [1, 2, 3, 4].map(() => limiter.inTurn(r, () => promise));
+  const late = limiter.inTurn({ ...r, signal: AbortSignal.abort() }, async () => "worked");
+
+  expect(await late).toBeUndefined();
+  resolve("worked");
+  expect(await Promise.all(busy)).toEqual(Array(4).fill("worked"));
+});
+
 test("11. usage: what each module spent in the last 60 minutes, and who passed its ceiling", async () => {
   const limiter = await open();
   const call = { credential, bucket: "graphql", module: "steering", units: 215, remaining: 4000 };
