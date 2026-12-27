@@ -32,9 +32,11 @@ await test("other", { skip: "contract: no queue" }, () => {});
   assert.deepEqual(notes, ["test/a.test.ts > other: no queue"]);
 });
 
-await test("a package without tests says so", async () => {
-  const { places, notes } = await placesOf("packages/cli", { "src/unused.ts": code });
-  assert.deepEqual([places, notes], [[], ["sem testes"]]);
+await test("a package without tests says so, and what they should cover fails", async () => {
+  const files = { "src/api/a.ts": code, "src/unused.ts": code };
+  const found = { places: ["src/unused.ts"], notes: ["sem testes"] };
+  assert.deepEqual(await placesOf("packages/cli", files), found);
+  assert.deepEqual(await placesOf("scripts/release", files), { ...found, places: [] });
 });
 
 await test("a part has to cover its `src/`, except for contracts and the mechanisms of tests", async () => {

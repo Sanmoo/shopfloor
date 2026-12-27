@@ -26,10 +26,14 @@ type FileCoverage = {
 /** Neither the contracts, which are only types, nor the mechanisms that only tests use. */
 const notCovered = /^src\/(api|contract-cases|controlled-clock|provider-double)\//;
 
-/** `files` are all the ones of the part. `folder` is where V8 wrote what its tests ran. */
-export function judgeCoverage(root: string, files: readonly string[], folder: string): Outcome {
-  const loads = readLoads(folder);
-  if (loads.size === 0) {
+/** `files` are all the ones of the part. `folder` is where V8 wrote what its tests ran, or null without tests. */
+export function judgeCoverage(
+  root: string,
+  files: readonly string[],
+  folder: string | null,
+): Outcome {
+  const loads = folder === null ? new Map<string, readonly Load[]>() : readLoads(folder);
+  if (folder !== null && loads.size === 0) {
     return { failures: [{ where: "cobertura", reason: "não deixou resultado" }], notes: [] };
   }
   const covered = files

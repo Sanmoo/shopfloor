@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { format, parseArgs } from "node:util";
-import { ancestorOf } from "./repository.ts";
+import { ancestorOf, changedFiles } from "./repository.ts";
 import { runWithin } from "./run-within.ts";
 
 /** In seconds, from the start to the end of the command. Only a decision of a person changes them. */
@@ -14,9 +14,16 @@ const root = process.cwd();
 async function main([mode, ...args]: readonly string[]): Promise<number> {
   if (mode === "ci") {
     const options = { base: { type: "string", default: "origin/main" } } as const;
-    const base = ancestorOf(parseArgs({ args, options }).values.base, root);
+    const { base } = parseArgs({ args, options }).values;
+    const ancestor = ancestorOf(base, root);
+    // Turborepo would run nothing, and approve.
+    if (changedFiles(ancestor, root).length === 0) {
+      throw new Error(
+        `não há nenhuma diferença para ${base}, e nada seria validado. Para validar tudo: npm run test:full`,
+      );
+    }
     const tasks = [...ofPackages, "test:main", ...ofRepository, "commit-messages"];
-    return await turbo(limits.ci, [...tasks, "--affected"], { TURBO_SCM_BASE: base });
+    return await turbo(limits.ci, [...tasks, "--affected"], { TURBO_SCM_BASE: ancestor });
   }
   if (mode === "full") {
     // It has no option. Any one is a mistake, and throws.

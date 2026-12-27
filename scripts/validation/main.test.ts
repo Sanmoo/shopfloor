@@ -87,11 +87,13 @@ await test("test:ci runs everything that it chose, and only shows what failed", 
 });
 
 await test("a wrong base, option or command does not run, and fails", slow, async () => {
-  const { root } = temporaryRepository();
+  const { root, commit } = temporaryRepository();
   mkdirSync(join(root, "scripts"));
   symlinkSync(import.meta.dirname, join(root, "scripts/validation"));
+  commit();
   for (const [args, reason] of [
     [["ci", "--base=gone"], /a base não existe neste repositório: gone/],
+    [["ci", "--base=HEAD"], /nenhuma diferença para HEAD.* nada seria validado.*test:full/],
     [["ci", "--bases=x"], /Unknown option '--bases'/],
     [["full", "--base=x"], /Unknown option '--base'/],
     [["fast"], /comando desconhecido: fast/],
