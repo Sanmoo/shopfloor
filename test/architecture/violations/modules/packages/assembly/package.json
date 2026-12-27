@@ -1,0 +1,23 @@
+{
+  "name": "@factory/assembly",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api/*": "./src/api/*.ts",
+    "./api-test/*": "./api-test/*.ts",
+    "./module": "./src/module.ts",
+    "./test/doubles/*": "./test/doubles/*.ts"
+  },
+  "scripts": {
+    "types": "tsc -p . --pretty false",
+    "test": "node ../../scripts/validation/test-package.ts",
+    "test:main": "node ../../scripts/validation/test-package.ts --main"
+  },
+  "dependencies": {
+    "@factory/engineering": "*",
+    "@factory/resources": "*",
+    "@factory/shared": "*",
+    "@factory/steering": "*"
+  }
+}

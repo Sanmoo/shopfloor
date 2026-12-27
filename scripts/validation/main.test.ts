@@ -1,208 +1,103 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { describe, test } from "node:test";
-import { exampleRepository } from "./example-repository.ts";
-import { createPrograms } from "./programs.ts";
+import { cpSync, mkdirSync, symlinkSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { runProgram } from "./run-program.ts";
+import { temporaryRepository } from "./temporary-repository.ts";
 
-type Example = ReturnType<typeof exampleRepository>;
-
-/** The real command, in the copy of the example tree. */
-async function run({ root }: Example, ...args: readonly string[]) {
-  using programs = createPrograms();
-  const main = join(import.meta.dirname, "main.ts");
-  // This test may itself run inside a test of Node.
-  const env = { ...process.env, NODE_TEST_CONTEXT: undefined };
-  // As in `package.json`: the coverage takes the types out of the code with a function under this warning.
-  const options = ["--disable-warning=ExperimentalWarning", main, ...args];
-  const output = await programs.run(process.execPath, options, { cwd: root, env });
-  assert.equal(output.stderr, "");
-  const report = output.stdout;
-  return {
-    exitCode: output.exitCode,
-    report,
-    /** The items of a section. */
-    section: (title: string) =>
-      (report.split(`## ${title}\n\n`)[1]?.split("\n\n## ")[0] ?? "")
-        .split("\n")
-        .filter((line) => line.startsWith("- ")),
-  };
-}
-
-const failedPlaces = (section: readonly string[]) =>
-  section.map((line) => /^- \*\*(.*?)\*\*: /.exec(line)?.[1] ?? line).toSorted();
-
-/** A whole validation, with every tool, takes longer than the limit of a common test. */
+const realRoot = resolve(import.meta.dirname, "../..");
+/** A whole validation takes longer than the limit of a common test. */
 const slow = { timeout: 60_000 };
 
-const administrationTest = "src/administration/test/planted.test.ts";
-const mainScenario = "src/assembly/test/planted.feature";
-/** Whoever runs what it should not, or does not run what it should, changes the set of failures. */
-const planted = {
-  [administrationTest]: `import { test } from "node:test";
+const limit = "packages/cli/test/limit.test.ts";
+const testOf = (assertion: string) => `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { limit } from "../src/limit.ts";
 
-await test("always fails", () => {
-  throw new Error("planted");
+await test("the limit", () => {
+  assert.equal(${assertion});
 });
-`,
-  [mainScenario]: `# language: pt
-
-@principal
-Funcionalidade: Plantada
-
-  Cenário: Sempre falha
-    Dado uma Factory com 1 Vaga
-    Quando o time cria o Ticket "t1" com a label "ready"
-    Então o Trabalho dele está em "planted"
-`,
-};
-const administration = `${administrationTest} > always fails`;
-const scenario = `${mainScenario} > Sempre falha`;
-
-const slots = "src/resources/api/slots.ts";
-const slotsText = (granted: string, comment = "") =>
-  `${comment}export type SlotAnswer = { readonly kind: "${granted}" } | { readonly kind: "full" };
-
-export type Slots = {
-  /** \`granted\` takes one slot. \`full\` takes none. */
-  request(input: { readonly work: string }): Promise<SlotAnswer>;
-};
 `;
 
-await describe("traps: the exact set of failures of each change", async () => {
-  const rows: readonly [change: string, files: Record<string, string>, failures: string[]][] = [
-    ["internal", { "src/resources/adapters/note.ts": "export type Note = string;\n" }, []],
-    [
-      "a shared mechanism",
-      { "src/shared/sqlite/note.ts": "export type Note = string;\n" },
-      [administration, scenario],
-    ],
-    ["a comment in a contract", { [slots]: slotsText("granted", "// A comment.\n") }, [scenario]],
-    [
-      "an answer that changes its name only in the contract",
-      { [slots]: slotsText("accepted") },
-      [
-        scenario,
-        "tipos: src/assembly",
-        "tipos: src/resources",
-        "tipos: src/retrospective",
-        "tipos: src/steering",
-      ],
-    ],
-  ];
-  for (const [change, files, failures] of rows) {
-    await test(change, slow, async () => {
-      const example = exampleRepository(planted);
-      for (const [file, text] of Object.entries(files)) example.write(file, text);
-      const { exitCode, report, section } = await run(example, "ci");
-      assert.deepEqual(failedPlaces(section("Falhas")), failures, report);
-      assert.equal(exitCode, failures.length > 0 ? 1 : 0);
-      // The failures are the end of the report.
-      if (failures.length > 0) assert.match(report, /\n## Falhas\n\n(?!.*^## )/ms);
-    });
+/** This repository, with one part, and with an architecture test that only says yes. */
+function wholeRepository() {
+  const scripts = {
+    types: "tsc -p . --pretty false",
+    test: "node ../../scripts/validation/test-package.ts",
+  };
+  const manifest = { name: "@factory/cli", version: "0.0.0", private: true, type: "module" };
+  const repository = temporaryRepository({
+    "packages/cli/package.json": `${JSON.stringify({ ...manifest, scripts }, null, 2)}\n`,
+    "packages/cli/tsconfig.json":
+      '{\n  "extends": "../../tsconfig.base.json",\n  "include": ["."]\n}\n',
+    "packages/cli/src/limit.ts": "export const limit = 1;\n",
+    [limit]: testOf("limit, 1"),
+  });
+  const { root, git, commit, write } = repository;
+  for (const path of ["turbo.json", "package-lock.json", ".npmrc", "mise.toml"]) {
+    cpSync(join(realRoot, path), join(root, path));
   }
-});
-
-await describe("the quick cycle", async () => {
-  await test("tests only the changed part, and the ci the whole set", slow, async () => {
-    const example = exampleRepository();
-    example.write(slots, slotsText("granted", "// A comment.\n"));
-    const fast = await run(example, "fast");
-    assert.equal(fast.exitCode, 0, fast.report);
-    assert.deepEqual(fast.section("Partes alcançadas"), [
-      `- resources, por ${slots}: todos os testes`,
-    ]);
-    assert.deepEqual(fast.section("Verificações"), [
-      "- formatação: 1",
-      "- linter: 1",
-      "- testes: 1",
-      "- tipos: 1",
-    ]);
-    const ci = await run(example, "ci", "--base=origin/main");
-    assert.equal(ci.exitCode, 0, ci.report);
-    assert.deepEqual(ci.section("Partes alcançadas"), [
-      `- resources, por ${slots}: todos os testes, com cobertura`,
-      `- retrospective, por ${slots}: só tipos e linter`,
-      `- steering, por ${slots}: só tipos e linter`,
-      `- assembly, por ${slots}: cenários principais`,
-    ]);
-    assert.deepEqual(ci.section("Verificações"), [
-      "- arquitetura: 1",
-      "- cenários: 1",
-      "- duplicação: 5",
-      "- formatação: 1",
-      "- links: 1",
-      "- linter: 1",
-      "- mensagem de commit: 1",
-      "- testes: 1",
-      "- tipos: 4",
-    ]);
+  cpSync(import.meta.dirname, join(root, "scripts/validation"), {
+    recursive: true,
+    filter: (source) => !/\/(node_modules|\.turbo)$|\.tsbuildinfo$/.test(source),
   });
-
-  await test("without a known base, it fails", slow, async () => {
-    const example = exampleRepository();
-    example.git("update-ref", "-d", "refs/remotes/origin/main");
-    const { exitCode, section } = await run(example, "fast");
-    assert.equal(exitCode, 1);
-    assert.match(
-      section("Falhas")[0] ?? "",
-      /a base não existe neste repositório \(origin\/main\)/,
-    );
-  });
-
-  await test("with only documentation, it formats and points to the ci", slow, async () => {
-    const example = exampleRepository();
-    example.write("README.md", "# Example\n");
-    const { exitCode, section } = await run(example, "fast");
-    assert.equal(exitCode, 0);
-    assert.deepEqual(section("Verificações"), ["- formatação: 1"]);
-    assert.deepEqual(section("Avisos"), ["- só a formatação rodou para README.md: use o test:ci"]);
-  });
-
-  await test("a changed scenario runs alone", slow, async () => {
-    const example = exampleRepository(planted);
-    const file = "src/assembly/test/labels.feature";
-    example.git("mv", file, "src/assembly/test/ignored.feature");
-    const { exitCode, report, section } = await run(example, "fast");
-    assert.equal(exitCode, 0, report);
-    assert.deepEqual(section("Partes alcançadas"), [
-      `- assembly, por src/assembly/test/ignored.feature: src/assembly/test/ignored.feature`,
-    ]);
-  });
-});
-
-await test("the full validation runs everything, without a base", slow, async () => {
-  const example = exampleRepository();
-  example.git("update-ref", "-d", "refs/remotes/origin/main");
-  const { exitCode, report, section } = await run(example, "full");
-  assert.equal(exitCode, 0, report);
-  assert.match(
-    report,
-    /^# test:full: verde\n\n- Rodou tudo: a validação integral não usa a seleção\n\n## Partes alcançadas\n/,
+  symlinkSync(
+    join(import.meta.dirname, "node_modules"),
+    join(root, "scripts/validation/node_modules"),
   );
-  assert.doesNotMatch(report, /só na integral/);
-  assert.deepEqual(section("Verificações"), [
-    "- arquitetura: 1",
-    "- cenários: 2",
-    "- duplicação: 13",
-    // Of the eleven parts besides the assembly: their types, and one process per file.
-    "- execução isolada: 26",
-    "- formatação: 1",
-    "- links: 1",
-    "- linter: 1",
-    // Of the assembly: one process per file.
-    "- testes: 2",
-    "- tipos: 12",
-    "- violações plantadas: 1",
-  ]);
+  write("test/architecture/package.json", '{\n  "name": "@factory/architecture"\n}\n');
+  write("test/architecture/main.ts", "export {};\n");
+  commit();
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  return repository;
+}
+
+async function run(root: string, args: readonly string[], env: NodeJS.ProcessEnv = {}) {
+  const { exitCode, stdout } = await runProgram(
+    process.execPath,
+    ["scripts/validation/main.ts", ...args],
+    { cwd: root, env: { ...process.env, ...env } },
+  );
+  const [, failed = ""] = /^Failed: +(.*)$/m.exec(stdout) ?? [];
+  const [, cached = ""] = /^Cached: +(\d+) cached/m.exec(stdout) ?? [];
+  return { exitCode, stdout, failed: failed.split(", ").toSorted(), cached: Number(cached) };
+}
+
+await test("test:ci runs everything that it chose, and only shows what failed", slow, async () => {
+  const { root, write, commit } = wholeRepository();
+  write(limit, testOf("limit, 2"));
+  write("README.md", "[none](none.md)\n");
+  commit("mudança");
+  const forgotten = { NODE_OPTIONS: "--test-skip-pattern=limit", TURBO_SCM_BASE: "HEAD" };
+  const bad = await run(root, ["ci"], forgotten);
+  assert.equal(bad.exitCode, 1);
+  assert.deepEqual(bad.failed, ["//#commit-messages", "//#links", "@factory/cli#test"], bad.stdout);
+  assert.match(bad.stdout, /test\/limit\.test\.ts > the limit: AssertionError/);
+  assert.match(bad.stdout, /README\.md:1: o link aponta para none\.md, que não existe/);
+  assert.doesNotMatch(bad.stdout, /tsc -p|oxfmt/);
+
+  // With the lower branch as the base, its commit does not count.
+  write(limit, testOf("limit, 1 + 0"));
+  write("README.md", "# Example\n");
+  const good = await run(root, ["ci", "--base=HEAD"]);
+  assert.equal(good.exitCode, 0, good.stdout);
+  assert.equal(good.cached, 0);
+  // The types and the tests of the part. What looks at the whole repository runs again.
+  assert.equal((await run(root, ["ci", "--base=HEAD"])).cached, 2);
 });
 
-await test("an option that does not exist, and a broken permission list, fail", slow, async () => {
-  const example = exampleRepository();
-  assert.equal((await run(example, "ci", "--bases=x")).exitCode, 1);
-  assert.equal((await run(example, "fast", "--base=x")).exitCode, 1);
-  assert.equal((await run(example, "full", "--base=x")).exitCode, 1);
-  example.write("src/steering/tsconfig.json", "{");
-  const { exitCode, section } = await run(example, "ci");
-  assert.equal(exitCode, 1);
-  assert.match(section("Falhas")[0] ?? "", /src\/steering\/tsconfig\.json/);
+await test("a wrong base, option or command does not run, and fails", slow, async () => {
+  const { root } = temporaryRepository();
+  mkdirSync(join(root, "scripts"));
+  symlinkSync(import.meta.dirname, join(root, "scripts/validation"));
+  for (const [args, reason] of [
+    [["ci", "--base=gone"], /a base não existe neste repositório: gone/],
+    [["ci", "--bases=x"], /Unknown option '--bases'/],
+    [["full", "--base=x"], /Unknown option '--base'/],
+    [["fast"], /comando desconhecido: fast/],
+  ] as const) {
+    const { exitCode, stdout } = await run(root, args);
+    assert.equal(exitCode, 1);
+    assert.match(stdout, reason);
+  }
 });

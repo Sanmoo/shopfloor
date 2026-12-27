@@ -1,16 +1,13 @@
 import {
   isCallExpression,
-  isExportDeclaration,
   isFunctionDeclaration,
-  isImportDeclaration,
   isStringLiteral,
   isVariableStatement,
   type Expression,
   type SourceFile,
 } from "typescript/ast";
 import { functionsOf } from "./contracts.ts";
-import { folders } from "./parts.ts";
-import { listersOf, listOf } from "./permission-lists.ts";
+import { importsOf } from "./imports.ts";
 import { nodesOf, type Accusation, type Tree } from "./tree.ts";
 
 type Direction = "provided" | "inverted";
@@ -18,17 +15,14 @@ type Direction = "provided" | "inverted";
 /** Every contract with a function has its cases and its stand-in, and who must run them does. */
 export function casesLimit(tree: Tree): readonly Accusation[] {
   const contracts = tree.files.filter((file) =>
-    /^src\/(?!shared\/)[^/]+\/api\/[^/]+\.ts$/.test(file),
+    /^packages\/[^/]+\/src\/api\/[^/]+\.ts$/.test(file),
   );
-  const cases = tree.files.filter((file) =>
-    /^src\/(?!shared\/)[^/]+\/api-test\/[^/]+\.ts$/.test(file),
-  );
+  const cases = tree.files.filter((file) => /^packages\/[^/]+\/api-test\/[^/]+\.ts$/.test(file));
   return [
     ...contracts.flatMap((file) => refusedContract(tree, file)),
     ...repeatedSubjects(contracts),
     ...cases.flatMap((file) => refusedCases(tree, file)),
     ...cases.flatMap((file) => otherContracts(tree, file)),
-    ...folders(tree).flatMap((part) => casesListedAlone(tree, part)),
   ];
 }
 
@@ -42,7 +36,7 @@ function refusedContract(tree: Tree, file: string): readonly Accusation[] {
     const reason = "types.ts não é um assunto: uma função ali ficaria sem casos";
     return [{ file, rule: "cases/function-in-types", reason }];
   }
-  const cases = file.replace("/api/", "/api-test/");
+  const cases = file.replace("/src/api/", "/api-test/");
   if (tree.files.includes(cases)) return [];
   const reason = `o assunto tem função, e falta ${cases}`;
   return [{ file, rule: "cases/function-without-cases", reason }];
@@ -61,7 +55,7 @@ function repeatedSubjects(contracts: readonly string[]): readonly Accusation[] {
 }
 
 function refusedCases(tree: Tree, file: string): readonly Accusation[] {
-  const contract = file.replace("/api-test/", "/api/");
+  const contract = file.replace("/api-test/", "/src/api/");
   if (!hasFunction(tree, contract)) {
     const reason = `${contract} não existe ou não tem função`;
     return [{ file, rule: "cases/cases-without-function", reason }];
@@ -87,16 +81,15 @@ function refusedCases(tree: Tree, file: string): readonly Accusation[] {
   return [...accusations, ...refusedCalls(tree, contract, `${name}Cases`, direction)];
 }
 
-/** Who declares runs the stand-in. The real one is of who declares or, inverted, of who lists the file. */
+/** Who declares runs the stand-in. The real one is of who declares or, inverted, of who implements it. */
 function refusedCalls(
   tree: Tree,
   contract: string,
   cases: string,
   direction: Direction,
 ): readonly Accusation[] {
-  const path = contract.replace(/^src\//, "");
-  const [owner = ""] = path.split("/");
-  const real = direction === "provided" ? [owner] : listersOf(tree, path);
+  const [, owner = ""] = contract.split("/");
+  const real = direction === "provided" ? [owner] : implementersOf(tree, contract);
   return [
     ...(runsCases(tree, owner, cases, "stand-in")
       ? []
@@ -107,14 +100,23 @@ function refusedCalls(
   ];
 }
 
+/** To import an inverted contract in `src/` is to implement it, except in the assembly, which hands it over. */
+function implementersOf(tree: Tree, contract: string): readonly string[] {
+  const name = contract.replace(/^packages\/([^/]+)\/src\/(.*)\.ts$/, "@factory/$1/$2");
+  const importers = tree.files.filter(
+    (file) =>
+      /^packages\/(?!assembly\/)[^/]+\/src\/.*\.ts$/.test(file) &&
+      importsOf(tree.parse(file)).includes(name),
+  );
+  return [...new Set(importers.map((file) => file.split("/")[1] ?? ""))];
+}
+
 /** The linter compares no names: for it, every file of `api/` is the same. */
 function otherContracts(tree: Tree, file: string): readonly Accusation[] {
   const own = ["types.ts", file.split("/").at(-1)];
-  return tree.parse(file).statements.flatMap((statement) => {
-    if (!isImportDeclaration(statement) && !isExportDeclaration(statement)) return [];
-    const { moduleSpecifier } = statement;
-    const path = moduleSpecifier && isStringLiteral(moduleSpecifier) ? moduleSpecifier.text : "";
-    if (!path.startsWith("../api/") || own.includes(path.slice("../api/".length))) return [];
+  return importsOf(tree.parse(file)).flatMap((path) => {
+    if (!path.startsWith("../src/api/") || own.includes(path.slice("../src/api/".length)))
+      return [];
     const reason = `importa ${path}: os casos usam só o próprio assunto e types.ts`;
     return [{ file, rule: "cases/other-contract", reason }];
   });
@@ -122,16 +124,12 @@ function otherContracts(tree: Tree, file: string): readonly Accusation[] {
 
 function missingCall(part: string, cases: string, implementation: string, rule: string) {
   const reason = `nenhum teste da parte chama ${cases}('${implementation}', …)`;
-  return { file: `src/${part}/test`, rule: `cases/${rule}`, reason };
+  return { file: `packages/${part}/test`, rule: `cases/${rule}`, reason };
 }
 
-/** The tests of `test/full/` do not count: they do not run on every change. */
 function runsCases(tree: Tree, part: string, cases: string, implementation: string): boolean {
   const tests = tree.files.filter(
-    (file) =>
-      file.startsWith(`src/${part}/test/`) &&
-      file.endsWith(".test.ts") &&
-      !file.startsWith(`src/${part}/test/full/`),
+    (file) => file.startsWith(`packages/${part}/test/`) && file.endsWith(".test.ts"),
   );
   return tests.some((file) => {
     const source = tree.parse(file);
@@ -141,18 +139,6 @@ function runsCases(tree: Tree, part: string, cases: string, implementation: stri
       return first !== undefined && isStringLiteral(first) && first.text === implementation;
     });
   });
-}
-
-function casesListedAlone(tree: Tree, part: string): readonly Accusation[] {
-  const list = listOf(tree, part);
-  return list
-    .filter((entry) => entry.includes("/api-test/"))
-    .filter((entry) => !list.includes(entry.replace("/api-test/", "/api/")))
-    .map((entry) => ({
-      file: `src/${part}/tsconfig.json`,
-      rule: "cases/cases-listed-alone",
-      reason: `${entry}: falta ao lado a linha de api/ do mesmo assunto`,
-    }));
 }
 
 type Exported = { readonly name: string; readonly value?: Expression | undefined };

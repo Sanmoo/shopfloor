@@ -1,6 +1,10 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { productionCode, type Check, type Context, type Outcome } from "../check.ts";
+import { report, type Failure } from "../failures.ts";
+import { onePerCpu } from "../pool.ts";
+import { repositoryFiles } from "../repository.ts";
+import { runProgram } from "../run-program.ts";
 
 /** Of the lines of a part. */
 const limit = 0.03;
@@ -11,79 +15,64 @@ type Report = {
   readonly statistics: { readonly total: { readonly duplicatedLines: number } };
 };
 
-export const duplication: Check = {
-  name: "duplicação",
-  full: true,
-  jobs(context) {
-    const reached = context.selection.typesAndLint.map(({ part }) => part);
-    if (context.mode === "fast" || reached.length === 0) return [];
-    return [
-      ...reached
-        .map((part) => ({ part, files: productionCode(context, part) }))
-        .filter(({ files }) => files.length > 0)
-        .map(({ part, files }) => ({
-          name: `duplicação: src/${part}`,
-          run: () => insideOnePart(context, part, files),
-        })),
-      { name: "duplicação entre partes", run: () => betweenParts(context, reached) },
-    ];
-  },
+type Outcome = {
+  /** The parts with too much of it. */
+  readonly failures: readonly Failure[];
+  /** Between two parts, which may be alike: it only informs. */
+  readonly notes: readonly string[];
 };
 
-/** Alone, because the tool compares each copy with only one other, which could be of another part. */
-async function insideOnePart(
-  context: Context,
-  part: string,
-  files: readonly string[],
-): Promise<Outcome> {
-  const { duplicates, statistics } = await detect(context, files);
-  // The tool does not count the files that are too small to repeat something.
-  const lines = files
-    .map((file) => readFileSync(join(context.root, file), "utf8").split("\n").length - 1)
-    .reduce((total, count) => total + count, 0);
-  const share = statistics.total.duplicatedLines / lines;
-  if (share <= limit) return { failures: [] };
-  const percentage = (share * 100).toFixed(1).replace(".", ",");
-  const reason = `${percentage}% das linhas são repetidas, e o limite é ${limit * 100}%`;
-  return {
-    failures: [
-      { where: `duplicação: src/${part}`, reason: [reason, ...duplicates.map(pair)].join("\n") },
-    ],
-  };
+/** What repeats in the code that goes in the Release. */
+export async function repeatedCode(root: string): Promise<Outcome> {
+  const code = repositoryFiles(root).filter(
+    (file) => /^packages\/[^/]+\/src\/.*\.(ts|go)$/.test(file) && !file.endsWith("_test.go"),
+  );
+  if (code.length === 0) return { failures: [], notes: [] };
+  const { duplicates } = await detect(root, code);
+  const between = duplicates.filter(
+    ({ firstFile, secondFile }) => partOf(firstFile.name) !== partOf(secondFile.name),
+  );
+  // Alone, because the tool compares each copy with only one other, which could be of another part.
+  const parts = Object.values(Object.groupBy(code, partOf));
+  const failures = await onePerCpu(parts, (files = []) => insideOnePart(root, files));
+  return { failures: failures.flat(), notes: between.map(pair) };
 }
 
-async function betweenParts(context: Context, reached: readonly string[]): Promise<Outcome> {
-  const parts = new Set(context.files.map(partOf));
-  const files = [...parts].flatMap((part) => productionCode(context, part));
-  const { duplicates } = await detect(context, files);
-  const between = duplicates.filter(({ firstFile, secondFile }) => {
-    const [first, second] = [partOf(firstFile.name), partOf(secondFile.name)];
-    return first !== second && (reached.includes(first) || reached.includes(second));
-  });
-  return { failures: [], notes: { "Duplicação entre partes": between.map(pair) } };
+async function insideOnePart(root: string, files: readonly string[]): Promise<readonly Failure[]> {
+  const { duplicates, statistics } = await detect(root, files);
+  // The tool does not count the files that are too small to repeat something.
+  const lines = files
+    .map((file) => readFileSync(join(root, file), "utf8").split("\n").length - 1)
+    .reduce((total, count) => total + count, 0);
+  const share = statistics.total.duplicatedLines / lines;
+  if (share <= limit) return [];
+  const percentage = (share * 100).toFixed(1).replace(".", ",");
+  const reason = `${percentage}% das linhas são repetidas, e o limite é ${limit * 100}%`;
+  const where = `packages/${partOf(files[0] ?? "")}`;
+  return [{ where, reason: [reason, ...duplicates.map(pair)].join("\n") }];
 }
 
 /** With paths from the root of the repository. */
-async function detect({ root, programs }: Context, files: readonly string[]): Promise<Report> {
-  const folder = mkdtempSync(join(programs.folder, "duplication-"));
-  const { exitCode, stdout, stderr } = await programs.run(
+async function detect(root: string, files: readonly string[]): Promise<Report> {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "duplication-"));
+  const { exitCode, stdout, stderr } = await runProgram(
     join(root, "node_modules/.bin/jscpd"),
     [
       "--min-tokens=50",
       "--min-lines=5",
       "--absolute",
       "--reporters=json",
-      `--output=${folder}`,
+      `--output=${folder.path}`,
       ...files,
     ],
     { cwd: root },
   );
   if (exitCode !== 0) throw new Error(`jscpd saiu com ${exitCode}: ${stdout}${stderr}`);
-  const report: Report = JSON.parse(readFileSync(join(folder, "jscpd-report.json"), "utf8"));
+  const written: Report = JSON.parse(readFileSync(join(folder.path, "jscpd-report.json"), "utf8"));
   const fromRoot = (file: Fragment) => ({ ...file, name: relative(root, file.name) });
   return {
-    ...report,
-    duplicates: report.duplicates.map(({ firstFile, secondFile }) => ({
+    ...written,
+    duplicates: written.duplicates.map(({ firstFile, secondFile }) => ({
       firstFile: fromRoot(firstFile),
       secondFile: fromRoot(secondFile),
     })),
@@ -91,7 +80,7 @@ async function detect({ root, programs }: Context, files: readonly string[]): Pr
 }
 
 function partOf(file: string): string {
-  return /^src\/([^/]+)\//.exec(file)?.[1] ?? "";
+  return file.split("/")[1] ?? "";
 }
 
 function pair({ firstFile, secondFile }: Report["duplicates"][number]): string {
@@ -99,4 +88,10 @@ function pair({ firstFile, secondFile }: Report["duplicates"][number]): string {
     ({ name, start, end }) => `${name}:${start}-${end}`,
   );
   return `${first} e ${second}`;
+}
+
+if (import.meta.main) {
+  const { failures, notes } = await repeatedCode(process.cwd());
+  for (const note of notes) console.log(`entre partes: ${note}`);
+  report(failures);
 }

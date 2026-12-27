@@ -1,0 +1,15 @@
+{
+  "name": "@factory/architecture",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "tsc -p . --pretty false",
+    "test": "node ../../scripts/validation/test-package.ts",
+    "violations": "node planted-violations.ts"
+  },
+  "devDependencies": {
+    "@factory/validation": "*",
+    "typescript": "7.1.2"
+  }
+}

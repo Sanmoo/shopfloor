@@ -29,42 +29,34 @@
       { "lib": "never", "path": "never", "types": "never" }
     ]
   },
+
   // The last override that matches a file replaces the whole rule. So each `no-restricted-imports`
   // below is complete, and what is general comes again in each one. Inside it, the order counts:
-  // what a `group` with `!` allows skips only the patterns after it.
+  // what a `group` with `!` allows skips only the patterns after it. What a package may see of
+  // another is in the `exports` and `dependencies` of each `package.json`, and not here.
   "overrides": [
     {
-      "files": ["**/*.test.ts", "test/**", "src/*/{test,api-test}/**", "src/shared/*/test/**"],
+      "files": ["**/*.test.ts", "test/**", "packages/*/{test,api-test}/**"],
       "rules": { "eslint/no-empty": "off", "eslint/no-empty-function": "off" }
     },
-    // All of `src/`: this is what is left for the assembly and the dashboard.
     {
-      "files": ["src/**"],
+      "files": ["packages/**"],
       "rules": {
         "import/no-cycle": ["error", { "ignoreTypes": false }],
         "import/no-dynamic-require": ["error", { "esmodule": true }],
-        "eslint/no-restricted-globals": [
-          "error",
-          {
-            "globals": [
-              "globalThis",
-              "Date",
-              "performance",
-              "setTimeout",
-              "setInterval",
-              "setImmediate"
-            ],
-            "checkGlobalObject": true,
-            "globalObjects": ["global"]
-          }
-        ],
         "eslint/no-restricted-properties": [
           "error",
           { "property": "getBuiltinModule" },
           { "property": "createRequire" },
           { "object": "Temporal", "property": "Now" },
           { "object": "AbortSignal", "property": "timeout" }
-        ],
+        ]
+      }
+    },
+    // What goes in the Release: the adapters and the `module.ts` of a context, the CLI and the dashboard.
+    {
+      "files": ["packages/*/src/**"],
+      "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
@@ -73,13 +65,108 @@
                 "regex": "^(node:)?(module|process)$",
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "^@factory/[a-z-]+/module$" },
+              { "regex": "/(api-test|test|adapters/agent)/" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/{definition,engineering,steering}/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
+              },
+              { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
+              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "^@factory/[a-z-]+/module$" },
+              { "regex": "/(api-test|test|adapters/agent)/" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/execution/src/adapters/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
+              },
+              { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
+              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "^@factory/[a-z-]+/module$" },
               { "regex": "/(api-test|test|adapters/agent)/" },
-              { "group": ["!node:*", "!node:*/**", "!**/shared/*/index.ts"] },
-              { "regex": "^[^.]|\\.\\./shared/" }
+              { "regex": "^(\\.\\.?/)+agent/" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/queries/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
+              },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
+              { "regex": "^@factory/[a-z-]+/module$" },
+              { "regex": "/(api-test|test|adapters/agent)/" },
+              {
+                "group": [
+                  "!@factory/shared/clock",
+                  "!@factory/shared/log",
+                  "!@factory/shared/secret-shapes",
+                  "!@factory/shared/display-time"
+                ]
+              },
+              { "regex": "^@factory/shared/" }
+            ]
+          }
+        ]
+      }
+    },
+    // Only it creates the modules.
+    {
+      "files": ["packages/assembly/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
+              },
+              { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
+              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "/(api-test|test|adapters/agent)/" }
             ]
           }
         ]
@@ -87,7 +174,7 @@
     },
     // The mechanisms. One uses only the `index.ts` of another.
     {
-      "files": ["src/shared/**"],
+      "files": ["packages/shared/src/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -98,20 +185,18 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
-              { "group": ["!node:*", "!node:*/**", "!../*/index.ts"] },
-              { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
+              { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
+              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "group": ["!../*/index.ts"] },
+              { "regex": "^\\.\\./[a-z-]+/" }
             ]
           }
         ]
       }
     },
-    // Those with something of their own.
     {
-      "files": ["src/shared/sqlite/**"],
+      "files": ["packages/shared/src/sqlite/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -122,17 +207,17 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "^node:(timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/test/" },
-              { "group": ["!node:*", "!node:*/**", "!../*/index.ts"] },
-              { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
+              { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
+              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "group": ["!../*/index.ts"] },
+              { "regex": "^\\.\\./[a-z-]+/" }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/shared/{clock,command}/**"],
+      "files": ["packages/shared/src/{clock,command}/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -143,18 +228,18 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "^node:sqlite$" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/test/" },
-              { "group": ["!node:*", "!node:*/**", "!../*/index.ts"] },
-              { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
+              { "regex": "^node:(sqlite)(/|$)" },
+              { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
+              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "group": ["!../*/index.ts"] },
+              { "regex": "^\\.\\./[a-z-]+/" }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/shared/provider-double/**"],
+      "files": ["packages/shared/src/provider-double/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -166,20 +251,9 @@
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock)/" },
-              { "regex": "/test/" },
-              {
-                "group": [
-                  "!node:*",
-                  "!node:*/**",
-                  "!../*/index.ts",
-                  "!graphql",
-                  "!graphql/**",
-                  "!@octokit/graphql-schema",
-                  "!@octokit/graphql-schema/**"
-                ]
-              },
-              { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
+              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "group": ["!../*/index.ts"] },
+              { "regex": "^\\.\\./[a-z-]+/" }
             ]
           }
         ]
@@ -187,238 +261,61 @@
     },
     // Only calculation: neither Node, nor a package, nor another mechanism.
     {
-      "files": ["src/shared/{retry,secret-shapes,display-time}/**"],
+      "files": ["packages/shared/src/{retry,secret-shapes,display-time}/**"],
       "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          { "patterns": [{ "regex": "^[^.]|^\\.\\./|/test/|/index\\." }] }
-        ]
+        "eslint/no-restricted-imports": ["error", { "patterns": [{ "regex": "^[^.]|^\\.\\./" }] }]
       }
     },
-    // The packages of each part, for its adapters and its `module.ts`.
+    // The folders of a context.
     {
-      "files": ["src/*/adapters/**", "src/*/module.ts", "src/cli/**"],
+      "files": ["packages/*/src/api/**"],
+      "rules": {
+        "eslint/no-restricted-imports": ["error", { "patterns": [{ "regex": "^[^.]|\\.\\./" }] }]
+      }
+    },
+    {
+      "files": ["packages/*/src/domain/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
-              {
-                "group": ["!node:*", "!node:*/**", "!**/shared/*/index.ts", "!zod", "!zod/**"]
-              },
-              { "regex": "^[^.]|\\.\\./shared/" }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/administration/adapters/**", "src/administration/module.ts"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
               {
                 "group": [
-                  "!node:*",
-                  "!node:*/**",
-                  "!**/shared/*/index.ts",
-                  "!zod",
-                  "!zod/**",
-                  "!yaml",
-                  "!yaml/**"
+                  "!@factory/shared/retry",
+                  "!@factory/shared/secret-shapes",
+                  "!@factory/shared/display-time"
                 ]
               },
-              { "regex": "^[^.]|\\.\\./shared/" }
+              { "regex": "^[^.]|/(adapters|api-test|application|test)/|/module\\." }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/definition/adapters/**", "src/definition/module.ts"],
+      "files": ["packages/*/src/application/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               {
                 "group": [
-                  "!node:*",
-                  "!node:*/**",
-                  "!**/shared/*/index.ts",
-                  "!zod",
-                  "!zod/**",
-                  "!yaml",
-                  "!yaml/**"
+                  "!@factory/shared/retry",
+                  "!@factory/shared/secret-shapes",
+                  "!@factory/shared/display-time"
                 ]
               },
-              { "regex": "^[^.]|\\.\\./shared/" }
+              { "regex": "^[^.]|/(adapters|api-test|test)/|/module\\." }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/resources/adapters/**", "src/resources/module.ts"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
-              {
-                "group": [
-                  "!node:*",
-                  "!node:*/**",
-                  "!**/shared/*/index.ts",
-                  "!zod",
-                  "!zod/**",
-                  "!@lizard-build/sdk",
-                  "!@lizard-build/sdk/**"
-                ]
-              },
-              { "regex": "^[^.]|\\.\\./shared/" }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/execution/adapters/**", "src/execution/module.ts"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
-              { "regex": "^(\\.\\.?/)+agent/" },
-              {
-                "group": [
-                  "!node:*",
-                  "!node:*/**",
-                  "!**/shared/*/index.ts",
-                  "!zod",
-                  "!zod/**",
-                  "!@earendil-works/**",
-                  "!pi-claude-bridge",
-                  "!pi-claude-bridge/**"
-                ]
-              },
-              { "regex": "^[^.]|\\.\\./shared/" }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/{engineering,steering}/adapters/**", "src/{engineering,steering}/module.ts"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
-              { "regex": "/(api-test|test|adapters/agent)/" },
-              { "group": ["!node:*", "!node:*/**", "!**/shared/*/index.ts", "!zod", "!zod/**"] },
-              { "regex": "^[^.]|\\.\\./shared/" }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/queries/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(api-test|test)/" },
-              {
-                "group": [
-                  "!node:*",
-                  "!node:*/**",
-                  "!**/shared/{clock,log,secret-shapes,display-time}/index.ts"
-                ]
-              },
-              { "regex": "^[^.]|\\.\\./shared/" }
-            ]
-          }
-        ]
-      }
-    },
-    // The folders of a module.
-    {
-      "files": ["src/*/api/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [{ "regex": "^[^.]|\\.\\./" }]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/*/api-test/**"],
+      "files": ["packages/*/api-test/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -429,15 +326,15 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "group": ["!../api/*.ts", "!../../shared/contract-cases/index.ts"] },
-              { "regex": "^\\." }
+              { "group": ["!../src/api/*.ts", "!@factory/shared/contract-cases"] },
+              { "regex": "^(\\.|@factory/)" }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/{definition,engineering,steering}/api-test/**"],
+      "files": ["packages/{definition,engineering,steering}/api-test/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -448,39 +345,61 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "group": ["!../api/*.ts", "!../../shared/contract-cases/index.ts"] },
-              { "regex": "^\\." }
+              { "group": ["!../src/api/*.ts", "!@factory/shared/contract-cases"] },
+              { "regex": "^(\\.|@factory/)" }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/*/domain/**"],
+      "files": ["packages/*/test/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["!**/shared/{retry,secret-shapes,display-time}/index.ts"] },
               {
-                "regex": "^[^.]|/(adapters|api-test|application|test)/|/module\\.|\\.\\./(shared|[a-z-]+/api)/"
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
+              },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "^node:(sqlite)(/|$)" },
+              { "regex": "^@factory/[a-z-]+/(module$|test/)" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/assembly/test/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
+              },
+              { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
+              { "regex": "^node:(sqlite)(/|$)" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/shared/test/sqlite/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(node:)?(module|process)$",
+                "importNames": ["createRequire", "getBuiltinModule"]
               }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/*/application/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "group": ["!**/shared/{retry,secret-shapes,display-time}/index.ts"] },
-              { "regex": "^[^.]|/(adapters|api-test|test)/|/module\\.|\\.\\./shared/" }
             ]
           }
         ]
@@ -488,7 +407,7 @@
     },
     // Only the language: what is not in it does not exist there.
     {
-      "files": ["src/*/{domain,application}/**"],
+      "files": ["packages/*/src/{domain,application}/**"],
       "env": { "es2026": true },
       "globals": { "Temporal": "readonly" },
       "rules": {
@@ -504,8 +423,29 @@
         ]
       }
     },
+    // Who may read the clock and wait: the tests, `clock` and `command`.
     {
-      "files": ["src/{definition,engineering,steering}/**"],
+      "files": ["packages/*/{src,api-test}/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "globals": [
+              "globalThis",
+              "Date",
+              "performance",
+              "setTimeout",
+              "setInterval",
+              "setImmediate"
+            ],
+            "checkGlobalObject": true,
+            "globalObjects": ["global"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/{definition,engineering,steering}/{src,api-test}/**"],
       "rules": {
         "eslint/no-restricted-globals": [
           "error",
@@ -526,51 +466,17 @@
         ]
       }
     },
-    // Who may read the clock and wait.
     {
-      "files": ["src/*/test/**", "src/shared/*/test/**", "src/shared/{clock,command}/**"],
+      "files": ["packages/shared/src/{clock,command}/**"],
+      "rules": { "eslint/no-restricted-globals": "off" }
+    },
+    {
+      "files": ["packages/*/test/**", "packages/shared/src/{clock,command}/**"],
       "rules": {
-        "eslint/no-restricted-globals": "off",
         "eslint/no-restricted-properties": [
           "error",
           { "property": "getBuiltinModule" },
           { "property": "createRequire" }
-        ]
-      }
-    },
-    {
-      "files": ["src/*/test/**", "src/shared/*/test/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              },
-              { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
-              { "regex": "^node:sqlite$" },
-              { "group": ["!**/shared/*/index.ts"] },
-              { "regex": "\\.\\./shared/" }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/shared/sqlite/test/**"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^(node:)?(module|process)$",
-                "importNames": ["createRequire", "getBuiltinModule"]
-              }
-            ]
-          }
         ]
       }
     }

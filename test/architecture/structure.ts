@@ -1,14 +1,14 @@
 import { isCode, isContext } from "./parts.ts";
 import type { Accusation, Refusal, Tree } from "./tree.ts";
 
-const moduleFolders = ["api", "api-test", "domain", "application", "adapters", "test"];
+const moduleFolders = ["api", "domain", "application", "adapters"];
 
-/** The code of a context is in the folders of a module, and the code of `src/` is TypeScript. */
+/** The code of a part is in the folders of the structure, and it is TypeScript. */
 export function structureLimit({ files }: Tree): readonly Accusation[] {
   return files.filter(isCode).flatMap((file) => {
-    const [, part, path] = /^src\/([^/]+)\/(.+)$/.exec(file) ?? [];
+    const [, part, path] = /^packages\/([^/]+)\/(.+)$/.exec(file) ?? [];
     if (!part || !path) return [];
-    return [refusedLanguage(file), refusedPlace(part, path), refusedSubfolder(part, path)].flatMap(
+    return [refusedLanguage(file), refusedPlace(part, path), refusedSubfolder(path)].flatMap(
       (refusal) => (refusal ? { file, ...refusal } : []),
     );
   });
@@ -17,23 +17,28 @@ export function structureLimit({ files }: Tree): readonly Accusation[] {
 function refusedLanguage(file: string): Refusal | null {
   const isAllowed =
     file.endsWith(".ts") ||
-    file === "src/assembly/factory.mjs" ||
-    /^src\/resources\/adapters\/sandbox-program\/.*\.go$/.test(file);
+    file === "packages/assembly/src/factory.mjs" ||
+    /^packages\/resources\/src\/adapters\/sandbox-program\/.*\.go$/.test(file);
   if (isAllowed) return null;
-  const reason = "em src/, só há código .ts, factory.mjs na montagem e o programa em Go";
+  const reason = "em packages/, só há código .ts, factory.mjs na montagem e o programa em Go";
   return { rule: "structure/not-typescript", reason };
 }
 
+/** What is outside `src/` does not go in the Release, and nobody measures its coverage. */
 function refusedPlace(part: string, path: string): Refusal | null {
-  if (!isContext(part) || path === "module.ts") return null;
-  if (moduleFolders.some((folder) => path.startsWith(`${folder}/`))) return null;
-  const reason = `fora de module.ts e de ${moduleFolders.join("/, ")}/`;
+  if (/^(api-test|test)\//.test(path)) return null;
+  const [folder, inside = "", rest] = path.split("/");
+  const isInModule = path === "src/module.ts" || (moduleFolders.includes(inside) && rest);
+  if (folder === "src" && (!isContext(part) || isInModule)) return null;
+  const reason = isContext(part)
+    ? `fora de src/module.ts, de src/{${moduleFolders.join(",")}}/, de api-test/ e de test/`
+    : "fora de src/, de api-test/ e de test/";
   return { rule: "structure/outside-structure", reason };
 }
 
-function refusedSubfolder(part: string, path: string): Refusal | null {
-  const [folder] = /^api(-test)?(?=\/.*\/)/.exec(path) ?? [];
-  if (!folder || part === "shared") return null;
+function refusedSubfolder(path: string): Refusal | null {
+  const [folder] = /^(src\/api|api-test)(?=\/.*\/)/.exec(path) ?? [];
+  if (!folder) return null;
   const reason = `${folder}/ não tem subpasta: cada arquivo é um assunto`;
   return { rule: "structure/contract-subfolder", reason };
 }

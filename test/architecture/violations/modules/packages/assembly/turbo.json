@@ -1,0 +1,15 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "types": {
+      "dependsOn": ["^source", "^cases", "^doubles"]
+    },
+    "test": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/model-definition/**",
+        "$TURBO_ROOT$/docs/guides/installation.md"
+      ]
+    }
+  }
+}

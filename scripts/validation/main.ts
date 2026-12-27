@@ -1,52 +1,49 @@
-import { setTimeout } from "node:timers/promises";
+import { join } from "node:path";
 import { format, parseArgs } from "node:util";
-import { checks } from "./checks.ts";
-import { formatMutation, mutate } from "./mutation.ts";
-import { formatReport } from "./report.ts";
-import type { Clock } from "./times.ts";
-import { validate } from "./validate.ts";
+import { ancestorOf } from "./repository.ts";
+import { runWithin } from "./run-within.ts";
 
-// It counts from the start of this process, and not from here.
-const clock: Clock = {
-  elapsed: () => performance.now(),
-  async past(limit, signal) {
-    // Node may wake up a little before.
-    while (performance.now() <= limit) {
-      await setTimeout(limit - performance.now() + 1, undefined, { signal });
-    }
-  },
-};
+/** In seconds, from the start to the end of the command. Only a decision of a person changes them. */
+const limits = { ci: 300, full: 900, mutation: 600 };
 
-async function main([mode, ...args]: readonly string[]): Promise<boolean> {
-  if (mode === "mutation") return await mutation(args);
-  if (mode !== "fast" && mode !== "ci" && mode !== "full")
-    throw new Error(`comando desconhecido: ${mode}`);
-  const { values } = parseArgs({
-    args,
-    // The quick cycle always compares with the default base, and the full validation with none.
-    options: mode === "ci" ? { base: { type: "string" } } : {},
-  });
-  const base = typeof values.base === "string" ? values.base : "origin/main";
-  const validation = await validate({ mode, base, root: process.cwd(), checks, clock });
-  console.log(formatReport(validation));
-  return validation.failures.length === 0;
+const ofPackages = ["types", "test", "violations"];
+const ofRepository = ["formatting", "linter", "architecture", "links", "duplication"];
+
+const root = process.cwd();
+
+async function main([mode, ...args]: readonly string[]): Promise<number> {
+  if (mode === "ci") {
+    const options = { base: { type: "string", default: "origin/main" } } as const;
+    const base = ancestorOf(parseArgs({ args, options }).values.base, root);
+    const tasks = [...ofPackages, "test:main", ...ofRepository, "commit-messages"];
+    return await turbo(limits.ci, [...tasks, "--affected"], { TURBO_SCM_BASE: base });
+  }
+  if (mode === "full") {
+    // It has no option. Any one is a mistake, and throws.
+    parseArgs({ args });
+    return await turbo(limits.full, [...ofPackages, ...ofRepository, "--force"], {});
+  }
+  if (mode !== "mutation") throw new Error(`comando desconhecido: ${mode}`);
+  const mutation = [join(import.meta.dirname, "mutation.ts"), ...args];
+  const options = { cwd: root, env: process.env };
+  return await runWithin(limits.mutation, process.execPath, mutation, options);
 }
 
-async function mutation(args: readonly string[]): Promise<boolean> {
-  const { values } = parseArgs({
-    args,
-    options: { base: { type: "string", default: "origin/main" }, part: { type: "string" } },
-  });
-  const result = await mutate({ ...values, root: process.cwd(), clock });
-  console.log(formatMutation(result));
-  return result.failures.length === 0;
+function turbo(seconds: number, args: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
+  // Forgotten in a terminal, an option of Turborepo would change what runs.
+  const own = Object.entries(process.env).filter(([name]) => !name.startsWith("TURBO_"));
+  const output = ["--ui=stream", "--log-order=grouped", "--output-logs=errors-only"];
+  return runWithin(
+    seconds,
+    join(root, "node_modules/.bin/turbo"),
+    ["run", ...args, "--continue", ...output],
+    { cwd: root, env: { ...Object.fromEntries(own), TURBO_TELEMETRY_DISABLED: "1", ...env } },
+  );
 }
 
-let approved = false;
 try {
-  approved = await main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  console.log(`## Falhas\n\n- a validação não rodou: ${format("%s", error)}`);
+  console.log(`a validação não rodou: ${format("%s", error)}`);
+  process.exitCode = 1;
 }
-// Not only the exit code: what the ceiling interrupted could hold the process.
-process.exit(approved ? 0 : 1);

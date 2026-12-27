@@ -1,16 +1,8 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { delimiter, dirname, join } from "node:path";
-import type { Failure } from "./judge.ts";
-import type { Programs } from "./programs.ts";
-
-/** What to alter in one part, and who judges. */
-export type Target = {
-  readonly part: string;
-  /** Paths from the root, with the lines, as `<path>:<first>-<last>`. */
-  readonly mutate: readonly string[];
-  readonly tests: readonly string[];
-};
+import { existsSync, mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import type { Failure } from "./failures.ts";
+import { runProgram } from "./run-program.ts";
 
 export type Mutants = {
   readonly accused: number;
@@ -43,43 +35,46 @@ const survivals: Readonly<Record<string, string>> = {
   Ignored: "sobrevivente, porque um comentário manda o Stryker ignorar",
 };
 
-/** Throws when Stryker does not reach the end. */
+const tools = resolve(import.meta.dirname, "../../node_modules");
+
+/** `lines` and `tests` are paths from the folder of the package. Throws when Stryker does not reach the end. */
 export async function runStryker(
-  { mutate, tests }: Target,
-  root: string,
-  programs: Programs,
+  packageFolder: string,
+  lines: readonly string[],
+  tests: readonly string[],
 ): Promise<Mutants> {
-  const folder = await mkdtemp(join(programs.folder, "mutation-"));
-  const report = join(folder, "report.json");
-  const configuration = join(folder, "stryker.json");
+  using folder = mkdtempDisposableSync(join(tmpdir(), "mutation-"));
+  const reportFile = join(folder.path, "report.json");
+  const configuration = join(folder.path, "stryker.json");
   const options = {
     testRunner: "tap",
     plugins: ["@stryker-mutator/tap-runner"],
     coverageAnalysis: "perTest",
     tap: { testFiles: tests, nodeArgs: ["--test-reporter=tap"], forceBail: true },
     disableTypeChecks: false,
-    mutate,
+    mutate: lines,
     mutator: { excludedMutations },
-    tempDirName: join(folder, "sandbox"),
-    // Stryker copies the working tree without reading `.gitignore`.
-    ignorePatterns: ["/.worktrees"],
+    // Outside the package, which stays as it was.
+    tempDirName: join(folder.path, "sandbox"),
     reporters: ["json"],
-    jsonReporter: { fileName: report },
+    jsonReporter: { fileName: reportFile },
   };
-  await writeFile(configuration, JSON.stringify(options));
+  writeFileSync(configuration, JSON.stringify(options));
   const env = {
     ...process.env,
     // Stryker calls `node` by its name, and the first one in the path may be another version.
     PATH: [dirname(process.execPath), process.env["PATH"]].join(delimiter),
     // With this variable, which `node --test` gives to its children, Node ignores the reporter.
     NODE_TEST_CONTEXT: undefined,
+    NODE_OPTIONS: undefined,
   };
-  const stryker = join(root, "node_modules/.bin/stryker");
-  const output = await programs.run(stryker, ["run", configuration], { cwd: root, env });
-  if (output.exitCode !== 0 || !existsSync(report)) {
-    throw new Error(`o Stryker saiu com ${output.exitCode}: ${output.stdout}${output.stderr}`);
+  const args = ["run", configuration];
+  const program = join(tools, ".bin/stryker");
+  const { exitCode, stdout, stderr } = await runProgram(program, args, { cwd: packageFolder, env });
+  if (exitCode !== 0 || !existsSync(reportFile)) {
+    throw new Error(`o Stryker saiu com ${exitCode}: ${stdout}${stderr}`);
   }
-  return readReport(JSON.parse(await readFile(report, "utf8")));
+  return readReport(JSON.parse(readFileSync(reportFile, "utf8")));
 }
 
 /** Stryker also exits with zero when a mutant survives. */
