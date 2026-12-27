@@ -42,7 +42,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 6. Um teste não deixa estado global, só lê a própria parte, os pacotes que ela declara e pastas temporárias, salvo o que o `turbo.json` declara em `inputs`, e não deixa nada aberto. Quem precisa encerrar um processo inicia um processo filho.
 7. Todo teste de uma parte roda quando ela é alcançada.
 
-**Dublês.** Um por porta, em `test/doubles/`, com estado, como um banco pequeno. O do repositório guarda um valor imutável, sem copiar na leitura. Um dublê não tem teste próprio: quem o prova são os testes que o usam. Vale também para `memoryDatabase` e para os mecanismos `controlled-clock` e `provider-double`, de `shared/`; este último é comparado com amostras do GitHub real. `contract-tests` tem teste: não é um dublê, e um erro nele aprovaria tudo em silêncio.
+**Dublês.** Um por porta, em `test/doubles/`, com estado, como um banco pequeno. O do repositório guarda um valor imutável, sem copiar na leitura. Um dublê não tem teste próprio: quem o prova são os testes que o usam. Vale também para `memoryDatabase` e para os mecanismos `controlled-clock` e `github-fake`, de `shared/`; este último é comparado com amostras do GitHub real. `contract-tests` tem teste: não é um dublê, e um erro nele aprovaria tudo em silêncio.
 
 **Queda.** Toda gravação durável é uma chamada de porta própria, que acontece inteira ou não acontece. Os dublês de um teste dividem um contador de gravações. O teste roda o ato uma vez e conta N; depois o repete N + 1 vezes, e na repetição k só as k primeiras gravações acontecem, e daí em diante toda chamada lança. Ele descarta os casos de uso, cria outros sobre os mesmos dublês, recupera como a partida faria e confere. Cada escrita num provedor externo é mais um ponto de parada: o pedido foi feito, e a resposta se perdeu. O módulo que aceita atos com o Controlador parado prova também a queda seguida de um ato do time antes da partida.
 
@@ -52,7 +52,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 **Exceção ao real.** Num caso de contrato, uma porta externa pode ser dublê quando o contrato não promete nada sobre ela e um cenário do E2E do módulo prova o adaptador real. Num provedor pago, as amostras gravadas e uma passada na conta real ficam no lugar desse cenário. A spec do módulo a nomeia.
 
-**Quem fala com o GitHub testa com a peça verdadeira,** ligada a `provider-double`. O módulo escreve só os dados do mundo dele. As respostas que o esquema oficial não cobre (REST, `git push`, corpos de erro) ficam em `test/samples/<etapa>/<nome>.json`, com pedido, status, cabeçalhos lidos e corpo. Quem as grava é o roteiro que uma pessoa roda contra o GitHub real. Ele troca toda credencial por `[secret]` e todo e-mail por `someone@example.invalid`, e falha se ainda achar uma forma de credencial. Ninguém edita uma amostra à mão. O adaptador lê cada amostra e devolve o fato escrito no teste.
+**Quem fala com o GitHub testa com a peça verdadeira,** ligada a `github-fake`. O módulo escreve só os dados do mundo dele. As respostas que o esquema oficial não cobre (REST, `git push`, corpos de erro) ficam em `test/samples/<etapa>/<nome>.json`, com pedido, status, cabeçalhos lidos e corpo. Quem as grava é o roteiro que uma pessoa roda contra o GitHub real. Ele troca toda credencial por `[secret]` e todo e-mail por `someone@example.invalid`, e falha se ainda achar uma forma de credencial. Ninguém edita uma amostra à mão. O adaptador lê cada amostra e devolve o fato escrito no teste.
 
 **E2E da solução**
 

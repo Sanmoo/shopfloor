@@ -150,7 +150,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 - `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou biblioteca. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
 - **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
 - **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Engenharia e Condução, fora de `test/`.
-- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
+- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/github-fake/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
 - `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.
 
@@ -395,11 +395,11 @@ Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock
 | `command`             | Roda `git` e outros programas, com prazo e limite                              |
 | `document-repository` | Guarda um agregado como documento JSON                                         |
 | `display-time`        | Escreve um instante para uma pessoa                                            |
-| `provider-gate`       | Janela de limite, teto de 4, ordem e contadores                                |
+| `rate-limiter`        | Janela de limite, teto de 4, ordem e contadores                                |
 | `github`              | Requisições ao GitHub, token, acesso do `git`                                  |
 | `controlled-clock`    | Relógio que o teste move                                                       |
 | `contract-tests`      | Testes de contrato                                                             |
-| `provider-double`     | GitHub falso, também para o `git`                                              |
+| `github-fake`         | GitHub falso, também para o `git`                                              |
 
 ### Banco: `sqlite/`
 
@@ -622,7 +622,7 @@ Vale para Condução e Engenharia, que leem o GitHub em ciclos. A Factory não r
 | E2                            | 34; 17; 11, com 44 Tickets   | 2; 400                                          | 3; 500           |
 | E3                            | 100; 50; 25, com 110 Tickets | 4; 800                                          | 6; 1.000         |
 
-São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `provider-double`. Um teto que não se alcança volta ao usuário.
+São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `github-fake`. Um teto que não se alcança volta ao usuário.
 
 ## Montagem
 
