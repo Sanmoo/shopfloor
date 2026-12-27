@@ -1,8 +1,5 @@
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
-
 /** The status and the JSON of the answer. An answer that is not JSON has no body. */
 export async function request(
-  fetch: Fetch,
   url: string,
   init: RequestInit,
 ): Promise<{ status: number; body: unknown }> {

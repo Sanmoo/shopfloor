@@ -1,7 +1,7 @@
-import { type Fetch, request } from "../request.ts";
+import { request } from "../request.ts";
 import type { Part } from "../run-parts.ts";
 import { areStored, store } from "../secret-store.ts";
-import type { Terminal } from "../terminal.ts";
+import { askSecret, openPage } from "../terminal.ts";
 
 const writes = ["LIZARD_API_KEY"];
 
@@ -15,26 +15,24 @@ const instructions = `
 Não confirmado na documentação: o botão que cria o projeto, e se essa página deixa limitar a chave a um projeto. A
 documentação só confirma o limite pela CLI: \`lizard keys create <nome> --project <projeto>\`.`;
 
-export function lizard(terminal: Terminal, fetch: Fetch): Part {
-  return {
-    name: "Lizard",
-    writes,
-    missing: () => Promise.resolve([]),
-    isDone: () => areStored(writes),
-    run: async () => {
-      terminal.open("https://lizard.build/login");
-      terminal.say(instructions);
-      const key = await terminal.askSecret("Cole a chave, que começa com liz_");
-      const account = await request(fetch, "https://lizard.build/api/auth/me", {
-        headers: { "X-API-Key": key },
-      });
-      if (account.status !== 200 || account.body === undefined)
-        throw new Error(`a Lizard respondeu ${account.status} à chave, que não foi gravada`);
-      terminal.say(reachOf(account.body));
-      await store({ LIZARD_API_KEY: key });
-    },
-  };
-}
+export const lizard: Part = {
+  name: "Lizard",
+  writes,
+  missing: () => Promise.resolve([]),
+  isDone: () => areStored(writes),
+  run: async () => {
+    openPage("https://lizard.build/login");
+    console.log(instructions);
+    const key = await askSecret("Cole a chave, que começa com liz_");
+    const account = await request("https://lizard.build/api/auth/me", {
+      headers: { "X-API-Key": key },
+    });
+    if (account.status !== 200 || account.body === undefined)
+      throw new Error(`a Lizard respondeu ${account.status} à chave, que não foi gravada`);
+    console.log(reachOf(account.body));
+    await store({ LIZARD_API_KEY: key });
+  },
+};
 
 /** A scope that is not one project, such as a workspace, reaches every project inside it. */
 function reachOf(account: unknown): string {
