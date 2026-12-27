@@ -13,6 +13,7 @@
     "mise.toml",
     "tsconfig.base.json",
     ".oxlintrc.json",
+    "vitest.config.ts",
     ".github/**"
   ],
   // One task for each CPU: most of them are tests, and too many at once would reach their limits.
@@ -23,12 +24,10 @@
     "cases": { "inputs": ["api-test/**"] },
     "doubles": { "inputs": ["test/doubles/**"] },
     "source": { "inputs": ["src/**"] },
-    // It runs the tests of every package.
-    "@factory/validation#source": { "inputs": ["package.json", "**/*.ts", "!**/*.test.ts"] },
 
     "types": { "dependsOn": ["^api", "^cases"], "inputs": ["$TURBO_DEFAULT$", "!**/*.md"] },
     "test": {
-      "dependsOn": ["^cases", "@factory/validation#source"],
+      "dependsOn": ["^cases"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
     },
 

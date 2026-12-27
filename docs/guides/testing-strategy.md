@@ -75,7 +75,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 **Correção de defeito:** o PR traz um teste que falha sem a correção.
 
-Um teste em particular roda direto: `node --test packages/steering/test/application/start.test.ts`.
+Um teste em particular roda direto: `npm test -w @factory/steering -- start --coverage.enabled=false`.
 
 **O que tem teste.** O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio; nas outras, e na configuração, quem muda mostra no PR que funciona.
 
@@ -92,18 +92,18 @@ Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`.
 
 **O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `TURBO_SCM_BASE=<ref>` diz a branch de baixo. Uma base que não existe é falha. Nada é buscado na rede.
 
-| O que muda                                                                                                                              | Tipos                               | Testes                               |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
-| Interno de uma parte                                                                                                                    | Ela e a montagem                    | Todos os dela                        |
-| `src/api/` de uma parte                                                                                                                 | Ela, quem depende dela e a montagem | Todos os dela                        |
-| `api-test/` de uma parte                                                                                                                | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela |
-| `test/doubles/` de uma parte                                                                                                            | Ela e a montagem                    | Todos os dela                        |
-| `packages/shared/src/`                                                                                                                  | Todas                               | Todos                                |
-| `packages/assembly/`                                                                                                                    | A montagem                          | Todos os da montagem                 |
-| `model-definition/`                                                                                                                     | —                                   | Todos os da montagem                 |
-| `scripts/validation/`, `test/architecture/`                                                                                             | Eles mesmos                         | Os que dependem da peça que mudou    |
-| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `turbo.json` | Todas                               | Tudo                                 |
-| Só documentação                                                                                                                         | —                                   | Nenhum, salvo o que lê aquele guia   |
+| O que muda                                                                                                                                                  | Tipos                               | Testes                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
+| Interno de uma parte                                                                                                                                        | Ela e a montagem                    | Todos os dela                        |
+| `src/api/` de uma parte                                                                                                                                     | Ela, quem depende dela e a montagem | Todos os dela                        |
+| `api-test/` de uma parte                                                                                                                                    | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela |
+| `test/doubles/` de uma parte                                                                                                                                | Ela e a montagem                    | Todos os dela                        |
+| `packages/shared/src/`                                                                                                                                      | Todas                               | Todos                                |
+| `packages/assembly/`                                                                                                                                        | A montagem                          | Todos os da montagem                 |
+| `model-definition/`                                                                                                                                         | —                                   | Todos os da montagem                 |
+| `test/architecture/`                                                                                                                                        | Ele mesmo                           | Os dele                              |
+| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `vitest.config.ts`, `turbo.json` | Todas                               | Tudo                                 |
+| Só documentação                                                                                                                                             | —                                   | Nenhum, salvo o que lê aquele guia   |
 
 - Várias linhas se somam.
 - **«Tudo»** são todos os testes, os em Go inclusive. Os testes em Go rodam também quando a pasta deles muda.
@@ -120,11 +120,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 
 **Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio, na forma que o teste de arquitetura confere: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
 
-**O que continua nosso.** O Turborepo só sabe se um comando saiu com 0. A tarefa `test` de cada parte chama `scripts/validation/`, que:
-
-- roda os `*.test.ts` da parte num processo só, com o ponto de entrada e o _reporter_ abaixo;
-- julga por «Um teste só conta como aprovado se passou de verdade»;
-- mede a cobertura, com as regras de «Cobertura».
+**Os testes são do Vitest.** A tarefa `test` de cada parte é `vitest run`, com a configuração única de `vitest.config.ts`, na raiz. Roda todos os `*.test.ts` da pasta, com 10 segundos por teste, e confere a cobertura.
 
 Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes que têm ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta.
 
@@ -136,50 +132,21 @@ Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do m
 4. `test:full` ignora o cache.
 5. A seleção usa `affectedUsingTaskInputs`, que o Turborepo ainda marca como opção futura. A versão dele é fixa e só muda por PR próprio.
 
-**Um processo por parte.** Partes diferentes rodam em paralelo, no máximo uma por CPU. O ponto de entrada é chamado com `node --test-timeout=10000`, e o limite vale para cada teste:
-
-```ts
-import { after, describe } from "node:test";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-
-const files = process.argv.slice(2);
-let finished = false;
-const fail = (reason: string) => {
-  console.error(reason);
-  process.exitCode = 1;
-};
-process.on("exit", () => {
-  if (!finished) fail("the process ended before the tests did");
-});
-if (files.length === 0) throw new Error("no test file");
-for (const file of files)
-  await describe(file, async () => {
-    await import(pathToFileURL(resolve(file)).href);
-  });
-after(() => {
-  finished = true;
-  setTimeout(() => {
-    fail("the tests ended and left something open");
-    process.exit();
-  }, 2000).unref();
-});
-```
-
-Os testes em Go rodam com `go test -race -json` e seguem as mesmas regras.
-
-O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por teste: arquivo, resultado, `skip`, `todo` e `expectFailure`. Quem julga é o mecanismo.
+Os testes em Go rodam com `go test -race`.
 
 **Um teste só conta como aprovado se passou de verdade**
 
-| Situação                                                      | Resultado, no `ci` e na integral |
-| ------------------------------------------------------------- | -------------------------------- |
-| `skip` com motivo `contract: …`                               | Passa                            |
-| Outro `skip`; todo `todo` e `expectFailure`                   | Falha                            |
-| Arquivo sem nenhum teste                                      | Falha                            |
-| Arquivo ou verificação que devia rodar e não deixou resultado | Falha                            |
+| Situação                                                                             | Quem reprova                                                                  |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Teste que falha, não termina ou chama `process.exit`; arquivo que quebra ao carregar | Vitest                                                                        |
+| Arquivo ou parte sem nenhum teste; `.only`                                           | Vitest                                                                        |
+| `test.skip`, `describe.skip`, `test.todo`; teste sem nenhuma conferência             | Linter                                                                        |
+| `t.skip()`, `test.skipIf` e `test.fails`                                             | A revisão do PR                                                               |
+| Temporizador ou conexão que o teste deixou aberta                                    | Ninguém. Quem precisa provar que um processo encerra inicia um processo filho |
 
-O que devia rodar são todos os `*.test.ts` da pasta que a tarefa cobre, e o teste de arquitetura confere que toda pasta com um deles é de alguma tarefa. Por isso, scripts de aceite e provas contra provedores reais não usam esse nome. Um `.feature` é recusado até haver uma tarefa que o rode.
+O único `skip` aceito é o dos casos de contrato, com o motivo `contract: …`.
+
+O teste de arquitetura confere que toda pasta com um `*.test.ts` é de alguma tarefa. Por isso, scripts de aceite e provas contra provedores reais não usam esse nome. Um `.feature` é recusado até haver uma tarefa que o rode.
 
 **O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 
@@ -189,17 +156,17 @@ O que devia rodar são todos os `*.test.ts` da pasta que a tarefa cobre, e o tes
 
 **100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual.
 
-- Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
-- O E2E da solução não soma. Quem mede é o Node, na tarefa `test` de cada parte.
+- Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum, salvo se ele só tem tipos.
+- O E2E da solução não soma. Quem mede é o Vitest, na tarefa `test` de cada parte.
 
 **Exceção,** na linha de cima da instrução, com o motivo num comentário antes:
 
 ```ts
 // The schema already refuses an empty list.
-/* node:coverage ignore next */
+/* v8 ignore next */
 if (profiles.length === 0) throw new Error("no profile");
 ```
 
-1. Vale para a linha seguinte ou, com `ignore next <n>`, para as `n` seguintes. A forma `node:coverage disable` é recusada.
+1. Vale para a instrução seguinte, com tudo o que está dentro dela. Qualquer outra forma é recusada.
 2. Só há dois motivos: o compilador exige o código, mas o tipo ou uma conferência anterior torna o caminho impossível; ou o caminho só acontece por uma falha da máquina que nem um dublê provoca.
 3. Não precisa do ticket. A revisão do PR julga cada uma, pelo diff.

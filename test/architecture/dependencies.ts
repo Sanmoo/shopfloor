@@ -7,7 +7,7 @@ type Json = Readonly<Record<string, unknown>>;
 
 const scripts = {
   types: "tsc -p . --pretty false",
-  test: "node ../../scripts/validation/test-package.ts",
+  test: "vitest run --config ../../vitest.config.ts",
 };
 
 /** What a part may show to the others. Everything else in it is out of their reach. */

@@ -3,7 +3,7 @@
     "typeAware": true,
     "reportUnusedDisableDirectives": "error"
   },
-  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
   "categories": {
     "correctness": "error"
   },
@@ -27,7 +27,10 @@
     "typescript/triple-slash-reference": [
       "error",
       { "lib": "never", "path": "never", "types": "never" }
-    ]
+    ],
+    // Vitest approves a run with them.
+    "vitest/no-disabled-tests": "error",
+    "vitest/warn-todo": "error"
   },
 
   // The last override that matches a file replaces the whole rule. So each `no-restricted-imports`

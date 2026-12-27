@@ -58,7 +58,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | Monorepo              | npm workspaces, com `install-strategy=linked` no `.npmrc`; o Turborepo escolhe e executa as tarefas                                                                         |
 | Tipos                 | TypeScript 7, `tsc --noEmit`, incremental, com `composite`, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` e `erasableSyntaxOnly` |
 | Linter e formatador   | oxlint com regras de tipos; oxfmt                                                                                                                                           |
-| Testes                | `node:test`. O Cucumber só no E2E da solução                                                                                                                                |
+| Testes                | Vitest. O Cucumber só no E2E da solução                                                                                                                                     |
 | Banco                 | SQLite, pelo `node:sqlite`, com SQL escrito à mão. Sem ORM                                                                                                                  |
 | Dados que vêm de fora | `zod`: arquivos do time, respostas de provedores, mensagens do processo de agente e texto produzido na Sandbox. O registro do próprio módulo não é dado de fora             |
 | HTTP e Git            | `fetch` do Node; o programa `git` da máquina. O programa `gh` não é usado                                                                                                   |
@@ -66,7 +66,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 - Todo import relativo leva `.ts`; entre partes, o import é pelo nome do pacote. `enum`, `namespace` com código, propriedade declarada no construtor, alias em `import` e decorator são proibidos.
 - O Node recusa `.ts` de dentro de `node_modules`: o código da Factory nunca é copiado para lá.
-- As versões exatas ficam no lockfile. TypeScript, oxlint, oxfmt, Turborepo, Cucumber, Pi e a ponte só mudam por PR próprio.
+- As versões exatas ficam no lockfile. TypeScript, oxlint, oxfmt, Turborepo, Vitest, Cucumber, Pi e a ponte só mudam por PR próprio.
 - Não há framework web nem injeção de dependências. Uma biblioteca fora desta tabela pertence a um contexto só, fica atrás de um adaptador dele e está na spec dele.
 - A única parte em outra linguagem é o programa em Go que verifica e opera a Sandbox, em `packages/resources/src/adapters/sandbox-program/`. Quem o traz é Recursos.
 
@@ -126,7 +126,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
   "type": "module",
   "scripts": {
     "types": "tsc -p . --pretty false",
-    "test": "node ../../scripts/validation/test-package.ts",
+    "test": "vitest run --config ../../vitest.config.ts",
     "duplication": "jscpd --threshold 3 src"
   },
   "exports": {
@@ -147,7 +147,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 - `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou biblioteca. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
 - **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
 - **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Engenharia e Condução, fora de `test/`.
-- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
+- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`; o Vitest, dentro de `src/`, só em `shared/contract-cases/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
 - `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.
 
@@ -739,7 +739,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 2. **Dependências:** uma parte só depende de posição menor, e `dashboard` não depende de contexto. O código de `src/` só importa biblioteca que o `package.json` da parte declara em `dependencies`, e nenhum import passa por `node_modules`. Toda parte declara `@factory/shared`, menos ela mesma: é assim que uma mudança ali alcança todas. `package.json` e `tsconfig.json` têm a forma decidida, com os dois `scripts`: sem eles, o Turborepo pula a parte em silêncio. Só `shared` e `assembly` têm `turbo.json`, na forma decidida. Todo `*.test.ts` está numa pasta que alguma tarefa roda; um teste com outro final, como `.spec.ts`, é recusado, e o `_test.go` e o `.feature` também, até haver uma tarefa que os rode.
 3. **Contrato:** nenhum arquivo de `api/` tem código executável, e toda função ali devolve `Promise`.
 4. **Estrutura:** nos contextos, não há código fora das pastas da estrutura, nem, nas outras partes, fora de `src/`, `api-test/` e `test/`; em `packages/`, não há código que não seja `.ts`, salvo as duas exceções.
-5. **Contorno:** recusa `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `declare module` e `declare global`; `.only(`, `only:` e `only` importado de `node:test`, em `test/`, `api-test/`, `scripts/validation/` e todo `*.test.ts`; em `packages/`, `import()` cujo argumento não é um texto entre aspas, porque o linter só lê esse; comentário de linter sem regra, sem `-- motivo`, de arquivo ou de bloco, sobre regra de fronteira ou na forma `eslint-disable`; `jscpd:ignore`; e `node:coverage disable`.
+5. **Contorno:** recusa `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `declare module` e `declare global`; em `packages/`, `import()` cujo argumento não é um texto entre aspas, porque o linter só lê esse; comentário de linter sem regra, sem `-- motivo`, de arquivo ou de bloco, sobre regra de fronteira ou na forma `eslint-disable`; `jscpd:ignore`; e exceção de cobertura fora da forma `/* v8 ignore next */`.
 6. **Casos:** todo assunto com função tem `api-test/`, e vice-versa; cada um exporta `<assunto>Cases`, com `'provided'` ou `'inverted'` por extenso, e, depois, `<assunto>StandIn`; o nome de assunto não se repete em `packages/`, fora `types.ts`; cada um só importa, de `src/api/`, o próprio assunto e `types.ts`; as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Um contrato invertido que ninguém importa ainda passa.
 
 **Desligar uma regra do linter** só com um comentário na linha ou na anterior, que nomeia a regra e dá o motivo: `// oxlint-disable-next-line eslint/complexity -- <motivo>`. `reportUnusedDisableDirectives` acusa a que sobrou. Não há arquivo de exceções para nenhuma verificação.
