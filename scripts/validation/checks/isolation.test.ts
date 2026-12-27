@@ -22,7 +22,7 @@ await test("the limit is two", () => {
 });
 `;
 
-const oldGit = "src/shared/machine-needs/test/old-git.test.ts";
+const needsPiece = "src/shared/machine-needs/test/sandbox.test.ts";
 /** The others would only cost time. */
 const neededParts = ["cli", "resources", "shared", "steering"];
 const planted = {
@@ -34,11 +34,11 @@ const planted = {
   "src/shared/machine-needs/machine.ts": readFileSync(
     join(machineNeeds, "machine.ts"),
     "utf8",
-  ).replace("/opt/", "/nonexistent/"),
-  [oldGit]: `import { test } from "node:test";
+  ).replace('"bwrap"', '"/nonexistent/bwrap"'),
+  [needsPiece]: `import { test } from "node:test";
 import { needs } from "../index.ts";
 
-await test("the oldest git", needs("git-2.31"), () => {
+await test("in a sandbox", needs("bubblewrap"), () => {
   throw new Error("it ran");
 });
 `,
@@ -69,7 +69,7 @@ await test(
     assert.deepEqual(ci.failures, []);
     assert.deepEqual(
       ci.results.flatMap(({ outcome }) => outcome.notes?.["Não rodou"] ?? []),
-      [`${oldGit} > the oldest git: não rodou: falta git-2.31`],
+      [`${needsPiece} > in a sandbox: não rodou: falta bubblewrap`],
     );
 
     write("src/cli/broken.ts", "export const broken: string = 1;\n");
@@ -87,7 +87,7 @@ await test(
     const reasons = Object.fromEntries(full.failures.map(({ where, reason }) => [where, reason]));
     assert.deepEqual(Object.keys(reasons).toSorted(), [
       "execução isolada: tipos: src/cli",
-      `${oldGit} > the oldest git`,
+      `${needsPiece} > in a sandbox`,
       `${hidden} > the limit is two`,
       `${linked} > the limit is two`,
       "src/steering/test/forgotten.feature",
@@ -97,7 +97,7 @@ await test(
       reasons[`${hidden} > the limit is two`] ?? "",
       /ENOENT.*src\/resources\/domain\/limit\.json/,
     );
-    assert.equal(reasons[`${oldGit} > the oldest git`], "não rodou: falta git-2.31");
+    assert.equal(reasons[`${needsPiece} > in a sandbox`], "não rodou: falta bubblewrap");
     assert.equal(reasons["tools/forgotten.test.ts"], "devia rodar e não deixou resultado");
   },
 );

@@ -38,9 +38,9 @@ const rows: readonly {
   },
   {
     situation: "a skip for a missing piece",
-    results: [ended({ lines: [line({ skip: "missing: bubblewrap, git-2.31" })] })],
+    results: [ended({ lines: [line({ skip: "missing: bubblewrap, user-namespaces" })] })],
     ci: [],
-    full: ["não rodou: falta bubblewrap, git-2.31"],
+    full: ["não rodou: falta bubblewrap, user-namespaces"],
   },
   ...[
     true,
@@ -48,10 +48,10 @@ const rows: readonly {
     "later",
     "missing: ",
     "contract:",
-    "not missing: git-2.31",
+    "not missing: bubblewrap",
     "missing: go",
     "missing: bubblewrap, git",
-    "missing: bubblewrap,git-2.31",
+    "missing: bubblewrap,user-namespaces",
   ].map((skip) => ({
     situation: `another skip: ${JSON.stringify(skip)}`,
     results: [ended({ lines: [line({ skip })] })],

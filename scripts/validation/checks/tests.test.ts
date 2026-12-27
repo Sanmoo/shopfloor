@@ -18,12 +18,12 @@ const result: ProcessResult = {
 };
 
 await test("the accepted skips go to the report, each one in its section", () => {
-  const lines = ["contract: no queue", "missing: bubblewrap, git-2.31", "later"].map(
+  const lines = ["contract: no queue", "missing: bubblewrap, user-namespaces", "later"].map(
     (skip, index) => ({ file, name: `test ${index}`, result: "pass" as const, skip }),
   );
   assert.deepEqual(notesOf([{ ...result, lines }]), {
     Dispensados: [`${file} > test 0: no queue`],
-    "Não rodou": [`${file} > test 1: não rodou: falta bubblewrap, git-2.31`],
+    "Não rodou": [`${file} > test 1: não rodou: falta bubblewrap, user-namespaces`],
     Avisos: [],
   });
 });

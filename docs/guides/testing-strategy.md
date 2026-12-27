@@ -203,7 +203,6 @@ No `ci`, o que devia rodar é o que o seletor escolheu; na integral, `git ls-fil
 | ----------------- | ------------------------------------------------------- | ------------------------------------------ |
 | `user-namespaces` | `unshare --user --map-auto --map-root-user true`        | O programa em Go                           |
 | `bubblewrap`      | `bwrap --unshare-user --unshare-pid --ro-bind / / true` | O processo de agente; a partida de verdade |
-| `git-2.31`        | `/opt/git-2.31.8/bin/git --version` responde `2.31.8`   | `test/full/` de Engenharia                 |
 
 **Tempos,** medidos por fora, da chamada ao resultado, em 2 CPUs e 4 GB:
 

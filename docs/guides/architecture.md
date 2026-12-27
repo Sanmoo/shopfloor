@@ -644,11 +644,11 @@ A `main` pode ter código de uma capacidade incompleta, desde que nada numa Inst
 | ------------------------------------------------- | ----------------------------------------------------- |
 | Linux x86_64                                      | Montagem                                              |
 | Node `>= 26.15.1 < 27`                            | `factory.mjs`                                         |
-| `git` 2.46 ou posterior                           | Montagem                                              |
+| `git` 2.47 ou posterior                           | Montagem                                              |
 | `flock`, do `util-linux`                          | Montagem                                              |
 | `bubblewrap`, com namespaces de usuário liberados | `machineChecks()`, de Execução, chamada pela montagem |
 
-O systemd não é exigido. A recusa diz de uma vez tudo o que falta, menos o Node, que é conferido antes de tudo.
+O `git` da Sandbox tem o mesmo mínimo. O systemd não é exigido. A recusa diz de uma vez tudo o que falta, menos o Node, que é conferido antes de tudo.
 
 1. Escrever `controller-starting` no `log`. Conferir a máquina e, com ela aceita, pegar a trava, que usa o `flock`. A trava é de Administração e diz quem a tem. Com um Controlador vivo, a partida é recusada na hora. Com uma CLI, tenta de novo por até 30 s e então sai com 1, para o supervisor repetir.
 2. Ler a situação dos registros, por `openInstallation`, de Administração, e agir como ela manda: partir, criar, arquivar ou recusar. Arquivar é renomear `records/` inteira para `archive/<versão>-<createdAt>/`. Só se cria ou arquiva depois de aceitar a máquina e o `config.yaml`.
