@@ -32,6 +32,8 @@
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
     },
 
+    "duplication": { "inputs": ["src/**"] },
+
     "@factory/architecture#types": { "dependsOn": ["^source"] },
 
     // Of the whole repository, on every change.
@@ -39,7 +41,6 @@
     "//#linter": { "inputs": ["**"], "cache": false },
     "//#architecture": { "inputs": ["**"], "cache": false },
     "//#links": { "inputs": ["**"], "cache": false },
-    "//#duplication": { "inputs": ["**"], "cache": false },
     "//#commit-messages": {
       "inputs": ["**"],
       "cache": false,

@@ -126,7 +126,8 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
   "type": "module",
   "scripts": {
     "types": "tsc -p . --pretty false",
-    "test": "node ../../scripts/validation/test-package.ts"
+    "test": "node ../../scripts/validation/test-package.ts",
+    "duplication": "jscpd --threshold 3 src"
   },
   "exports": {
     "./api/*": "./src/api/*.ts",

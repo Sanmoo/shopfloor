@@ -88,7 +88,7 @@ function refusedForm(part: string, manifest: Json): string | null {
     version: "0.0.0",
     private: true,
     type: "module",
-    scripts,
+    scripts: { ...scripts, duplication: "jscpd --threshold 3 src" },
   };
   const free = ["exports", "dependencies", "devDependencies"];
   const others = Object.entries(manifest).filter(([name]) => !free.includes(name));
