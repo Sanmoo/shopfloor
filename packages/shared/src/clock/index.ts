@@ -1,0 +1,23 @@
+import { setTimeout as wait } from "node:timers/promises";
+
+export type Instant = string; // '2026-12-24T19:20:27.123Z'
+export type Clock = {
+  /** The calendar, in UTC, in milliseconds. For what is recorded. */
+  now(): Temporal.Instant;
+  /** Milliseconds that never jump, and stop while the machine sleeps. To measure how long something took. */
+  elapsed(): number;
+  /** Follows `elapsed`. Ends early, without an error, when the signal aborts. */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
+};
+
+export const systemClock: Clock = {
+  now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()),
+  elapsed: () => performance.now(),
+  async sleep(ms, signal) {
+    try {
+      await wait(ms, undefined, { signal });
+    } catch {
+      // Only the signal gets here, and to end early is what it asked for.
+    }
+  },
+};

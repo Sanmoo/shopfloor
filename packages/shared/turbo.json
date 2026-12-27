@@ -1,0 +1,7 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "api": { "inputs": ["package.json", "src/**"] },
+    "cases": { "inputs": ["src/**"] }
+  }
+}
