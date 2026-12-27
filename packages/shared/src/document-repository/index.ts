@@ -47,7 +47,7 @@ export type DocumentRepository<Aggregate, Own> = {
 export function documentRepository<Aggregate, Own extends { readonly kind: string }>(deps: {
   database: Database;
   clock: Clock;
-  table: string; // has `id TEXT PRIMARY KEY`, `document TEXT` and the columns below
+  table: string; // has `id TEXT PRIMARY KEY`, `document TEXT NOT NULL` and the columns below
   columns(aggregate: Aggregate): Readonly<Record<string, SQLInputValue>>;
   apply(db: Connection, record: Own, id: string): void; // the records of the module
 }): DocumentRepository<Aggregate, Own> {

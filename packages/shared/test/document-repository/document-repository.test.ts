@@ -35,7 +35,7 @@ let units: DocumentRepository<Unit, Own>;
 beforeEach(() => {
   memory = memoryDatabase([
     `${receiptsTable} ${failuresTable}
-     CREATE TABLE units (id TEXT PRIMARY KEY, document TEXT, state TEXT, notices INTEGER) STRICT;
+     CREATE TABLE units (id TEXT PRIMARY KEY, document TEXT NOT NULL, state TEXT, notices INTEGER) STRICT;
      CREATE TABLE history (unit TEXT, fact TEXT) STRICT;`,
   ]);
   db = memory.open();
