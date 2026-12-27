@@ -140,4 +140,6 @@ test("describe answers one line, up to 500 characters, without credentials", () 
     "TypeError: no access with [secret]",
   );
   expect(describeError("x".repeat(501))).toBe("x".repeat(500));
+  // `String` throws with it.
+  expect(describeError(Object.create(null))).toBe("an error without a text");
 });
