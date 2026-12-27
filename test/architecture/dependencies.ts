@@ -5,8 +5,10 @@ import type { Accusation, Refusal, Tree } from "./tree.ts";
 
 type Json = Readonly<Record<string, unknown>>;
 
-const testScript = "node ../../scripts/validation/test-package.ts";
-const scripts = { types: "tsc -p . --pretty false", test: testScript };
+const scripts = {
+  types: "tsc -p . --pretty false",
+  test: "node ../../scripts/validation/test-package.ts",
+};
 
 /** What a part may show to the others. Everything else in it is out of their reach. */
 const publicPaths: Json = {
@@ -86,7 +88,7 @@ function refusedForm(part: string, manifest: Json): string | null {
     version: "0.0.0",
     private: true,
     type: "module",
-    scripts: part === "assembly" ? { ...scripts, "test:main": `${testScript} --main` } : scripts,
+    scripts,
   };
   const free = ["exports", "dependencies", "devDependencies"];
   const others = Object.entries(manifest).filter(([name]) => !free.includes(name));
@@ -153,11 +155,8 @@ function importsThroughNodeModules(tree: Tree, file: string): readonly Accusatio
 function refusedFile(tree: Tree, file: string): readonly Refusal[] {
   if (/(^|\/)tsconfig\.json$/.test(file)) return refusedJson(tree, file, tsconfigOf(file));
   if (/\/turbo\.jsonc?$/.test(file)) return refusedJson(tree, file, turboFiles[file]);
-  if (file.endsWith(".feature") && !file.startsWith("packages/assembly/test/")) {
-    return [refusedAs("forgotten-test", "só os cenários de packages/assembly/test/ rodam")];
-  }
   // Also the ones with an ending that no task looks for.
-  if (!/(\.(test|spec)\.[cm]?[jt]sx?|_test\.go)$/.test(file)) return [];
+  if (!/(\.(test|spec)\.[cm]?[jt]sx?|_test\.go|\.feature)$/.test(file)) return [];
   if (/^packages\/[^/]+\/test\/.*\.test\.ts$/.test(file)) return [];
   // In the tools, which are the other `workspaces` of the root, the tests are beside the code.
   const [, folder = ""] = /^(scripts\/[^/]+|test\/architecture)\/.*\.test\.ts$/.exec(file) ?? [];

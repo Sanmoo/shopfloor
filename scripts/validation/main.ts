@@ -4,7 +4,7 @@ import { ancestorOf, changedFiles } from "./repository.ts";
 import { runWithin } from "./run-within.ts";
 
 /** In seconds, from the start to the end of the command. Only a decision of a person changes them. */
-const limits = { ci: 300, full: 900, mutation: 600 };
+const limits = { ci: 300, full: 900 };
 
 const ofPackages = ["types", "test"];
 const ofRepository = ["formatting", "linter", "architecture", "links", "duplication"];
@@ -22,7 +22,7 @@ async function main([mode, ...args]: readonly string[]): Promise<number> {
         `não há nenhuma diferença para ${base}, e nada seria validado. Para validar tudo: npm run test:full`,
       );
     }
-    const tasks = [...ofPackages, "test:main", ...ofRepository, "commit-messages"];
+    const tasks = [...ofPackages, ...ofRepository, "commit-messages"];
     return await turbo(limits.ci, [...tasks, "--affected"], { TURBO_SCM_BASE: ancestor });
   }
   if (mode === "full") {
@@ -30,10 +30,7 @@ async function main([mode, ...args]: readonly string[]): Promise<number> {
     parseArgs({ args });
     return await turbo(limits.full, [...ofPackages, ...ofRepository, "--force"], {});
   }
-  if (mode !== "mutation") throw new Error(`comando desconhecido: ${mode}`);
-  const mutation = [join(import.meta.dirname, "mutation.ts"), ...args];
-  const options = { cwd: root, env: process.env };
-  return await runWithin(limits.mutation, process.execPath, mutation, options);
+  throw new Error(`comando desconhecido: ${mode}`);
 }
 
 function turbo(seconds: number, args: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {

@@ -9,8 +9,5 @@
   "scripts": {
     "types": "tsc -p . --pretty false",
     "test": "node ../../scripts/validation/test-package.ts"
-  },
-  "devDependencies": {
-    "@cucumber/cucumber": "13.3.0"
   }
 }

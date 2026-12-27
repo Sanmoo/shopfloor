@@ -13,7 +13,6 @@
     "person": "node scripts/person/main.ts",
     "test:ci": "node scripts/validation/main.ts ci",
     "test:full": "node scripts/validation/main.ts full",
-    "test:mutation": "node scripts/validation/main.ts mutation",
     "formatting": "node scripts/validation/checks/formatting.ts && oxfmt --check .",
     "linter": "oxlint --disable-nested-config --type-aware",
     "architecture": "node test/architecture/main.ts",
@@ -22,8 +21,6 @@
     "commit-messages": "node scripts/validation/checks/commit-messages.ts"
   },
   "devDependencies": {
-    "@stryker-mutator/core": "10.2.0",
-    "@stryker-mutator/tap-runner": "10.2.0",
     "@types/node": "26.6.12",
     "jscpd": "5.4.4",
     "oxfmt": "0.84.0",

@@ -2,9 +2,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-/** Counted from 1, with both ends inside. `last` is infinite when the whole file counts. */
-export type Lines = { readonly first: number; readonly last: number };
-
 /**
  * The commit that the working tree is compared with: the common ancestor of `HEAD` and the base.
  * Nothing is fetched. Without one, nobody knows what changed, and it throws.
@@ -31,22 +28,6 @@ export function changedFiles(ancestor: string, root: string): readonly string[] 
   const tracked = git(root, ["diff", "--name-only", "--no-renames", "-z", ancestor, "--"]);
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
   return namesIn(`${tracked}${untracked}`).toSorted();
-}
-
-/** The lines of a changed file that the change added or altered. None when it only removed lines. */
-export function changedLines(ancestor: string, root: string, file: string): readonly Lines[] {
-  // Git does not compare a file that it does not track yet.
-  const untracked = git(root, ["ls-files", "--others", "--", file]) !== "";
-  if (untracked) return [{ first: 1, last: Infinity }];
-  // The configuration of a person may change the form of the text.
-  const form = ["--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff"];
-  const text = git(root, ["diff", "--no-renames", ...form, ancestor, "--", file]);
-  return [...text.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)]
-    .map(([, first, count = "1"]) => ({
-      first: Number(first),
-      last: Number(first) + Number(count) - 1,
-    }))
-    .filter(({ first, last }) => last >= first);
 }
 
 /** The commits of `HEAD` after the ancestor, without the merges. */

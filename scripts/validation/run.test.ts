@@ -43,6 +43,7 @@ await describe("entry point", { concurrency: true }, async () => {
     });
     assert.deepEqual(failures, []);
     assert.deepEqual(result, {
+      coverage: [],
       lines: [
         { file: "a.test.ts", name: "passes", result: "pass" },
         { file: "a.test.ts", name: "in > deep", result: "pass" },

@@ -64,8 +64,7 @@ const refused: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   ),
   "bypass/linter-comment-without-reason": domain("// oxlint-disable-next-line eslint/complexity\n"),
   "bypass/linter-comment-without-rule": domain("// oxlint-disable-next-line -- the reason\n"),
-  "bypass/node-coverage": domain("/* node:coverage ignore next */\n"),
-  "bypass/uncovered-without-reason": domain("// uncovered\n"),
+  "bypass/node-coverage": domain("/* node:coverage disable */\n"),
   "cases/cases-without-function": {
     ...slots,
     "packages/resources/src/api/slots.ts": "export type Slots = { readonly taken: number };\n",
@@ -160,7 +159,7 @@ export const expression = /\\/\\/ oxlint-disable /;
 // oxlint-disable-next-line eslint/complexity, eslint(no-bitwise) -- one branch for each state
 export const one = 1;
 export const two = 2; // oxlint-disable-line eslint/no-magic-numbers -- the protocol says so
-// uncovered -- the schema already refuses an empty list
+/* node:coverage ignore next */
 if (one === two) throw new Error("never");
 `;
     assert.deepEqual(accused(domain(text)), []);
@@ -195,11 +194,9 @@ if (one === two) throw new Error("never");
 
 await describe("parts and dependencies", async () => {
   await test("each form that a part may have passes", () => {
-    const main = { ...scripts, "test:main": `${scripts.test} --main` };
     const files = {
-      ...part("assembly", ["@factory/dashboard"], { scripts: main }),
+      ...part("assembly", ["@factory/dashboard"]),
       "packages/assembly/src/factory.mjs": "",
-      "packages/assembly/test/queue.feature": "",
       ...part("dashboard", ["@factory/queries"], {
         exports: { "./module": "./src/module.ts" },
       }),

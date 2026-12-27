@@ -39,10 +39,8 @@ function lineFailure(line: Omit<TestLine, "file" | "name">): string | null {
   if (line.todo !== undefined) return "marcado com todo";
   if (line.expectFailure !== undefined) return "marcado com expectFailure";
   if (line.skip === undefined) return null;
-  return contractReason(line) === null ? `skip sem um motivo aceito: ${line.skip}` : null;
-}
-
-/** Why a contract lets the test not run: the only reason to skip that is accepted. Null without it. */
-export function contractReason({ skip }: Pick<TestLine, "skip">): string | null {
-  return /^contract: (.*\S.*)$/s.exec(String(skip))?.[1] ?? null;
+  // The only reason to skip that is accepted: a contract that the implementation does not need whole.
+  return /^contract: .*\S/s.test(String(line.skip))
+    ? null
+    : `skip sem um motivo aceito: ${line.skip}`;
 }
