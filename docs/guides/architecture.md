@@ -23,7 +23,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Laço de trabalho**                | O código comum que executa as operações pendentes de um módulo                                                                                                    |
 | **Operação**                        | Um trabalho que o laço executa, sobre um **objeto**, como um Trabalho. O par objeto e nome a identifica                                                           |
 | **Marca** (`mark`)                  | O que foi pedido a uma operação. A mesma marca devida outra vez quer dizer que nada avançou                                                                       |
-| **Região protegida**                | Trecho em que um fato de um módulo não muda, para outro poder gravar com base nele                                                                                |
+| **Mutex**                           | Fila em que só entra um trabalho por vez: enquanto um módulo grava com base num fato de outro, esse fato não muda                                                 |
 | **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê em tudo o que sai do processo                                                                          |
 | **Etapa**                           | Uma das quinze entregas do plano, da 0.1 à 1.0, pelo número e pelo nome                                                                                           |
 | **Conta, credencial**               | Os dados com que a Factory entra num provedor; a identidade sobre a qual ele aplica os limites. No GitHub, o App                                                  |
@@ -85,7 +85,7 @@ O repositório é um monorepo de npm workspaces. Cada parte é um pacote privado
 
 - Os nomes das partes valem também em `records/`.
 - O código em `packages/` é só `.ts`, com duas exceções: `packages/assembly/src/factory.mjs` e o programa em Go.
-- Parte nova, troca de posição, mecanismo novo e região nova são decisões de arquitetura.
+- Parte nova, troca de posição, mecanismo novo e mutex novo são decisões de arquitetura.
 
 **Estrutura de um contexto**
 
@@ -169,7 +169,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 2. **Só tipos.** Nenhum código executável, constante ou classe. Tipos comuns a vários assuntos ficam em `api/types.ts`, sem funções.
 3. **Só importa a própria `api/`.** Um arquivo não repassa tipos de outro módulo.
 4. **Toda função devolve `Promise`,** e recebe no máximo um argumento, um objeto simples. A resposta de outro módulo não pode ser usada dentro de uma transação, que é síncrona.
-5. **Dados simples e `readonly`:** texto, número, booleano, nulo, lista, objeto e bytes. Nunca entidade, conexão, SQL ou função. A exceção aos itens 4 e 5 é a região protegida, que recebe uma função.
+5. **Dados simples e `readonly`:** texto, número, booleano, nulo, lista, objeto e bytes. Nunca entidade, conexão, SQL ou função. A exceção aos itens 4 e 5 é a função que segura um mutex, que recebe outra função.
 6. **Toda resposta é um objeto com `kind`,** mesmo quando só há uma possível. Recusa e «sem conclusão» são respostas. Uma exceção é sempre defeito: quem chamou não a lê como recusa nem conclui que o efeito não aconteceu.
 7. **Uma diferença que muda a reação de quem chama é outro `kind`,** e não um campo.
 8. **Uma resposta com mais de um `kind` é tratada com `switch` que lista todos, sem `default`.** Um `switch` sobre texto livre pode ter `default`.
@@ -386,7 +386,7 @@ Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock
 | `secret-shapes`       | Reconhece e apaga o que tem forma de credencial                                |
 | `log`                 | Uma linha por defeito                                                          |
 | `files`               | Gravação que resiste à queda; conteúdo por SHA-256; leitura de arquivo privado |
-| `region`              | Região protegida entre módulos                                                 |
+| `mutex`               | Um trabalho de cada vez, entre módulos                                         |
 | `sqlite`              | Abre, confere, faz transação, cria e migra                                     |
 | `receipts`            | Um comando repetido não repete o efeito                                        |
 | `work-loop`           | Executa o que está pendente e repete o que quebrou                             |
@@ -470,7 +470,7 @@ O próximo passo conta do instante marcado do anterior, e não do fim da leitura
 4. **Só Execução tem fila com ordem,** por Execução do processo e consumidor, num objeto como `E8/steering`. Uma entrega que falha segura as seguintes daquele par, e mais nada.
 5. Um aviso que só adianta uma releitura é uma chamada simples, sem registro.
 
-### Região protegida: `region/`
+### Um de cada vez: `mutex/`
 
 Um fato de um módulo não pode mudar entre a leitura e a gravação de outro. O dono do fato oferece uma função que recebe o trabalho e o executa numa fila em memória, um de cada vez. No contrato, `result` é o que o trabalho devolveu, e os outros `kind` são os do dono:
 
@@ -485,8 +485,8 @@ whileApplied<T>(work: (applied: Applied) => Promise<T>): Promise<{ kind: 'done';
 | Definição, 2     | A Definição aplicada e o conjunto dos vínculos vivos | Definição, ao promover; Condução, ao gravar um vínculo                                                  |
 
 1. **Dentro** cabem transações do próprio banco e chamadas a funções que o contrato diz serem leitura local. Nunca rede, arquivo grande, programa externo nem espera.
-2. **De dentro de uma região só se entra em outra de posição maior.** O contrário lança na hora. Por isso dois módulos nunca esperam um pelo outro.
-3. **A memória basta:** só um processo atua pela Instalação, o Controlador ou a CLI com a trava. Uma exceção dentro da região libera a fila.
+2. **Quem segura um mutex só pega outro de posição maior.** O contrário lança na hora. Por isso dois módulos nunca esperam um pelo outro.
+3. **A memória basta:** só um processo atua pela Instalação, o Controlador ou a CLI com a trava. Uma exceção dentro do mutex libera a fila.
 
 ### Enviar para fora
 
@@ -723,7 +723,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 
 1. **Protocolo:** HTTP do Node sobre `run/controller.sock`, acessível só ao dono. `POST /<assunto>/<função>`, com o argumento em JSON no corpo e a Release no cabeçalho `x-factory-release`.
 2. **Respostas:** 200, com a resposta do contrato; 409, quando a Release é outra, com a do Controlador; 404, para função que não existe ou não está exposta; 500, para defeito, que vai para o `log`, e o servidor segue atendendo.
-3. **Só é exposto** o que a CLI usa, em «Assuntos usados na 0.1». Uma região protegida nunca é exposta.
+3. **Só é exposto** o que a CLI usa, em «Assuntos usados na 0.1». Uma função que segura um mutex nunca é exposta.
 4. O prazo é da linha de comando, e fica na spec da CLI. Prazo vencido, conexão que cai depois do envio ou 500: a CLI não sabe o resultado, e repetir com a mesma identidade não repete o efeito.
 5. Arquivo ou texto grande não passa pelo socket: a resposta traz o caminho, porque a CLI roda na mesma máquina, com o mesmo usuário.
 6. **Toda leitura passa por Consultas; um ato vai direto ao dono.** Três leituras vão direto ao módulo, por usarem rede ou pastas do time: `definition-application`, `change-export` e `run-sessions`.

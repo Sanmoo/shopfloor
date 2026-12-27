@@ -36,7 +36,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 1. **Ordem de escrita:** domínio, aplicação e E2E do módulo; medir a cobertura; só o que faltou nos adaptadores ganha teste próprio.
 2. **Todo teste confere o resultado ou o estado que ficou,** e não quais funções foram chamadas. A exceção é provar que algo não foi chamado, ou em que ordem, quando essa é a regra.
-3. O relógio é sempre o controlado. O que roda só em memória, como `region/`, `retry/` e um leitor puro, não ganha dublê.
+3. O relógio é sempre o controlado. O que roda só em memória, como `mutex/`, `retry/` e um leitor puro, não ganha dublê.
 4. O teste de aplicação cria os casos de uso direto, sem `create<Módulo>`. Para o trabalho do laço, chama `plan` e executa as operações uma a uma. O laço ligado só aparece no E2E do módulo.
 5. Um teste usa o próprio módulo e, dos outros de que ele depende, só os tipos e o `api-test/`. O que precisa de dois módulos reais fica em `packages/assembly/test/`, a única parte que importa `test/doubles/` de outra.
 6. Um teste não deixa estado global, só lê a própria parte, os pacotes que ela declara e pastas temporárias, salvo o que o `turbo.json` declara em `inputs`, e não deixa nada aberto. Quem precisa encerrar um processo inicia um processo filho.
@@ -46,7 +46,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 **Queda.** Toda gravação durável é uma chamada de porta própria, que acontece inteira ou não acontece. Os dublês de um teste dividem um contador de gravações. O teste roda o ato uma vez e conta N; depois o repete N + 1 vezes, e na repetição k só as k primeiras gravações acontecem, e daí em diante toda chamada lança. Ele descarta os casos de uso, cria outros sobre os mesmos dublês, recupera como a partida faria e confere. Cada escrita num provedor externo é mais um ponto de parada: o pedido foi feito, e a resposta se perdeu. O módulo que aceita atos com o Controlador parado prova também a queda seguida de um ato do time antes da partida.
 
-**Acontecimento concorrente.** O teste faz algo «ao mesmo tempo» de dentro de um dublê, por um `AsyncLocalStorage.snapshot()` tirado antes do ato, e espera ali mesmo. Se o acontecimento precisa da região que o ato tem aberta, o teste espera depois do ato.
+**Acontecimento concorrente.** O teste faz algo «ao mesmo tempo» de dentro de um dublê, por um `AsyncLocalStorage.snapshot()` tirado antes do ato, e espera ali mesmo. Se o acontecimento precisa do mutex que o ato segura, o teste espera depois do ato.
 
 **Banco.** Os testes usam `memoryDatabase`. O banco em arquivo só aparece nos testes de `shared/sqlite/`, nos da montagem sobre os próprios arquivos e no **teste de abertura**, um por módulo: cria os registros numa pasta temporária, chama `migrateRecords` e `recordsVersion`, cria o módulo sem o segundo parâmetro, lê algo e fecha.
 

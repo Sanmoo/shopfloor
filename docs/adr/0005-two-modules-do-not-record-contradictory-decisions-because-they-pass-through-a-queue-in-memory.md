@@ -14,11 +14,11 @@ Cada módulo agiu certo com o que sabia, e os dois bancos ficaram contraditório
 
 ## Decisão
 
-O dono do fato oferece uma **região protegida**: uma função que recebe o trabalho do outro módulo e o executa enquanto garante que o fato não muda. É uma fila em memória, em `shared/region/`, em que entra um de cada vez, na ordem de chegada.
+O dono do fato tem um **mutex**: uma fila em memória, em `shared/mutex/`, em que entra um trabalho de cada vez, na ordem de chegada. Ele oferece uma função que recebe o trabalho do outro módulo e o executa com o mutex na mão. Enquanto isso, o fato não muda.
 
-No exemplo, Condução pergunta e grava **dentro** da região de Definição, e a troca para a D2 passa pela mesma fila. Ou a troca vem antes, e Condução já lê D2, ou vem depois, e Definição já encontra o Trabalho que usa a D1.
+No exemplo, Condução pergunta e grava **com o mutex** de Definição, e a troca para a D2 passa pelo mesmo mutex. Ou a troca vem antes, e Condução já lê D2, ou vem depois, e Definição já encontra o Trabalho que usa a D1.
 
-São duas regiões: a da Configuração vigente, de Administração, e a da Definição aplicada, de Definição.
+São dois: o da Configuração vigente, de Administração, e o da Definição aplicada, de Definição.
 
 ## Alternativas
 
@@ -29,5 +29,5 @@ São duas regiões: a da Configuração vigente, de Administração, e a da Defi
 ## Consequências
 
 - **Só um processo pode atuar por Instalação,** porque a fila está na memória dele. Quem garante isso é a trava de arquivo da Instalação, de Administração.
-- **Dentro da região, só trabalho rápido:** o próprio banco e leituras locais. Uma chamada de rede ali faria todos os outros esperarem.
-- **As regiões têm ordem.** Quem está na de Administração pode entrar na de Definição, e nunca o contrário. Sem isso, dois módulos poderiam esperar um pelo outro para sempre. Entrar na ordem errada é um erro na hora.
+- **Com o mutex na mão, só trabalho rápido:** o próprio banco e leituras locais. Uma chamada de rede ali faria todos os outros esperarem.
+- **Os mutex têm ordem.** Quem segura o de Administração pode pegar o de Definição, e nunca o contrário. Sem isso, dois módulos poderiam esperar um pelo outro para sempre (_deadlock_). Pegar na ordem errada é um erro na hora.
