@@ -8,18 +8,17 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 | Termo                               | Quer dizer                                                                                                                                                        |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Contexto, módulo**                | Uma área do produto com linguagem, dados e contratos próprios. Cada contexto é um módulo, numa pasta de `src/`. São oito; seis nascem na 0.1                      |
-| **Parte**                           | Qualquer pasta de «Partes do programa», módulos inclusive                                                                                                         |
-| **Montagem**                        | A parte que cria os módulos e liga uns aos outros: `src/assembly/`                                                                                                |
-| **Contrato**                        | O que um módulo promete aos outros: a pasta `api/` dele, com os comentários e os casos                                                                            |
+| **Contexto, módulo**                | Uma área do produto com linguagem, dados e contratos próprios. Cada contexto é um módulo, num pacote de `packages/`. São oito; seis nascem na 0.1                 |
+| **Parte**                           | Qualquer pacote de «Partes do programa», módulos inclusive. O nome dele é `@factory/<parte>`                                                                      |
+| **Montagem**                        | A parte que cria os módulos e liga uns aos outros: `packages/assembly/`                                                                                           |
+| **Contrato**                        | O que um módulo promete aos outros: a pasta `src/api/` dele, com os comentários e os casos                                                                        |
 | **Assunto**                         | Um arquivo de `api/`                                                                                                                                              |
 | **Contrato fornecido**              | Quem declara também implementa                                                                                                                                    |
 | **Contrato invertido**              | Quem declara usa, e um ou mais módulos de cima implementam                                                                                                        |
-| **Lista de permissões**             | O `include` do `tsconfig.json` de uma parte: tudo o que ela pode usar das outras                                                                                  |
 | **Caso do contrato**                | Teste de uma promessa, que serve a qualquer implementação do assunto. Fica em `api-test/`                                                                         |
 | **Substituto** (`<assunto>StandIn`) | Implementação pequena de um contrato, para os testes dos outros módulos. **Real:** a que vai para a Release                                                       |
 | **Dublê**                           | Implementação em memória de uma porta do próprio módulo, só para testes                                                                                           |
-| **Mecanismo**                       | Uma subpasta de `src/shared/`                                                                                                                                     |
+| **Mecanismo**                       | Uma subpasta de `packages/shared/src/`, escrita aqui como `shared/clock/`                                                                                         |
 | **Defeito**                         | Exceção que nenhum contrato prevê. Recusa e «sem conclusão» são respostas, e não defeito                                                                          |
 | **Laço de trabalho**                | O código comum que executa as operações pendentes de um módulo                                                                                                    |
 | **Operação**                        | Um trabalho que o laço executa, sobre um **objeto**, como um Trabalho. O par objeto e nome a identifica                                                           |
@@ -31,7 +30,6 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Balde** (`bucket`)                | Uma cota de uma credencial. No GitHub são três: `core` (REST), `graphql` e `app` (instalação, token e identidade)                                                 |
 | **Janela de limite** (`window`)     | O intervalo em que nada sai num balde ou numa credencial, porque o provedor sinalizou limite                                                                      |
 | **Finalidade** (`purpose`)          | Por que uma requisição é feita: leitura do ciclo, varredura, sob demanda, verificação antes de efeito, efeito, conferência de efeito incerto ou leitura do agente |
-| **Classe**                          | O alcance de uma mudança: interna, contrato ou transversal. Define a meta de tempo                                                                                |
 | **Versão**                          | O número que o job de Release calcula pelos commits. Pode se afastar do número da etapa                                                                           |
 
 ## Garantias que nenhuma Release dispensa
@@ -53,65 +51,118 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 ## Stack
 
-| Assunto               | Escolha                                                                                                                                                         |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Linguagem e execução  | TypeScript em tudo o que roda na Instalação. O Node roda os `.ts` direto: não há JavaScript gerado, nem em desenvolvimento nem na Release                       |
-| Node                  | `>= 26.15.1 < 27`. O `mise.toml` traz `26.15.1`, o piso da faixa.                                                                                               |
-| Tipos                 | TypeScript 7, `tsc --noEmit`, incremental, com `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` e `erasableSyntaxOnly`  |
-| Linter e formatador   | oxlint com regras de tipos; oxfmt                                                                                                                               |
-| Testes                | `node:test`. O Cucumber só no E2E da solução                                                                                                                    |
-| Banco                 | SQLite, pelo `node:sqlite`, com SQL escrito à mão. Sem ORM                                                                                                      |
-| Dados que vêm de fora | `zod`: arquivos do time, respostas de provedores, mensagens do processo de agente e texto produzido na Sandbox. O registro do próprio módulo não é dado de fora |
-| HTTP e Git            | `fetch` do Node; o programa `git` da máquina. O programa `gh` não é usado                                                                                       |
-| Só em desenvolvimento | jscpd, git-cliff, Stryker, `graphql`, `@octokit/graphql-schema`                                                                                                 |
+| Assunto               | Escolha                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linguagem e execução  | TypeScript em tudo o que roda na Instalação. O Node roda os `.ts` direto: não há JavaScript gerado, nem em desenvolvimento nem na Release                                   |
+| Node                  | `>= 26.15.1 < 27`. O `mise.toml` traz `26.15.1`, o piso da faixa.                                                                                                           |
+| Monorepo              | npm workspaces, com `install-strategy=linked` no `.npmrc`; o Turborepo escolhe e executa as tarefas                                                                         |
+| Tipos                 | TypeScript 7, `tsc --noEmit`, incremental, com `composite`, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` e `erasableSyntaxOnly` |
+| Linter e formatador   | oxlint com regras de tipos; oxfmt                                                                                                                                           |
+| Testes                | `node:test`. O Cucumber só no E2E da solução                                                                                                                                |
+| Banco                 | SQLite, pelo `node:sqlite`, com SQL escrito à mão. Sem ORM                                                                                                                  |
+| Dados que vêm de fora | `zod`: arquivos do time, respostas de provedores, mensagens do processo de agente e texto produzido na Sandbox. O registro do próprio módulo não é dado de fora             |
+| HTTP e Git            | `fetch` do Node; o programa `git` da máquina. O programa `gh` não é usado                                                                                                   |
+| Só em desenvolvimento | Turborepo, jscpd, git-cliff, Stryker, `graphql`, `@octokit/graphql-schema`                                                                                                  |
 
-- Todo import leva `.ts`. `enum`, `namespace` com código, propriedade declarada no construtor, alias em `import` e decorator são proibidos.
+- Todo import relativo leva `.ts`; entre partes, o import é pelo nome do pacote. `enum`, `namespace` com código, propriedade declarada no construtor, alias em `import` e decorator são proibidos.
 - O Node recusa `.ts` de dentro de `node_modules`: o código da Factory nunca é copiado para lá.
-- As versões exatas ficam no lockfile. TypeScript, oxlint, oxfmt, Cucumber, Pi e a ponte só mudam por PR próprio.
+- As versões exatas ficam no lockfile. TypeScript, oxlint, oxfmt, Turborepo, Cucumber, Pi e a ponte só mudam por PR próprio.
 - Não há framework web nem injeção de dependências. Uma biblioteca fora desta tabela pertence a um contexto só, fica atrás de um adaptador dele e está na spec dele.
-- A única parte em outra linguagem é o programa em Go que verifica e opera a Sandbox, em `src/resources/adapters/sandbox-program/`. Quem o traz é Recursos.
+- A única parte em outra linguagem é o programa em Go que verifica e opera a Sandbox, em `packages/resources/src/adapters/sandbox-program/`. Quem o traz é Recursos.
 
 ## Partes do programa
 
-Cada parte é uma pasta de `src/` e só usa partes de posição menor. A tabela inteira existe desde a 0.1.
+O repositório é um monorepo de npm workspaces. Cada parte é um pacote privado, em `packages/<parte>/`, com o nome `@factory/<parte>`, e só depende de partes de posição menor. A tabela inteira existe desde a 0.1.
 
-| Posição | Pasta                                                                                     | O que pode usar                                                                       |
-| ------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 0       | `shared/`                                                                                 | Nenhuma outra parte                                                                   |
-| 1 a 6   | `administration/`, `definition/`, `resources/`, `execution/`, `engineering/`, `steering/` | `shared/` e a `api/` autorizada                                                       |
-| 7, 8    | `retrospective/` (0.10), `experimentation/` (0.14)                                        | Idem                                                                                  |
-| 9       | `queries/`                                                                                | A `api/` autorizada e, de `shared/`, `clock`, `log`, `secret-shapes` e `display-time` |
-| 10      | `cli/`, `dashboard/` (0.6); um não usa o outro                                            | `shared/` e a `api/` autorizada                                                       |
-| 11      | `assembly/`                                                                               | Tudo. Só ela importa o `module.ts` de outra parte                                     |
+| Posição | Pacote                                                                              | De que pode depender                                                             |
+| ------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 0       | `shared`                                                                            | Nenhuma outra parte                                                              |
+| 1 a 6   | `administration`, `definition`, `resources`, `execution`, `engineering`, `steering` | `shared` e os contextos de posição menor                                         |
+| 7, 8    | `retrospective` (0.10), `experimentation` (0.14)                                    | Idem                                                                             |
+| 9       | `queries`                                                                           | Os contextos e, de `shared`, só `clock`, `log`, `secret-shapes` e `display-time` |
+| 10      | `cli`, `dashboard` (0.6); um não depende do outro                                   | `shared`, `queries` e, só a `cli`, os contextos                                  |
+| 11      | `assembly`                                                                          | Tudo. Só ela importa `@factory/<parte>/module`                                   |
 
-- Os nomes das pastas valem também em `records/`.
-- Nada em `src/` importa de fora de `src/`, salvo pacotes. O código em `src/` é só `.ts`, com duas exceções: `src/assembly/factory.mjs` e o programa em Go.
+- Os nomes das partes valem também em `records/`.
+- O código em `packages/` é só `.ts`, com duas exceções: `packages/assembly/src/factory.mjs` e o programa em Go.
 - Parte nova, troca de posição, mecanismo novo e região nova são decisões de arquitetura.
 
-**Estrutura de um módulo**
+**Estrutura de um contexto**
 
-| Pasta          | O que tem                                                                                            | Pode importar                                                                                                                   |
-| -------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `api/`         | O contrato, só tipos                                                                                 | Só a própria `api/`                                                                                                             |
-| `api-test/`    | Casos e substituto de cada assunto                                                                   | A `api/` do mesmo assunto, `api/types.ts`, `shared/contract-cases/`, `node:*` menos `node:sqlite`, e pacotes de desenvolvimento |
-| `domain/`      | Regras de negócio                                                                                    | `domain/`, a própria `api/`, e `retry`, `secret-shapes` e `display-time` de `shared/`                                           |
-| `application/` | Casos de uso e as portas, que os adaptadores implementam                                             | O mesmo que `domain/`, `application/` e a `api/` alheia autorizada                                                              |
-| `adapters/`    | Banco, rede, arquivos e processos                                                                    | Tudo do módulo menos `test/`, a `api/` alheia autorizada, `shared/`, `node:*` e os pacotes permitidos                           |
-| `module.ts`    | Cria o módulo com o que a montagem entrega                                                           | Como `adapters/`                                                                                                                |
-| `test/`        | `domain/`, `application/`, `e2e/`, `adapters/`, `doubles/`, `full/` e, onde há, `samples/` e `real/` | Tudo do módulo e o que a lista permite                                                                                          |
+```text
+packages/resources/
+├── package.json       # o que é público e de que depende
+├── tsconfig.json      # só `extends` e `"include": ["."]`
+├── GLOSSARY.md
+├── src/
+│   ├── api/
+│   ├── domain/
+│   ├── application/
+│   ├── adapters/
+│   └── module.ts
+├── api-test/
+└── test/
+```
 
-- Uma pasta pode não existir. Nenhum outro código aparece no primeiro nível do módulo.
-- `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou pacote. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
-- **Em todo o `src/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
+`src/` é o que vai na Release.
+
+| Pasta              | O que tem                                                                                   | Pode importar                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `src/api/`         | O contrato, só tipos                                                                        | Só a própria `api/`                                                                                                                 |
+| `api-test/`        | Casos e substituto de cada assunto                                                          | A `api/` do mesmo assunto, `api/types.ts`, `shared/contract-cases/`, `node:*` menos `node:sqlite`, e bibliotecas de desenvolvimento |
+| `src/domain/`      | Regras de negócio                                                                           | `domain/`, a própria `api/`, e `retry`, `secret-shapes` e `display-time` de `shared/`                                               |
+| `src/application/` | Casos de uso e as portas, que os adaptadores implementam                                    | O mesmo que `domain/`, `application/` e a `api/` das partes de que depende                                                          |
+| `src/adapters/`    | Banco, rede, arquivos e processos                                                           | Tudo do módulo menos `test/`, a `api/` das partes de que depende, `shared/`, `node:*` e as bibliotecas permitidas                   |
+| `src/module.ts`    | Cria o módulo com o que a montagem entrega                                                  | Como `adapters/`                                                                                                                    |
+| `test/`            | `domain/`, `application/`, `e2e/`, `adapters/`, `doubles/` e, onde há, `samples/` e `real/` | Tudo do módulo, `node:*` e o que o pacote declara; dos outros módulos, só `api/` e `api-test/`                                      |
+
+O `package.json` tem esta forma. Aqui, só com parte das dependências:
+
+```json
+{
+  "name": "@factory/steering",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "tsc -p . --pretty false",
+    "test": "node ../../scripts/validation/test-package.ts"
+  },
+  "exports": {
+    "./api/*": "./src/api/*.ts",
+    "./api-test/*": "./api-test/*.ts",
+    "./module": "./src/module.ts",
+    "./test/doubles/*": "./test/doubles/*.ts"
+  },
+  "dependencies": {
+    "@factory/shared": "*",
+    "@factory/resources": "*",
+    "zod": "4.1.0"
+  }
+}
+```
+
+- Uma pasta pode não existir. Não há código do módulo fora destas.
+- `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou biblioteca. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
+- **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
 - **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Engenharia e Condução, fora de `test/`.
-- **Pacotes:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`. Um teste pode usar qualquer pacote de desenvolvimento.
-- Em `shared/`, um mecanismo pode importar `node:*` e outro mecanismo, e o `test/` fica dentro dele. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, pacote nem outro mecanismo.
+- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
+- `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.
+
+## Dependências entre partes
+
+1. **`exports` diz o que é público.** O resto do pacote não é importável: o Node e o `tsc` recusam.
+2. **`dependencies` diz quem usa quem.** Um pacote só enxerga o que declara, entre partes e entre bibliotecas, porque o `.npmrc` traz `install-strategy=linked`. A exceção são as ferramentas da raiz, que todos alcançam; por isso, a raiz só declara ferramentas, e o teste de arquitetura recusa, em `src/`, uma biblioteca fora do `dependencies` da parte.
+3. **Dentro da parte,** import relativo, com `.ts`. **Entre partes,** pelo nome do pacote: `import type { Slots } from '@factory/resources/api/slots'`. Um caminho relativo que sai do pacote não compila: `composite`, ligado em `tsconfig.base.json`, recusa o arquivo, com `TS6307`.
+4. **Uma dependência nova só entra se o ticket a nomeia,** seja de outra parte ou de uma biblioteca. Quem precisa de uma que o ticket não nomeia para e pergunta. O mesmo vale para alterar um arquivo de `api/`.
+5. A permissão é por contexto, e não por assunto. A tabela «Assuntos usados na 0.1», da spec, é desenho: nenhuma ferramenta a confere.
+6. Para saber quem usa um assunto: `rg '@factory/resources/api/slots' packages`.
 
 ## O contrato: `api/`
 
-1. **Um arquivo por assunto,** em `src/<parte>/api/<assunto>.ts`, sem subpasta e com nome em inglês, único em todo o `src/`. Critério para dividir: um arquivo não tem função que algum dos consumidores não possa usar.
-2. **Só tipos.** Nenhum código executável, constante ou classe. Tipos comuns a vários assuntos ficam em `api/types.ts`, sem funções, e quem usa um desses assuntos também lista `types.ts`.
+1. **Um arquivo por assunto,** em `packages/<parte>/src/api/<assunto>.ts`, sem subpasta e com nome em inglês, único em todo o `packages/`. Critério para dividir: um arquivo não tem função que algum dos consumidores não possa usar.
+2. **Só tipos.** Nenhum código executável, constante ou classe. Tipos comuns a vários assuntos ficam em `api/types.ts`, sem funções.
 3. **Só importa a própria `api/`.** Um arquivo não repassa tipos de outro módulo.
 4. **Toda função devolve `Promise`,** e recebe no máximo um argumento, um objeto simples. A resposta de outro módulo não pode ser usada dentro de uma transação, que é síncrona.
 5. **Dados simples e `readonly`:** texto, número, booleano, nulo, lista, objeto e bytes. Nunca entidade, conexão, SQL ou função. A exceção aos itens 4 e 5 é a região protegida, que recebe uma função.
@@ -119,32 +170,11 @@ Cada parte é uma pasta de `src/` e só usa partes de posição menor. A tabela 
 7. **Uma diferença que muda a reação de quem chama é outro `kind`,** e não um campo.
 8. **Uma resposta com mais de um `kind` é tratada com `switch` que lista todos, sem `default`.** Um `switch` sobre texto livre pode ter `default`.
 9. **Um pedido com variantes vira uma função por variante.** É variante quando mudam os campos do pedido ou as respostas possíveis. A única exceção é `ticket-commands.give`, de Condução, que recebe o texto do comando.
-10. **Entre partes, só `import type`,** por caminho relativo com `.ts`. Fogem disso `shared/`, a montagem e os testes que importam `api-test/`.
+10. **Entre partes, só `import type`.** Fogem disso `shared`, a montagem e os testes que importam `api-test/`.
 
-**Contrato invertido.** Quando um módulo precisa de algo que só um módulo acima sabe, ele declara a necessidade na própria `api/`, e o de cima a implementa. Exemplo: Engenharia declara `engineering/api/work-authorization.ts`; Condução lista esse arquivo e o implementa; a montagem entrega a implementação a Engenharia. Um aviso para cima segue a mesma forma. Para baixo, quem avisa chama a função que o outro já expõe.
+**Contrato invertido.** Quando um módulo precisa de algo que só um módulo acima sabe, ele declara a necessidade na própria `api/`, e o de cima a implementa. Exemplo: Engenharia declara `packages/engineering/src/api/work-authorization.ts`; Condução importa esse assunto e o implementa; a montagem entrega a implementação a Engenharia. Quem importa em `src/` um assunto invertido o implementa, e roda os casos dele no real. A exceção é a montagem. Um aviso para cima segue a mesma forma. Para baixo, quem avisa chama a função que o outro já expõe.
 
 **Arquivo ou pasta grande passa por contrato como caminho emprestado.** O dono não o altera nem apaga enquanto o empréstimo vale. Na entrada, quem recebe só lê e copia o que quiser guardar; vale durante a chamada, salvo outro prazo no contrato. Na resposta, quem chama informa uma pasta vazia sua, ou o dono devolve um caminho, com o prazo e o SHA-256.
-
-**Lista de permissões**
-
-```json
-{
-  "extends": "../../tsconfig.base.json",
-  "include": [
-    ".",
-    "../shared/sqlite",
-    "../administration/api/types.ts",
-    "../administration/api/operating-condition.ts"
-  ]
-}
-```
-
-1. O `tsconfig.json` de uma parte só tem `extends` e `include`, em JSON puro. As opções ficam em `tsconfig.base.json`, com `composite` ligado: é ele que faz o compilador recusar um arquivo fora da lista, com `TS6307`.
-2. Cada entrada é a própria pasta (`.`), um arquivo de `api/` ou de `api-test/` de uma parte de posição menor, ou um mecanismo de `shared/`. Sem curinga e sem pasta `api/`. Uma linha de `api-test/` tem ao lado a de `api/` do mesmo assunto.
-3. O `include` da montagem é exatamente `[".."]`.
-4. **Uma linha nova só entra se o ticket a nomeia.** Quem precisa de uma linha que o ticket não nomeia para e pergunta. O mesmo vale para alterar um arquivo de `api/`.
-5. São livres, sem ticket: `contract-cases` e `controlled-clock`; e a linha de `api-test/` cujo assunto de `api/` o ticket já nomeou.
-6. Para saber quem usa um assunto: `rg '<módulo>/api/<assunto>' src/*/tsconfig.json`.
 
 **Dados**
 
@@ -161,24 +191,24 @@ Um módulo promete aos outros só o que está **escrito**: os tipos; o comentár
 **Casos e substituto.** Cada `api/<assunto>.ts` que tem função tem um `api-test/<assunto>.ts` na mesma parte, escrito por quem declara. Vale para os módulos e para `queries/`. Ele exporta `<assunto>Cases` e, **depois** dos casos, `<assunto>StandIn`.
 
 ```ts
-// in src/resources/api-test/slots.ts
+// in packages/resources/api-test/slots.ts
 export const slotsCases = contractCases<Slots, SlotsSetup>("slots", "provided", {
   request: { granted: {/* … */}, ended: {/* … */} },
 });
 export function slotsStandIn(limit: number): Slots & SlotsControls {
   /* … */
 }
-// in src/resources/test/e2e/slots.test.ts: who declares
+// in packages/resources/test/e2e/slots.test.ts: who declares
 slotsCases("stand-in", async (t) => standInSetup(t));
 slotsCases("real", async (t) => realSetup(t));
 // an inverted contract, in the test of who implements it, with the kind it never answers and the reason
 safeStopCases("real", setup, { check: { inconclusive: "Definition reads nothing that can fail" } });
 ```
 
-| Contrato  | Roda com o substituto | Roda com o real                                                     |
-| --------- | --------------------- | ------------------------------------------------------------------- |
-| Fornecido | Quem declara          | Quem declara                                                        |
-| Invertido | Quem declara          | Todo módulo que lista o arquivo de `api/`: listá-lo é implementá-lo |
+| Contrato  | Roda com o substituto | Roda com o real                                                         |
+| --------- | --------------------- | ----------------------------------------------------------------------- |
+| Fornecido | Quem declara          | Quem declara                                                            |
+| Invertido | Quem declara          | Todo módulo que importa o assunto em `src/`: importá-lo é implementá-lo |
 
 - **`setup`** dá ao caso o que ele precisa de qualquer implementação: pôr a situação, reabrir sobre os mesmos registros, mover o relógio e observar o efeito que a resposta não mostra. O caso não sabe qual implementação testa.
 - **Dispensar um `kind`** só vale num contrato invertido, no real, com o motivo, e o ticket nomeia. O que só alguns implementadores têm fica em caso próprio.
@@ -200,7 +230,7 @@ safeStopCases("real", setup, { check: { inconclusive: "Definition reads nothing 
 
 **Como entra**
 
-1. Um PR só muda tipos, comentário, casos, substituto, implementação real e todas as partes afetadas: quem declara e toda parte que lista o arquivo. O PR diz, por parte afetada, o que mudou nela ou por que nada mudou.
+1. Um PR só muda tipos, comentário, casos, substituto, implementação real e todas as partes afetadas: quem declara e toda parte que importa o assunto. O PR diz, por parte afetada, o que mudou nela ou por que nada mudou.
 2. **Se não cabe num ticket, são passos,** com os tickets criados juntos. Contrato fornecido: função nova ao lado da antiga, um consumidor por ticket, remover a antiga. Invertido: assunto novo ao lado do antigo, um implementador por ticket, remover o antigo. Nenhuma Release sai com as duas formas.
 3. **Função ou campo novo num contrato invertido que já tem quem o implemente** é um ticket só, que nomeia os dois módulos: sem as duas pontas, não compila.
 4. **Um contrato fornecido entra junto da implementação real.** Ninguém começa a consumir só com o contrato e o substituto. Um invertido pode entrar antes dos implementadores.
@@ -212,7 +242,7 @@ safeStopCases("real", setup, { check: { inconclusive: "Definition reads nothing 
 
 Quando o ticket não nomeia, o Builder para e pergunta. **Um caso que falha numa mudança interna indica defeito na implementação:** corrige-se a implementação. Um defeito entre dois módulos começa pela promessa que faltava e pelo caso dela; o ticket do defeito já autoriza essa mudança.
 
-Um marcador no Ticket, um comando do time, um código da CLI e a forma da Definição são promessas ao time, e não contrato entre módulos: o ticket nomeia a mudança, e a classe dela é interna.
+Um marcador no Ticket, um comando do time, um código da CLI e a forma da Definição são promessas ao time, e não contrato entre módulos: o ticket nomeia a mudança.
 
 ## Formatos, em todo contrato e em todo banco
 
@@ -274,7 +304,7 @@ Os da 0.1, que as specs das duas pontas declaram com a mesma função:
 **Repositórios.** Um por agregado: uma interface em `application/`, implementada em `adapters/`. Cada módulo declara estes tipos, porque `application/` não importa `shared/receipts/`.
 
 ```ts
-// src/steering/application/repositories.ts
+// packages/steering/src/application/repositories.ts
 export type Answer = { readonly kind: string };
 export type Conflict = { readonly kind: "conflict" };
 export type Receipt = {
@@ -343,7 +373,7 @@ Os nomes das interfaces, dos `kind` de `TechnicalRecord` e dos arquivos são do 
 
 Um mecanismo só entra em `shared/` quando dois módulos já precisam dele e uma cópia errada perde dados, repete uma ação ou para um Trabalho; ou quando só funciona se houver um único. Na dúvida, fica no módulo. Ficam fora: barramento de eventos, Outbox ou Inbox comum, ciclo de consulta comum, cache e o sorteio dos marcadores.
 
-Quem usa um mecanismo importa só o `index.ts` dele, e lista também os mecanismos que ele importa. **Antes de usar um, leia `src/shared/<mecanismo>/index.ts`:** os tipos e o comentário de cada função estão lá. Este guia diz só o que cada um garante. Os três últimos da tabela são só de teste.
+Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock`. **Antes de usar um, leia `packages/shared/src/<mecanismo>/index.ts`:** os tipos e o comentário de cada função estão lá. Este guia diz só o que cada um garante. Os três últimos da tabela são só de teste.
 
 | Mecanismo             | O que faz                                                                      |
 | --------------------- | ------------------------------------------------------------------------------ |
@@ -441,7 +471,7 @@ O próximo passo conta do instante marcado do anterior, e não do fim da leitura
 Um fato de um módulo não pode mudar entre a leitura e a gravação de outro. O dono do fato oferece uma função que recebe o trabalho e o executa numa fila em memória, um de cada vez. No contrato, `result` é o que o trabalho devolveu, e os outros `kind` são os do dono:
 
 ```ts
-// in src/definition/api/definition-binding.ts
+// in packages/definition/src/api/definition-binding.ts
 whileApplied<T>(work: (applied: Applied) => Promise<T>): Promise<{ kind: 'done'; result: T } | { kind: 'nothing-applied' }>;
 ```
 
@@ -588,7 +618,7 @@ São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `provider
 
 ## Montagem
 
-`src/assembly/` tem o ponto de entrada, a partida, a parada, o servidor da CLI, o modo `cli` e a ligação dos módulos. Ela não decide pelo negócio.
+`packages/assembly/` tem o ponto de entrada, a partida, a parada, o servidor da CLI, o modo `cli` e a ligação dos módulos. Ela não decide pelo negócio.
 
 **Ponto de entrada.** `factory.mjs` é escrito à mão, com sintaxe que um Node antigo entende, executável, e começa por `#!/usr/bin/env node`. Ele confere a faixa do Node **antes** de importar qualquer `.ts`; fora dela, recusa com a versão encontrada e a exigida. Acha a raiz da Instalação pelo próprio lugar: duas pastas acima, pelo caminho real. A versão sai do `release.json` ao lado. Não há variável de ambiente nem opção de raiz.
 
@@ -687,32 +717,32 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 
 1. **Protocolo:** HTTP do Node sobre `run/controller.sock`, acessível só ao dono. `POST /<assunto>/<função>`, com o argumento em JSON no corpo e a Release no cabeçalho `x-factory-release`.
 2. **Respostas:** 200, com a resposta do contrato; 409, quando a Release é outra, com a do Controlador; 404, para função que não existe ou não está exposta; 500, para defeito, que vai para o `log`, e o servidor segue atendendo.
-3. **Só é exposto** o que `cli/tsconfig.json` lista. Uma região protegida nunca é exposta.
+3. **Só é exposto** o que a CLI usa, em «Assuntos usados na 0.1». Uma região protegida nunca é exposta.
 4. O prazo é da linha de comando, e fica na spec da CLI. Prazo vencido, conexão que cai depois do envio ou 500: a CLI não sabe o resultado, e repetir com a mesma identidade não repete o efeito.
 5. Arquivo ou texto grande não passa pelo socket: a resposta traz o caminho, porque a CLI roda na mesma máquina, com o mesmo usuário.
 6. **Toda leitura passa por Consultas; um ato vai direto ao dono.** Três leituras vão direto ao módulo, por usarem rede ou pastas do time: `definition-application`, `change-export` e `run-sessions`.
 
 ## Quem impõe as fronteiras
 
-| Peça                                                                                      | O que cobre                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tsc -p src/<parte>`                                                                      | Arquivo fora da lista; resposta de outro módulo usada dentro de uma transação; função ou `kind` sem caso; variante sem tratamento                                                                  |
-| oxlint, com um `.oxlintrc.json` só, na raiz                                               | Camadas, pacotes, `import type`, ciclos, relógio, rede e sorteio, chamada sem `await`, `switch` incompleto, carregamento que a análise não vê, quem importa os mecanismos de teste                 |
-| Teste de arquitetura, em `test/architecture/`                                             | Os seis limites abaixo                                                                                                                                                                             |
-| Execução isolada, descrita em «Validação», de [Estratégia de testes](testing-strategy.md) | Dependência que nenhuma análise vê                                                                                                                                                                 |
-| Revisão do PR                                                                             | Linha nova na lista sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução |
+| Peça                                          | O que cobre                                                                                                                                                                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `exports` e `dependencies`                    | Interno de outra parte; parte ou biblioteca não declarada                                                                                                                                                                                  |
+| `tsc`                                         | Caminho relativo que sai do pacote; resposta de outro módulo usada dentro de uma transação; função ou `kind` sem caso; variante sem tratamento                                                                                             |
+| oxlint, com um `.oxlintrc.json` só, na raiz   | Camadas; `node:*`, relógio, rede e sorteio; `import type` entre partes; ciclos; quem importa `module`, `api-test/`, `test/doubles/` e os mecanismos de teste; chamada sem `await`, `switch` incompleto e carregamento que a análise não vê |
+| Teste de arquitetura, em `test/architecture/` | Os seis limites abaixo                                                                                                                                                                                                                     |
+| Revisão do PR                                 | Dependência nova sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução                                            |
 
 **Limites do teste de arquitetura**
 
-1. **Partes:** toda pasta de `src/` está na tabela de partes e tem `tsconfig.json`; não há código solto na raiz de `src/`.
-2. **Lista:** todo `tsconfig.json` tem a forma decidida, e cada entrada aponta para uma parte de posição menor. `dashboard/` não lista `api/` de contexto.
+1. **Partes:** todo pacote de `packages/` está na tabela de partes, em «Partes do programa».
+2. **Dependências:** uma parte só depende de posição menor, e `dashboard` não depende de contexto. `package.json` e `tsconfig.json` têm a forma decidida. Todo `*.test.ts` e `.feature` está numa pasta que alguma tarefa roda. Só `shared` e `assembly` têm `turbo.json`, na forma decidida. O `src/` só importa bibliotecas que estão no `dependencies` da parte.
 3. **Contrato:** nenhum arquivo de `api/` tem código executável, e toda função ali devolve `Promise`.
-4. **Estrutura:** nos contextos, não há código fora das pastas da estrutura; em `src/`, não há código que não seja `.ts`, salvo as duas exceções.
-5. **Contorno:** recusa `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `declare module` e `declare global`; `.only(`, `only:` e `only` importado de `node:test`, em `test/`, `api-test/`, `scripts/validation/` e todo `*.test.ts`; em `src/`, `import()` cujo argumento não é um texto entre aspas, porque o linter só lê esse; comentário de linter sem regra, sem `-- motivo`, de arquivo ou de bloco, sobre regra de fronteira ou na forma `eslint-disable`; `jscpd:ignore`; `// uncovered` sem motivo (a forma está em «Cobertura e mutação», de [Estratégia de testes](testing-strategy.md)); e `node:coverage`.
-6. **Casos:** todo assunto com função tem `api-test/`, e vice-versa; cada um exporta `<assunto>Cases`, com `'provided'` ou `'inverted'` por extenso, e, depois, `<assunto>StandIn`; o nome de assunto não se repete em `src/`, fora `types.ts`; cada um só importa, de `api/`, o próprio assunto e `types.ts`; toda linha de `api-test/` numa lista tem a de `api/` ao lado; as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Um contrato invertido que ninguém lista ainda passa.
+4. **Estrutura:** nos contextos, não há código fora das pastas da estrutura, nem, nas outras partes, fora de `src/`, `api-test/` e `test/`; em `packages/`, não há código que não seja `.ts`, salvo as duas exceções.
+5. **Contorno:** recusa `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `declare module` e `declare global`; `.only(`, `only:` e `only` importado de `node:test`, em `test/`, `api-test/`, `scripts/validation/` e todo `*.test.ts`; em `packages/`, `import()` cujo argumento não é um texto entre aspas, porque o linter só lê esse; comentário de linter sem regra, sem `-- motivo`, de arquivo ou de bloco, sobre regra de fronteira ou na forma `eslint-disable`; `jscpd:ignore`; `// uncovered` sem motivo (a forma está em «Cobertura e mutação», de [Estratégia de testes](testing-strategy.md)); e `node:coverage`.
+6. **Casos:** todo assunto com função tem `api-test/`, e vice-versa; cada um exporta `<assunto>Cases`, com `'provided'` ou `'inverted'` por extenso, e, depois, `<assunto>StandIn`; o nome de assunto não se repete em `packages/`, fora `types.ts`; cada um só importa, de `src/api/`, o próprio assunto e `types.ts`; as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Um contrato invertido que ninguém importa ainda passa.
 
 **Desligar uma regra do linter** só com um comentário na linha ou na anterior, que nomeia a regra e dá o motivo: `// oxlint-disable-next-line eslint/complexity -- <motivo>`. `reportUnusedDisableDirectives` acusa a que sobrou. Não há arquivo de exceções para nenhuma verificação.
 
 **Regras de fronteira do linter,** que não se desligam: `no-restricted-imports`, `no-restricted-globals`, `no-restricted-properties`, `typescript/no-restricted-types`, `no-undef`, `import/no-cycle`, `import/no-dynamic-require`, `typescript/no-require-imports`, `typescript/consistent-type-imports`, `typescript/no-import-type-side-effects`, `typescript/triple-slash-reference`, `typescript/no-floating-promises`, `typescript/switch-exhaustiveness-check`, `no-eval` e `no-new-func`. Além delas, `catch` e função vazios pedem comentário, fora de testes.
 
-Cuidados com o oxlint: roda sempre com `--disable-nested-config` e `--type-aware`. O último `override` que casa com um arquivo substitui a regra inteira: o que vale ali tem de trazer `no-restricted-imports` completa, e cada regra repetida num `override` tem lá a própria violação plantada. Num mesmo `no-restricted-imports`, um `group` só com `!`, para os pacotes permitidos, e `regex` para o resto, sem _lookahead_. Em `domain/` e `application/`, `no-undef` com só o ambiente `es2026`, mais `Temporal` como global de leitura, que o oxlint ainda não conhece. `import/no-cycle` com `ignoreTypes: false`; `no-floating-promises` com `ignoreVoid: false`; `switch-exhaustiveness-check` com `considerDefaultExhaustiveForUnions: false` e `allowDefaultCaseForExhaustiveSwitch: false`.
+Cuidados com o oxlint: roda sempre com `--disable-nested-config` e `--type-aware`. O último `override` que casa com um arquivo substitui a regra inteira: o que vale ali tem de trazer `no-restricted-imports` completa. Uma regra repetida em vários `override` tem uma violação plantada, e não uma por pasta: quem altera uma confere as irmãs. Num mesmo `no-restricted-imports`, um `group` só com `!`, para os pacotes permitidos, e `regex` para o resto, sem _lookahead_. Em `domain/` e `application/`, `no-undef` com só o ambiente `es2026`, mais `Temporal` como global de leitura, que o oxlint ainda não conhece. `import/no-cycle` com `ignoreTypes: false`; `no-floating-promises` com `ignoreVoid: false`; `switch-exhaustiveness-check` com `considerDefaultExhaustiveForUnions: false` e `allowDefaultCaseForExhaustiveSwitch: false`.
