@@ -5,10 +5,9 @@
   "type": "module",
   "scripts": {
     "types": "tsc -p . --pretty false",
-    "test": "node ../../scripts/validation/test-package.ts"
+    "test": "vitest run --config ../../vitest.config.ts"
   },
   "devDependencies": {
-    "@factory/validation": "*",
     "typescript": "7.1.2"
   }
 }

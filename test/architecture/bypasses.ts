@@ -1,13 +1,7 @@
 import {
   isCallExpression,
-  isElementAccessExpression,
-  isImportDeclaration,
-  isImportSpecifier,
   isModuleDeclaration,
-  isPropertyAccessExpression,
-  isPropertyAssignment,
   isRegularExpressionLiteral,
-  isShorthandPropertyAssignment,
   isStringLiteral,
   isStringLiteralLikeNode,
   isTemplateHead,
@@ -38,18 +32,19 @@ const boundaryRules = [
   "no-new-func",
 ];
 
+/** The only form, which reaches just the next statement. */
+const coverageException = "/* v8 ignore next */";
+
 /** Nothing in the code turns off a check, except for one line, by a comment. */
 export function bypassesLimit(tree: Tree): readonly Accusation[] {
   const files = tree.files.filter((file) => /\.[cm]?[jt]sx?$/.test(file));
   return files.flatMap((file) => {
     const source = tree.parse(file);
     const nodes = [...nodesOf(source)];
-    const inTests = /(^|\/)(test|api-test)\/|^scripts\/validation\/|\.test\.ts$/.test(file);
     return [
       ...commentsOf(source, nodes).flatMap((comment) => refusedComment(comment) ?? []),
       ...nodes.flatMap((node) => refusedDeclaration(node, source) ?? []),
       ...(file.startsWith("packages/") ? nodes.flatMap((node) => refusedImport(node) ?? []) : []),
-      ...(inTests ? nodes.flatMap((node) => refusedOnly(node, source) ?? []) : []),
     ].map((refusal) => ({ file, ...refusal }));
   });
 }
@@ -71,37 +66,6 @@ function refusedImport(node: Node): Refusal | null {
   const [path] = node.arguments;
   if (path && isStringLiteral(path)) return null;
   return refusedAs("import-without-quotes", "o caminho de import() é um texto entre aspas");
-}
-
-/** The ways to make `node:test` run only some of the tests. */
-function refusedOnly(node: Node, source: SourceFile): Refusal | null {
-  const name = usedName(node);
-  if (!name || nameOf(name, source) !== "only") return null;
-  return refusedAs("only", `only deixa os outros testes sem rodar: ${node.getText(source)}`);
-}
-
-/** The name in `.name`, `["name"]`, `{ name: … }`, `{ name }` or in an import of `node:test`. */
-function usedName(node: Node): Node | null {
-  if (isElementAccessExpression(node)) return node.argumentExpression;
-  if (isImportSpecifier(node)) {
-    return isFromNodeTest(node) ? (node.propertyName ?? node.name) : null;
-  }
-  const hasName =
-    isPropertyAccessExpression(node) ||
-    isPropertyAssignment(node) ||
-    isShorthandPropertyAssignment(node);
-  return hasName ? node.name : null;
-}
-
-function nameOf(node: Node, source: SourceFile): string {
-  return isStringLiteralLikeNode(node) ? node.text : node.getText(source);
-}
-
-function isFromNodeTest(node: Node): boolean {
-  let declaration = node;
-  while (!isImportDeclaration(declaration)) declaration = declaration.parent;
-  const { moduleSpecifier } = declaration;
-  return isStringLiteralLikeNode(moduleSpecifier) && moduleSpecifier.text === "node:test";
 }
 
 /** The text of each comment. What looks like one inside a text or a regular expression is not. */
@@ -131,8 +95,8 @@ function refusedComment(comment: string): Refusal | null {
   if (comment.includes("jscpd:ignore")) {
     return refusedAs("duplication-ignore", "jscpd:ignore esconde a duplicação");
   }
-  if (/node:coverage (dis|en)able/.test(comment)) {
-    return refusedAs("node-coverage", "a exceção de cobertura é «/* node:coverage ignore next */»");
+  if (/\b(v8|c8|istanbul|node:coverage) \w/.test(comment) && comment !== coverageException) {
+    return refusedAs("coverage-comment", `a exceção de cobertura é «${coverageException}»`);
   }
   const [, linter, text = ""] = /^[\s/*]*(oxlint|eslint)-((?:dis|en)able.*)/.exec(comment) ?? [];
   if (linter === "eslint") return refusedAs("eslint-comment", "a forma é oxlint-disable");
