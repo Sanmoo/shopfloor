@@ -55,7 +55,7 @@ function lineFailure(line: Omit<TestLine, "file" | "name">, mode: Mode): string 
 }
 
 /** The pieces that `needs` of `machine-needs` looks for. Any other lack, such as Go, is a failure. */
-const piece = "(?:user-namespaces|bubblewrap|git-2\\.31)";
+const piece = "(?:user-namespaces|bubblewrap)";
 const acceptedReason = new RegExp(
   `^(?:contract: (.*\\S.*)|missing: (${piece}(?:, ${piece})*))$`,
   "s",

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-export type Piece = "user-namespaces" | "bubblewrap" | "git-2.31";
+export type Piece = "user-namespaces" | "bubblewrap";
 
 /** What the program wrote, or null when it is absent or fails. */
 export type Run = (program: string, args: readonly string[]) => string | null;
@@ -16,8 +16,6 @@ const probes: Readonly<Record<Piece, (run: Run) => boolean>> = {
     run("unshare", ["--user", "--map-auto", "--map-root-user", "true"]) !== null,
   bubblewrap: (run) =>
     run("bwrap", ["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true"]) !== null,
-  "git-2.31": (run) =>
-    run("/opt/git-2.31.8/bin/git", ["--version"])?.trim() === "git version 2.31.8",
 };
 
 export function machineNeeds(run: Run) {

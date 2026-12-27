@@ -27,32 +27,13 @@ runs:
       run: |
         sudo apt-get update -qq
         sudo apt-get install -y -qq --no-install-recommends \
-          bubblewrap uidmap gcc make libc6-dev zlib1g-dev
+          bubblewrap uidmap gcc libc6-dev
         user=$(id -un)
         grep -q "^$user:" /etc/subuid || sudo usermod --add-subuids 100000-165535 "$user"
         grep -q "^$user:" /etc/subgid || sudo usermod --add-subgids 100000-165535 "$user"
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-        sudo install -d -o "$user" /opt/git-2.31.8
 
-    - id: git
-      uses: actions/cache/restore@v6
-      with:
-        path: /opt/git-2.31.8
-        key: ubuntu-24.04-git-2.31.8-${{ hashFiles('.github/actions/setup-machine/build-git.sh') }}
-
-    - name: Build git 2.31.8
-      if: steps.git.outputs.cache-hit != 'true'
-      shell: bash
-      run: .github/actions/setup-machine/build-git.sh
-
-    # Right after the build, and not at the end of the job: a job that fails also leaves the cache.
-    - if: steps.git.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: /opt/git-2.31.8
-        key: ${{ steps.git.outputs.cache-primary-key }}
-
-    - name: Missing pieces
+    - name: Check that no piece is missing
       shell: bash
       run: |
         node --input-type=module --eval '
