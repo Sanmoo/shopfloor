@@ -92,18 +92,17 @@ Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`.
 
 **O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `TURBO_SCM_BASE=<ref>` diz a branch de baixo. Uma base que não existe é falha. Nada é buscado na rede.
 
-| O que muda                                                                                                                                                  | Tipos                               | Testes                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------- |
-| Interno de uma parte                                                                                                                                        | Ela e a montagem                    | Todos os dela                                                 |
-| `src/api/` de uma parte                                                                                                                                     | Ela, quem depende dela e a montagem | Todos os dela                                                 |
-| `api-test/` de uma parte                                                                                                                                    | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela                          |
-| `test/doubles/` de uma parte                                                                                                                                | Ela e a montagem                    | Todos os dela                                                 |
-| `packages/shared/src/`                                                                                                                                      | Todas as que a declaram             | Todos os delas                                                |
-| `packages/assembly/`                                                                                                                                        | A montagem                          | Todos os da montagem                                          |
-| `model-definition/`                                                                                                                                         | —                                   | Todos os da montagem                                          |
-| `test/architecture/`                                                                                                                                        | Ele mesmo                           | Os dele, que rodam também com qualquer mudança em `packages/` |
-| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `vitest.config.ts`, `turbo.json` | Todas                               | Tudo                                                          |
-| Só documentação                                                                                                                                             | —                                   | Nenhum, salvo o que lê aquele guia                            |
+| O que muda                                                                                                                                                  | Tipos                               | Testes                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
+| Interno de uma parte                                                                                                                                        | Ela e a montagem                    | Todos os dela                        |
+| `src/api/` de uma parte                                                                                                                                     | Ela, quem depende dela e a montagem | Todos os dela                        |
+| `api-test/` de uma parte                                                                                                                                    | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela |
+| `test/doubles/` de uma parte                                                                                                                                | Ela e a montagem                    | Todos os dela                        |
+| `packages/shared/src/`                                                                                                                                      | Todas as que a declaram             | Todos os delas                       |
+| `packages/assembly/`                                                                                                                                        | A montagem                          | Todos os da montagem                 |
+| `model-definition/`                                                                                                                                         | —                                   | Todos os da montagem                 |
+| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `vitest.config.ts`, `turbo.json` | Todas                               | Tudo                                 |
+| Só documentação                                                                                                                                             | —                                   | Nenhum, salvo o que lê aquele guia   |
 
 - Várias linhas se somam.
 - **«Tudo»** são todos os testes, os em Go inclusive. Os testes em Go rodam também quando a pasta deles muda.
@@ -122,7 +121,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 
 **Os testes são do Vitest.** A tarefa `test` de cada parte é `vitest run`, com a configuração única de `vitest.config.ts`, na raiz. Roda todos os `*.test.ts` da pasta, com 10 segundos por teste, e confere a cobertura.
 
-Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes que têm ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta.
+Os pacotes de `scripts/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes que têm ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta.
 
 **Regras do cache**
 
