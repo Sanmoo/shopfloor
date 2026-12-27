@@ -16,7 +16,7 @@ O merge é por rebase: cada commit do PR entra na `main` com a mensagem que tem.
 
 - A forma é `tipo(escopo opcional): assunto`, com até 120 caracteres.
 - Os tipos são `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci` e `revert`.
-- `!` marca mudança incompatível.
+- `!` marca mudança incompatível, também sem escopo: `feat!: assunto`.
 
 ## Glossários
 
