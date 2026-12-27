@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isRunning } from "./is-running.ts";
+import { setTimeout } from "node:timers/promises";
 import { runProgram } from "./run-program.ts";
 import { temporaryRepository } from "./temporary-repository.ts";
-import { waitUntil } from "./wait-until.ts";
 
 /** A test in a synchronous loop, which ends by itself: nothing cleans up after a SIGKILL of this one. */
 const loop = `import { writeFileSync } from "node:fs";
@@ -39,6 +38,28 @@ function start(seconds: number) {
     return read();
   };
   return { ended, loopPid: pidIn(pidFile), owner: pidIn(join(root, "owner")) };
+}
+
+/** The limit comes before the one of the test, and says what did not happen. */
+async function waitUntil(what: string, condition: () => boolean): Promise<void> {
+  const end = performance.now() + 8000;
+  while (!condition()) {
+    if (performance.now() > end) throw new Error(`waited 8 s for ${what}`);
+    await setTimeout(10);
+  }
+}
+
+/** A killed process stays as a zombie until its new parent collects it. */
+function isRunning(pid: string): boolean {
+  try {
+    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch (error) {
+    // It vanished: before the file was opened, or between that and the reading.
+    if (error instanceof Error && "code" in error && /^(ENOENT|ESRCH)$/.test(String(error.code))) {
+      return false;
+    }
+    throw error;
+  }
 }
 
 const slow = { timeout: 30_000 };
