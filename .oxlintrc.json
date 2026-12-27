@@ -164,7 +164,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -185,7 +185,7 @@
               },
               { "regex": "^node:(timers|perf_hooks)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -207,7 +207,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -228,7 +228,7 @@
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^\\.\\./(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -280,6 +280,7 @@
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               {
                 "group": [
+                  "!@factory/*/api/*",
                   "!@factory/shared/retry",
                   "!@factory/shared/secret-shapes",
                   "!@factory/shared/display-time"
