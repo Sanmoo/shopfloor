@@ -91,7 +91,7 @@ A base é um argumento, e não uma variável de ambiente: uma variável esquecid
 
 O limite é um só por comando, contado do começo ao fim. Passou, a execução para, encerra os processos e reprova. Só o usuário muda estes números. Não se ganha tempo tirando cobertura ou verificação.
 
-**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Uma base que não existe é falha. Nada é buscado na rede.
+**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Uma base que não existe é falha, e também não haver diferença nenhuma: nada seria validado. Nada é buscado na rede.
 
 | O que muda                                                                                                                              | Tipos                               | Testes                                                         |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------- |
@@ -103,7 +103,7 @@ O limite é um só por comando, contado do começo ao fim. Passou, a execução 
 | `packages/assembly/`                                                                                                                    | A montagem                          | Todos os da montagem                                           |
 | `model-definition/`                                                                                                                     | —                                   | Todos os da montagem                                           |
 | `scripts/validation/`, `test/architecture/`                                                                                             | Eles mesmos                         | Os que dependem da peça que mudou                              |
-| `.github/`, `package.json` da raiz, lockfile, `.npmrc`, `.gitignore`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `turbo.json` | Todas                               | Tudo                                                           |
+| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `turbo.json` | Todas                               | Tudo                                                           |
 | Só documentação                                                                                                                         | —                                   | Nenhum, salvo o que lê aquele guia                             |
 
 - Várias linhas se somam.
@@ -120,7 +120,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 - **Formatação:** o oxfmt com a configuração padrão. Reprova também o que tiraria um arquivo dela ou do linter: um arquivo versionado que o Git ignora e, em qualquer pasta, `.oxfmtrc.json`, `oxfmt.config.*`, `.prettierignore`, `.eslintignore` e `.editorconfig`.
 - **Links:** todo link relativo de um `.md` aponta para um arquivo que existe no repositório.
 
-**Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio, na forma que o teste de arquitetura confere: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação.
+**Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio, na forma que o teste de arquitetura confere: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
 
 **O que continua nosso.** O Turborepo só sabe se um comando saiu com 0. A tarefa `test` de cada parte chama `scripts/validation/`, que:
 
@@ -133,7 +133,7 @@ Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do m
 **Regras do cache**
 
 1. Só entra no cache o que passou.
-2. Um teste só lê a própria parte, os pacotes que declara e pastas temporárias. O que ele lê de fora é declarado em `inputs`, no `turbo.json`. Sem isso, o cache daria um falso verde.
+2. Um teste só lê a própria parte, os pacotes que declara e pastas temporárias. O que ele lê de fora é declarado em `inputs`, no `turbo.json`. Sem isso, o cache daria um falso verde. Os testes da montagem executam o código de todas as partes, e por isso nunca vêm do cache.
 3. As tarefas só recebem as variáveis de ambiente declaradas. Uma `NODE_OPTIONS` esquecida no terminal não chega aos testes.
 4. `test:full` ignora o cache.
 5. A seleção usa `affectedUsingTaskInputs`, que o Turborepo ainda marca como opção futura. A versão dele é fixa e só muda por PR próprio.
@@ -187,13 +187,13 @@ O que devia rodar são todos os `*.test.ts` e `.feature` da pasta que a tarefa c
 
 **O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 
-**Saída.** A do Turborepo, com o texto só das tarefas que falharam, e as falhas por último. A tarefa `test` escreve também os casos dispensados e as exceções de cobertura; para os ver numa validação verde: `npx turbo run test --output-logs=full`.
+**Saída.** A do Turborepo, com o texto só das tarefas que falharam, e as falhas por último. Numa execução verde, os casos dispensados e as exceções de cobertura não aparecem: quem revisa os vê no diff, com o motivo.
 
 ## Cobertura e mutação
 
 **100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual; a saída mostra o número.
 
-- Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
+- Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
 - O E2E da solução não soma. Mede-se na tarefa `test` de cada parte.
 
 **Exceção,** na linha de cima da instrução, com o motivo:
