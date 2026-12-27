@@ -737,7 +737,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 | Cobertura                                   | Código executável em `api/` que nenhum teste roda                                                                                                                                                                                                                                                 |
 | Revisão do PR                               | Dependência nova sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução                                                                                                   |
 
-**Casos de contrato,** a partir do passo 7: um teste confere que todo assunto com função tem o arquivo em `api-test/`, e que as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Sem isso, a implementação real poderia divergir do substituto com tudo verde.
+**Casos de contrato,** a partir do primeiro contrato, em Administração: um teste confere que todo assunto com função tem o arquivo em `api-test/`, e que as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Sem isso, a implementação real poderia divergir do substituto com tudo verde.
 
 **O que fica com a revisão do PR,** porque aparece no diff:
 
