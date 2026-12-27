@@ -33,7 +33,7 @@
 
 - **Fluxo completo:** o PR que completa um fluxo de ponta a ponta traz o cenário principal dele, com a marca `@principal`.
 - **Conflito com a `main`:** rebase, `test:ci` de novo e `git push --force-with-lease` na própria branch. Sem conflito, a branch não é atualizada.
-- **Controles** são os arquivos que decidem se uma mudança passa: o mecanismo de validação (`scripts/validation/`), o `turbo.json`, o `.npmrc`, o teste de arquitetura, a configuração do linter e dos tipos, os scripts de aceite que já existem, o `AGENTS.md`, `docs/agents/` e `.factory/`. **Um PR só altera um controle, ou `.github/workflows/`, se o ticket pede,** com uma frase que diz isso. Senão, quem revisa devolve o PR. O `package.json` de uma parte não é controle.
+- **Controles** são os arquivos que decidem se uma mudança passa: o mecanismo de validação (`scripts/validation/`), o `turbo.json`, o `.npmrc`, o teste de arquitetura, a configuração do linter e dos tipos, os scripts de aceite que já existem, o `AGENTS.md`, `docs/agents/` e `.factory/`. **Um PR só altera um controle, ou `.github/`, se o ticket pede,** com uma frase que diz isso. Senão, quem revisa devolve o PR. O `package.json` de uma parte não é controle.
 - **Mudou uma regra do linter ou dos tipos, ou a versão de uma ferramenta:** mostre no PR, com um arquivo temporário, que a regra ainda acusa.
 - **Falta uma decisão, ou a spec se contradiz:** pare e comente no próprio ticket.
 - **Actions fora do ar:** o usuário tira o check da exigência do ruleset, integra com a saída local do `test:ci` colada no PR e religa a exigência.

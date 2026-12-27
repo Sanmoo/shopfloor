@@ -24,7 +24,7 @@ O raciocínio caro fica na sessão; quem implementa recebe um problema delimitad
   reaproveitar, o que preservar e o que fica fora. Os critérios de aceitação trazem cenários concretos, com valores,
   horários e a ordem dos eventos.
 - **Cada ticket nomeia** as seções da spec a ler e toda dependência nova. Se altera um controle ou
-  `.github/workflows/`, traz a frase que autoriza isso. Sem isso, quem implementa tem de parar e perguntar.
+  `.github/`, traz a frase que autoriza isso. Sem isso, quem implementa tem de parar e perguntar.
 - **Dividir vem depois de detalhar.** O teste de cada ticket: um agente o implementa numa janela de contexto nova, sem
   tomar decisão de produto ou de arquitetura? Se falta uma decisão, detalhar o plano. Se sobra volume de contexto ou
   há mecanismos independentes, dividir o ticket. O número de tickets sai desse teste.
