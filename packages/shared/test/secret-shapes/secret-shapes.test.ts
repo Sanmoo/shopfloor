@@ -53,6 +53,16 @@ test.each([
   expect(maskSecrets(`a ${beginning}xx b`)).toBe("a [secret] b");
 });
 
+test.each(["sk" + "-ant-", "sk" + "-", "AT" + "ATT", "oc" + "_sk_"])(
+  "%s right after an escape, as in a JSON inside a text",
+  (beginning) => {
+    for (const escape of ["\\n", "\\t", "\\x1b", "\\u001b"]) {
+      expect(containsSecret(`a${escape}${beginning}${x(40)}`)).toBe(true);
+      expect(maskSecrets(`a${escape}${beginning}${x(40)}`)).toBe(`a${escape}[secret]`);
+    }
+  },
+);
+
 test("task-list is not a credential", () => {
   expect(containsSecret("task-list")).toBe(false);
   expect(resemblesSecret("task-list")).toBe(false);

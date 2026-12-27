@@ -22,10 +22,6 @@ function isStorageFailure(error: unknown, seen = new Set<unknown>()): boolean {
   );
 }
 
-// `inspect` writes a line break as `\n`, and the `n` would join the credential that comes after it.
-const inspectError = (error: unknown): string =>
-  inspect(error, { depth: 10 }).replace(/\\([bfnrtv]|x[0-9A-F]{2})/g, "$& ");
-
 /** One JSON line in stderr, with `at`, `module` and `code`. A failure of the storage calls `onStorageFailure`, once. */
 export function createLog(
   module: string,
@@ -40,7 +36,7 @@ export function createLog(
       at: clock.now().toString({ fractionalSecondDigits: 3 }),
       module,
       // The stack, the cause and the fields of the error, which JSON would leave out.
-      error: error === undefined ? undefined : inspectError(error),
+      error: error === undefined ? undefined : inspect(error, { depth: 10 }),
     };
     write(
       JSON.stringify(line, (_key, value: unknown) => {
