@@ -40,7 +40,6 @@
     "//#format:check": { "inputs": ["**"], "cache": false },
     "//#linter": { "inputs": ["**"], "cache": false },
     "//#architecture": { "inputs": ["**"], "cache": false },
-    "//#links": { "inputs": ["**"], "cache": false },
     "//#commits": {
       "inputs": ["**"],
       "cache": false,

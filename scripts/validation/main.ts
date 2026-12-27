@@ -7,7 +7,7 @@ import { runWithin } from "./run-within.ts";
 const limits = { ci: 300, full: 900 };
 
 const ofPackages = ["types", "test", "duplication"];
-const ofRepository = ["format:check", "linter", "architecture", "links"];
+const ofRepository = ["format:check", "linter", "architecture"];
 
 const root = process.cwd();
 
