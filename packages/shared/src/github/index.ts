@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Clock, Instant } from "../clock/index.ts";
+import { textOf, type Clock, type Instant } from "../clock/index.ts";
 import { othersWait, type Purpose, type RateLimiter } from "../rate-limiter/index.ts";
 import { keyFile, signIn, type App } from "./app-key.ts";
 import {
@@ -8,7 +8,6 @@ import {
   origin,
   readInstant,
   retries,
-  textOf,
   type Answered,
   type Inconclusive,
   type NotDone,

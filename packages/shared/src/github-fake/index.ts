@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Clock } from "../clock/index.ts";
+import { textOf, type Clock } from "../clock/index.ts";
 import { runGit } from "../command/index.ts";
 import type { GitHub, Send } from "../github/index.ts";
 import type { Purpose } from "../rate-limiter/index.ts";
@@ -165,7 +165,7 @@ export function gitHubFake(deps: {
   async function answerTo(...[url, init, from]: Parameters<Send>): Promise<Response | undefined> {
     const asked = read(url, init);
     const { bucket, cost, request } = asked;
-    const at = clock.now().toString({ fractionalSecondDigits: 3 });
+    const at = textOf(clock.now());
     calls.push({ ...from, at, cost, request });
 
     const trouble = nextTrouble(bucket, from.module);

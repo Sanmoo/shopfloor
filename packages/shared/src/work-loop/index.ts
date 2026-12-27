@@ -1,4 +1,4 @@
-import type { Clock } from "../clock/index.ts";
+import { textOf, type Clock } from "../clock/index.ts";
 import { describe, type Log } from "../log/index.ts";
 import { delay, internalFailure, type Series } from "../retry/index.ts";
 import type { Database } from "../sqlite/index.ts";
@@ -10,7 +10,6 @@ import {
   noticeOf,
   postpone,
   saveFailure,
-  textOf,
   untoldFailures,
   type Failure,
 } from "./failures.ts";

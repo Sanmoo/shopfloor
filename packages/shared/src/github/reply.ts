@@ -1,4 +1,4 @@
-import type { Instant } from "../clock/index.ts";
+import { textOf, type Instant } from "../clock/index.ts";
 
 export type Reply = Answered | NotDone | Inconclusive;
 /** `next`: the path of the next page. */
@@ -58,9 +58,6 @@ const notConnected = new Set([
   "ENETUNREACH",
   "UND_ERR_CONNECT_TIMEOUT",
 ]);
-
-export const textOf = (instant: Temporal.Instant): Instant =>
-  instant.toString({ fractionalSecondDigits: 3 });
 
 export const notDone = (
   reason: Exclude<NotDone["reason"], "limited">,

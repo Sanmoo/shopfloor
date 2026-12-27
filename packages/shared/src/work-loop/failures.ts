@@ -1,3 +1,4 @@
+import { textOf } from "../clock/index.ts";
 import type { Connection, Database, Reader } from "../sqlite/index.ts";
 
 export type Failure = {
@@ -15,9 +16,6 @@ const isExhausted = "times > 5";
 
 /** To tell the module about an exhausted failure is an operation of the loop, which may fail too. */
 export const noticeOf = (operation: string): string => `${operation}/exhausted`;
-
-export const textOf = (instant: Temporal.Instant): string =>
-  instant.toString({ fractionalSecondDigits: 3 });
 
 function select(db: Reader, condition: string, ...values: string[]): Failure[] {
   const rows = db.all(
