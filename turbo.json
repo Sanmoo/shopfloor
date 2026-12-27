@@ -35,7 +35,7 @@
     "@factory/architecture#types": { "dependsOn": ["^source"] },
 
     // Of the whole repository, on every change.
-    "//#formatting": { "inputs": ["**"], "cache": false },
+    "//#format:check": { "inputs": ["**"], "cache": false },
     "//#linter": { "inputs": ["**"], "cache": false },
     "//#architecture": { "inputs": ["**"], "cache": false },
     "//#links": { "inputs": ["**"], "cache": false },
