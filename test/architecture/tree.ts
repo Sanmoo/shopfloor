@@ -13,7 +13,7 @@ export type Tree = {
 /** What a limit refuses. */
 export type Accusation = {
   readonly file: string;
-  /** `<limit>/<rule>`, in kebab case. A planted violation names it. */
+  /** `<limit>/<rule>`, in kebab case. */
   readonly rule: string;
   /** In Portuguese, because it goes to the report. */
   readonly reason: string;

@@ -66,23 +66,11 @@ export function ignoredFiles(root: string): readonly string[] {
   return namesIn(git(root, ["ls-files", "--cached", "--ignored", "--exclude-standard", "-z"]));
 }
 
-/** The mistakes on purpose, which are not code of the repository. Only `plantedFiles` has them. */
-const plantedFolder = "test/architecture/violations";
-
 /** Every file inside a folder of the working tree that Git does not ignore, by paths from it. */
 export function repositoryFiles(folder: string): readonly string[] {
-  return presentFiles(folder, [".", `:(exclude,top)${plantedFolder}`]);
-}
-
-/** By paths from the root of the repository. */
-export function plantedFiles(root: string): readonly string[] {
-  return presentFiles(root, [plantedFolder]);
-}
-
-function presentFiles(folder: string, paths: readonly string[]): readonly string[] {
-  const options = ["--cached", "--others", "--exclude-standard", "-z", "--"];
+  const options = ["--cached", "--others", "--exclude-standard", "-z"];
   // A deleted file stays in the list until its removal is staged, and one in conflict comes many times.
-  const files = new Set(namesIn(git(folder, ["ls-files", ...options, ...paths])));
+  const files = new Set(namesIn(git(folder, ["ls-files", ...options])));
   return [...files].filter((file) => existsSync(join(folder, file))).toSorted();
 }
 

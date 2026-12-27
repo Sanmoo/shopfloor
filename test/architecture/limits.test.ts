@@ -4,9 +4,6 @@ import { API } from "typescript/sync";
 import { accusations } from "./limits.ts";
 import { createTree } from "./tree.ts";
 
-// Each limit is proved by the planted violations. Here is what they cannot show: what a limit lets
-// pass although it looks wrong, and which part it blames.
-
 /** The accusations of a small tree, as `<file> <rule>`. */
 function accused(files: Readonly<Record<string, string>>): readonly string[] {
   using api = new API();
@@ -43,6 +40,102 @@ function part(name: string, others: readonly string[] = [], fields: object = {})
 const domain = (text: string) => ({
   ...part("steering"),
   "packages/steering/src/domain/one.ts": text,
+});
+
+/** A contract with its cases, all in place: each case below breaks one thing. */
+const slots = {
+  ...part("resources"),
+  "packages/resources/src/api/slots.ts":
+    "export type Slots = { request(): Promise<{ kind: 'granted' }> };\n",
+  "packages/resources/api-test/slots.ts":
+    "export const slotsCases = contractCases<Slots, Setup>('slots', 'provided', {});\nexport function slotsStandIn() {}\n",
+  "packages/resources/test/e2e/slots.test.ts":
+    "slotsCases('stand-in', setup);\nslotsCases('real', setup);\n",
+};
+
+/** One case for each rule that no other test here refuses. */
+const refused: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "bypass/ambient-declaration": domain("declare global {}\nexport {};\n"),
+  "bypass/duplication-ignore": domain("/* jscpd:ignore-start */\n"),
+  "bypass/eslint-comment": domain("// eslint-disable-next-line complexity -- the reason\n"),
+  "bypass/linter-comment-beyond-a-line": domain("// oxlint-disable eslint/complexity -- why\n"),
+  "bypass/linter-comment-on-boundary-rule": domain(
+    "// oxlint-disable-next-line typescript/no-floating-promises -- the reason\n",
+  ),
+  "bypass/linter-comment-without-reason": domain("// oxlint-disable-next-line eslint/complexity\n"),
+  "bypass/linter-comment-without-rule": domain("// oxlint-disable-next-line -- the reason\n"),
+  "bypass/node-coverage": domain("/* node:coverage ignore next */\n"),
+  "bypass/uncovered-without-reason": domain("// uncovered\n"),
+  "cases/cases-without-function": {
+    ...slots,
+    "packages/resources/src/api/slots.ts": "export type Slots = { readonly taken: number };\n",
+  },
+  "cases/direction-not-spelled-out": {
+    ...slots,
+    "packages/resources/api-test/slots.ts":
+      "export const slotsCases = contractCases<Slots, Setup>('slots', direction, {});\nexport function slotsStandIn() {}\n",
+  },
+  "cases/function-without-cases": {
+    ...slots,
+    "packages/resources/src/api/images.ts":
+      "export type Images = { build(): Promise<{ kind: 'built' }> };\n",
+  },
+  "cases/missing-cases": {
+    ...slots,
+    "packages/resources/api-test/slots.ts": "export function slotsStandIn() {}\n",
+  },
+  "cases/missing-stand-in": {
+    ...slots,
+    "packages/resources/api-test/slots.ts":
+      "export const slotsCases = contractCases<Slots, Setup>('slots', 'provided', {});\n",
+  },
+  "cases/not-run-with-stand-in": {
+    ...slots,
+    "packages/resources/test/e2e/slots.test.ts": "slotsCases('real', setup);\n",
+  },
+  "cases/repeated-subject": {
+    ...slots,
+    ...part("engineering"),
+    "packages/engineering/src/api/slots.ts": "export type Taken = { readonly taken: number };\n",
+  },
+  "contract/executable-code": {
+    ...slots,
+    "packages/resources/src/api/types.ts": "export const slotLimit = 1;\n",
+  },
+  "contract/function-without-promise": {
+    ...slots,
+    "packages/resources/src/api/slots.ts":
+      "export type Slots = { request(): Promise<{ kind: 'granted' }>; count(): number };\n",
+  },
+  "dependencies/dashboard-context": part("dashboard", ["@factory/resources"]),
+  "dependencies/form": part("steering", [], { exports: { "./domain/*": "./src/domain/*.ts" } }),
+  "dependencies/through-node-modules": domain(
+    'import "../../node_modules/@factory/resources/src/domain/slot.ts";\n',
+  ),
+  "dependencies/without-shared": part("steering", [], { dependencies: {} }),
+  "parts/loose-file": { "packages/loose.ts": "" },
+  "parts/missing-file": { "packages/cli/src/command.ts": "" },
+  "structure/contract-subfolder": {
+    ...slots,
+    "packages/resources/src/api/slots/request.ts": "export type Request = string;\n",
+  },
+  "structure/not-typescript": { ...part("steering"), "packages/steering/src/adapters/one.js": "" },
+  "structure/outside-structure": {
+    ...part("steering"),
+    "packages/steering/src/helpers/one.ts": "",
+  },
+};
+
+await describe("refuses", async () => {
+  await test("nothing, in a contract with everything in place", () => {
+    assert.deepEqual(accused(slots), []);
+  });
+  for (const [rule, files] of Object.entries(refused)) {
+    await test(rule, () => {
+      const rules = new Set(accused(files).map((accusation) => accusation.split(" ").at(-1)));
+      assert.deepEqual([...rules], [rule]);
+    });
+  }
 });
 
 await describe("bypasses", async () => {

@@ -29,7 +29,6 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                                                       |
 | **Validação integral**              | `npm run test:full`: tudo, sem seleção e sem cache. Verde é condição para publicar                                                                                                                     |
 | **Tarefa**                          | O que o Turborepo roda de uma vez num pacote, como os tipos ou os testes. O `turbo.json` diz de que arquivos cada uma depende                                                                          |
-| **Violação plantada**               | Código errado de propósito, que prova que uma verificação ainda pega o que deve                                                                                                                        |
 | **Mutante, sobrevivente**           | Cópia do código com um erro posto de propósito; o mutante que nenhum teste acusa                                                                                                                       |
 | **Aceite**                          | Os cenários que rodam numa Instalação real, com serviços reais                                                                                                                                         |
 
@@ -99,7 +98,7 @@ O limite é um só por comando, contado do começo ao fim. Passou, a execução 
 | `src/api/` de uma parte                                                                                                                 | Ela, quem depende dela e a montagem | Todos os dela, e os cenários principais                        |
 | `api-test/` de uma parte                                                                                                                | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela, e os cenários principais |
 | `test/doubles/` de uma parte                                                                                                            | Ela e a montagem                    | Todos os dela, e os cenários principais                        |
-| `packages/shared/src/`                                                                                                                  | Todas                               | Todos, e as violações plantadas                                |
+| `packages/shared/src/`                                                                                                                  | Todas                               | Todos                                                          |
 | `packages/assembly/`                                                                                                                    | A montagem                          | Todos os da montagem                                           |
 | `model-definition/`                                                                                                                     | —                                   | Todos os da montagem                                           |
 | `scripts/validation/`, `test/architecture/`                                                                                             | Eles mesmos                         | Os que dependem da peça que mudou                              |
@@ -107,7 +106,7 @@ O limite é um só por comando, contado do começo ao fim. Passou, a execução 
 | Só documentação                                                                                                                         | —                                   | Nenhum, salvo o que lê aquele guia                             |
 
 - Várias linhas se somam.
-- **«Tudo»** são todos os testes, os em Go inclusive, e as violações plantadas. Os testes em Go rodam também quando a pasta deles muda.
+- **«Tudo»** são todos os testes, os em Go inclusive. Os testes em Go rodam também quando a pasta deles muda.
 - **Documentação:** `docs/`, os `.md` da raiz, o `GLOSSARY.md` e o `AGENTS.md` de cada parte. `docs/guides/installation.md` tem um teste que o lê: o do `config.yaml` de exemplo.
 
 **No repositório inteiro, a cada `test:ci`,** porque levam segundos: formatação, linter, teste de arquitetura, links, duplicação e mensagem de commit.
@@ -128,7 +127,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 - julga por «Um teste só conta como aprovado se passou de verdade»;
 - mede a cobertura, com as regras de «Cobertura e mutação».
 
-Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta, menos `test/architecture/violations/`, que fica fora também do linter, dos links e do teste de arquitetura do repositório: só as violações plantadas a leem.
+Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta.
 
 **Regras do cache**
 
@@ -183,7 +182,7 @@ O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por test
 | Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                            |
 | Arquivo ou verificação que devia rodar e não deixou resultado | Falha                            |
 
-O que devia rodar são todos os `*.test.ts` e `.feature` da pasta que a tarefa cobre, e o teste de arquitetura confere que toda pasta com um deles é de alguma tarefa. As violações plantadas ficam fora das duas regras. Por isso, scripts de aceite e provas contra provedores reais não usam esses dois nomes.
+O que devia rodar são todos os `*.test.ts` e `.feature` da pasta que a tarefa cobre, e o teste de arquitetura confere que toda pasta com um deles é de alguma tarefa. Por isso, scripts de aceite e provas contra provedores reais não usam esses dois nomes.
 
 **O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 

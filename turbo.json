@@ -36,7 +36,6 @@
     "test:main": { "dependsOn": ["^api", "^doubles"], "inputs": ["package.json"], "cache": false },
 
     "@factory/architecture#types": { "dependsOn": ["^source"] },
-    "@factory/architecture#violations": { "dependsOn": ["^source"] },
 
     // Of the whole repository, on every change.
     "//#formatting": { "inputs": ["**"], "cache": false },
