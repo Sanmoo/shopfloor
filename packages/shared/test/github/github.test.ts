@@ -73,6 +73,9 @@ test("3. the end of a quota closes only its bucket, and `periodic` leaves first"
   provider.onAsked = () =>
     json({}, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": secondsOf("10:25:00") });
   expect(await github.rest(read)).toEqual(limited("10:25:05"));
+  expect(github.limiter.usage()).toMatchObject({
+    credentials: [{ buckets: [{ bucket: "core", remaining: 0 }] }],
+  });
   provider.onAsked = () => json({});
 
   await provider.clock.advance(25 * minute - 1);
@@ -187,6 +190,24 @@ test("7. `git` takes no turn, and stops only when the whole credential is closed
   await github.graphql(query);
   expect(await github.git()).toEqual(limited("10:01:05"));
   expect(github.limiter.usage().modules[0]!.calls[0]!.calls).toBe(2);
+});
+
+test("`git` stops when the credential closes while its token comes", async () => {
+  const provider = await startProvider();
+  const github = await provider.open();
+  const { onToken } = provider;
+  const flying = Promise.withResolvers<void>();
+  provider.onToken = async (one) => {
+    await flying.promise;
+    return onToken(one);
+  };
+  const access = github.git();
+  await vi.waitFor(() => expect(provider.sent).toHaveLength(2), { interval: 1 });
+  provider.onApp = () => json({}, 429);
+  await github.self();
+  flying.resolve();
+
+  expect(await access).toEqual(limited("10:01:05"));
 });
 
 test("8. another key serves the next token, and another App starts over", async () => {
@@ -662,9 +683,13 @@ test("without the consent of `confirm`, nothing leaves, and the turn goes on", a
 test("a window that opens while `confirm` answers still holds the effect", async () => {
   const provider = await startProvider();
   const github = await provider.open();
-  provider.onAsked = () => json({}, 429);
+  const flying = Promise.withResolvers<Response>();
+  provider.onAsked = () => flying.promise;
+  const other = github.rest(read);
+  await provider.left(1);
   const confirm = async () => {
-    await github.rest(read);
+    flying.resolve(json({}, 429));
+    await other;
     return true;
   };
 
@@ -909,7 +934,7 @@ test("`self` asks once for each account", async () => {
   provider.onApp = () => json([]);
   expect(await github.self()).toEqual(inconclusive("malformed", 200));
   provider.onApp = () => json({}, 404);
-  expect(await github.self()).toEqual(nowhere);
+  expect(await github.self()).toEqual(inconclusive("malformed", 404));
   provider.onApp = onApp;
   expect(await github.self()).toEqual(known);
   expect(await github.self()).toEqual(known);
@@ -964,4 +989,13 @@ test("a credential that the error of `send` repeats goes nowhere", async () => {
   provider.onToken = ({ authorization }) => Promise.reject(failure("ECONNREFUSED", authorization));
   await provider.clock.advance(55 * minute);
   expect(await github.rest(read)).toMatchObject({ reason: "token-unavailable" });
+});
+
+test("`confirm` that asks GitHub is a defect, and gives the turn back", async () => {
+  const provider = await startProvider();
+  const github = await provider.open();
+  const confirm = async () => (await github.rest(read)).kind === "answered";
+  const effects = [1, 2, 3, 4].map(() => github.rest({ ...comment, confirm }));
+  for (const { status } of await Promise.allSettled(effects)) expect(status).toBe("rejected");
+  expect(await github.rest(read)).toMatchObject({ kind: "answered" });
 });

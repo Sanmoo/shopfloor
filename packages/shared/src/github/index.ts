@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Clock, Instant } from "../clock/index.ts";
 import { othersWait, type Purpose, type RateLimiter } from "../rate-limiter/index.ts";
 import { keyFile, signIn, type App } from "./app-key.ts";
@@ -84,6 +85,8 @@ const minute = 60 * second;
 const tokenMargin = 5 * minute;
 const longestAnswer = 15 * second;
 const largestBody = 8 * 1024 * 1024;
+/** `confirm` holds one of the turns: a request from it could wait for that turn forever. */
+const confirming = new AsyncLocalStorage<true>();
 const gaveUp = "A Factory desistiu do envio antes de ele sair.";
 
 /** What `work` answers, or nothing if the signal aborts first. */
@@ -198,6 +201,7 @@ export function createGitHub(deps: {
   async function withSession<T extends object>(
     work: (session: Session) => Promise<T | Changed>,
   ): Promise<T | NotDone> {
+    if (confirming.getStore()) throw new Error("`confirm` may not ask GitHub");
     for (;;) {
       const found = await current();
       if ("kind" in found) return found;
@@ -238,7 +242,7 @@ export function createGitHub(deps: {
         const heldInTurn = held(of, r);
         if (heldInTurn) return heldInTurn;
         if (r.confirm) {
-          if (!(await r.confirm())) return notDone("withheld", gaveUp);
+          if (!(await confirming.run(true, r.confirm))) return notDone("withheld", gaveUp);
           const heldAtLast = held(of, r);
           if (heldAtLast) return heldAtLast;
         }
@@ -416,8 +420,11 @@ export function createGitHub(deps: {
         },
         git: () =>
           withSession(async (of) => {
-            const token = limited(of, { bucket: null, ...others }) ?? (await tokenOf(of, false));
+            const token = await tokenOf(of, false);
             if (typeof token === "string" || "kind" in token) return token;
+            // Only now: another request may close the credential while the token comes.
+            const closed = limited(of, { bucket: null, ...others });
+            if (closed) return closed;
             const basic = Buffer.from(`x-access-token:${token.value}`).toString("base64");
             return {
               kind: "ready",
@@ -433,7 +440,6 @@ export function createGitHub(deps: {
             if (of.slug === undefined) {
               const reply = await askAsApp(of, false, "GET", "/app");
               if (reply === "account-changed" || reply.kind !== "answered") return reply;
-              if (reply.status >= 300) return noAccount(of, "none");
               const { slug } = Object(reply.body) as { slug?: unknown };
               if (typeof slug !== "string") return malformed(reply);
               of.slug = slug;
