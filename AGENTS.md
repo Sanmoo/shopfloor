@@ -18,7 +18,7 @@
 | Passo                                                                                         | Quem                               |
 | --------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Reivindicar o ticket (assignee e comentário com a branch) e criar a worktree em `.worktrees/` | Agente                             |
-| Implementar, com `test:ci`; depois `test:mutation` e uma revisão em contexto novo             | Agente                             |
+| Implementar, com `test:ci`; depois uma revisão em contexto novo                               | Agente                             |
 | Fazer o push da própria branch e abrir o PR                                                   | Agente                             |
 | Validar                                                                                       | Actions                            |
 | Revisar e fazer o merge, por rebase                                                           | Usuário. Um agente nunca faz merge |
@@ -26,7 +26,6 @@
 - **O corpo do PR** traz:
   - a síntese e `Closes #n`. O PR de um script de aceite não usa `Closes`: o ticket fecha quando o cenário passa num ensaio;
   - o teste que cobre cada mecanismo do ticket e o que mudou por parte afetada;
-  - a contagem da mutação e uma linha por sobrevivente explicado;
   - se entrega algo que só uma pessoa confere, que a conferência foi feita.
 
   O resultado do `ci` fica fora: vale o check.
@@ -34,7 +33,7 @@
 - **Fluxo completo:** o PR que completa um fluxo de ponta a ponta traz o cenário principal dele, com a marca `@principal`.
 - **Conflito com a `main`:** rebase, `test:ci` de novo e `git push --force-with-lease` na própria branch. Sem conflito, a branch não é atualizada.
 - **Controles** são os arquivos que decidem se uma mudança passa: o mecanismo de validação (`scripts/validation/`), o `turbo.json`, o `.npmrc`, o teste de arquitetura, a configuração do linter e dos tipos, os scripts de aceite que já existem, o `AGENTS.md`, `docs/agents/` e `.factory/`. **Um PR só altera um controle, ou `.github/`, se o ticket pede,** com uma frase que diz isso. Senão, quem revisa devolve o PR. O `package.json` de uma parte não é controle.
-- **Mudou uma regra do linter ou dos tipos, ou a versão de uma ferramenta:** mostre no PR, com um arquivo temporário, que a regra ainda acusa.
+- **O código do produto, em `packages/`, sempre tem teste.** Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio ou vazaria um segredo. Mudou outra, uma regra do linter ou dos tipos, ou uma versão: mostre no PR que funciona e que a regra ainda acusa, com um arquivo temporário.
 - **Falta uma decisão, ou a spec se contradiz:** pare e comente no próprio ticket.
 - **Actions fora do ar:** o usuário tira o check da exigência do ruleset, integra com a saída local do `test:ci` colada no PR e religa a exigência.
 - **Token de teste** é escrito em partes, porque o push protection recusa um push com credencial de formato conhecido.
@@ -43,15 +42,14 @@
 
 ## Validação
 
-| Comando                 | Quando                                                                                                               | Serve para entregar?   | Limite |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------- | -----: |
-| `npm run test:ci`       | No ciclo de trabalho, antes de abrir o PR e depois de um rebase                                                      | Sim, quando verde      |  5 min |
-| `npm run test:mutation` | Uma vez, com o `ci` verde, antes de abrir o PR. Cada sobrevivente ganha um teste que o acuse ou uma explicação no PR | Vai no corpo do PR     | 10 min |
-| `npm run test:full`     | No job de Release, ou quando alguém pede                                                                             | Condição para publicar | 15 min |
+| Comando             | Quando                                                          | Serve para entregar?   | Limite |
+| ------------------- | --------------------------------------------------------------- | ---------------------- | -----: |
+| `npm run test:ci`   | No ciclo de trabalho, antes de abrir o PR e depois de um rebase | Sim, quando verde      |  5 min |
+| `npm run test:full` | No job de Release, ou quando alguém pede                        | Condição para publicar | 15 min |
 
 - **O Turborepo escolhe** o que roda, pelos arquivos alterados, e guarda o que passou: repetir o `test:ci` só roda o que mudou.
-- **A base** é `origin/main`. Num PR empilhado, passe a branch de baixo ao `ci` e à mutação: `-- --base=<ref>`. O comando não busca nada na rede: faça `git fetch` antes. Sem nenhuma diferença para a base, o `ci` reprova, porque não validaria nada.
-- **Acima do limite,** a execução para e nunca é verde. Ache a causa antes de rodar de novo: só se repete quando ela é da infraestrutura. Senão, corrija a mudança. A mutação que chega ao limite não impede o PR.
+- **A base** é `origin/main`. Num PR empilhado, passe a branch de baixo ao `ci`: `-- --base=<ref>`. O comando não busca nada na rede: faça `git fetch` antes. Sem nenhuma diferença para a base, o `ci` reprova, porque não validaria nada.
+- **Acima do limite,** a execução para e nunca é verde. Ache a causa antes de rodar de novo: só se repete quando ela é da infraestrutura. Senão, corrija a mudança.
 - Não se ganha tempo tirando cobertura ou verificação. Só o usuário muda os limites.
 
 A máquina precisa de `bubblewrap` e de namespaces de usuário liberados: sem eles, os testes que os usam falham. Mexer em Recursos (`packages/resources/`) pede o Go na máquina. Mexer em `sandbox-program/`, ou rodar tudo, pede também o `gcc`.

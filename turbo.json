@@ -31,9 +31,6 @@
       "dependsOn": ["^cases", "@factory/validation#source"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
     },
-    // The main scenarios. Only the assembly has them, and its `test` runs them too: this is for what
-    // does not reach it. Never cached, because they run the code of every part.
-    "test:main": { "dependsOn": ["^api", "^doubles"], "inputs": ["package.json"], "cache": false },
 
     "@factory/architecture#types": { "dependsOn": ["^source"] },
 

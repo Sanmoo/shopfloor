@@ -29,7 +29,6 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                                                       |
 | **Validação integral**              | `npm run test:full`: tudo, sem seleção e sem cache. Verde é condição para publicar                                                                                                                     |
 | **Tarefa**                          | O que o Turborepo roda de uma vez num pacote, como os tipos ou os testes. O `turbo.json` diz de que arquivos cada uma depende                                                                          |
-| **Mutante, sobrevivente**           | Cópia do código com um erro posto de propósito; o mutante que nenhum teste acusa                                                                                                                       |
 | **Aceite**                          | Os cenários que rodam numa Instalação real, com serviços reais                                                                                                                                         |
 
 ## Como todo módulo é testado
@@ -78,13 +77,14 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 Um teste em particular roda direto: `node --test packages/steering/test/application/start.test.ts`.
 
+**O que tem teste.** O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio ou vazaria um segredo; nas outras, e na configuração, quem muda mostra no PR que funciona.
+
 ## Validação
 
-| Comando                                                       | O que é                                                                           | Limite |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------- | -----: |
-| `npm run test:ci [-- --base=<ref>]`                           | Validação por mudança. Verde é condição para o merge                              |  5 min |
-| `npm run test:full`                                           | Validação integral: tudo, sem seleção e sem cache. Verde é condição para publicar | 15 min |
-| `npm run test:mutation [-- --base=<ref>] [-- --part=<parte>]` | Mutação das linhas alteradas, ou de uma parte inteira. Vai no corpo do PR         | 10 min |
+| Comando                             | O que é                                                                           | Limite |
+| ----------------------------------- | --------------------------------------------------------------------------------- | -----: |
+| `npm run test:ci [-- --base=<ref>]` | Validação por mudança. Verde é condição para o merge                              |  5 min |
+| `npm run test:full`                 | Validação integral: tudo, sem seleção e sem cache. Verde é condição para publicar | 15 min |
 
 A base é um argumento, e não uma variável de ambiente: uma variável esquecida no terminal faria a validação seguinte rodar menos. Com o cache, repetir o `test:ci` só roda o que mudou desde a última vez que passou.
 
@@ -92,18 +92,18 @@ O limite é um só por comando, contado do começo ao fim. Passou, a execução 
 
 **O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Uma base que não existe é falha, e também não haver diferença nenhuma: nada seria validado. Nada é buscado na rede.
 
-| O que muda                                                                                                                              | Tipos                               | Testes                                                         |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------- |
-| Interno de uma parte                                                                                                                    | Ela e a montagem                    | Todos os dela                                                  |
-| `src/api/` de uma parte                                                                                                                 | Ela, quem depende dela e a montagem | Todos os dela, e os cenários principais                        |
-| `api-test/` de uma parte                                                                                                                | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela, e os cenários principais |
-| `test/doubles/` de uma parte                                                                                                            | Ela e a montagem                    | Todos os dela, e os cenários principais                        |
-| `packages/shared/src/`                                                                                                                  | Todas                               | Todos                                                          |
-| `packages/assembly/`                                                                                                                    | A montagem                          | Todos os da montagem                                           |
-| `model-definition/`                                                                                                                     | —                                   | Todos os da montagem                                           |
-| `scripts/validation/`, `test/architecture/`                                                                                             | Eles mesmos                         | Os que dependem da peça que mudou                              |
-| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `turbo.json` | Todas                               | Tudo                                                           |
-| Só documentação                                                                                                                         | —                                   | Nenhum, salvo o que lê aquele guia                             |
+| O que muda                                                                                                                              | Tipos                               | Testes                               |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
+| Interno de uma parte                                                                                                                    | Ela e a montagem                    | Todos os dela                        |
+| `src/api/` de uma parte                                                                                                                 | Ela, quem depende dela e a montagem | Todos os dela                        |
+| `api-test/` de uma parte                                                                                                                | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela |
+| `test/doubles/` de uma parte                                                                                                            | Ela e a montagem                    | Todos os dela                        |
+| `packages/shared/src/`                                                                                                                  | Todas                               | Todos                                |
+| `packages/assembly/`                                                                                                                    | A montagem                          | Todos os da montagem                 |
+| `model-definition/`                                                                                                                     | —                                   | Todos os da montagem                 |
+| `scripts/validation/`, `test/architecture/`                                                                                             | Eles mesmos                         | Os que dependem da peça que mudou    |
+| `.github/`, `package.json` da raiz, `.gitignore`, lockfile, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `turbo.json` | Todas                               | Tudo                                 |
+| Só documentação                                                                                                                         | —                                   | Nenhum, salvo o que lê aquele guia   |
 
 - Várias linhas se somam.
 - **«Tudo»** são todos os testes, os em Go inclusive. Os testes em Go rodam também quando a pasta deles muda.
@@ -125,9 +125,9 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 
 - roda os `*.test.ts` da parte num processo só, com o ponto de entrada e o _reporter_ abaixo;
 - julga por «Um teste só conta como aprovado se passou de verdade»;
-- mede a cobertura, com as regras de «Cobertura e mutação».
+- mede a cobertura, com as regras de «Cobertura».
 
-Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta.
+Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes que têm ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta.
 
 **Regras do cache**
 
@@ -171,47 +171,36 @@ Os testes em Go rodam com `go test -race -json` e seguem as mesmas regras.
 
 O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por teste: arquivo, resultado, `skip`, `todo` e `expectFailure`. Quem julga é o mecanismo.
 
-**Cucumber.** Os `.feature` são divididos por arquivo, em até um processo por CPU. Ele sai com 0 em casos de falha: o mecanismo lê as mensagens dele e só aceita uma execução com `testRunFinished` e ao menos um cenário, em que cada cenário terminou como `PASSED`. Para rodar só os principais, separa antes os arquivos que têm a marca. Enquanto não há nenhum, a tarefa diz isso e passa.
-
 **Um teste só conta como aprovado se passou de verdade**
 
 | Situação                                                      | Resultado, no `ci` e na integral |
 | ------------------------------------------------------------- | -------------------------------- |
 | `skip` com motivo `contract: …`                               | Passa                            |
 | Outro `skip`; todo `todo` e `expectFailure`                   | Falha                            |
-| Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                            |
+| Arquivo sem nenhum teste                                      | Falha                            |
 | Arquivo ou verificação que devia rodar e não deixou resultado | Falha                            |
 
-O que devia rodar são todos os `*.test.ts` e `.feature` da pasta que a tarefa cobre, e o teste de arquitetura confere que toda pasta com um deles é de alguma tarefa. Por isso, scripts de aceite e provas contra provedores reais não usam esses dois nomes.
+O que devia rodar são todos os `*.test.ts` da pasta que a tarefa cobre, e o teste de arquitetura confere que toda pasta com um deles é de alguma tarefa. Por isso, scripts de aceite e provas contra provedores reais não usam esse nome. Um `.feature` é recusado até haver uma tarefa que o rode.
 
 **O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 
 **Saída.** A do Turborepo, com o texto só das tarefas que falharam, e as falhas por último. Numa execução verde, os casos dispensados e as exceções de cobertura não aparecem: quem revisa os vê no diff, com o motivo.
 
-## Cobertura e mutação
+## Cobertura
 
 **100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual.
 
 - Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
-- O E2E da solução não soma. Mede-se na tarefa `test` de cada parte.
+- O E2E da solução não soma. Quem mede é o Node, na tarefa `test` de cada parte.
 
-**Exceção,** na linha de cima da instrução, com o motivo:
+**Exceção,** na linha de cima da instrução, com o motivo num comentário antes:
 
 ```ts
-// uncovered -- the schema already refuses an empty list
+// The schema already refuses an empty list.
+/* node:coverage ignore next */
 if (profiles.length === 0) throw new Error("no profile");
 ```
 
-1. Alcança a linha seguinte e as consecutivas com recuo maior que o do comentário, mais a que fecha o bloco no mesmo recuo. Na primeira linha de um bloco de controle, vale para o bloco inteiro.
-2. Sobre função, método ou classe, falha. Também falha a que não cobre nada descoberto.
-3. Só há dois motivos: o compilador exige o código, mas o tipo ou uma conferência anterior torna o caminho impossível; ou o caminho só acontece por uma falha da máquina que nem um dublê provoca.
-4. Não precisa do ticket. A revisão do PR julga cada uma, pelo diff.
-
-**Mutação.** `npm run test:mutation`, fora do `ci` e da integral. Quem implementa a roda uma vez, com o `ci` verde, antes de abrir o PR.
-
-- Altera as linhas que a mudança acrescentou ou alterou, com a mesma base do `ci`. Alcança o `src/` de cada parte, menos `src/api/`, a montagem, `contract-cases/` e o programa em Go; de `api-test/` entra só o substituto, e não os casos. Não altera textos.
-- Julgam os `*.test.ts` da parte do arquivo. Sem nenhum, o comando diz «sem testes» e sai com 1.
-- **Sobrevivente:** quem implementa escreve um teste que o acuse, ou explica no corpo do PR por que ele não importa. Não há lista de exceções no repositório.
-- Para aos 10 minutos e diz «incompleta», o que não impede o PR. Sai com 1 se há sobrevivente, se ficou incompleta, se falta a base ou se os testes já falhavam. Sem código a alterar, sai com 0.
-- `npm run test:mutation -- --part=<parte>` roda uma parte inteira, a pedido.
-- Ferramenta: Stryker 10 com `tap-runner`, `coverageAnalysis: 'perTest'`, `tap.nodeArgs: ['--test-reporter=tap']`, `tap.forceBail: true`, `disableTypeChecks: false`, `mutator.excludedMutations: ['StringLiteral']` e `tempDirName` fora da árvore.
+1. Vale para a linha seguinte ou, com `ignore next <n>`, para as `n` seguintes. A forma `node:coverage disable` é recusada.
+2. Só há dois motivos: o compilador exige o código, mas o tipo ou uma conferência anterior torna o caminho impossível; ou o caminho só acontece por uma falha da máquina que nem um dublê provoca.
+3. Não precisa do ticket. A revisão do PR julga cada uma, pelo diff.

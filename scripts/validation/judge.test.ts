@@ -13,6 +13,7 @@ const line = (extra: Partial<TestLine> = {}): TestLine => ({
 });
 const ended = (extra: Partial<ProcessResult> = {}): ProcessResult => ({
   lines: [line()],
+  coverage: [],
   exitCode: 0,
   stderr: "",
   ...extra,

@@ -38,7 +38,7 @@ const boundaryRules = [
   "no-new-func",
 ];
 
-/** Nothing in the code turns off a check, except for the two comments that give a reason. */
+/** Nothing in the code turns off a check, except for one line, by a comment. */
 export function bypassesLimit(tree: Tree): readonly Accusation[] {
   const files = tree.files.filter((file) => /\.[cm]?[jt]sx?$/.test(file));
   return files.flatMap((file) => {
@@ -131,11 +131,8 @@ function refusedComment(comment: string): Refusal | null {
   if (comment.includes("jscpd:ignore")) {
     return refusedAs("duplication-ignore", "jscpd:ignore esconde a duplicação");
   }
-  if (comment.includes("node:coverage")) {
-    return refusedAs("node-coverage", "a exceção de cobertura é «// uncovered -- <motivo>»");
-  }
-  if (/^[\s/*]*uncovered\b/.test(comment) && !/^\/\/ uncovered -- \S/.test(comment)) {
-    return refusedAs("uncovered-without-reason", "falta o motivo: «// uncovered -- <motivo>»");
+  if (/node:coverage (dis|en)able/.test(comment)) {
+    return refusedAs("node-coverage", "a exceção de cobertura é «/* node:coverage ignore next */»");
   }
   const [, linter, text = ""] = /^[\s/*]*(oxlint|eslint)-((?:dis|en)able.*)/.exec(comment) ?? [];
   if (linter === "eslint") return refusedAs("eslint-comment", "a forma é oxlint-disable");

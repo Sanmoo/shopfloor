@@ -2,7 +2,6 @@ import { mkdtempDisposableSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { report, type Failure } from "../failures.ts";
-import { onePerCpu } from "../pool.ts";
 import { repositoryFiles } from "../repository.ts";
 import { runProgram } from "../run-program.ts";
 
@@ -34,7 +33,7 @@ export async function repeatedCode(root: string): Promise<Outcome> {
   );
   // Alone, because the tool compares each copy with only one other, which could be of another part.
   const parts = Object.values(Object.groupBy(code, partOf));
-  const failures = await onePerCpu(parts, (files = []) => insideOnePart(root, files));
+  const failures = await Promise.all(parts.map((files = []) => insideOnePart(root, files)));
   return { failures: failures.flat(), notes: between.map(pair) };
 }
 

@@ -14,9 +14,12 @@ export type TestLine = {
   readonly error?: string | undefined;
 };
 
+/** What the tests did not run in one file: the lines, and the ones where a branch or a function begins. */
+export type FileCoverage = { readonly path: string; readonly uncovered: readonly number[] };
+
 type Outcome = Extract<TestEvent, { type: "test:pass" | "test:fail" }>;
 
-/** Writes one JSON text per line. */
+/** Writes one JSON text per line: a `TestLine` for each test and, at the end, a list of `FileCoverage`. */
 export default async function* reporter(source: AsyncIterable<TestEvent>): AsyncGenerator<string> {
   const path: string[] = [];
   for await (const event of source) {
@@ -25,11 +28,23 @@ export default async function* reporter(source: AsyncIterable<TestEvent>): Async
     } else if (event.type === "test:pass" || event.type === "test:fail") {
       const line = lineOf(event, path.slice(0, event.data.nesting + 1));
       if (line) yield `${JSON.stringify(line)}\n`;
+    } else if (event.type === "test:coverage") {
+      yield `${JSON.stringify(event.data.summary.files.map(coverageOf))}\n`;
     } else if (event.type === "test:diagnostic") {
       // An error after the end of its test has no test left to fail: Node only tells it here.
       if (event.data.message.startsWith("Error: ")) console.error(event.data.message);
     }
   }
+}
+
+type Measured = Extract<TestEvent, { type: "test:coverage" }>["data"]["summary"]["files"][number];
+
+function coverageOf({ path, lines, branches, functions }: Measured): FileCoverage {
+  // Node leaves out of `lines`, but not of the others, what a comment excuses.
+  const counted = new Set(lines.map(({ line }) => line));
+  const missed = [...lines, ...branches, ...functions].filter(({ count }) => count === 0);
+  const uncovered = new Set(missed.map(({ line }) => line).filter((line) => counted.has(line)));
+  return { path, uncovered: [...uncovered].toSorted((one, other) => one - other) };
 }
 
 function lineOf({ type, data }: Outcome, path: readonly string[]): TestLine | null {
