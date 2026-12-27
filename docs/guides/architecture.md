@@ -109,7 +109,7 @@ packages/resources/
 | Pasta              | O que tem                                                                                   | Pode importar                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `src/api/`         | O contrato, só tipos                                                                        | Só a própria `api/`                                                                                                                 |
-| `api-test/`        | Casos e substituto de cada assunto                                                          | A `api/` do mesmo assunto, `api/types.ts`, `shared/contract-cases/`, `node:*` menos `node:sqlite`, e bibliotecas de desenvolvimento |
+| `api-test/`        | Casos e substituto de cada assunto                                                          | A `api/` do mesmo assunto, `api/types.ts`, `shared/contract-tests/`, `node:*` menos `node:sqlite`, e bibliotecas de desenvolvimento |
 | `src/domain/`      | Regras de negócio                                                                           | `domain/`, a própria `api/`, e `retry`, `secret-shapes` e `display-time` de `shared/`                                               |
 | `src/application/` | Casos de uso e as portas, que os adaptadores implementam                                    | O mesmo que `domain/`, `application/` e a `api/` das partes de que depende                                                          |
 | `src/adapters/`    | Banco, rede, arquivos e processos                                                           | Tudo do módulo menos `test/`, a `api/` das partes de que depende, `shared/`, `node:*` e as bibliotecas permitidas                   |
@@ -150,7 +150,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 - `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou biblioteca. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
 - **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
 - **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Engenharia e Condução, fora de `test/`.
-- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`; o Vitest, dentro de `src/`, só em `shared/contract-cases/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
+- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/provider-double/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
 - `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.
 
@@ -192,21 +192,23 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 
 Um módulo promete aos outros só o que está **escrito**: os tipos; o comentário de cada função, com o que o tipo não mostra (o que cada resposta garante e não prova, repetição, queda, ordem, limites, prazos, o que se espera de quem chama); e os casos. Mexer em qualquer um dos três é mudança de contrato. O que não está escrito não é promessa, e ninguém depende disso.
 
-**Casos e substituto.** Cada `api/<assunto>.ts` que tem função tem um `api-test/<assunto>.ts` na mesma parte, escrito por quem declara. Vale para os módulos e para `queries/`. Ele exporta `<assunto>Cases` e, **depois** dos casos, `<assunto>StandIn`.
+**Casos e substituto.** Cada `api/<assunto>.ts` que tem função tem um `api-test/<assunto>.ts` na mesma parte, escrito por quem declara. Vale para os módulos e para `queries/`. Ele exporta `<assunto>ContractTests` e, **depois** dos casos, `<assunto>StandIn`.
 
 ```ts
 // in packages/resources/api-test/slots.ts
-export const slotsCases = contractCases<Slots, SlotsSetup>("slots", "provided", {
+export const slotsContractTests = contractTests<Slots, SlotsSetup>("slots", "provided", {
   request: { granted: {/* … */}, ended: {/* … */} },
 });
 export function slotsStandIn(limit: number): Slots & SlotsControls {
   /* … */
 }
 // in packages/resources/test/e2e/slots.test.ts: who declares
-slotsCases("stand-in", async (t) => standInSetup(t));
-slotsCases("real", async (t) => realSetup(t));
+slotsContractTests("stand-in", async (t) => standInSetup(t));
+slotsContractTests("real", async (t) => realSetup(t));
 // an inverted contract, in the test of who implements it, with the kind it never answers and the reason
-safeStopCases("real", setup, { check: { inconclusive: "Definition reads nothing that can fail" } });
+safeStopContractTests("real", setup, {
+  check: { inconclusive: "Definition reads nothing that can fail" },
+});
 ```
 
 | Contrato  | Roda com o substituto | Roda com o real                                                         |
@@ -219,7 +221,7 @@ safeStopCases("real", setup, { check: { inconclusive: "Definition reads nothing 
 - **O compilador exige** um grupo por função e por `kind`. Além disso, cada promessa pede o seu caso: repetir com a mesma identidade, sem segundo efeito, e com outro conteúdo; reabrir depois da resposta; dois pedidos ao mesmo tempo, quando só um obtém; o mais novo antes do atrasado; no limite e logo depois; ausente e expirado.
 - **Um `kind` entra** no tipo e nos casos no PR do passo que consegue produzi-lo.
 - O que se espera de quem chama é provado nos testes de quem chama. Um caso já é teste de quem implementa: não se escreve outro para a mesma promessa.
-- Casos e cenários com `git` real podem rodar até quatro por vez, cada um na própria pasta, dentro de um `describe` com `concurrency: 4`.
+- Casos e cenários com `git` real podem rodar juntos, cada um na própria pasta, dentro de um `describe.concurrent`.
 
 **Regras do substituto.** Passa em todos os casos, sem dispensa. Numa situação que nenhum caso cobre, lança erro, e não inventa resposta. O conteúdo que o contrato só transporta vem do teste do consumidor. O estado dele vive fora do consumidor, para o teste de queda recriar o consumidor sobre ele. Um consumidor não escreve outro substituto; pode embrulhá-lo para lançar ou atrasar, nunca para trocar a resposta.
 
@@ -396,7 +398,7 @@ Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock
 | `provider-gate`       | Janela de limite, teto de 4, ordem e contadores                                |
 | `github`              | Requisições ao GitHub, token, acesso do `git`                                  |
 | `controlled-clock`    | Relógio que o teste move                                                       |
-| `contract-cases`      | Casos de contrato                                                              |
+| `contract-tests`      | Testes de contrato                                                             |
 | `provider-double`     | GitHub falso, também para o `git`                                              |
 
 ### Banco: `sqlite/`
@@ -460,7 +462,7 @@ Qualquer outro é defeito daquela operação, e o laço o repete: um arquivo que
 | `internalFailure` | Defeito, no laço                                                                                                          | A cada 900 s |
 | `urgent`          | Execução, para cessar, preservar, dispensar, concluir e encerrar                                                          | A cada 60 s  |
 
-O próximo passo conta do instante marcado do anterior, e não do fim da leitura. Uma série que só um módulo usa fica nele.
+Numa leitura periódica, o próximo passo conta do instante marcado do anterior, e não do fim da leitura. No laço, conta da hora em que a falha é registrada: assim, uma operação lenta não é repetida sem intervalo. Uma série que só um módulo usa fica nele.
 
 ### Entrega entre módulos
 
@@ -739,7 +741,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 | Cobertura                                   | Código executável em `api/` que nenhum teste roda                                                                                                                                                                                                                                                 |
 | Revisão do PR                               | Dependência nova sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução                                                                                                   |
 
-**Casos de contrato,** a partir do primeiro contrato, em Administração: um teste confere que todo assunto com função tem o arquivo em `api-test/`, e que as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Sem isso, a implementação real poderia divergir do substituto com tudo verde.
+**Testes de contrato,** a partir do primeiro contrato, em Administração: um teste confere que todo assunto com função tem o arquivo em `api-test/`, e que as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Sem isso, a implementação real poderia divergir do substituto com tudo verde.
 
 **O que fica com a revisão do PR,** porque aparece no diff:
 

@@ -77,7 +77,7 @@
               { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "^@factory/shared/(contract-tests|controlled-clock|provider-double)$" },
               { "regex": "^@factory/[a-z-]+/module$" },
               { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
@@ -99,7 +99,7 @@
               { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "^@factory/shared/(contract-tests|controlled-clock|provider-double)$" },
               { "regex": "^@factory/[a-z-]+/module$" },
               { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
@@ -151,7 +151,7 @@
               { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/shared/(contract-cases|controlled-clock|provider-double)$" },
+              { "regex": "^@factory/shared/(contract-tests|controlled-clock|provider-double)$" },
               { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
           }
@@ -173,7 +173,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -194,7 +194,7 @@
               },
               { "regex": "^node:(timers|perf_hooks)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -216,7 +216,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -237,7 +237,7 @@
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/|/(contract-cases|controlled-clock|provider-double)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|provider-double)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -313,7 +313,7 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "group": ["!../src/api/*.ts", "!@factory/shared/contract-cases"] },
+              { "group": ["!../src/api/*.ts", "!@factory/shared/contract-tests"] },
               { "regex": "^(\\.|@factory/)" }
             ]
           }
@@ -332,7 +332,7 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "group": ["!../src/api/*.ts", "!@factory/shared/contract-cases"] },
+              { "group": ["!../src/api/*.ts", "!@factory/shared/contract-tests"] },
               { "regex": "^(\\.|@factory/)" }
             ]
           }

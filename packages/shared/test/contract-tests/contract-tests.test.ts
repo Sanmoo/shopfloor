@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { startVitest } from "vitest/node";
-import { contractCases } from "../../src/contract-cases/index.ts";
+import { contractTests } from "../../src/contract-tests/index.ts";
 
 type Slots = { request(): Promise<{ kind: "granted" }> };
 
@@ -34,7 +34,7 @@ test("a case under the wrong kind fails, and an exempted one is skipped with its
 });
 
 test("an empty group is refused", () => {
-  const run = contractCases<Slots, Slots>("slots", "provided", { request: { granted: {} } });
+  const run = contractTests<Slots, Slots>("slots", "provided", { request: { granted: {} } });
 
   expect(() =>
     run("stand-in", async () => ({ request: async () => ({ kind: "granted" }) })),
@@ -45,7 +45,7 @@ test.each([
   ["provided", "real"],
   ["inverted", "stand-in"],
 ] as const)("a %s contract refuses an exemption in the %s", (direction, implementation) => {
-  const run = contractCases<Slots, null>("slots", direction, {
+  const run = contractTests<Slots, null>("slots", direction, {
     request: { granted: { "a case": async () => ({ kind: "granted" }) } },
   });
 

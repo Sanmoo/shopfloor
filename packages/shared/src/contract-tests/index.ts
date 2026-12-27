@@ -13,7 +13,7 @@ export type Cases<Api, Setup> = {
 };
 /** The kinds an implementer of an inverted contract never answers, each with the reason. */
 export type Never<Api> = { [F in keyof Api]?: { [K in Kind<Api[F]>]?: string } };
-export function contractCases<Api = never, Setup = never>(
+export function contractTests<Api = never, Setup = never>(
   contract: string,
   direction: "provided" | "inverted",
   cases: Cases<NoInfer<Api>, NoInfer<Setup>>,
