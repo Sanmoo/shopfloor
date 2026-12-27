@@ -1,64 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * The commit that the working tree is compared with: the common ancestor of `HEAD` and the base.
- * Nothing is fetched. Without one, nobody knows what changed, and it throws.
- */
-export function ancestorOf(base: string, root: string): string {
-  // A branch or a tag of this machine may also be called `origin/main`, and Git would prefer it.
-  const commit = commitOf(`refs/remotes/${base}`, root) ?? commitOf(base, root);
-  if (commit === null) throw new Error(`a base não existe neste repositório: ${base}`);
-  const ancestor = ask(root, ["merge-base", "HEAD", commit]);
-  if (ancestor === null) throw new Error(`não há história comum com a base: ${base}`);
-  return ancestor.trim();
-}
-
-function commitOf(name: string, root: string): string | null {
-  const options = ["--verify", "--quiet", "--end-of-options"];
-  return ask(root, ["rev-parse", ...options, `${name}^{commit}`])?.trim() ?? null;
-}
-
-/**
- * The files that differ between the working tree and the ancestor: commits, edits without commit
- * and new files that Git does not ignore, by paths from `root`, which is the root of the repository.
- */
-export function changedFiles(ancestor: string, root: string): readonly string[] {
-  const tracked = git(root, ["diff", "--name-only", "--no-renames", "-z", ancestor, "--"]);
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
-  return namesIn(`${tracked}${untracked}`).toSorted();
-}
-
 /** Every file inside a folder of the working tree that Git does not ignore, by paths from it. */
 export function repositoryFiles(folder: string): readonly string[] {
-  const options = ["--cached", "--others", "--exclude-standard", "-z"];
+  const args = ["ls-files", "--cached", "--others", "--exclude-standard", "-z"];
+  const output = execFileSync("git", args, { cwd: folder, encoding: "utf8" });
   // A deleted file stays in the list until its removal is staged, and one in conflict comes many times.
-  const files = new Set(namesIn(git(folder, ["ls-files", ...options])));
+  const files = new Set(output.split("\0").filter((file) => file !== ""));
   return [...files].filter((file) => existsSync(join(folder, file))).toSorted();
-}
-
-function namesIn(output: string): readonly string[] {
-  return output.split("\0").filter((file) => file !== "");
-}
-
-function git(root: string, args: readonly string[]): string {
-  const output = ask(root, args);
-  if (output === null) throw new Error(`o comando git ${args.join(" ")} falhou`);
-  return output;
-}
-
-/** The output, or null when Git answers "no" with status 1. Any other failure throws. */
-function ask(root: string, args: readonly string[]): string | null {
-  const { error, status, stdout, stderr } = spawnSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: Number.POSITIVE_INFINITY,
-    // In a partial clone, Git would fetch a missing object by itself.
-    env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
-  });
-  if (error) throw error;
-  if (status === 0) return stdout;
-  if (status === 1) return null;
-  throw new Error(`o comando git ${args.join(" ")} falhou: ${stderr}`);
 }

@@ -26,4 +26,6 @@ jobs:
       - uses: ./.github/actions/setup-machine
 
       # The last step, so that the log ends with the failures. Without the base, it fails.
-      - run: npm run test:ci -- --base="origin/$GITHUB_BASE_REF"
+      - run: npm run test:ci
+        env:
+          TURBO_SCM_BASE: origin/${{ github.base_ref }}

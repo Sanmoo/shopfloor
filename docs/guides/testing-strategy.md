@@ -81,16 +81,16 @@ Um teste em particular roda direto: `node --test packages/steering/test/applicat
 
 ## Validação
 
-| Comando                             | O que é                                                                           | Limite |
-| ----------------------------------- | --------------------------------------------------------------------------------- | -----: |
-| `npm run test:ci [-- --base=<ref>]` | Validação por mudança. Verde é condição para o merge                              |  5 min |
-| `npm run test:full`                 | Validação integral: tudo, sem seleção e sem cache. Verde é condição para publicar | 15 min |
+| Comando             | O que é                                                                           |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `npm run test:ci`   | Validação por mudança. Verde é condição para o merge                              |
+| `npm run test:full` | Validação integral: tudo, sem seleção e sem cache. Verde é condição para publicar |
 
-A base é um argumento, e não uma variável de ambiente: uma variável esquecida no terminal faria a validação seguinte rodar menos. Com o cache, repetir o `test:ci` só roda o que mudou desde a última vez que passou.
+Com o cache, repetir o `test:ci` só roda o que mudou desde a última vez que passou.
 
-O limite é um só por comando, contado do começo ao fim. Passou, a execução para, encerra os processos e reprova. Só o usuário muda estes números. Não se ganha tempo tirando cobertura ou verificação.
+Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`. Não se ganha tempo tirando cobertura ou verificação.
 
-**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Uma base que não existe é falha, e também não haver diferença nenhuma: nada seria validado. Nada é buscado na rede.
+**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `TURBO_SCM_BASE=<ref>` diz a branch de baixo. Uma base que não existe é falha. Nada é buscado na rede.
 
 | O que muda                                                                                                                              | Tipos                               | Testes                               |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |

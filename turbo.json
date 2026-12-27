@@ -38,7 +38,7 @@
 
     // Of the whole repository, on every change.
     "//#format:check": { "inputs": ["**"], "cache": false },
-    "//#linter": { "inputs": ["**"], "cache": false },
+    "//#lint": { "inputs": ["**"], "cache": false },
     "//#architecture": { "inputs": ["**"], "cache": false },
     "//#commits": {
       "inputs": ["**"],

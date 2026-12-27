@@ -15,13 +15,13 @@
 
 ## Trabalho no repositório
 
-| Passo                                                                                         | Quem                               |
-| --------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Reivindicar o ticket (assignee e comentário com a branch) e criar a worktree em `.worktrees/` | Agente                             |
-| Implementar, com `test:ci`; depois uma revisão em contexto novo                               | Agente                             |
-| Fazer o push da própria branch e abrir o PR                                                   | Agente                             |
-| Validar                                                                                       | Actions                            |
-| Revisar e fazer o merge, por rebase                                                           | Usuário. Um agente nunca faz merge |
+| Passo | Quem |
+| --------------------------------------------------------------------------------------------- |
+| Reivindicar o ticket (assignee e comentário com a branch) e criar a worktree em `.worktrees/` | Agente |
+| Implementar, com `test:ci`; depois uma revisão em contexto novo | Agente |
+| Fazer o push da própria branch e abrir o PR | Agente |
+| Validar | Actions |
+| Revisar e fazer o merge, por rebase | Usuário. Um agente nunca faz merge |
 
 - **O corpo do PR** traz:
   - a síntese e `Closes #n`. O PR de um script de aceite não usa `Closes`: o ticket fecha quando o cenário passa num ensaio;
@@ -42,15 +42,15 @@
 
 ## Validação
 
-| Comando             | Quando                                                          | Serve para entregar?   | Limite |
-| ------------------- | --------------------------------------------------------------- | ---------------------- | -----: |
-| `npm run test:ci`   | No ciclo de trabalho, antes de abrir o PR e depois de um rebase | Sim, quando verde      |  5 min |
-| `npm run test:full` | No job de Release, ou quando alguém pede                        | Condição para publicar | 15 min |
+| Comando             | Quando                                                          | Serve para entregar?   |
+| ------------------- | --------------------------------------------------------------- | ---------------------- |
+| `npm run test:ci`   | No ciclo de trabalho, antes de abrir o PR e depois de um rebase | Sim, quando verde      |
+| `npm run test:full` | No job de Release, ou quando alguém pede                        | Condição para publicar |
 
 - **O Turborepo escolhe** o que roda, pelos arquivos alterados, e guarda o que passou: repetir o `test:ci` só roda o que mudou.
-- **A base** é `origin/main`. Num PR empilhado, passe a branch de baixo ao `ci`: `-- --base=<ref>`. O comando não busca nada na rede: faça `git fetch` antes. Sem nenhuma diferença para a base, o `ci` reprova, porque não validaria nada.
-- **Acima do limite,** a execução para e nunca é verde. Ache a causa antes de rodar de novo: só se repete quando ela é da infraestrutura. Senão, corrija a mudança.
-- Não se ganha tempo tirando cobertura ou verificação. Só o usuário muda os limites.
+- **A base** é `origin/main`. Num PR empilhado, diga a branch de baixo: `TURBO_SCM_BASE=<ref> npm run test:ci`. O comando não busca nada na rede: faça `git fetch` antes.
+- **Demorou demais, ou o job passou dos 10 minutos:** ache a causa antes de rodar de novo. Só se repete quando ela é da infraestrutura. Senão, corrija a mudança.
+- Não se ganha tempo tirando cobertura ou verificação.
 
 A máquina precisa de `bubblewrap` e de namespaces de usuário liberados: sem eles, os testes que os usam falham. Mexer em Recursos (`packages/resources/`) pede o Go na máquina. Mexer em `sandbox-program/`, ou rodar tudo, pede também o `gcc`.
 
@@ -70,9 +70,9 @@ O `exports` do `package.json` de uma parte diz o que é público; o `dependencie
 
 ## Idioma
 
-| Português                                                                         | Inglês                                         |
-| --------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Specs, tickets, guias, ADRs, glossários, `AGENTS.md` e cenários                   | Código, nomes e comentários do código          |
+| Português | Inglês |
+| --------------------------------------------------------------------------------- |
+| Specs, tickets, guias, ADRs, glossários, `AGENTS.md` e cenários | Código, nomes e comentários do código |
 | Tudo o que a Factory diz ao time, inclusive `message` e `fix` de todo diagnóstico | Tudo o que a Factory diz ao agente; os códigos |
 
 O que o agente da Factory escreve ao time segue a língua do Ticket ou do repositório.
