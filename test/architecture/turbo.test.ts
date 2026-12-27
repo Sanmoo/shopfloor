@@ -46,23 +46,37 @@ function smallRepository() {
   return repository;
 }
 
-/** What Turborepo would run, as `<task>: <packages>`, without the checks of the whole repository. */
-function tasksOf(root: string, base = "origin/main"): readonly string[] {
+type Task = {
+  readonly task: string;
+  readonly package: string;
+  readonly command: string;
+  readonly hash: string;
+  readonly resolvedTaskDefinition: { readonly cache: boolean };
+};
+
+/** What Turborepo would run, without the checks of the whole repository, except for one. */
+function dryRun(root: string, base = "origin/main"): readonly Task[] {
   const { stdout, stderr } = spawnSync(
-    join(root, "node_modules/.bin/turbo"),
+    join(realRoot, "node_modules/.bin/turbo"),
     ["run", "types", "test", "violations", "test:main", "links", "--affected", "--dry=json"],
     { cwd: root, encoding: "utf8", env: { PATH: process.env["PATH"], TURBO_SCM_BASE: base } },
   );
   if (!stdout.startsWith("{")) throw new Error(`${stdout}${stderr}`);
   const { tasks }: { tasks: readonly Task[] } = JSON.parse(stdout);
   // The ones without a script only carry the change.
-  const own = tasks.filter(({ command }) => command !== "<NONEXISTENT>");
-  return Object.entries(Object.groupBy(own, ({ task }) => task)).map(([task, found = []]) => {
-    const names = found.map((one) => one.package.replace("@factory/", ""));
-    return `${task}: ${names.toSorted().join(" ")}`;
-  });
+  return tasks.filter(({ command }) => command !== "<NONEXISTENT>");
 }
-type Task = { readonly task: string; readonly package: string; readonly command: string };
+
+/** As `<task>: <packages>`. */
+function namesOf(tasks: readonly Task[]): readonly string[] {
+  const groups = Object.entries(Object.groupBy(tasks, ({ task }) => task));
+  return groups
+    .map(([task, found = []]) => {
+      const names = found.map((one) => one.package.replace("@factory/", ""));
+      return `${task}: ${names.toSorted().join(" ")}`;
+    })
+    .toSorted();
+}
 
 const everyPackage = "architecture assembly cli engineering resources shared steering validation";
 const everything = [
@@ -87,11 +101,8 @@ const rows: readonly [change: string, file: string, expected: readonly string[]]
   [
     "the `api-test/` of a part",
     "packages/resources/api-test/slots.ts",
-    [
-      "types: assembly resources steering",
-      "test: assembly resources steering",
-      "test:main: assembly",
-    ],
+    // The assembly runs every scenario, the main ones included.
+    ["types: assembly resources steering", "test: assembly resources steering"],
   ],
   [
     "the doubles of a part",
@@ -113,11 +124,7 @@ const rows: readonly [change: string, file: string, expected: readonly string[]]
       "test:main: assembly",
     ],
   ],
-  [
-    "the assembly",
-    "packages/assembly/src/program.ts",
-    ["types: assembly", "test: assembly", "test:main: assembly"],
-  ],
+  ["the assembly", "packages/assembly/src/program.ts", ["types: assembly", "test: assembly"]],
   ["the model Definition", "model-definition/skills/review.md", ["test: assembly"]],
   [
     "what judges the tests",
@@ -156,7 +163,7 @@ for (const [change, file, expected] of rows) {
     git("reset", "--quiet", "--hard");
     git("clean", "--quiet", "-d", "--force");
     appendFileSync(join(root, file), "\n");
-    assert.deepEqual(tasksOf(root).toSorted(), ["links: //", ...expected].toSorted());
+    assert.deepEqual(namesOf(dryRun(root)), ["links: //", ...expected].toSorted());
   });
 }
 
@@ -170,15 +177,44 @@ await test("commits, new files, deleted files and the two places of a moved one 
     join(root, "packages/resources/src/domain/slot.ts"),
     join(root, "packages/cli/slot.ts"),
   );
-  assert.deepEqual(tasksOf(root).toSorted(), [
+  assert.deepEqual(namesOf(dryRun(root)), [
     "links: //",
     "test: cli engineering resources steering",
     "types: assembly cli engineering resources steering",
   ]);
   // With the lower branch as the base, only what came after it.
-  assert.deepEqual(tasksOf(root, "branch").toSorted(), [
+  assert.deepEqual(namesOf(dryRun(root, "branch")), [
     "links: //",
     "test: cli engineering resources",
     "types: assembly cli engineering resources",
   ]);
+});
+
+/** Restores the repository, and changes a file that every task depends on. */
+function changeEverything() {
+  git("switch", "--quiet", "main");
+  git("reset", "--quiet", "--hard", "origin/main");
+  appendFileSync(join(root, "mise.toml"), "\n");
+}
+
+await test("the assembly runs the code of every part, which its hash does not have", () => {
+  changeEverything();
+  const never = dryRun(root).filter((task) => !task.resolvedTaskDefinition.cache);
+  assert.deepEqual(namesOf(never), ["links: //", "test: assembly", "test:main: assembly"]);
+});
+
+await test("what passed with other libraries installed does not count", () => {
+  changeEverything();
+  rmSync(join(root, "node_modules"));
+  const hashes = (installed: string) => {
+    write("node_modules/.package-lock.json", installed);
+    return dryRun(root).map(({ hash }) => hash);
+  };
+  const old = hashes("{}");
+  assert.deepEqual(hashes("{}"), old);
+  const other = hashes('{ "packages": {} }');
+  assert.deepEqual(
+    other.filter((hash) => old.includes(hash)),
+    [],
+  );
 });

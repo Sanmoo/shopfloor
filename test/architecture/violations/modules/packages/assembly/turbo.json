@@ -9,7 +9,8 @@
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/model-definition/**",
         "$TURBO_ROOT$/docs/guides/installation.md"
-      ]
+      ],
+      "cache": false
     }
   }
 }

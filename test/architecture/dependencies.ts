@@ -21,7 +21,7 @@ const tsconfig = { extends: "../../tsconfig.base.json", include: ["."] };
 /**
  * The only packages with a `turbo.json` of their own, which could hide a change from the validation.
  * The whole `src/` of `shared` is public. The assembly sees the inside of everyone, and reads two
- * things from outside its folder.
+ * things from outside its folder. Its tests run the code of every part, which their hash does not have.
  */
 const turboFiles: Readonly<Record<string, Json>> = {
   "packages/shared/turbo.json": {
@@ -41,6 +41,7 @@ const turboFiles: Readonly<Record<string, Json>> = {
           "$TURBO_ROOT$/model-definition/**",
           "$TURBO_ROOT$/docs/guides/installation.md",
         ],
+        cache: false,
       },
     },
   },
