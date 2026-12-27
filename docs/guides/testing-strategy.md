@@ -211,6 +211,7 @@ No `ci`, o que devia rodar é o que o seletor escolheu; na integral, `git ls-fil
 - **Frio:** dependências instaladas, mas uma ou mais etapas com cache ainda não preparadas. Invalidar o cache mudando a configuração não torna frio um ambiente preparado.
 - **Acima da meta,** o relatório avisa e não reprova. Se a mudança introduziu a regressão, ela não está pronta para o merge até melhorar ou o usuário aceitar a exceção no PR.
 - **Acima do teto,** a execução para, relata o que ficou incompleto e nunca é verde. Só se repete quando a causa é identificada e é da infraestrutura.
+- **As metas existem** porque quem espera muito deixa de validar enquanto trabalha.
 - Não se ganha tempo tirando cobertura, isolamento ou verificação. Só o usuário muda estes números.
 
 **O relatório do `ci`** diz: a base, a classe e o arquivo que a definiu; cada parte alcançada, com o arquivo que a alcançou, e se rodou testes ou só tipos e linter; os cenários principais, pelo nome, e a soma do tempo deles; os casos dispensados e as exceções de cobertura; o que ficou para a integral; tempo, meta, teto, cache, CPUs e maiores custos; e, por último, as falhas. Avisa, sem falhar, quando passam de 2 s `src/execution/test/application/engine.test.ts` e `src/steering/test/application/journeys.test.ts`. Verde cobre só o que ele diz que rodou.
