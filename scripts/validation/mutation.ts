@@ -77,8 +77,7 @@ function partOf(file: string): string | undefined {
   return /^src\/([^/]+)\//.exec(file)?.[1];
 }
 
-const neverAltered =
-  /\/test\/|^src\/(assembly|[^/]+\/api|shared\/contract-cases|shared\/machine-needs)\//;
+const neverAltered = /\/test\/|^src\/(assembly|[^/]+\/api|shared\/contract-cases)\//;
 
 function isAltered(file: string): boolean {
   return partOf(file) !== undefined && file.endsWith(".ts") && !neverAltered.test(file);
@@ -127,7 +126,7 @@ async function resultOf(target: Target, root: string, programs: Programs): Promi
   if (tests.length === 0) return notAltered("sem testes");
   try {
     const results = await runTests([{ name: part, root, files: tests }], "ci", programs);
-    const causes = judge(results, tests, "ci");
+    const causes = judge(results, tests);
     if (causes.length > 0) return notAltered("os testes já falhavam", causes);
     const mutants = await runStryker(target, root, programs);
     return { part, mutants, failures: mutants.survivors };

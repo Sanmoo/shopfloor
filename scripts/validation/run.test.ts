@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
 import { judge } from "./judge.ts";
 import { createPrograms } from "./programs.ts";
@@ -31,7 +30,7 @@ function folderWith(files: Files): string {
 async function verdict(files: Files, mode: Mode = "ci", expected?: readonly string[]) {
   const names = expected ?? Object.keys(files).filter((name) => name.endsWith(".test.ts"));
   const results = await runTests([{ name: "part", root: folderWith(files), files: names }], mode);
-  return { results, failures: judge(results, names, mode) };
+  return { results, failures: judge(results, names) };
 }
 
 /** The failures, each with only the first line of its reason. */
@@ -174,35 +173,6 @@ await describe("entry point", { concurrency: true }, async () => {
       "a.test.ts > expected: marcado com expectFailure",
     ]);
   });
-
-  await test("needs in a describe: every test inside counts as not run", async () => {
-    const machineNeeds = pathToFileURL(
-      join(import.meta.dirname, "../../src/shared/machine-needs/index.ts"),
-    ).href;
-    const files = {
-      "a.test.ts": `
-        import { needs } from "${machineNeeds}";
-        process.env.PATH = "/nonexistent";
-        describe("sandbox", needs("bubblewrap", "user-namespaces"), () => {
-          test("one", () => { throw new Error("it ran"); });
-          test("two", () => { throw new Error("it ran"); });
-        });`,
-    };
-    const { results, failures } = await verdict(files);
-    assert.deepEqual(failures, []);
-    // Node does not even declare what is inside a skipped describe: its line speaks for all.
-    assert.deepEqual(results[0]?.lines, [
-      {
-        file: "a.test.ts",
-        name: "sandbox",
-        result: "pass",
-        skip: "missing: bubblewrap, user-namespaces",
-      },
-    ]);
-    assert.deepEqual(await failuresOf(files, "full"), [
-      "a.test.ts > sandbox: não rodou: falta bubblewrap, user-namespaces",
-    ]);
-  });
 });
 
 await describe("processes", async () => {
@@ -226,7 +196,7 @@ await describe("processes", async () => {
       ],
     );
     assert.deepEqual(
-      judge(results, ["bad.test.ts", "good.test.ts"], "ci").map(({ where }) => where),
+      judge(results, ["bad.test.ts", "good.test.ts"]).map(({ where }) => where),
       ["bad.test.ts > bad"],
     );
   });
@@ -261,7 +231,7 @@ await describe("processes", async () => {
       files: ["a.test.ts"],
     }));
     const results = await runTests(many, "ci");
-    assert.deepEqual(judge(results, ["a.test.ts"], "ci"), []);
+    assert.deepEqual(judge(results, ["a.test.ts"]), []);
     let running = 0;
     const counts = readFileSync(join(root, "log"), "utf8")
       .split("")

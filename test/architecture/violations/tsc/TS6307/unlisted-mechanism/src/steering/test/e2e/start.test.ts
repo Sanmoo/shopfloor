@@ -1,3 +1,3 @@
-import { missingPieces } from "../../../shared/machine-needs/index.ts";
+import { region } from "../../../shared/region/index.ts";
 
-export const missing = missingPieces().length;
+export const first = region;

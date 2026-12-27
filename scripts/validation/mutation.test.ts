@@ -132,7 +132,6 @@ export const isLong = (flag: string) => !flag;
       "src/resources/test/domain/helper.ts",
       "src/shared/sqlite/test/helper.ts",
       "src/shared/contract-cases/index.ts",
-      "src/shared/machine-needs/index.ts",
       "src/assembly/program.ts",
       "src/resources/adapters/sandbox-program/main.go",
     ]) {

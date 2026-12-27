@@ -321,20 +321,6 @@ ${calls.join("\n")}
   });
 });
 
-await test("with a test that lacks a piece of the machine, the lack is only told", async () => {
-  const { failures, warnings } = await outcomeOf({
-    "src/cli/probe.ts": "export const probe = () => 1;\n",
-    "src/cli/test/probe.test.ts": `import { test } from "node:test";
-import "../probe.ts";
-await test("needs", { skip: "missing: bubblewrap" }, () => {});
-`,
-  });
-  assert.deepEqual(failures, []);
-  assert.deepEqual(warnings, [
-    "src/cli/probe.ts:1: sem cobertura: `() => 1`. Não reprova: falta bubblewrap",
-  ]);
-});
-
 await test("only the tests of the part count, and not its `test/full/`", async () => {
   const { failures } = await outcomeOf({
     "src/cli/used.ts": "export const used = 1;\n",
@@ -353,7 +339,7 @@ await test("contracts, tests, the assembly and the test mechanisms have no cover
     "src/cli/api-test/a.ts": code,
     "src/cli/test/support.ts": code,
     "src/assembly/unused.ts": code,
-    "src/shared/machine-needs/index.ts": code,
+    "src/shared/controlled-clock/index.ts": code,
     "src/shared/sqlite/test/support.ts": code,
     "src/shared/sqlite/unused.ts": code,
   });

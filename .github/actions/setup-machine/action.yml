@@ -32,13 +32,3 @@ runs:
         grep -q "^$user:" /etc/subuid || sudo usermod --add-subuids 100000-165535 "$user"
         grep -q "^$user:" /etc/subgid || sudo usermod --add-subgids 100000-165535 "$user"
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-    - name: Check that no piece is missing
-      shell: bash
-      run: |
-        node --input-type=module --eval '
-          import { missingPieces } from "./src/shared/machine-needs/index.ts";
-          const missing = missingPieces();
-          console.log("missing pieces:", missing);
-          process.exit(missing.length === 0 ? 0 : 1);
-        '

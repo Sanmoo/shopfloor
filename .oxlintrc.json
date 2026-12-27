@@ -76,7 +76,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               { "group": ["!node:*", "!node:*/**", "!**/shared/*/index.ts"] },
               { "regex": "^[^.]|\\.\\./shared/" }
@@ -100,7 +100,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               { "group": ["!node:*", "!node:*/**", "!../*/index.ts"] },
               { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
@@ -122,7 +122,7 @@
                 "importNames": ["createRequire", "getBuiltinModule"]
               },
               { "regex": "^node:(timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/test/" },
               { "group": ["!node:*", "!node:*/**", "!../*/index.ts"] },
               { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
@@ -144,7 +144,7 @@
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:sqlite$" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/test/" },
               { "group": ["!node:*", "!node:*/**", "!../*/index.ts"] },
               { "regex": "^[^.]|^\\.\\./[a-z-]+/" }
@@ -166,7 +166,7 @@
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs)/" },
+              { "regex": "/(contract-cases|controlled-clock)/" },
               { "regex": "/test/" },
               {
                 "group": [
@@ -210,7 +210,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               {
                 "group": ["!node:*", "!node:*/**", "!**/shared/*/index.ts", "!zod", "!zod/**"]
@@ -235,7 +235,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               {
                 "group": [
@@ -268,7 +268,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               {
                 "group": [
@@ -301,7 +301,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               {
                 "group": [
@@ -334,7 +334,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               { "regex": "^(\\.\\.?/)+agent/" },
               {
@@ -369,7 +369,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "\\.\\./[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "regex": "/(contract-cases|controlled-clock|machine-needs|provider-double)/" },
+              { "regex": "/(contract-cases|controlled-clock|provider-double)/" },
               { "regex": "/(api-test|test|adapters/agent)/" },
               { "group": ["!node:*", "!node:*/**", "!**/shared/*/index.ts", "!zod", "!zod/**"] },
               { "regex": "^[^.]|\\.\\./shared/" }

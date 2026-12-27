@@ -67,7 +67,7 @@ A classe sai dos arquivos alterados, e o relatório a diz. Frio é o ambiente co
 - **A mutação que chega ao teto** termina «incompleta», e isso não impede o PR.
 - Não se ganha tempo tirando cobertura, isolamento ou verificação. Só o usuário muda estes números.
 
-Mexer em Recursos (`src/resources/`) pede o Go na máquina. Mexer em `sandbox-program/`, ou rodar tudo, pede também o `gcc`.
+A máquina precisa de `bubblewrap` e de namespaces de usuário liberados: sem eles, os testes que os usam falham. Mexer em Recursos (`src/resources/`) pede o Go na máquina. Mexer em `sandbox-program/`, ou rodar tudo, pede também o `gcc`.
 
 ## Partes e lista de permissões
 
@@ -76,7 +76,7 @@ Uma parte é uma pasta de primeiro nível de `src/`: `shared/`, com os mecanismo
 A lista de permissões é o `include` do `tsconfig.json` de uma parte: tudo o que ela pode usar das outras.
 
 - **Uma linha nova só entra se o ticket a nomeia.** Quem precisa de uma que o ticket não nomeia para e pergunta. O mesmo vale para alterar um arquivo de `api/`.
-- São livres, sem ticket: `contract-cases`, `controlled-clock` e `machine-needs`, de `shared/`; e a linha de `api-test/` cujo assunto de `api/` o ticket já nomeou.
+- São livres, sem ticket: `contract-cases` e `controlled-clock`, de `shared/`; e a linha de `api-test/` cujo assunto de `api/` o ticket já nomeou.
 - A lista de permissões não é controle: basta o ticket nomear a linha.
 
 ## Release

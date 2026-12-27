@@ -32,7 +32,6 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Validação integral**              | `npm run test:full`. Verde é condição para publicar                                                                                                                        |
 | **Seletor**                         | O que decide que partes uma mudança alcança                                                                                                                                |
 | **Classe**                          | O alcance de uma mudança: interna, contrato ou transversal. Define a meta de tempo                                                                                         |
-| **Peça da máquina**                 | O que um teste exige e um ambiente de agente pode não ter                                                                                                                  |
 | **Violação plantada**               | Código errado de propósito, que prova que uma verificação ainda pega o que deve                                                                                            |
 | **Mutante, sobrevivente**           | Cópia do código com um erro posto de propósito; o mutante que nenhum teste acusa                                                                                           |
 | **Aceite**                          | Os cenários que rodam numa Instalação real, com serviços reais                                                                                                             |
@@ -177,9 +176,9 @@ after(() => {
 });
 ```
 
-Os testes em Go rodam com `go test -race -json` e seguem as mesmas regras; ali a peça que falta é `t.Skip("missing: <peça>")`.
+Os testes em Go rodam com `go test -race -json` e seguem as mesmas regras.
 
-O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por teste: arquivo, resultado, `skip`, `todo` e `expectFailure`. Quem julga é o mecanismo, que sabe se é `ci` ou integral.
+O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por teste: arquivo, resultado, `skip`, `todo` e `expectFailure`. Quem julga é o mecanismo.
 
 **Cucumber.** Os `.feature` são divididos por arquivo, em até um processo por CPU; na integral, um processo por arquivo. Ele sai com 0 em casos de falha: o mecanismo lê as mensagens dele e só aceita uma execução com `testRunFinished` e ao menos um cenário, em que cada cenário terminou como `PASSED`. Para rodar só os principais, separa antes os arquivos que têm a marca. Enquanto não há nenhum, o relatório diz isso.
 
@@ -187,22 +186,16 @@ Uma `NODE_OPTIONS` do terminal não chega a nenhum programa da validação: com 
 
 **Um teste só conta como aprovado se passou de verdade**
 
-| Situação                                                      | `fast` e `ci`                                         | Integral |
-| ------------------------------------------------------------- | ----------------------------------------------------- | -------- |
-| `skip` com motivo `contract: …`                               | Passa, e o relatório mostra                           | Idem     |
-| `skip` com motivo `missing: <peças>`, só as da tabela abaixo  | Passa, e o relatório diz «não rodou: falta `<peças>`» | Falha    |
-| Outro `skip`; todo `todo` e `expectFailure`                   | Falha                                                 | Falha    |
-| Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                                                 | Falha    |
-| Arquivo ou verificação que devia rodar e não deixou resultado | Falha                                                 | Falha    |
+| Situação                                                      | Resultado, no `fast`, no `ci` e na integral |
+| ------------------------------------------------------------- | ------------------------------------------- |
+| `skip` com motivo `contract: …`                               | Passa, e o relatório mostra                 |
+| Outro `skip`; todo `todo` e `expectFailure`                   | Falha                                       |
+| Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                                       |
+| Arquivo ou verificação que devia rodar e não deixou resultado | Falha                                       |
 
 No `ci`, o que devia rodar é o que o seletor escolheu; na integral, `git ls-files '*.test.ts' '*.feature'` e todas as verificações, menos a árvore de exemplo e as violações plantadas. Por isso, scripts de aceite e provas contra provedores reais não usam esses dois nomes.
 
-**Peças da máquina.** `needs(…)`, de `src/shared/machine-needs/`, aceita uma ou mais. Qualquer outra falta, como Go ou `git`, é falha.
-
-| Peça              | Sondagem                                                | Quem usa na 0.1                            |
-| ----------------- | ------------------------------------------------------- | ------------------------------------------ |
-| `user-namespaces` | `unshare --user --map-auto --map-root-user true`        | O programa em Go                           |
-| `bubblewrap`      | `bwrap --unshare-user --unshare-pid --ro-bind / / true` | O processo de agente; a partida de verdade |
+**O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 
 **Tempos,** medidos por fora, da chamada ao resultado, em 2 CPUs e 4 GB:
 
@@ -220,15 +213,14 @@ No `ci`, o que devia rodar é o que o seletor escolheu; na integral, `git ls-fil
 - **Acima do teto,** a execução para, relata o que ficou incompleto e nunca é verde. Só se repete quando a causa é identificada e é da infraestrutura.
 - Não se ganha tempo tirando cobertura, isolamento ou verificação. Só o usuário muda estes números.
 
-**O relatório do `ci`** diz: a base, a classe e o arquivo que a definiu; cada parte alcançada, com o arquivo que a alcançou, e se rodou testes ou só tipos e linter; os cenários principais, pelo nome, e a soma do tempo deles; os casos dispensados, os «não rodou» e as exceções de cobertura; o que ficou para a integral; tempo, meta, teto, cache, CPUs e maiores custos; e, por último, as falhas. Avisa, sem falhar, quando passam de 2 s `src/execution/test/application/engine.test.ts` e `src/steering/test/application/journeys.test.ts`. Verde cobre só o que ele diz que rodou.
+**O relatório do `ci`** diz: a base, a classe e o arquivo que a definiu; cada parte alcançada, com o arquivo que a alcançou, e se rodou testes ou só tipos e linter; os cenários principais, pelo nome, e a soma do tempo deles; os casos dispensados e as exceções de cobertura; o que ficou para a integral; tempo, meta, teto, cache, CPUs e maiores custos; e, por último, as falhas. Avisa, sem falhar, quando passam de 2 s `src/execution/test/application/engine.test.ts` e `src/steering/test/application/journeys.test.ts`. Verde cobre só o que ele diz que rodou.
 
 ## Cobertura e mutação
 
-**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os quatro mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual; o relatório mostra o número.
+**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual; o relatório mostra o número.
 
 - Conta todo `.ts` da parte, menos `api/`, `api-test/` e `test/`. Um arquivo que nenhum teste carrega conta como zero; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
 - Não somam `test/full/` nem o E2E da solução. Mede-se no `ci`, em toda parte que roda os próprios testes.
-- Se um teste da parte não rodou por falta de uma peça da máquina, a falta de cobertura é só relatada.
 
 **Exceção,** na linha de cima da instrução, com o motivo:
 
@@ -244,7 +236,7 @@ if (profiles.length === 0) throw new Error("no profile");
 
 **Mutação.** `npm run test:mutation`, fora do `fast`, do `ci` e da integral. Quem implementa a roda uma vez, com o `ci` verde, antes de abrir o PR.
 
-- Altera as linhas que a mudança acrescentou ou alterou, com a mesma base do `ci`. Alcança `src/`, menos `test/`, `api/`, `assembly/`, `contract-cases/`, `machine-needs/`, o programa em Go e os casos; de `api-test/` entra só o substituto. Não altera textos.
+- Altera as linhas que a mudança acrescentou ou alterou, com a mesma base do `ci`. Alcança `src/`, menos `test/`, `api/`, `assembly/`, `contract-cases/`, o programa em Go e os casos; de `api-test/` entra só o substituto. Não altera textos.
 - Julgam os `*.test.ts` da parte do arquivo, menos `test/full/`. Sem nenhum, o comando diz «sem testes» e sai com 1.
 - **Sobrevivente:** quem implementa escreve um teste que o acuse, ou explica no corpo do PR por que ele não importa. Não há lista de exceções no repositório.
 - Para aos 10 minutos e diz «incompleta», o que não impede o PR. Sai com 1 se há sobrevivente, se ficou incompleta, se falta a base ou se os testes já falhavam. Sem código a alterar, sai com 0.
