@@ -521,14 +521,16 @@ github_pat_[A-Za-z0-9_]{50,}
 (AKIA|ASIA)[0-9A-Z]{16}
 -----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----
 xox[abprs]-[A-Za-z0-9-]{10,}
-(^|[^A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}
-(^|[^A-Za-z0-9_-])sk-(proj-)?[A-Za-z0-9_-]{40,}
+<início>sk-ant-[A-Za-z0-9_-]{20,}
+<início>sk-(proj-)?[A-Za-z0-9_-]{40,}
 AIza[0-9A-Za-z_-]{35}
 glpat-[A-Za-z0-9_-]{20,}
 npm_[A-Za-z0-9]{36}
-(^|[^A-Za-z0-9_-])ATATT[A-Za-z0-9_=-]{20,}
-(^|[^A-Za-z0-9_-])oc_sk_[A-Za-z0-9_-]{20,}
+<início>ATATT[A-Za-z0-9_=-]{20,}
+<início>oc_sk_[A-Za-z0-9_-]{20,}
 ```
+
+`<início>` é o começo de uma palavra: o começo do texto, depois de um caractere fora de `[A-Za-z0-9_-]`, ou depois de um escape escrito no texto, como o `\n` de um JSON dentro de outro texto.
 
 `resemblesSecret` reconhece também só o começo: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-`, `ATATT` e `oc_sk_`. `sk-` só conta no começo de uma palavra: `task-list` não é credencial.
 
