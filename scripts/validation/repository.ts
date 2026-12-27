@@ -42,11 +42,6 @@ export function commitsSince(ancestor: string, root: string) {
     });
 }
 
-/** The versioned files that a `.gitignore` also ignores, by paths from `root`. */
-export function ignoredFiles(root: string): readonly string[] {
-  return namesIn(git(root, ["ls-files", "--cached", "--ignored", "--exclude-standard", "-z"]));
-}
-
 /** Every file inside a folder of the working tree that Git does not ignore, by paths from it. */
 export function repositoryFiles(folder: string): readonly string[] {
   const options = ["--cached", "--others", "--exclude-standard", "-z"];
