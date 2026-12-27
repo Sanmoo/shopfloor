@@ -31,7 +31,6 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Balde** (`bucket`)                | Uma cota de uma credencial. No GitHub são três: `core` (REST), `graphql` e `app` (instalação, token e identidade)                                                 |
 | **Janela de limite** (`window`)     | O intervalo em que nada sai num balde ou numa credencial, porque o provedor sinalizou limite                                                                      |
 | **Finalidade** (`purpose`)          | Por que uma requisição é feita: leitura do ciclo, varredura, sob demanda, verificação antes de efeito, efeito, conferência de efeito incerto ou leitura do agente |
-| **Peça da máquina**                 | O que um teste exige e um ambiente de agente pode não ter                                                                                                         |
 | **Classe**                          | O alcance de uma mudança: interna, contrato ou transversal. Define a meta de tempo                                                                                |
 | **Versão**                          | O número que o job de Release calcula pelos commits. Pode se afastar do número da etapa                                                                           |
 
@@ -144,7 +143,7 @@ Cada parte é uma pasta de `src/` e só usa partes de posição menor. A tabela 
 2. Cada entrada é a própria pasta (`.`), um arquivo de `api/` ou de `api-test/` de uma parte de posição menor, ou um mecanismo de `shared/`. Sem curinga e sem pasta `api/`. Uma linha de `api-test/` tem ao lado a de `api/` do mesmo assunto.
 3. O `include` da montagem é exatamente `[".."]`.
 4. **Uma linha nova só entra se o ticket a nomeia.** Quem precisa de uma linha que o ticket não nomeia para e pergunta. O mesmo vale para alterar um arquivo de `api/`.
-5. São livres, sem ticket: `contract-cases`, `controlled-clock` e `machine-needs`; e a linha de `api-test/` cujo assunto de `api/` o ticket já nomeou.
+5. São livres, sem ticket: `contract-cases` e `controlled-clock`; e a linha de `api-test/` cujo assunto de `api/` o ticket já nomeou.
 6. Para saber quem usa um assunto: `rg '<módulo>/api/<assunto>' src/*/tsconfig.json`.
 
 **Dados**
@@ -186,7 +185,7 @@ safeStopCases("real", setup, { check: { inconclusive: "Definition reads nothing 
 - **O compilador exige** um grupo por função e por `kind`. Além disso, cada promessa pede o seu caso: repetir com a mesma identidade, sem segundo efeito, e com outro conteúdo; reabrir depois da resposta; dois pedidos ao mesmo tempo, quando só um obtém; o mais novo antes do atrasado; no limite e logo depois; ausente e expirado.
 - **Um `kind` entra** no tipo e nos casos no PR do passo que consegue produzi-lo.
 - O que se espera de quem chama é provado nos testes de quem chama. Um caso já é teste de quem implementa: não se escreve outro para a mesma promessa.
-- Um caso que exige uma peça da máquina a pede pelo quarto argumento, e só no real. Casos e cenários com `git` real podem rodar até quatro por vez, cada um na própria pasta, dentro de um `describe` com `concurrency: 4`.
+- Casos e cenários com `git` real podem rodar até quatro por vez, cada um na própria pasta, dentro de um `describe` com `concurrency: 4`.
 
 **Regras do substituto.** Passa em todos os casos, sem dispensa. Numa situação que nenhum caso cobre, lança erro, e não inventa resposta. O conteúdo que o contrato só transporta vem do teste do consumidor. O estado dele vive fora do consumidor, para o teste de queda recriar o consumidor sobre ele. Um consumidor não escreve outro substituto; pode embrulhá-lo para lançar ou atrasar, nunca para trocar a resposta.
 
@@ -344,7 +343,7 @@ Os nomes das interfaces, dos `kind` de `TechnicalRecord` e dos arquivos são do 
 
 Um mecanismo só entra em `shared/` quando dois módulos já precisam dele e uma cópia errada perde dados, repete uma ação ou para um Trabalho; ou quando só funciona se houver um único. Na dúvida, fica no módulo. Ficam fora: barramento de eventos, Outbox ou Inbox comum, ciclo de consulta comum, cache e o sorteio dos marcadores.
 
-Quem usa um mecanismo importa só o `index.ts` dele, e lista também os mecanismos que ele importa. **Antes de usar um, leia `src/shared/<mecanismo>/index.ts`:** os tipos e o comentário de cada função estão lá. Este guia diz só o que cada um garante. Os quatro últimos da tabela são só de teste.
+Quem usa um mecanismo importa só o `index.ts` dele, e lista também os mecanismos que ele importa. **Antes de usar um, leia `src/shared/<mecanismo>/index.ts`:** os tipos e o comentário de cada função estão lá. Este guia diz só o que cada um garante. Os três últimos da tabela são só de teste.
 
 | Mecanismo             | O que faz                                                                      |
 | --------------------- | ------------------------------------------------------------------------------ |
@@ -363,7 +362,6 @@ Quem usa um mecanismo importa só o `index.ts` dele, e lista também os mecanism
 | `provider-gate`       | Janela de limite, teto de 4, ordem e contadores                                |
 | `github`              | Requisições ao GitHub, token, acesso do `git`                                  |
 | `controlled-clock`    | Relógio que o teste move                                                       |
-| `machine-needs`       | O que um teste exige da máquina                                                |
 | `contract-cases`      | Casos de contrato                                                              |
 | `provider-double`     | GitHub falso, também para o `git`                                              |
 

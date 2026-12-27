@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { cpSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { exampleRepository } from "../example-repository.ts";
@@ -7,8 +7,6 @@ import { fakeClock } from "../fake-clock.ts";
 import { validate } from "../validate.ts";
 import { isolation } from "./isolation.ts";
 import { tests } from "./tests.ts";
-
-const machineNeeds = join(import.meta.dirname, "../../../src/shared/machine-needs");
 
 const hidden = "src/steering/test/domain/limit.test.ts";
 const linked = "src/steering/test/domain/linked.test.ts";
@@ -22,26 +20,12 @@ await test("the limit is two", () => {
 });
 `;
 
-const needsPiece = "src/shared/machine-needs/test/sandbox.test.ts";
 /** The others would only cost time. */
 const neededParts = ["cli", "resources", "shared", "steering"];
 const planted = {
   "src/resources/domain/limit.json": '{ "slots": 2 }\n',
   [hidden]: readsLimit("../../../resources/domain/limit.json"),
   [linked]: readsLimit("./limit-link.json"),
-  "src/shared/machine-needs/index.ts": readFileSync(join(machineNeeds, "index.ts"), "utf8"),
-  // This machine may have the piece: the probe looks for it where it never is.
-  "src/shared/machine-needs/machine.ts": readFileSync(
-    join(machineNeeds, "machine.ts"),
-    "utf8",
-  ).replace('"bwrap"', '"/nonexistent/bwrap"'),
-  [needsPiece]: `import { test } from "node:test";
-import { needs } from "../index.ts";
-
-await test("in a sandbox", needs("bubblewrap"), () => {
-  throw new Error("it ran");
-});
-`,
 };
 
 function validateTests(root: string, mode: "ci" | "full") {
@@ -50,7 +34,7 @@ function validateTests(root: string, mode: "ci" | "full") {
 }
 
 await test(
-  "only the full validation sees what is hidden, missing or forgotten",
+  "only the full validation sees what is hidden or forgotten",
   { timeout: 60_000 },
   async () => {
     const { root, git, commit, write } = exampleRepository(planted);
@@ -67,10 +51,6 @@ await test(
     git("update-ref", "refs/remotes/origin/main", "HEAD");
     const ci = await validateTests(root, "ci");
     assert.deepEqual(ci.failures, []);
-    assert.deepEqual(
-      ci.results.flatMap(({ outcome }) => outcome.notes?.["Não rodou"] ?? []),
-      [`${needsPiece} > in a sandbox: não rodou: falta bubblewrap`],
-    );
 
     write("src/cli/broken.ts", "export const broken: string = 1;\n");
     write("tools/forgotten.test.ts", "");
@@ -87,7 +67,6 @@ await test(
     const reasons = Object.fromEntries(full.failures.map(({ where, reason }) => [where, reason]));
     assert.deepEqual(Object.keys(reasons).toSorted(), [
       "execução isolada: tipos: src/cli",
-      `${needsPiece} > in a sandbox`,
       `${hidden} > the limit is two`,
       `${linked} > the limit is two`,
       "src/steering/test/forgotten.feature",
@@ -97,7 +76,6 @@ await test(
       reasons[`${hidden} > the limit is two`] ?? "",
       /ENOENT.*src\/resources\/domain\/limit\.json/,
     );
-    assert.equal(reasons[`${needsPiece} > in a sandbox`], "não rodou: falta bubblewrap");
     assert.equal(reasons["tools/forgotten.test.ts"], "devia rodar e não deixou resultado");
   },
 );

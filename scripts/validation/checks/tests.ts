@@ -7,8 +7,8 @@ import {
   type Context,
   type Outcome,
 } from "../check.ts";
-import { acceptedSkip, judge } from "../judge.ts";
-import { onePerFile, runTests, type Mode, type ProcessResult, type TestGroup } from "../run.ts";
+import { contractReason, judge } from "../judge.ts";
+import { onePerFile, runTests, type ProcessResult, type TestGroup } from "../run.ts";
 import { isOnlyForFull } from "../select.ts";
 import { judgeCoverage, measuresCoverage } from "./coverage.ts";
 
@@ -37,23 +37,14 @@ export async function runGroup(
 ): Promise<Outcome> {
   const { programs } = context;
   const mode = context.mode === "full" ? "full" : "ci";
-  if (!measuredPart) return judged(await runTests([group], mode, programs), group, mode);
+  if (!measuredPart) return judged(await runTests([group], mode, programs), group);
   const coverageFolder = join(programs.folder, `coverage-${measuredPart}`);
   const results = await runTests([{ ...group, coverageFolder }], mode, programs);
-  const missing = acceptedSkips(results).filter(({ kind }) => kind === "missing");
-  return addUp(
-    judged(results, group, mode),
-    judgeCoverage(
-      context,
-      measuredPart,
-      coverageFolder,
-      missing.map(({ detail }) => detail),
-    ),
-  );
+  return addUp(judged(results, group), judgeCoverage(context, measuredPart, coverageFolder));
 }
 
-function judged(results: readonly ProcessResult[], { files }: TestGroup, mode: Mode): Outcome {
-  return { failures: judge(results, files, mode), notes: notesOf(results), judgedFiles: files };
+function judged(results: readonly ProcessResult[], { files }: TestGroup): Outcome {
+  return { failures: judge(results, files), notes: notesOf(results), judgedFiles: files };
 }
 
 function addUp(one: Outcome, other: Outcome): Outcome {
@@ -105,24 +96,14 @@ function partGroups(context: Context, part: string): readonly Omit<Group, "root"
   ];
 }
 
-function acceptedSkips(results: readonly ProcessResult[]) {
-  return results
-    .flatMap(({ lines }) => lines)
-    .flatMap((line) => {
-      const skip = acceptedSkip(line);
-      return skip ? [{ ...skip, where: `${line.file} > ${line.name}` }] : [];
-    });
-}
-
 export function notesOf(results: readonly ProcessResult[]): NonNullable<Outcome["notes"]> {
-  const skips = acceptedSkips(results);
   return {
-    Dispensados: skips
-      .filter(({ kind }) => kind === "contract")
-      .map(({ where, detail }) => `${where}: ${detail}`),
-    "Não rodou": skips
-      .filter(({ kind }) => kind === "missing")
-      .map(({ where, detail }) => `${where}: não rodou: falta ${detail}`),
+    Dispensados: results.flatMap(({ lines }) =>
+      lines.flatMap((line) => {
+        const reason = contractReason(line);
+        return reason === null ? [] : [`${line.file} > ${line.name}: ${reason}`];
+      }),
+    ),
     Avisos: results
       .flatMap(({ times }) => times)
       .filter(({ file, milliseconds }) => watchedFiles.includes(file) && milliseconds > 2000)

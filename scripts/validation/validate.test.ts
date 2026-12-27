@@ -224,11 +224,7 @@ await test("the report has everything, in order, with the failures at the end", 
           clock.advance(31_250);
           return {
             failures: [{ where: "a", reason: "one\ntwo" }],
-            notes: {
-              Dispensados: ["d"],
-              "Não rodou": ["b: não rodou: falta bubblewrap"],
-              Avisos: ["w"],
-            },
+            notes: { Dispensados: ["d"], Avisos: ["w"] },
             mainScenarios: [
               { file: "x.feature", name: "X", milliseconds: 1500 },
               { file: "y.feature", name: "Y", milliseconds: 250 },
@@ -266,10 +262,6 @@ await test("the report has everything, in order, with the failures at the end", 
 ## Dispensados
 
 - d
-
-## Não rodou
-
-- b: não rodou: falta bubblewrap
 
 ## Integral
 

@@ -18,7 +18,6 @@ export type Context = {
 /** The sections that a check may write in the report, in the order of the report. */
 export const noteSections = [
   "Dispensados", // What a contract or a comment lets pass
-  "Não rodou", // What the machine could not run
   "Duplicação entre partes",
   "Avisos", // What deserves attention and does not fail
 ] as const;

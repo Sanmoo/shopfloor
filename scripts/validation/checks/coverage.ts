@@ -25,8 +25,7 @@ type FileCoverage = {
 };
 
 const contract = /^src\/[^/]+\/api\//;
-const testMechanism =
-  /^src\/shared\/(contract-cases|controlled-clock|machine-needs|provider-double)\//;
+const testMechanism = /^src\/shared\/(contract-cases|controlled-clock|provider-double)\//;
 
 export function filesToCover(context: Context, part: string): readonly string[] {
   return productionCode(context, part).filter(
@@ -44,16 +43,8 @@ export function measuresCoverage(context: Context, part: string): boolean {
   );
 }
 
-/**
- * `folder` is where V8 wrote what the tests of the part ran, and `missing`, the pieces of the
- * machine that some of them did not find: with one, the lack of coverage does not fail.
- */
-export function judgeCoverage(
-  context: Context,
-  part: string,
-  folder: string,
-  missing: readonly string[],
-): Outcome {
+/** `folder` is where V8 wrote what the tests of the part ran. */
+export function judgeCoverage(context: Context, part: string, folder: string): Outcome {
   const loads = readLoads(folder);
   if (loads.size === 0) {
     return { failures: [{ where: `cobertura: src/${part}`, reason: "não deixou resultado" }] };
@@ -62,17 +53,12 @@ export function judgeCoverage(
     const path = join(context.root, file);
     return judgeFile(file, readFileSync(path, "utf8"), loads.get(pathToFileURL(path).href) ?? []);
   });
-  const lacks = files.flatMap((file) => file.lacks);
-  const badExceptions = files.flatMap((file) => file.badExceptions);
-  const pieces = [...new Set(missing)].join(", ");
   return {
-    failures: pieces ? badExceptions : [...badExceptions, ...lacks],
-    notes: {
-      Dispensados: files.flatMap(({ excused }) => excused),
-      Avisos: pieces
-        ? lacks.map(({ where, reason }) => `${where}: ${reason}. Não reprova: falta ${pieces}`)
-        : [],
-    },
+    failures: [
+      ...files.flatMap(({ badExceptions }) => badExceptions),
+      ...files.flatMap(({ lacks }) => lacks),
+    ],
+    notes: { Dispensados: files.flatMap(({ excused }) => excused) },
   };
 }
 
