@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { Clock } from "../clock/index.ts";
+import { textOf, type Clock } from "../clock/index.ts";
 import { writeDurably } from "../files/index.ts";
 import type { Log } from "../log/index.ts";
 
@@ -95,7 +95,7 @@ export const othersWait = 5 * second;
 const waits = [60, 120, 240, 480, 900].map((seconds) => seconds * second);
 
 const instantOf = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms);
-const textOf = (ms: number) => instantOf(ms).toString({ fractionalSecondDigits: 3 });
+const textAt = (ms: number) => textOf(instantOf(ms));
 
 async function load(file: string, now: number): Promise<Item[]> {
   const { format, windows } = JSON.parse(await readFile(file, "utf8")) as {
@@ -114,7 +114,7 @@ async function load(file: string, now: number): Promise<Item[]> {
 const openWindows = (items: readonly Item[], now: number): Window[] =>
   items
     .filter(({ until }) => until > now)
-    .map(({ credential, bucket, until }) => ({ credential, bucket, until: textOf(until) }));
+    .map(({ credential, bucket, until }) => ({ credential, bucket, until: textAt(until) }));
 
 /** Reads the file once. An absent or damaged file means no window. */
 export async function openRateLimiter(deps: {
@@ -147,7 +147,7 @@ export async function openRateLimiter(deps: {
   function save(): Promise<void> {
     saved = saved.then(async () => {
       items = items.filter(({ until, signals }) => signals > 0 || nowMs() < until + othersWait);
-      const windows = items.map((item) => ({ ...item, until: textOf(item.until) }));
+      const windows = items.map((item) => ({ ...item, until: textAt(item.until) }));
       try {
         await writeDurably(file, `${JSON.stringify({ format: 1, windows }, null, 2)}\n`);
       } catch (error) {
@@ -247,7 +247,7 @@ export async function openRateLimiter(deps: {
       calls.push({ ...call, at: nowMs() });
       const { credential, bucket, remaining } = call;
       const buckets = quotas.getOrInsertComputed(credential, () => new Map());
-      if (remaining !== null) buckets.set(bucket, { remaining, readAt: textOf(nowMs()) });
+      if (remaining !== null) buckets.set(bucket, { remaining, readAt: textAt(nowMs()) });
     },
 
     cycleEnded(module, cycle) {

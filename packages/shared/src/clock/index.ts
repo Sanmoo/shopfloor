@@ -1,6 +1,10 @@
 import { setTimeout as wait } from "node:timers/promises";
 
 export type Instant = string; // '2026-12-24T19:20:27.123Z'
+/** How every instant is written. */
+export const textOf = (instant: Temporal.Instant): Instant =>
+  instant.toString({ fractionalSecondDigits: 3 });
+
 export type Clock = {
   /** The calendar, in UTC, in milliseconds. For what is recorded. */
   now(): Temporal.Instant;

@@ -1,5 +1,5 @@
 import { inspect } from "node:util";
-import type { Clock } from "../clock/index.ts";
+import { textOf, type Clock } from "../clock/index.ts";
 import { maskSecrets } from "../secret-shapes/index.ts";
 
 export type Log = (entry: { code: string; error?: unknown } & Record<string, unknown>) => void;
@@ -33,7 +33,7 @@ export function createLog(
   return ({ error, ...entry }) => {
     const line = {
       ...entry,
-      at: clock.now().toString({ fractionalSecondDigits: 3 }),
+      at: textOf(clock.now()),
       module,
       // The stack, the cause and the fields of the error, which JSON would leave out.
       error: error === undefined ? undefined : inspect(error, { depth: 10 }),
