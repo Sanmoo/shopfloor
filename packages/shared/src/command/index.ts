@@ -60,9 +60,11 @@ export async function runCommand(command: Command): Promise<Outcome> {
 
   const { promise, resolve } = Promise.withResolvers<Outcome>();
   let stopped: Outcome | undefined;
+  let hasEnded = false;
   const stop = (outcome: Outcome) => {
     stopped ??= outcome;
-    killGroup(pid);
+    // After the end, the system may give the same number to another program.
+    if (!hasEnded) killGroup(pid);
     // A process that left the group may still hold them open.
     child.stdout.destroy();
     child.stderr.destroy();
@@ -83,10 +85,14 @@ export async function runCommand(command: Command): Promise<Outcome> {
   const abort = () => stop({ kind: "aborted" });
   signal?.addEventListener("abort", abort);
 
+  // Who stayed in the group may hold the outputs open, and `close` waits for them.
+  child.once("exit", () => {
+    hasEnded = true;
+    killGroup(pid);
+  });
   child.once("close", (code: number | null, killedBy: NodeJS.Signals) => {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
-    killGroup(pid);
     if (stopped) resolve(stopped);
     else if (code === null) resolve({ kind: "killed", signal: killedBy });
     else {
@@ -113,6 +119,8 @@ const gitSettings = [
   // Empty, it forgets the helpers that came before.
   "credential.helper=",
   "maintenance.auto=false",
+  // Without it, `git init` copies the template of the machine, which may have a configuration.
+  "init.templateDir=",
   // A transfer that stays 60 s below 1 byte per second ends.
   "http.lowSpeedLimit=1",
   "http.lowSpeedTime=60",

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readlinkSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type Command, runCommand, runGit } from "../../src/command/index.ts";
 
 let folder: string;
@@ -21,13 +21,13 @@ afterEach(async () => {
   await rm(folder, { recursive: true });
 });
 
-/** What the system says that is running in the folder of the test. */
+/** What the system says that is running in the folder of the test, or below it. */
 function processes(): number[] {
   return readdirSync("/proc")
     .map(Number)
     .filter((pid) => {
       try {
-        return pid > 0 && readlinkSync(`/proc/${pid}/cwd`) === folder;
+        return pid > 0 && readlinkSync(`/proc/${pid}/cwd`).startsWith(folder);
       } catch {
         // It ended, or belongs to another user.
         return false;
@@ -112,9 +112,21 @@ test("at the deadline, the grandchild dies too", async () => {
 });
 
 test("a process that left the group with the output open does not hold the answer", async () => {
-  const outcome = await runCommand(script("setsid sleep 60 &", { timeoutSeconds: 0.5 }));
+  const kill = vi.spyOn(process, "kill");
+  onTestFinished(() => kill.mockRestore());
+  const left = "setsid sh -c 'touch left; sleep 60' & until [ -e left ]; do sleep 0.01; done";
+  const outcome = await runCommand(script(left, { timeoutSeconds: 1 }));
 
   expect(outcome).toEqual({ kind: "timed-out" });
+  // Only when the program ended: at the deadline, its number may already be of another one.
+  expect(kill).toHaveBeenCalledOnce();
+});
+
+test("a child that keeps the output open does not hold the answer", async () => {
+  const outcome = await runCommand(script("echo done; sleep 60 &", { timeoutSeconds: 5 }));
+
+  expect(outcome).toMatchObject({ kind: "exited", code: 0, stdout: Buffer.from("done\n") });
+  await nobodyIsLeft();
 });
 
 test("a child that closed its output does not outlive the program", async () => {
@@ -209,6 +221,8 @@ test("runGit ignores the configuration of the machine, and runs neither hook nor
   };
 
   expect(await git(["init"])).toMatchObject({ code: 0 });
+  // The template of the machine brings examples of hooks.
+  expect(await readdir(join(repository, ".git"))).not.toContain("hooks");
   await writeFile(join(repository, ".git/config"), configuration, { flag: "a" });
   await writeFile(join(repository, "file"), "content");
   expect(await git(["add", "file"])).toMatchObject({ code: 0 });
