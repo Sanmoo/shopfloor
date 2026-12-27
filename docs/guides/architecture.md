@@ -431,14 +431,14 @@ A marca diz o que foi pedido: a versão, o número do acontecimento, o instante 
 
 1. **Ninguém captura uma exceção de outro módulo.** Um adaptador traduz a exceção de biblioteca que o contrato dele prevê. Qualquer outra sobe até o laço, o servidor da CLI ou Consultas, que a registram no `log`.
 2. **A mesma operação é repetida** pela série dela. A contagem e o próximo instante ficam na tabela `failures` do banco do módulo e sobrevivem à queda. As outras operações continuam, inclusive as do mesmo objeto.
-3. **Se a quinta repetição falha,** em qualquer série, a falha fica esgotada, e o laço chama `exhausted`, se o módulo a informou. Chama de novo a cada falha seguinte; se ela mesma falha, repete pela série. Um módulo pode ter o próprio código para uma operação.
+3. **Se a quinta repetição falha,** em qualquer série, a falha fica esgotada, e o laço chama `exhausted`, se o módulo a informou. Chama de novo a cada falha seguinte; se ela mesma falha, repete pela série, e essa falha do aviso não aparece nas consultas. Um módulo pode ter o próprio código para uma operação.
 4. **A operação continua** no intervalo `afterwards` da série, e uma vez a cada partida. Quando avança, a linha some. Não há ato do time. Com `stopsWhenExhausted`, `plan` continua a pedi-la, e o laço a segura até `renew` ou a partida. Na partida, uma resposta `{ waitSeconds }` conserva a tentativa até a operação poder rodar.
-5. **A contagem não some porque `plan` deixou de pedir a operação.** Ela some quando a operação avança, com `forget` ou depois de 24 h seguidas sem ser pedida, de Controlador rodando, e só enquanto `plan` funciona.
+5. **A contagem não some porque `plan` deixou de pedir a operação.** Ela some quando a operação avança, com `forget` ou depois de 24 h seguidas sem ser pedida, de Controlador rodando, e só enquanto `plan` funciona. Essas 24 h são contadas em memória, e recomeçam a cada partida.
 6. **Defeito em `plan`** segura só aquele objeto, com a operação `plan`, e `wake` não o apressa. **Em `objects`,** segura o módulo, com o objeto `module`.
 7. **O texto guardado** é o de `describe`. Aparece só em consulta: nunca vai para o Ticket nem para outro módulo.
 8. **Relógio que volta.** Se o que falta para a próxima repetição passa do intervalo dela, o instante é regravado. A mesma regra vale para todo prazo gravado de qualquer módulo.
 
-**`stop`** não começa mais nada, avisa as operações em curso pelo `signal` e espera que terminem.
+**`stop`** não começa mais nada, avisa as operações em curso pelo `signal` e espera que terminem. O que termina depois disso não conta como falha: se lançou, fica só no `log`.
 
 **Retirada de autoridade não espera o laço.** Interromper, cancelar e encerrar gravam a restrição na própria chamada de contrato. A cessação que decorre dela é uma operação com objeto próprio.
 
