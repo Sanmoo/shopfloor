@@ -11,12 +11,12 @@
   "type": "module",
   "scripts": {
     "person": "node scripts/person/main.ts",
-    "test:ci": "TURBO_SCM_BASE=${TURBO_SCM_BASE:-origin/main} turbo run types test duplication format:check lint architecture commits --affected --continue --output-logs=errors-only",
-    "test:full": "turbo run types test duplication format:check lint architecture --force --continue --output-logs=errors-only",
+    "test:ci": "TURBO_SCM_BASE=${TURBO_SCM_BASE:-origin/main} turbo run types test duplication format:check lint boundaries commits --affected --continue --output-logs=errors-only",
+    "test:full": "turbo run types test duplication format:check lint boundaries --force --continue --output-logs=errors-only",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --disable-nested-config --type-aware",
-    "architecture": "node test/architecture/main.ts",
+    "boundaries": "turbo boundaries",
     "commits": "commitlint --from ${TURBO_SCM_BASE:-origin/main}"
   },
   "devDependencies": {

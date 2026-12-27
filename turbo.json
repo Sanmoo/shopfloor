@@ -33,12 +33,12 @@
 
     "duplication": { "inputs": ["src/**"] },
 
-    "@factory/architecture#types": { "dependsOn": ["^source"] },
+    "@factory/architecture#test": { "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/**"] },
 
     // Of the whole repository, on every change.
     "//#format:check": { "inputs": ["**"], "cache": false },
     "//#lint": { "inputs": ["**"], "cache": false },
-    "//#architecture": { "inputs": ["**"], "cache": false },
+    "//#boundaries": { "inputs": ["**"], "cache": false },
     "//#commits": {
       "inputs": ["**"],
       "cache": false,

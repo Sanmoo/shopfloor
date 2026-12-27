@@ -28,6 +28,12 @@
       "error",
       { "lib": "never", "path": "never", "types": "never" }
     ],
+    // The comments that would silence the compiler, or every rule at once.
+    "typescript/ban-ts-comment": [
+      "error",
+      { "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true }
+    ],
+    "unicorn/no-abusive-eslint-disable": "error",
     // Vitest approves a run with them.
     "vitest/no-disabled-tests": "error",
     "vitest/warn-todo": "error"

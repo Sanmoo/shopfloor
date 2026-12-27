@@ -139,6 +139,9 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
     "@factory/shared": "*",
     "@factory/resources": "*",
     "zod": "4.1.0"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
   }
 }
 ```
@@ -154,7 +157,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 ## Dependências entre partes
 
 1. **`exports` diz o que é público.** O resto do pacote não é importável: o Node e o `tsc` recusam.
-2. **`dependencies` diz quem usa quem.** Um pacote só enxerga o que declara, entre partes e entre bibliotecas, porque o `.npmrc` traz `install-strategy=linked`. A exceção são as ferramentas da raiz, que todos alcançam; por isso, a raiz só declara ferramentas, e o teste de arquitetura recusa, em `src/`, uma biblioteca fora do `dependencies` da parte.
+2. **`dependencies` diz quem usa quem.** Um pacote só enxerga o que declara, entre partes e entre bibliotecas, porque o `.npmrc` traz `install-strategy=linked`. A exceção são as ferramentas da raiz, que todos alcançam; por isso, a raiz só declara ferramentas, e o `turbo boundaries` recusa um import que o `package.json` do pacote não declara. Toda parte declara o `vitest` em `devDependencies`.
 3. **Dentro da parte,** import relativo, com `.ts`. **Entre partes,** pelo nome do pacote: `import type { Slots } from '@factory/resources/api/slots'`. Um caminho relativo que sai do pacote não compila: `composite`, ligado em `tsconfig.base.json`, recusa o arquivo, com `TS6307`.
 4. **Uma dependência nova só entra se o ticket a nomeia,** seja de outra parte ou de uma biblioteca. Quem precisa de uma que o ticket não nomeia para e pergunta. O mesmo vale para alterar um arquivo de `api/`.
 5. A permissão é por contexto, e não por assunto. A tabela «Assuntos usados na 0.1», da spec, é desenho: nenhuma ferramenta a confere.
@@ -725,22 +728,28 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 
 ## Quem impõe as fronteiras
 
-| Peça                                          | O que cobre                                                                                                                                                                                                                                |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `exports` e `dependencies`                    | Interno de outra parte; parte ou biblioteca não declarada                                                                                                                                                                                  |
-| `tsc`                                         | Caminho relativo que sai do pacote; resposta de outro módulo usada dentro de uma transação; função ou `kind` sem caso; variante sem tratamento                                                                                             |
-| oxlint, com um `.oxlintrc.json` só, na raiz   | Camadas; `node:*`, relógio, rede e sorteio; `import type` entre partes; ciclos; quem importa `module`, `api-test/`, `test/doubles/` e os mecanismos de teste; chamada sem `await`, `switch` incompleto e carregamento que a análise não vê |
-| Teste de arquitetura, em `test/architecture/` | Os seis limites abaixo                                                                                                                                                                                                                     |
-| Revisão do PR                                 | Dependência nova sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução                                            |
+| Peça                                          | O que cobre                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exports` e `dependencies`                    | Interno de outra parte; parte ou biblioteca não declarada                                                                                                                                                                                                                                         |
+| `tsc`                                         | Caminho relativo que sai do pacote; resposta de outro módulo usada dentro de uma transação; função ou `kind` sem caso; função de contrato que não devolve `Promise`; variante sem tratamento                                                                                                      |
+| oxlint, com um `.oxlintrc.json` só, na raiz   | Camadas; `node:*`, relógio, rede e sorteio; `import type` entre partes; ciclos; quem importa `module`, `api-test/`, `test/doubles/` e os mecanismos de teste; chamada sem `await`, `switch` incompleto, carregamento que a análise não vê, `@ts-ignore` e parecidos, e `oxlint-disable` sem regra |
+| `turbo boundaries`                            | Ciclo entre partes; parte ou biblioteca importada sem estar no `package.json`. O Turborepo ainda o chama de experimental                                                                                                                                                                          |
+| Cobertura                                     | Código executável em `api/` que nenhum teste roda                                                                                                                                                                                                                                                 |
+| Teste de arquitetura, em `test/architecture/` | O que falharia em silêncio, abaixo                                                                                                                                                                                                                                                                |
+| Revisão do PR                                 | Dependência nova sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução                                                                                                   |
 
-**Limites do teste de arquitetura**
+**O teste de arquitetura** só confere o que falharia em silêncio:
 
-1. **Partes:** todo pacote de `packages/` está na tabela de partes, em «Partes do programa».
-2. **Dependências:** uma parte só depende de posição menor, e `dashboard` não depende de contexto. O código de `src/` só importa biblioteca que o `package.json` da parte declara em `dependencies`, e nenhum import passa por `node_modules`. Toda parte declara `@factory/shared`, menos ela mesma: é assim que uma mudança ali alcança todas. `package.json` e `tsconfig.json` têm a forma decidida, com os dois `scripts`: sem eles, o Turborepo pula a parte em silêncio. Só `shared` e `assembly` têm `turbo.json`, na forma decidida. Todo `*.test.ts` está numa pasta que alguma tarefa roda; um teste com outro final, como `.spec.ts`, é recusado, e o `_test.go` e o `.feature` também, até haver uma tarefa que os rode.
-3. **Contrato:** nenhum arquivo de `api/` tem código executável, e toda função ali devolve `Promise`.
-4. **Estrutura:** nos contextos, não há código fora das pastas da estrutura, nem, nas outras partes, fora de `src/`, `api-test/` e `test/`; em `packages/`, não há código que não seja `.ts`, salvo as duas exceções.
-5. **Contorno:** recusa `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `declare module` e `declare global`; em `packages/`, `import()` cujo argumento não é um texto entre aspas, porque o linter só lê esse; comentário de linter sem regra, sem `-- motivo`, de arquivo ou de bloco, sobre regra de fronteira ou na forma `eslint-disable`; `jscpd:ignore`; e exceção de cobertura fora da forma `/* v8 ignore next */`.
-6. **Casos:** todo assunto com função tem `api-test/`, e vice-versa; cada um exporta `<assunto>Cases`, com `'provided'` ou `'inverted'` por extenso, e, depois, `<assunto>StandIn`; o nome de assunto não se repete em `packages/`, fora `types.ts`; cada um só importa, de `src/api/`, o próprio assunto e `types.ts`; as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Um contrato invertido que ninguém importa ainda passa.
+1. **Scripts:** toda parte tem `types`, `test` e `duplication`. Sem um deles, o Turborepo pula a parte e aprova.
+2. **Casos,** a partir do passo 7, com `contract-cases`: todo assunto com função tem o arquivo em `api-test/`, e as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Sem isso, a implementação real poderia divergir do substituto com tudo verde.
+
+**O que fica com a revisão do PR,** porque aparece no diff:
+
+- parte fora da tabela, dependência de posição igual ou maior que não forma ciclo, e `dashboard` que depende de contexto;
+- código fora das pastas da estrutura, ou que não é `.ts`, salvo as duas exceções;
+- regra de fronteira desligada, comentário de linter sem motivo, `jscpd:ignore`, exceção de cobertura fora da forma `/* v8 ignore next */`, `declare module` e `declare global`;
+- em `src/`, uma biblioteca de `devDependencies` ou um import por dentro de `node_modules`; e, em `packages/`, `import()` com o caminho entre crases, que o linter não lê;
+- um assunto com o nome de outro, e casos que importam outro assunto.
 
 **Desligar uma regra do linter** só com um comentário na linha ou na anterior, que nomeia a regra e dá o motivo: `// oxlint-disable-next-line eslint/complexity -- <motivo>`. `reportUnusedDisableDirectives` acusa a que sobrou. Não há arquivo de exceções para nenhuma verificação.
 
