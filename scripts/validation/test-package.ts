@@ -21,11 +21,15 @@ export async function testPackage(root: string): Promise<Outcome> {
   const tests = files.filter((file) => file.endsWith(".test.ts"));
   const features = files.filter((file) => file.endsWith(".feature"));
   const failures = await judgeFeatures(root, features, files);
+  const measured = hasCoverage(root);
   if (tests.length === 0) {
-    return { failures, notes: features.length === 0 ? ["sem testes"] : [] };
+    const lacks = measured ? judgeCoverage(root, files, null).failures : [];
+    return {
+      failures: [...failures, ...lacks],
+      notes: features.length === 0 ? ["sem testes"] : [],
+    };
   }
   using coverageFolder = mkdtempDisposableSync(`${tmpdir()}/coverage-`);
-  const measured = hasCoverage(root);
   const result = await runTests(root, tests, measured ? coverageFolder.path : undefined);
   const coverage = measured
     ? judgeCoverage(root, files, coverageFolder.path)
