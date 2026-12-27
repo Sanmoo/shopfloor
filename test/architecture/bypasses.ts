@@ -48,7 +48,7 @@ export function bypassesLimit(tree: Tree): readonly Accusation[] {
     return [
       ...commentsOf(source, nodes).flatMap((comment) => refusedComment(comment) ?? []),
       ...nodes.flatMap((node) => refusedDeclaration(node, source) ?? []),
-      ...(file.startsWith("src/") ? nodes.flatMap((node) => refusedImport(node) ?? []) : []),
+      ...(file.startsWith("packages/") ? nodes.flatMap((node) => refusedImport(node) ?? []) : []),
       ...(inTests ? nodes.flatMap((node) => refusedOnly(node, source) ?? []) : []),
     ].map((refusal) => ({ file, ...refusal }));
   });

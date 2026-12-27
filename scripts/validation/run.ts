@@ -1,28 +1,12 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { closeSync, existsSync, mkdtempDisposableSync, openSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { onePerCpu } from "./pool.ts";
-import type { Programs } from "./programs.ts";
-import type { FileTime, TestLine } from "./reporter.ts";
-
-export type Mode = "ci" | "full";
-
-/** The test files of one part, by paths from `root`, which is where they run. */
-export type TestGroup = {
-  readonly name: string;
-  readonly root: string;
-  readonly files: readonly string[];
-  /** Where V8 writes what the processes ran. Without it, nothing is measured. */
-  readonly coverageFolder?: string;
-};
+import type { TestLine } from "./reporter.ts";
 
 export type ProcessResult = {
-  /** The name of the group or, in the full mode, the file. */
-  readonly name: string;
-  readonly files: readonly string[];
   readonly lines: readonly TestLine[];
-  /** How long each file that ended took. */
-  readonly times: readonly FileTime[];
   /** Null when a signal killed the process. */
   readonly exitCode: number | null;
   readonly stderr: string;
@@ -31,26 +15,20 @@ export type ProcessResult = {
 const entry = join(import.meta.dirname, "entry.ts");
 const reporter = join(import.meta.dirname, "reporter.ts");
 
-/** One process per group or, in the full mode, per file. At most one per CPU at a time. */
+/**
+ * All the files in one process, by paths from `root`, which is where they run. V8 writes in
+ * `coverageFolder` what the process ran. Without it, nothing is measured.
+ */
 export async function runTests(
-  groups: readonly TestGroup[],
-  mode: Mode,
-  programs: Programs,
-): Promise<readonly ProcessResult[]> {
-  const processes: readonly TestGroup[] = mode === "full" ? groups.flatMap(onePerFile) : groups;
-  return onePerCpu(processes, (group) => runProcess(group, programs));
-}
-
-export function onePerFile({ root, files }: TestGroup): readonly TestGroup[] {
-  return files.map((file) => ({ name: file, root, files: [file] }));
-}
-
-async function runProcess(
-  { name, root, files, coverageFolder }: TestGroup,
-  programs: Programs,
+  root: string,
+  files: readonly string[],
+  coverageFolder?: string,
 ): Promise<ProcessResult> {
-  const linesFile = join(await mkdtemp(join(programs.folder, "tests-")), "lines");
-  const { exitCode, stderr } = await programs.run(
+  using folder = mkdtempDisposableSync(join(tmpdir(), "tests-"));
+  const [linesFile, errorsFile] = [join(folder.path, "lines"), join(folder.path, "errors")];
+  // A file, and not a pipe: a process that a test left behind would keep a pipe open forever.
+  const errors = openSync(errorsFile, "w");
+  const child = spawn(
     process.execPath,
     [
       "--test-timeout=10000",
@@ -61,28 +39,28 @@ async function runProcess(
     ],
     {
       cwd: root,
-      // With this variable, which `node --test` gives to its children, Node ignores the reporter.
       env: {
         ...process.env,
+        // With this variable, which `node --test` gives to its children, Node ignores the reporter.
         NODE_TEST_CONTEXT: undefined,
+        // Forgotten in a terminal, an option such as `--test-skip-pattern` takes tests out in silence.
+        NODE_OPTIONS: undefined,
         ...(coverageFolder && { NODE_V8_COVERAGE: coverageFolder }),
       },
-      ignoreStdout: true,
+      stdio: ["ignore", "ignore", errors],
     },
   );
-  const written = existsSync(linesFile) ? parseLines(await readFile(linesFile, "utf8")) : [];
+  closeSync(errors);
+  const [exitCode]: (number | null)[] = await once(child, "exit");
   return {
-    name,
-    files,
-    lines: written.filter((line) => "result" in line),
-    times: written.filter((line) => "milliseconds" in line),
-    exitCode,
-    stderr,
+    lines: existsSync(linesFile) ? parseLines(readFileSync(linesFile, "utf8")) : [],
+    exitCode: exitCode ?? null,
+    stderr: readFileSync(errorsFile, "utf8"),
   };
 }
 
 /** A process that died may have left half a line at the end. */
-function parseLines(text: string): readonly (TestLine | FileTime)[] {
+function parseLines(text: string): readonly TestLine[] {
   return text
     .split("\n")
     .slice(0, -1)

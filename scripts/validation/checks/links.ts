@@ -1,18 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { notRepositoryCode, type Check, type Context } from "../check.ts";
-import type { Failure } from "../judge.ts";
+import { report, type Failure } from "../failures.ts";
+import { repositoryFiles } from "../repository.ts";
 
-export const links: Check = {
-  name: "links",
-  full: true,
-  jobs(context) {
-    if (context.mode === "fast") return [];
-    return [{ name: "links", run: async () => ({ failures: brokenLinks(context) }) }];
-  },
-};
-
-function brokenLinks({ root, files }: Context): readonly Failure[] {
+/** The relative links of the documents that point to nothing. */
+export function brokenLinks(root: string): readonly Failure[] {
+  const files = repositoryFiles(root);
   // Not the disk: a file that Git ignores is not there for who reads the repository.
   const existing = new Set(files);
   for (const file of files) {
@@ -22,7 +15,6 @@ function brokenLinks({ root, files }: Context): readonly Failure[] {
   }
   return files
     .filter((file) => file.endsWith(".md"))
-    .filter((file) => !notRepositoryCode.some((path) => file.startsWith(`${path}/`)))
     .flatMap((file) =>
       relativeLinks(readFileSync(join(root, file), "utf8")).flatMap(({ path, line }) => {
         const where = `${file}:${line}`;
@@ -68,3 +60,5 @@ function relativeLinks(markdown: string): readonly { path: string; line: number 
     return { path, line: text.slice(0, match.index).split("\n").length };
   });
 }
+
+if (import.meta.main) report(brokenLinks(process.cwd()));

@@ -14,13 +14,13 @@ runs:
       run: npm ci
 
     - uses: actions/setup-go@v7
-      if: hashFiles('src/resources/adapters/sandbox-program/go.mod') != ''
+      if: hashFiles('packages/resources/src/adapters/sandbox-program/go.mod') != ''
       with:
-        go-version-file: src/resources/adapters/sandbox-program/go.mod
+        go-version-file: packages/resources/src/adapters/sandbox-program/go.mod
         # Without an external dependency, there is no go.sum.
         cache-dependency-path: |
-          src/resources/adapters/sandbox-program/go.mod
-          src/resources/adapters/sandbox-program/go.sum
+          packages/resources/src/adapters/sandbox-program/go.mod
+          packages/resources/src/adapters/sandbox-program/go.sum
 
     - name: Packages, and namespaces for the user
       shell: bash

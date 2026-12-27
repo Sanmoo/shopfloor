@@ -1,0 +1,48 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  // The changed files choose the tasks, by the inputs of each one, and not by its whole package.
+  "futureFlags": { "affectedUsingTaskInputs": true },
+  // They change what every task means.
+  "globalDependencies": [
+    "package.json",
+    "package-lock.json",
+    ".npmrc",
+    ".gitignore",
+    "mise.toml",
+    "tsconfig.base.json",
+    ".oxlintrc.json",
+    ".github/**"
+  ],
+  "tasks": {
+    // These have no script: they only carry a change to the packages that depend on this one.
+    "api": { "inputs": ["package.json", "src/api/**"] },
+    "cases": { "inputs": ["api-test/**"] },
+    "doubles": { "inputs": ["test/doubles/**"] },
+    "source": { "inputs": ["src/**"] },
+    // It runs the tests of every package.
+    "@factory/validation#source": { "inputs": ["package.json", "**/*.ts", "!**/*.test.ts"] },
+
+    "types": { "dependsOn": ["^api", "^cases"], "inputs": ["$TURBO_DEFAULT$", "!**/*.md"] },
+    "test": {
+      "dependsOn": ["^cases", "@factory/validation#source"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+    },
+    // The main scenarios. Only the assembly has them.
+    "test:main": { "dependsOn": ["^api", "^cases", "^doubles"] },
+
+    "@factory/architecture#types": { "dependsOn": ["^source"] },
+    "@factory/architecture#violations": { "dependsOn": ["^source"] },
+
+    // Of the whole repository, on every change.
+    "//#formatting": { "inputs": ["**"], "cache": false },
+    "//#linter": { "inputs": ["**"], "cache": false },
+    "//#architecture": { "inputs": ["**"], "cache": false },
+    "//#links": { "inputs": ["**"], "cache": false },
+    "//#duplication": { "inputs": ["**"], "cache": false },
+    "//#commit-messages": {
+      "inputs": ["**"],
+      "cache": false,
+      "passThroughEnv": ["TURBO_SCM_BASE"]
+    }
+  }
+}

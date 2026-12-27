@@ -16,7 +16,7 @@ import { nodesOf, type Accusation, type Tree } from "./tree.ts";
 
 /** A file of `api/` only has types, and every function there returns a promise. */
 export function contractsLimit(tree: Tree): readonly Accusation[] {
-  const files = tree.files.filter((file) => /^src\/(?!shared\/)[^/]+\/api\/.*\.ts$/.test(file));
+  const files = tree.files.filter((file) => /^packages\/[^/]+\/src\/api\/.*\.ts$/.test(file));
   return files.flatMap((file) => {
     const source = tree.parse(file);
     const code = source.statements.filter((statement) => !isOnlyTypes(statement, source));

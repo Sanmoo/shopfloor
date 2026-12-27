@@ -25,11 +25,5 @@ jobs:
 
       - uses: ./.github/actions/setup-machine
 
-      # The last step, so that the log ends with the failures.
-      - name: npm run test:ci
-        shell: bash # With pipefail, which the default shell lacks: `tee` must not hide a failure.
-        # Without the base, the commit messages would go unchecked. It may be gone when an old run is repeated.
-        run: |
-          git rev-parse --verify --quiet "refs/remotes/origin/$GITHUB_BASE_REF^{commit}" ||
-            { echo "a base origin/$GITHUB_BASE_REF não existe neste checkout"; exit 1; }
-          npm run test:ci -- --base="origin/$GITHUB_BASE_REF" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The last step, so that the log ends with the failures. Without the base, it fails.
+      - run: npm run test:ci -- --base="origin/$GITHUB_BASE_REF"

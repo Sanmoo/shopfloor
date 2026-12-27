@@ -1,24 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exampleRepository } from "../example-repository.ts";
-import { fakeClock } from "../fake-clock.ts";
-import { validate } from "../validate.ts";
-import { duplication } from "./duplication.ts";
+import { temporaryRepository } from "../temporary-repository.ts";
+import { repeatedCode } from "./duplication.ts";
 
 async function outcomeOf(files: Readonly<Record<string, string>>) {
-  const example = exampleRepository();
-  for (const [file, text] of Object.entries(files)) example.write(file, text);
-  const options = { mode: "ci", base: "origin/main", root: example.root } as const;
-  const { failures, results } = await validate({
-    ...options,
-    checks: [duplication],
-    clock: fakeClock(),
-  });
-  return {
-    failures: failures.map(({ where, reason }) => `${where}: ${reason}`),
-    jobs: results.map(({ job }) => job).toSorted(),
-    between: results.flatMap(({ outcome }) => outcome.notes?.["Duplicação entre partes"] ?? []),
-  };
+  const { failures, notes } = await repeatedCode(temporaryRepository(files).root);
+  return { failures: failures.map(({ where, reason }) => `${where}: ${reason}`), notes };
 }
 
 /** Eight lines, with more than 50 tokens. */
@@ -34,13 +21,10 @@ const fragment = (name: string) => `export function ${name}(input: readonly numb
 /** Lines that nothing repeats, and that take part in the total. */
 const padding = (lines: number) =>
   Array.from({ length: lines }, (_, index) => `// ${"x".repeat(index)}\n`).join("");
-/** What the example tree already has in the part. */
-const commandLines = 3;
-
 /** Both files begin with the same seven lines after the first, up to the end of the function. */
 const twoCopies = (total: number) => ({
-  "src/cli/a.ts": fragment("a"),
-  "src/cli/b.ts": `${fragment("b")}${padding(total - commandLines - 16)}`,
+  "packages/cli/src/a.ts": fragment("a"),
+  "packages/cli/src/b.ts": `${fragment("b")}${padding(total - 16)}`,
 });
 
 await test("a part with 4% of repeated lines fails, and one with 3% passes", async () => {
@@ -48,33 +32,29 @@ await test("a part with 4% of repeated lines fails, and one with 3% passes", asy
   assert.equal(failures.length, 1);
   assert.match(
     failures[0] ?? "",
-    /^duplicação: src\/cli: 4,0% das linhas são repetidas, e o limite é 3%\nsrc\/cli\/a\.ts:1-8 e src\/cli\/b\.ts:1-8$/,
+    /^packages\/cli: 4,0% das linhas são repetidas, e o limite é 3%\npackages\/cli\/src\/a\.ts:1-8 e packages\/cli\/src\/b\.ts:1-8$/,
   );
   assert.deepEqual((await outcomeOf(twoCopies(267))).failures, []);
 });
 
 await test("tests and cases of contract may repeat", async () => {
   const { failures } = await outcomeOf({
-    "src/cli/test/a.ts": fragment("a"),
-    "src/cli/test/b.ts": fragment("b"),
-    "src/cli/api-test/a.ts": fragment("a"),
-    "src/cli/api-test/b.ts": fragment("b"),
+    "packages/cli/test/a.ts": fragment("a"),
+    "packages/cli/test/b.ts": fragment("b"),
+    "packages/cli/api-test/a.ts": fragment("a"),
+    "packages/cli/api-test/b.ts": fragment("b"),
   });
   assert.deepEqual(failures, []);
 });
 
-await test("the same fragment in two parts only appears in the report", async () => {
-  const { failures, jobs, between } = await outcomeOf({ "src/cli/a.ts": fragment("a") });
-  assert.deepEqual([failures, between], [[], []]);
-  assert.deepEqual(jobs, [
-    "duplicação entre partes",
-    "duplicação: src/assembly",
-    "duplicação: src/cli",
-  ]);
-  const example = await outcomeOf({
-    "src/cli/a.ts": fragment("a"),
-    "src/queries/b.ts": fragment("b"),
+await test("the same fragment in two parts only informs", async () => {
+  const outcome = await outcomeOf({
+    "packages/cli/src/a.ts": fragment("a"),
+    "packages/queries/src/b.ts": fragment("b"),
   });
-  assert.deepEqual(example.failures, []);
-  assert.deepEqual(example.between, ["src/cli/a.ts:1-8 e src/queries/b.ts:1-8"]);
+  assert.deepEqual(outcome, {
+    failures: [],
+    notes: ["packages/cli/src/a.ts:1-8 e packages/queries/src/b.ts:1-8"],
+  });
+  assert.deepEqual(await outcomeOf({}), { failures: [], notes: [] });
 });

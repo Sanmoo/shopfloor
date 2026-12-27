@@ -14,11 +14,34 @@ function accused(files: Readonly<Record<string, string>>): readonly string[] {
   return accusations(tree).map(({ file, rule }) => `${file} ${rule}`);
 }
 
-const list = (...include: readonly string[]) =>
-  JSON.stringify({ extends: "../../tsconfig.base.json", include });
+const json = (value: object) => JSON.stringify(value);
+const scripts = {
+  types: "tsc -p . --pretty false",
+  test: "node ../../scripts/validation/test-package.ts",
+};
+
+/** The two files that make a part, with what it depends on. */
+function part(name: string, dependencies: readonly string[] = [], others: object = {}) {
+  const manifest = {
+    name: `@factory/${name}`,
+    version: "0.0.0",
+    private: true,
+    type: "module",
+    scripts,
+    dependencies: Object.fromEntries(dependencies.map((other) => [other, "*"])),
+    ...others,
+  };
+  return {
+    [`packages/${name}/package.json`]: json(manifest),
+    [`packages/${name}/tsconfig.json`]: json({
+      extends: "../../tsconfig.base.json",
+      include: ["."],
+    }),
+  };
+}
 const domain = (text: string) => ({
-  "src/steering/tsconfig.json": list("."),
-  "src/steering/domain/one.ts": text,
+  ...part("steering"),
+  "packages/steering/src/domain/one.ts": text,
 });
 
 await describe("bypasses", async () => {
@@ -34,7 +57,7 @@ export const expression = /\\/\\/ oxlint-disable /;
   await test("after a text with a comment inside, a real comment is still seen", () => {
     const text = 'export const url = "https://a.example"; // @ts-ignore\n';
     assert.deepEqual(accused(domain(text)), [
-      "src/steering/domain/one.ts bypass/typescript-comment",
+      "packages/steering/src/domain/one.ts bypass/typescript-comment",
     ]);
   });
 
@@ -53,7 +76,7 @@ if (one === two) throw new Error("never");
     const text = (path: string) => `export const loaded = await import(${path});\n`;
     assert.deepEqual(accused(domain(text('"./two.ts"'))), []);
     for (const path of ["`./two.ts`", "name", '"./two" + ".ts"']) {
-      const refused = ["src/steering/domain/one.ts bypass/import-without-quotes"];
+      const refused = ["packages/steering/src/domain/one.ts bypass/import-without-quotes"];
       assert.deepEqual(accused(domain(text(path))), refused, path);
     }
     assert.deepEqual(accused({ "scripts/validation/one.ts": text("name") }), []);
@@ -63,56 +86,88 @@ if (one === two) throw new Error("never");
     const text = "export const only = (list: { only: number }) => list.only;\n";
     assert.deepEqual(accused(domain(text)), []);
     assert.deepEqual(accused({ "scripts/person/one.ts": text }), []);
-    assert.deepEqual(accused({ "scripts/person/one.test.ts": text }), [
-      "scripts/person/one.test.ts bypass/only",
-    ]);
+    assert.deepEqual(
+      accused({
+        "scripts/person/package.json": json({ scripts }),
+        "scripts/person/one.test.ts": text,
+      }),
+      ["scripts/person/one.test.ts bypass/only"],
+    );
     assert.deepEqual(accused({ "scripts/validation/one.ts": text }), [
       "scripts/validation/one.ts bypass/only",
     ]);
   });
 });
 
-await describe("parts and permission lists", async () => {
+await describe("parts and dependencies", async () => {
   await test("each form that a part may have passes", () => {
+    const main = { ...scripts, "test:main": `${scripts.test} --main` };
     const files = {
-      "src/assembly/tsconfig.json": list(".."),
-      "src/assembly/factory.mjs": "",
-      "src/dashboard/tsconfig.json": list(".", "../queries/api/overview.ts", "../shared/log"),
-      "src/queries/tsconfig.json": list("."),
-      "src/queries/api/overview.ts": "export type Overview = { readonly running: number };\n",
-      "src/shared/tsconfig.json": list("."),
-      "src/shared/log/index.ts": "",
-      "src/README.md": "",
+      ...part("assembly", ["@factory/shared", "@factory/dashboard"], { scripts: main }),
+      "packages/assembly/src/factory.mjs": "",
+      "packages/assembly/test/queue.feature": "",
+      ...part("dashboard", ["@factory/queries", "@factory/shared"], {
+        exports: { "./module": "./src/module.ts" },
+      }),
+      "packages/dashboard/test/pages/page.test.ts": "",
+      ...part("queries"),
+      "packages/queries/src/api/overview.ts": "export type Overview = { readonly a: number };\n",
+      ...part("shared", ["zod"], {
+        exports: { "./*": "./src/*/index.ts" },
+        devDependencies: { graphql: "1.0.0" },
+      }),
+      "packages/shared/src/log/index.ts": 'import "zod/mini";\nimport "node:fs";\n',
+      "packages/shared/src/provider-double/index.ts": 'export * from "graphql";\n',
+      "packages/README.md": "",
     };
     assert.deepEqual(accused(files), []);
   });
 
   await test("a name that every object has is not a part", () => {
-    assert.deepEqual(accused({ "src/constructor/a.ts": "" }), [
-      "src/constructor parts/unknown-folder",
+    assert.deepEqual(accused({ "packages/constructor/src/a.ts": "" }), [
+      "packages/constructor parts/unknown-folder",
     ]);
   });
 
-  await test("a list has one accusation for each wrong entry", () => {
-    const include = [
-      ".",
-      "../resources/domain/slot.ts",
-      "../resources/api",
-      "../steering/api/a.ts",
-    ];
-    const file = "src/engineering/tsconfig.json";
-    assert.deepEqual(accused({ [file]: list(...include) }), [
-      `${file} list/internal`,
-      `${file} list/api-folder`,
-      `${file} list/position`,
+  await test("each wrong dependency has its accusation", () => {
+    const others = ["resources", "engineering", "steering", "payments"];
+    const files = part("engineering", ["zod", ...others.map((name) => `@factory/${name}`)]);
+    const file = "packages/engineering/package.json";
+    assert.deepEqual(accused(files), [
+      `${file} dependencies/position`,
+      `${file} dependencies/position`,
+      `${file} dependencies/unknown-part`,
+    ]);
+  });
+
+  await test("a library only for development does not go in the Release", () => {
+    const files = {
+      ...part("shared", [], { devDependencies: { graphql: "1.0.0", "@octokit/a": "1.0.0" } }),
+      "packages/shared/src/log/index.ts":
+        'import "graphql";\nexport const load = () => import("@octokit/a/b");\n',
+      "packages/shared/test/log/log.test.ts": 'import "graphql";\n',
+    };
+    const refused = "packages/shared/src/log/index.ts dependencies/undeclared-library";
+    assert.deepEqual(accused(files), [refused, refused]);
+  });
+
+  await test("a tool with tests is a package that runs them", () => {
+    const manifest = "scripts/person/package.json";
+    const file = "scripts/person/one.test.ts";
+    assert.deepEqual(accused({ [manifest]: json({ scripts }), [file]: "" }), []);
+    const refused = [`${file} dependencies/forgotten-test`];
+    assert.deepEqual(accused({ [manifest]: json({}), [file]: "" }), refused);
+    assert.deepEqual(accused({ [file]: "" }), refused);
+    assert.deepEqual(accused({ "acceptance/one.test.ts": "" }), [
+      "acceptance/one.test.ts dependencies/forgotten-test",
     ]);
   });
 });
 
 await describe("contracts", async () => {
   const contract = (text: string) => ({
-    "src/definition/tsconfig.json": list("."),
-    "src/definition/api/types.ts": text,
+    ...part("definition"),
+    "packages/definition/src/api/types.ts": text,
   });
 
   await test("types, comments and imports of types pass", () => {
@@ -132,59 +187,69 @@ export interface Candidate {
 };
 `;
     assert.deepEqual(accused(contract(text)), [
-      "src/definition/api/types.ts cases/function-in-types",
+      "packages/definition/src/api/types.ts cases/function-in-types",
     ]);
   });
 });
 
 await describe("cases", async () => {
   const inverted = {
-    "src/resources/tsconfig.json": list("."),
-    "src/resources/api/slot-changes.ts":
+    ...part("resources"),
+    "packages/resources/src/api/slot-changes.ts":
       "export type SlotChanges = { tell(): Promise<{ kind: 'told' }> };\n",
-    "src/resources/api-test/slot-changes.ts": `
+    "packages/resources/api-test/slot-changes.ts": `
 export const slotChangesCases = contractCases<SlotChanges, Setup>('slot-changes', 'inverted', {});
 export const slotChangesStandIn = () => {};
 `,
-    "src/resources/test/application/slot-changes.test.ts": "slotChangesCases('stand-in', setup);\n",
+    "packages/resources/test/application/slot-changes.test.ts":
+      "slotChangesCases('stand-in', setup);\n",
   };
-  const lister = list(".", "../resources/api/slot-changes.ts");
+  const implementation =
+    'import type { SlotChanges } from "@factory/resources/api/slot-changes";\n';
+  const execution = {
+    ...inverted,
+    ...part("execution", ["@factory/resources"]),
+    "packages/execution/src/application/told.ts": implementation,
+  };
 
   await test("the cases use their own subject and the common types", () => {
-    const cases = "src/resources/api-test/slot-changes.ts";
+    const cases = "packages/resources/api-test/slot-changes.ts";
     const withImports = (...paths: readonly string[]) => ({
       ...inverted,
       [cases]: `${paths.map((path) => `import type {} from "${path}";\n`).join("")}${inverted[cases]}`,
     });
-    const own = ["../api/slot-changes.ts", "../api/types.ts"];
+    const own = ["../src/api/slot-changes.ts", "../src/api/types.ts"];
     assert.deepEqual(accused(withImports(...own)), []);
     const refused = [`${cases} cases/other-contract`];
-    assert.deepEqual(accused(withImports(...own, "../api/images.ts")), refused);
-    const exported = `export type * from "../api/images.ts";\n${inverted[cases]}`;
+    assert.deepEqual(accused(withImports(...own, "../src/api/images.ts")), refused);
+    const exported = `export type * from "../src/api/images.ts";\n${inverted[cases]}`;
     assert.deepEqual(accused({ ...inverted, [cases]: exported }), refused);
   });
 
   const real = "await slotChangesCases('real', setup);\n";
 
-  await test("every part that lists an inverted contract runs the real one, except the assembly", () => {
+  await test("who imports an inverted contract in `src/` runs the real one, except the assembly", () => {
     const files = {
-      ...inverted,
-      "src/execution/tsconfig.json": lister,
-      "src/execution/test/e2e/a.test.ts": real,
-      "src/engineering/tsconfig.json": lister,
-      "src/assembly/tsconfig.json": list(".."),
+      ...execution,
+      "packages/execution/test/e2e/a.test.ts": real,
+      ...part("engineering", ["@factory/resources"]),
+      "packages/engineering/src/module.ts": implementation,
+      ...part("steering", ["@factory/resources"]),
+      "packages/steering/test/doubles/changes.ts": implementation,
+      "packages/assembly/src/program.ts": implementation,
     };
-    assert.deepEqual(accused(files), ["src/engineering/test cases/not-run-with-real"]);
+    assert.deepEqual(
+      accused(files).filter((accusation) => !accusation.startsWith("packages/assembly parts/")),
+      ["packages/engineering/test cases/not-run-with-real"],
+    );
   });
 
-  await test("a call in a comment, in test/full/ or outside a test file does not count", () => {
+  await test("a call in a comment or outside a test file does not count", () => {
     const files = {
-      ...inverted,
-      "src/execution/tsconfig.json": lister,
-      "src/execution/test/e2e/a.test.ts": `// ${real}`,
-      "src/execution/test/e2e/support.ts": real,
-      "src/execution/test/full/a.test.ts": real,
+      ...execution,
+      "packages/execution/test/e2e/a.test.ts": `// ${real}`,
+      "packages/execution/test/e2e/support.ts": real,
     };
-    assert.deepEqual(accused(files), ["src/execution/test cases/not-run-with-real"]);
+    assert.deepEqual(accused(files), ["packages/execution/test cases/not-run-with-real"]);
   });
 });

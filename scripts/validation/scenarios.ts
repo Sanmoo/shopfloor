@@ -1,0 +1,170 @@
+import { existsSync, mkdtempDisposableSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { Failure } from "./failures.ts";
+import { onePerCpu } from "./pool.ts";
+import { runProgram } from "./run-program.ts";
+
+/** Whether the file has the mark of the main scenarios. */
+export function isMain(root: string, file: string): boolean {
+  const lines = readFileSync(join(root, file), "utf8").split("\n");
+  return lines.flatMap(tagsOf).includes("@principal");
+}
+
+/** As in Gherkin: a space between two tags is optional, and a comment may follow them. */
+function tagsOf(line: string): readonly string[] {
+  const [tags = ""] = line.trim().split(/\s#/);
+  return tags.startsWith("@") ? tags.split(/(?=@)/).map((tag) => tag.trim()) : [];
+}
+
+/** One process for each file. `files` are all the ones of the package: the others of `test/` are the support. */
+export async function judgeFeatures(
+  root: string,
+  features: readonly string[],
+  files: readonly string[],
+): Promise<readonly Failure[]> {
+  const support = files.filter((file) => /^test\/.*\.ts$/.test(file) && !file.endsWith(".test.ts"));
+  const imports = support.flatMap((file) => ["--import", file]);
+  return (await onePerCpu(features, (file) => runFeature(root, file, imports))).flat();
+}
+
+async function runFeature(root: string, feature: string, imports: readonly string[]) {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "scenarios-"));
+  const messagesFile = join(folder.path, "messages");
+  // The one of the package, and not another copy: the steps register in it.
+  const library = createRequire(join(root, "package.json")).resolve("@cucumber/cucumber");
+  const program = join(dirname(library), "../bin/cucumber.js");
+  const args = [program, ...imports, "--format", `message:${messagesFile}`, feature];
+  const { stdout, stderr } = await runProgram(process.execPath, args, { cwd: root });
+  const messages = existsSync(messagesFile) ? readFileSync(messagesFile, "utf8") : "";
+  return judgeScenarios(feature, messages, `${stdout}${stderr}`.trim());
+}
+
+/** Only the fields that the judgement reads. */
+type Message = {
+  readonly gherkinDocument?: { readonly feature?: Block };
+  readonly parseError?: { readonly message: string };
+  readonly pickle?: Pickle;
+  readonly testCase?: {
+    readonly id: string;
+    readonly pickleId: string;
+    readonly testSteps: readonly { readonly id: string; readonly pickleStepId?: string }[];
+  };
+  readonly testCaseStarted?: { readonly id: string; readonly testCaseId: string };
+  readonly testStepFinished?: {
+    readonly testCaseStartedId: string;
+    readonly testStepId: string;
+    readonly testStepResult: StepResult;
+  };
+  readonly testCaseFinished?: { readonly testCaseStartedId: string };
+  readonly testRunFinished?: { readonly success: boolean };
+};
+type Block = {
+  readonly children: readonly {
+    readonly rule?: Block;
+    readonly scenario?: { readonly id: string; readonly name: string };
+  }[];
+};
+type Pickle = {
+  readonly id: string;
+  readonly name: string;
+  readonly astNodeIds: readonly string[];
+  readonly steps: readonly { readonly id: string; readonly text: string }[];
+};
+type StepResult = {
+  readonly status: string;
+  readonly message?: string;
+};
+
+const statusTexts: Readonly<Record<string, string>> = {
+  UNDEFINED: "passo sem definição",
+  PENDING: "passo pendente",
+  AMBIGUOUS: "passo com mais de uma definição",
+  SKIPPED: "passo pulado",
+  FAILED: "passo que falhou",
+};
+
+/**
+ * Cucumber exits with zero in cases of failure, so its messages decide: the run has to end, with at
+ * least one scenario, and every scenario has to pass. `output` is what it wrote, for the reason.
+ */
+function judgeScenarios(file: string, text: string, output: string): readonly Failure[] {
+  const messages = parseMessages(text);
+  const pickles = messages.flatMap(({ pickle }) => pickle ?? []);
+  const results = pickles.map((pickle) => ({ pickle, ...executionOf(pickle, messages) }));
+  const known = new Set(pickles.flatMap(({ astNodeIds }) => astNodeIds));
+  const failures: Failure[] = [
+    ...results.flatMap((result) => {
+      const reason = scenarioFailure(result);
+      return reason === null ? [] : [{ where: `${file} > ${result.pickle.name}`, reason }];
+    }),
+    ...messages
+      .flatMap(({ gherkinDocument }) => declared(gherkinDocument?.feature))
+      .filter(({ id }) => !known.has(id))
+      .map(({ name }) => ({ where: `${file} > ${name}`, reason: "esquema sem exemplos" })),
+  ];
+  const reason = runFailure(messages, output, failures.length > 0);
+  return reason === null ? failures : [{ where: file, reason }, ...failures];
+}
+
+function runFailure(messages: readonly Message[], output: string, hasFailure: boolean) {
+  const parseError = messages.find((message) => message.parseError)?.parseError;
+  if (parseError) return parseError.message;
+  const end = messages.find(({ testRunFinished }) => testRunFinished)?.testRunFinished;
+  if (!end) return `o processo terminou antes dos cenários: ${output}`;
+  if (!messages.some(({ pickle }) => pickle)) return "nenhum cenário no arquivo";
+  // A hook of the whole run belongs to no scenario.
+  return end.success || hasFailure ? null : `a execução não teve sucesso: ${output}`;
+}
+
+type Execution = {
+  readonly pickle: Pickle;
+  readonly ended: boolean;
+  /** The text of each step, or null for a hook. */
+  readonly steps: readonly (StepResult & { readonly text: string | null })[];
+};
+
+function executionOf(pickle: Pickle, messages: readonly Message[]): Omit<Execution, "pickle"> {
+  const testCase = messages.find((message) => message.testCase?.pickleId === pickle.id)?.testCase;
+  const started = messages.find(
+    ({ testCaseStarted }) => testCaseStarted && testCaseStarted.testCaseId === testCase?.id,
+  )?.testCaseStarted;
+  const textOf = (id: string) => {
+    const pickleStep = testCase?.testSteps.find((step) => step.id === id)?.pickleStepId;
+    return pickle.steps.find((step) => step.id === pickleStep)?.text ?? null;
+  };
+  const steps = messages
+    .flatMap(({ testStepFinished }) => testStepFinished ?? [])
+    .filter(({ testCaseStartedId }) => testCaseStartedId === started?.id)
+    .map(({ testStepId, testStepResult }) => ({ ...testStepResult, text: textOf(testStepId) }));
+  return {
+    ended: messages.some(
+      ({ testCaseFinished: end }) => end && end.testCaseStartedId === started?.id,
+    ),
+    steps,
+  };
+}
+
+/** Null when it passed. */
+function scenarioFailure({ pickle, ended, steps }: Execution): string | null {
+  if (!ended) return "o cenário não terminou";
+  if (pickle.steps.length === 0) return "cenário sem nenhum passo";
+  // The first one says the cause: the steps after it are only skipped.
+  const bad = steps.find(({ status }) => status !== "PASSED");
+  if (!bad) return null;
+  const reason = `${statusTexts[bad.status] ?? bad.status}: ${bad.text ?? "gancho do cenário"}`;
+  return bad.message ? `${reason}\n${bad.message}` : reason;
+}
+
+function declared(block: Block | undefined): readonly { id: string; name: string }[] {
+  return (block?.children ?? []).flatMap(({ rule, scenario }) => scenario ?? declared(rule));
+}
+
+/** A process that died may have left half a line at the end. */
+function parseMessages(text: string): readonly Message[] {
+  return text
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => JSON.parse(line));
+}

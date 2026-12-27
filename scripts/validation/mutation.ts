@@ -1,106 +1,65 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedFiles, changedLines, repositoryFiles, type Lines } from "./changed-files.ts";
-import { judge, type Failure } from "./judge.ts";
-import { createPrograms, type Programs } from "./programs.ts";
-import { formatSections, indented, seconds } from "./report.ts";
+import { parseArgs } from "node:util";
+import { report, type Failure } from "./failures.ts";
+import { judge } from "./judge.ts";
+import {
+  ancestorOf,
+  changedFiles,
+  changedLines,
+  repositoryFiles,
+  type Lines,
+} from "./repository.ts";
 import { runTests } from "./run.ts";
-import { isOnlyForFull } from "./select.ts";
-import { runStryker, type Mutants, type Target } from "./stryker.ts";
-import { mutationCeiling as ceiling, untilCeiling, type Clock } from "./times.ts";
-import { ceilingFailure, everythingReasons } from "./validate.ts";
+import { runStryker, type Mutants } from "./stryker.ts";
 
-export type Options = {
-  readonly base: string;
-  /** Alters the whole part, and not only the changed lines. The base does not matter. */
-  readonly part?: string | undefined;
-  readonly root: string;
-  readonly clock: Clock;
-};
-
-type PartResult = {
+/** What to alter in one part, by paths from it. */
+export type Target = {
   readonly part: string;
-  /** Null when nothing was altered. */
-  readonly mutants: Mutants | null;
-  readonly failures: readonly Failure[];
-};
-
-/** Everything that the report says. */
-export type Mutation = Pick<Options, "base" | "part"> & {
-  readonly results: readonly PartResult[];
-  /** The parts that the ceiling did not let end. */
-  readonly unfinished: readonly string[];
-  readonly milliseconds: number;
-  /** Empty: approved. */
-  readonly failures: readonly Failure[];
+  /** With the lines, as `<path>:<first>-<last>`. */
+  readonly mutate: readonly string[];
 };
 
 type LinesByFile = ReadonlyMap<string, readonly Lines[]>;
 
-/** Puts mistakes on purpose in the code. Each one that no test of the same part accuses is a failure. */
-export async function mutate({ base, part, root, clock }: Options): Promise<Mutation> {
-  const files = repositoryFiles(root);
-  const lines = part === undefined ? linesOfChange(base, root) : linesOfPart(part, files);
-  const targets = targetsOf(lines, files, root);
-  // Its end kills what is still running.
-  using programs = createPrograms();
-  const results: PartResult[] = [];
-  const all = (async () => {
-    // One part at a time: Stryker by itself already takes the CPUs.
-    for (const target of targets) results.push(await resultOf(target, root, programs));
-  })();
-  const milliseconds = await untilCeiling(all, ceiling, clock);
-  const unfinished = targets.slice(results.length).map((target) => target.part);
-  const failures = results.flatMap((result) => result.failures);
-  if (milliseconds > ceiling) failures.push(ceilingFailure(ceiling, unfinished));
-  // A copy: what the end kills may still leave a result.
-  return { base, part, results: [...results], unfinished, milliseconds, failures };
-}
-
 function linesOfChange(base: string, root: string): LinesByFile {
-  const difference = changedFiles(base, root);
-  if (difference.kind === "unknown") {
-    throw new Error(`${everythingReasons[difference.reason]} (${base})`);
-  }
-  const { ancestor, files } = difference;
-  const present = files.filter((file) => isAltered(file) && existsSync(join(root, file)));
+  const ancestor = ancestorOf(base, root);
+  const present = changedFiles(ancestor, root).filter(
+    (file) => isAltered(file) && existsSync(join(root, file)),
+  );
   return new Map(present.map((file) => [file, changedLines(ancestor, root, file)]));
 }
 
-function linesOfPart(part: string, files: readonly string[]): LinesByFile {
-  const own = files.filter((file) => partOf(file) === part);
-  if (own.length === 0) throw new Error(`a parte não existe: ${part}`);
+function linesOfPart(part: string, root: string): LinesByFile {
+  const folder = join(root, "packages", part);
+  if (!existsSync(folder)) throw new Error(`a parte não existe: ${part}`);
+  const own = repositoryFiles(folder).map((file) => `packages/${part}/${file}`);
   return new Map(own.filter(isAltered).map((file) => [file, [{ first: 1, last: Infinity }]]));
 }
 
-function partOf(file: string): string | undefined {
-  return /^src\/([^/]+)\//.exec(file)?.[1];
-}
-
-const neverAltered = /\/test\/|^src\/(assembly|[^/]+\/api|shared\/contract-cases)\//;
+const altered = /^packages\/[^/]+\/(src|api-test)\/.*\.ts$/;
+const neverAltered = /^packages\/(assembly|[^/]+\/src\/api|shared\/src\/contract-cases)\//;
 
 function isAltered(file: string): boolean {
-  return partOf(file) !== undefined && file.endsWith(".ts") && !neverAltered.test(file);
+  return altered.test(file) && !neverAltered.test(file);
 }
 
-function targetsOf(
-  linesByFile: LinesByFile,
-  files: readonly string[],
+export function targetsOf(
+  { base, part }: { readonly base: string; readonly part?: string | undefined },
   root: string,
 ): readonly Target[] {
-  const altered = [...linesByFile].flatMap(([file, changed]) => {
-    const lines = file.includes("/api-test/") ? inStandIn(changed, join(root, file)) : changed;
+  const linesByFile = part === undefined ? linesOfChange(base, root) : linesOfPart(part, root);
+  const patterns = [...linesByFile].flatMap(([file, changed]) => {
+    const [, owner = "", ...path] = file.split("/");
+    const lines = path[0] === "api-test" ? inStandIn(changed, join(root, file)) : changed;
     return lines.map(({ first, last }) => ({
-      part: partOf(file) ?? "",
-      pattern: `${file}:${first}-${Math.min(last, Number.MAX_SAFE_INTEGER)}`,
+      part: owner,
+      pattern: `${path.join("/")}:${first}-${Math.min(last, Number.MAX_SAFE_INTEGER)}`,
     }));
   });
-  return [...Map.groupBy(altered, ({ part }) => part)].map(([part, own]) => ({
-    part,
+  return [...Map.groupBy(patterns, (one) => one.part)].map(([owner, own]) => ({
+    part: owner,
     mutate: own.map(({ pattern }) => pattern),
-    tests: files.filter(
-      (file) => partOf(file) === part && file.endsWith(".test.ts") && !isOnlyForFull(file),
-    ),
   }));
 }
 
@@ -116,48 +75,44 @@ function inStandIn(lines: readonly Lines[], path: string): readonly Lines[] {
     .filter(({ first, last }) => first <= last);
 }
 
-async function resultOf(target: Target, root: string, programs: Programs): Promise<PartResult> {
-  const { part, tests } = target;
-  const notAltered = (reason: string, causes: readonly Failure[] = []): PartResult => ({
-    part,
-    mutants: null,
-    failures: [{ where: part, reason }, ...causes],
-  });
-  if (tests.length === 0) return notAltered("sem testes");
-  try {
-    const results = await runTests([{ name: part, root, files: tests }], "ci", programs);
-    const causes = judge(results, tests);
-    if (causes.length > 0) return notAltered("os testes já falhavam", causes);
-    const mutants = await runStryker(target, root, programs);
-    return { part, mutants, failures: mutants.survivors };
-  } catch (error) {
-    return notAltered(`não deixou resultado: ${String(error)}`);
+type Mutation = {
+  /** Null when nothing was altered. */
+  readonly mutants: Mutants | null;
+  readonly failures: readonly Failure[];
+};
+
+/** Puts mistakes on purpose in the code. Each one that no test of the same part accuses is a failure. */
+export async function mutate({ part, mutate: lines }: Target, root: string): Promise<Mutation> {
+  const folder = join(root, "packages", part);
+  const tests = repositoryFiles(folder).filter((file) => file.endsWith(".test.ts"));
+  if (tests.length === 0) {
+    return { mutants: null, failures: [{ where: part, reason: "sem testes" }] };
   }
+  const causes = judge(await runTests(folder, tests), tests);
+  if (causes.length > 0) {
+    const failure = { where: part, reason: "os testes já falhavam" };
+    return { mutants: null, failures: [failure, ...causes] };
+  }
+  const mutants = await runStryker(folder, lines, tests);
+  return { mutants, failures: mutants.survivors };
 }
 
-/** The failures come last, because that is where who reads a long log looks. */
-export function formatMutation(mutation: Mutation): string {
-  const { base, part, results, unfinished, milliseconds, failures } = mutation;
-  const reached = results.map((result) => `${result.part}: ${countOf(result)}`);
-  if (reached.length === 0 && unfinished.length === 0) reached.push("não há código a alterar");
-  const scope = part === undefined ? `linhas alteradas, com a base ${base}` : `parte ${part}, toda`;
-  return [
-    `# test:mutation: ${verdict(mutation)}`,
-    `- Alcance: ${scope}\n- Tempo: ${seconds(milliseconds)}, com o teto de ${seconds(ceiling)}`,
-    ...formatSections([
-      ["Mutantes", [...reached, ...unfinished.map((name) => `${name}: não terminou`)]],
-      ["Falhas", failures.map(({ where, reason }) => `**${where}**: ${indented(reason)}`)],
-    ]),
-  ].join("\n\n");
-}
-
-function verdict({ milliseconds, failures }: Mutation): string {
-  if (milliseconds > ceiling) return "incompleta";
-  return failures.length > 0 ? "reprovada" : "verde";
-}
-
-function countOf({ mutants }: PartResult): string {
-  if (!mutants) return "nada foi alterado";
-  const { accused, broken, survivors } = mutants;
-  return `${accused} acusados, ${broken} com erro ao rodar, ${survivors.length} sobreviventes`;
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: { base: { type: "string", default: "origin/main" }, part: { type: "string" } },
+  });
+  const root = process.cwd();
+  const targets = targetsOf(values, root);
+  if (targets.length === 0) console.log("não há código a alterar");
+  // One part at a time: Stryker by itself already takes the CPUs. What ended is written at once,
+  // since the limit of the command may not let the next one end.
+  for (const target of targets) {
+    const result = await mutate(target, root);
+    if (result.mutants) {
+      const { accused, broken, survivors } = result.mutants;
+      const counts = `${accused} acusados, ${broken} com erro ao rodar, ${survivors.length} sobreviventes`;
+      console.log(`${target.part}: ${counts}`);
+    }
+    report(result.failures);
+  }
 }
