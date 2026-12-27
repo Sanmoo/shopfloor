@@ -6,52 +6,50 @@ Como cada módulo é testado, o que cada comando de validação roda e o que rep
 
 São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
-| Termo                               | Quer dizer                                                                                                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Contexto, módulo**                | Uma área do produto com linguagem, dados e contratos próprios. Cada contexto é um módulo, numa pasta de `src/`. São oito; seis nascem na 0.1                               |
-| **Parte**                           | Uma pasta de primeiro nível de `src/`. **Módulo:** a parte de um contexto, como `src/resources/`. **Montagem:** `src/assembly/`, que cria os módulos e liga uns aos outros |
-| **Contrato**                        | O que um módulo promete aos outros: a pasta `api/` dele, com os comentários e os casos                                                                                     |
-| **Assunto**                         | Um arquivo de `api/`                                                                                                                                                       |
-| **Contrato fornecido**              | Quem declara também implementa                                                                                                                                             |
-| **Contrato invertido**              | Quem declara usa, e um ou mais módulos de cima implementam                                                                                                                 |
-| **Lista de permissões**             | O `include` do `tsconfig.json` de uma parte: tudo o que ela pode usar das outras                                                                                           |
-| **Caso do contrato**                | Teste de uma promessa, que serve a qualquer implementação do assunto. Fica em `api-test/`                                                                                  |
-| **Substituto** (`<assunto>StandIn`) | Implementação pequena de um contrato, para os testes dos outros módulos. **Real:** a que vai para a Release                                                                |
-| **Dublê**                           | Implementação em memória de uma porta do próprio módulo, só para testes                                                                                                    |
-| **Mecanismo**                       | Uma subpasta de `src/shared/`                                                                                                                                              |
-| **Defeito**                         | Exceção que nenhum contrato prevê. Recusa e «sem conclusão» são respostas, e não defeito                                                                                   |
-| **Laço de trabalho**                | O código comum que executa as operações pendentes de um módulo                                                                                                             |
-| **Operação**                        | Um trabalho que o laço executa, sobre um **objeto**, como um Trabalho. O par objeto e nome a identifica                                                                    |
-| **Região protegida**                | Trecho em que um fato de um módulo não muda, para outro poder gravar com base nele                                                                                         |
-| **E2E do módulo**                   | Teste do módulo inteiro, com os adaptadores reais dele. Os vizinhos são substitutos                                                                                        |
-| **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê em tudo o que sai do processo                                                                                   |
-| **Cenário principal**               | Cenário do E2E da solução com a marca `@principal`: um por fluxo de ponta a ponta, no caminho que dá certo                                                                 |
-| **Etapa**                           | Uma das quinze entregas do plano, da 0.1 à 1.0, pelo número e pelo nome                                                                                                    |
-| **Ciclo rápido**                    | `npm run test:fast`. Serve para trabalhar, e não para entregar                                                                                                             |
-| **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                           |
-| **Validação integral**              | `npm run test:full`. Verde é condição para publicar                                                                                                                        |
-| **Seletor**                         | O que decide que partes uma mudança alcança                                                                                                                                |
-| **Classe**                          | O alcance de uma mudança: interna, contrato ou transversal. Define a meta de tempo                                                                                         |
-| **Violação plantada**               | Código errado de propósito, que prova que uma verificação ainda pega o que deve                                                                                            |
-| **Mutante, sobrevivente**           | Cópia do código com um erro posto de propósito; o mutante que nenhum teste acusa                                                                                           |
-| **Aceite**                          | Os cenários que rodam numa Instalação real, com serviços reais                                                                                                             |
+| Termo                               | Quer dizer                                                                                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Contexto, módulo**                | Uma área do produto com linguagem, dados e contratos próprios. Cada contexto é um módulo, num pacote de `packages/`. São oito; seis nascem na 0.1                                                      |
+| **Parte**                           | Um pacote de `packages/`, com o nome `@factory/<parte>`. **Módulo:** a parte de um contexto, como `packages/resources/`. **Montagem:** `packages/assembly/`, que cria os módulos e liga uns aos outros |
+| **Contrato**                        | O que um módulo promete aos outros: a pasta `src/api/` dele, com os comentários e os casos                                                                                                             |
+| **Assunto**                         | Um arquivo de `api/`                                                                                                                                                                                   |
+| **Contrato fornecido**              | Quem declara também implementa                                                                                                                                                                         |
+| **Contrato invertido**              | Quem declara usa, e um ou mais módulos de cima implementam                                                                                                                                             |
+| **Caso do contrato**                | Teste de uma promessa, que serve a qualquer implementação do assunto. Fica em `api-test/`                                                                                                              |
+| **Substituto** (`<assunto>StandIn`) | Implementação pequena de um contrato, para os testes dos outros módulos. **Real:** a que vai para a Release                                                                                            |
+| **Dublê**                           | Implementação em memória de uma porta do próprio módulo, só para testes                                                                                                                                |
+| **Mecanismo**                       | Uma subpasta de `packages/shared/src/`, escrita aqui como `shared/clock/`                                                                                                                              |
+| **Defeito**                         | Exceção que nenhum contrato prevê. Recusa e «sem conclusão» são respostas, e não defeito                                                                                                               |
+| **Laço de trabalho**                | O código comum que executa as operações pendentes de um módulo                                                                                                                                         |
+| **Operação**                        | Um trabalho que o laço executa, sobre um **objeto**, como um Trabalho. O par objeto e nome a identifica                                                                                                |
+| **Região protegida**                | Trecho em que um fato de um módulo não muda, para outro poder gravar com base nele                                                                                                                     |
+| **E2E do módulo**                   | Teste do módulo inteiro, com os adaptadores reais dele. Os vizinhos são substitutos                                                                                                                    |
+| **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê em tudo o que sai do processo                                                                                                               |
+| **Cenário principal**               | Cenário do E2E da solução com a marca `@principal`: um por fluxo de ponta a ponta, no caminho que dá certo                                                                                             |
+| **Etapa**                           | Uma das quinze entregas do plano, da 0.1 à 1.0, pelo número e pelo nome                                                                                                                                |
+| **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                                                       |
+| **Validação integral**              | `npm run test:full`: tudo, sem seleção e sem cache. Verde é condição para publicar                                                                                                                     |
+| **Tarefa**                          | O que o Turborepo roda de uma vez num pacote, como os tipos ou os testes. O `turbo.json` diz de que arquivos cada uma depende                                                                          |
+| **Violação plantada**               | Código errado de propósito, que prova que uma verificação ainda pega o que deve                                                                                                                        |
+| **Mutante, sobrevivente**           | Cópia do código com um erro posto de propósito; o mutante que nenhum teste acusa                                                                                                                       |
+| **Aceite**                          | Os cenários que rodam numa Instalação real, com serviços reais                                                                                                                                         |
 
 ## Como todo módulo é testado
 
-| Nível              | O que testa                                                     | O que é real                                                                                  | Onde                 |
-| ------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------- |
-| Unidade, domínio   | Funções puras                                                   | Não há dependência                                                                            | `test/domain/`       |
-| Unidade, aplicação | Casos de uso                                                    | Nada: dublês e substitutos                                                                    | `test/application/`  |
-| E2E do módulo      | Os casos de contrato no real e os cenários principais do módulo | SQLite em memória, pasta temporária e `git` local                                             | `test/e2e/`          |
-| Adaptador          | Só os caminhos que o E2E do módulo não alcança                  | Nada, salvo quando o que se prova é o comportamento da dependência; um comentário diz por quê | `test/adapters/`     |
-| E2E da solução     | A cooperação entre os módulos                                   | Os módulos e o SQLite em memória                                                              | `src/assembly/test/` |
+| Nível              | O que testa                                                     | O que é real                                                                                  | Onde                      |
+| ------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------- |
+| Unidade, domínio   | Funções puras                                                   | Não há dependência                                                                            | `test/domain/`            |
+| Unidade, aplicação | Casos de uso                                                    | Nada: dublês e substitutos                                                                    | `test/application/`       |
+| E2E do módulo      | Os casos de contrato no real e os cenários principais do módulo | SQLite em memória, pasta temporária e `git` local                                             | `test/e2e/`               |
+| Adaptador          | Só os caminhos que o E2E do módulo não alcança                  | Nada, salvo quando o que se prova é o comportamento da dependência; um comentário diz por quê | `test/adapters/`          |
+| E2E da solução     | A cooperação entre os módulos                                   | Os módulos e o SQLite em memória                                                              | `packages/assembly/test/` |
 
 1. **Ordem de escrita:** domínio, aplicação e E2E do módulo; medir a cobertura; só o que faltou nos adaptadores ganha teste próprio.
 2. **Todo teste confere o resultado ou o estado que ficou,** e não quais funções foram chamadas. A exceção é provar que algo não foi chamado, ou em que ordem, quando essa é a regra.
 3. O relógio é sempre o controlado. O que roda só em memória, como `region/`, `retry/` e um leitor puro, não ganha dublê.
 4. O teste de aplicação cria os casos de uso direto, sem `create<Módulo>`. Para o trabalho do laço, chama `plan` e executa as operações uma a uma. O laço ligado só aparece no E2E do módulo.
-5. Um teste usa o próprio módulo e, dos outros, só os tipos e o `api-test/` autorizados. O que precisa de dois módulos reais fica em `src/assembly/test/`, a única parte que importa `test/doubles/` de outra.
-6. Um teste não deixa estado global, não lê fora da própria pasta, da lista, dos pacotes e de pastas temporárias, e não deixa nada aberto. Quem precisa encerrar um processo inicia um processo filho.
+5. Um teste usa o próprio módulo e, dos outros de que ele depende, só os tipos e o `api-test/`. O que precisa de dois módulos reais fica em `packages/assembly/test/`, a única parte que importa `test/doubles/` de outra.
+6. Um teste não deixa estado global, só lê a própria parte, os pacotes que ela declara e pastas temporárias, salvo o que o `turbo.json` declara em `inputs`, e não deixa nada aberto. Quem precisa encerrar um processo inicia um processo filho.
+7. Todo teste de uma parte roda quando ela é alcançada.
 
 **Dublês.** Um por porta, em `test/doubles/`, com estado, como um banco pequeno. O do repositório guarda um valor imutável, sem copiar na leitura.
 
@@ -68,85 +66,79 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 **E2E da solução**
 
 1. Dublê em tudo o que sai do processo: rede, programas, `git` inclusive, e disco. O SQLite fica em memória. A pasta que passa de um módulo a outro, e a que Execução e Condução guardam, são temporárias e reais.
-2. Cada módulo que fala com o GitHub tem o próprio mundo, e o provedor falso responde com o de quem chamou. O que uma pessoa faz e dois módulos veem é uma função de `src/assembly/test/` que age nos dois: integrar um PR com `Closes` fecha também a issue.
+2. Cada módulo que fala com o GitHub tem o próprio mundo, e o provedor falso responde com o de quem chamou. O que uma pessoa faz e dois módulos veem é uma função de `packages/assembly/test/` que age nos dois: integrar um PR com `Closes` fecha também a issue.
 3. Reiniciar é fechar os módulos e criá-los de novo sobre os mesmos bancos e dublês.
 4. Um cenário entra aqui só se o que ele prova depende de dois módulos reais.
 5. Os `.feature` são em português, com os termos dos glossários. Os principais já vêm escritos na spec. O usuário revisa o texto no PR, junto do código; o ticket não para por isso.
 6. **Um agente chamado sem roteiro no cenário derruba o cenário.** Não há resposta padrão para o agente.
-7. Há um cenário principal por fluxo de ponta a ponta. Só o ticket que o nomeia põe ou tira a marca. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo. Todos juntos levam no máximo 10 s em 2 CPUs.
-
-**`test/full/`** guarda o que só roda na validação integral. Um teste vai para lá se o ticket o nomeia, se outro que roda a cada mudança cobre a mesma promessa com menos casos, e se todos os daquela parte levam juntos no máximo 60 s. Um caso de contrato nunca vai para lá.
+7. Há um cenário principal por fluxo de ponta a ponta. Só o ticket que o nomeia põe ou tira a marca. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo.
 
 **Colunas calculadas de um documento:** o módulo que as tem confere, no E2E dele, que elas são iguais às do documento.
 
 **Correção de defeito:** o PR traz um teste que falha sem a correção.
 
-Um teste em particular roda direto: `node --test src/steering/test/application/start.test.ts`.
+Um teste em particular roda direto: `node --test packages/steering/test/application/start.test.ts`.
 
 ## Validação
 
-| Comando                             | O que é                                                                                                                     | Serve para entregar?   |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| `npm run test:fast`                 | Ciclo rápido: um subconjunto do `ci`                                                                                        | Não                    |
-| `npm run test:ci [-- --base=<ref>]` | Validação por mudança. Escolhe **partes**, pelas listas de permissões, e cada parte alcançada roda todos os próprios testes | Sim, quando verde      |
-| `npm run test:full`                 | Validação integral. Nunca usa a seleção. Roda no job de Release ou quando alguém a chama                                    | Condição para publicar |
-| `npm run test:mutation`             | Mutação das linhas alteradas                                                                                                | Vai no corpo do PR     |
+| Comando                                                       | O que é                                                                           | Limite |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------- | -----: |
+| `npm run test:ci [-- --base=<ref>]`                           | Validação por mudança. Verde é condição para o merge                              |  5 min |
+| `npm run test:full`                                           | Validação integral: tudo, sem seleção e sem cache. Verde é condição para publicar | 15 min |
+| `npm run test:mutation [-- --base=<ref>] [-- --part=<parte>]` | Mutação das linhas alteradas, ou de uma parte inteira. Vai no corpo do PR         | 10 min |
 
-O mecanismo fica em `scripts/validation/`, com os testes ao lado. `scripts/`, `acceptance/` e `test/architecture/` têm cada um o próprio `tsconfig.json`, que só estende `tsconfig.base.json` e inclui a própria pasta, menos `scripts/validation/example/` e `test/architecture/violations/`. As duas ficam fora também do linter e dos links do repositório: quem as lê é o mecanismo de validação. Os tipos e o linter deles rodam em «tudo» e na integral.
+A base é um argumento, e não uma variável de ambiente: uma variável esquecida no terminal faria a validação seguinte rodar menos. Com o cache, repetir o `test:ci` só roda o que mudou desde a última vez que passou.
 
-**O que é comparado.** A diferença entre a árvore de trabalho e o ancestral comum de `HEAD` com a base: commits, edições sem commit e arquivos novos que o Git não ignora. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Vale a branch remota, mesmo que haja uma branch ou tag local com esse nome. O mecanismo não busca nada na rede. Um arquivo renomeado conta pelos dois caminhos.
+O limite é um só por comando, contado do começo ao fim. Passou, a execução para, encerra os processos e reprova. Só o usuário muda estes números. Não se ganha tempo tirando cobertura ou verificação.
 
-**Quando não dá para saber, roda tudo:** a base não existe, não há história comum ou não há diferença nenhuma. O relatório dá o motivo. Sem a base, as mensagens de commit não são conferidas, e um aviso diz isso; no Actions, a falta dela reprova o job. Uma lista de permissões que não se lê faz a validação falhar.
+**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `--base=<ref>` diz a branch de baixo. Uma base que não existe é falha. Nada é buscado na rede.
 
-**Quem é alcançado.** Uma parte é alcançada quando muda um arquivo que o `include` dela cobre: aquele caminho e tudo abaixo dele, com qualquer extensão, também o apagado. A alcançada não alcança outras. A montagem fica fora dessa regra e segue só as linhas que a citam.
+| O que muda                                                                                                                              | Tipos                               | Testes                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------- |
+| Interno de uma parte                                                                                                                    | Ela e a montagem                    | Todos os dela                                                  |
+| `src/api/` de uma parte                                                                                                                 | Ela, quem depende dela e a montagem | Todos os dela, e os cenários principais                        |
+| `api-test/` de uma parte                                                                                                                | Ela, quem depende dela e a montagem | Todos os dela e de quem depende dela, e os cenários principais |
+| `test/doubles/` de uma parte                                                                                                            | Ela e a montagem                    | Todos os dela, e os cenários principais                        |
+| `packages/shared/src/`                                                                                                                  | Todas                               | Todos, e as violações plantadas                                |
+| `packages/assembly/`                                                                                                                    | A montagem                          | Todos os da montagem                                           |
+| `model-definition/`                                                                                                                     | —                                   | Todos os da montagem                                           |
+| `scripts/validation/`, `test/architecture/`                                                                                             | Eles mesmos                         | Os que dependem da peça que mudou                              |
+| `.github/`, `package.json` da raiz, lockfile, `.npmrc`, `.gitignore`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `turbo.json` | Todas                               | Tudo                                                           |
+| Só documentação                                                                                                                         | —                                   | Nenhum, salvo o que lê aquele guia                             |
 
-| Arquivo alterado                                                                                                              | Tipos e linter                     | Testes                                                          | Classe                                                 |
-| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------ |
-| `src/<parte>/`, fora das linhas abaixo                                                                                        | A parte                            | Todos os da parte                                               | Interna                                                |
-| `api/<assunto>.ts` ou `api/types.ts`                                                                                          | Quem declara e quem lista          | Todos de quem declara, e os cenários principais                 | Contrato                                               |
-| `api-test/<assunto>.ts`                                                                                                       | Quem declara e quem lista          | Todos de quem declara e de quem lista, e os cenários principais | Contrato                                               |
-| `src/<parte>/test/doubles/`                                                                                                   | A parte                            | Todos os da parte e os cenários principais                      | Contrato                                               |
-| `src/<parte>/test/full/`                                                                                                      | A parte                            | Todos os da parte e os de `test/full/` dela                     | Interna                                                |
-| `shared/<mecanismo>/`                                                                                                         | `shared/` e quem lista o mecanismo | Todos deles e todos os da montagem                              | Transversal                                            |
-| `assembly/`, fora de `assembly/test/`; passos e apoio de `assembly/test/`                                                     | A montagem                         | Todos os da montagem                                            | Transversal                                            |
-| `*.test.ts` ou `*.feature` em `assembly/test/`                                                                                | A montagem                         | Só o arquivo alterado                                           | Não conta, se há outros arquivos; sozinho, transversal |
-| `model-definition/`                                                                                                           | —                                  | Todos os da montagem                                            | Transversal                                            |
-| Documentação: `docs/`, os `.md` da raiz, o `GLOSSARY.md` e o `AGENTS.md` de cada parte                                        | —                                  | Só o teste que lê aquele guia, se houver                        | Não conta; sozinha, sem classe                         |
-| Qualquer outro: configuração da raiz, dependências, `scripts/`, `test/architecture/`, violações plantadas, pasta desconhecida | Todas                              | Tudo                                                            | Transversal                                            |
+- Várias linhas se somam.
+- **«Tudo»** são todos os testes, os em Go inclusive, e as violações plantadas. Os testes em Go rodam também quando a pasta deles muda.
+- **Documentação:** `docs/`, os `.md` da raiz, o `GLOSSARY.md` e o `AGENTS.md` de cada parte. `docs/guides/installation.md` tem um teste que o lê: o do `config.yaml` de exemplo.
 
-- Várias linhas se somam. Entre classes misturadas, vale a mais ampla: interna, contrato, transversal. Um arquivo alterado em `src/assembly/test/full/` roda também junto de todos os da montagem.
-- **Os tipos e o linter da montagem rodam em toda mudança de `src/`:** só ela acusa um `module.ts` que mudou de forma.
-- **«Tudo»** são os tipos, o linter e os testes de todas as partes, os tipos e o linter de `scripts/`, `acceptance/` e `test/architecture/`, todos os da montagem e o que a coluna `ci` abaixo manda rodar em «tudo». Não inclui `test/full/`.
-- Uma parte sem arquivo de teste não é executada, e o relatório diz «sem testes».
-- `docs/guides/installation.md` tem um teste que o lê: o do `config.yaml` de exemplo.
+**No repositório inteiro, a cada `test:ci`,** porque levam segundos: formatação, linter, teste de arquitetura, links, duplicação e mensagem de commit.
 
-| Verificação                                                                                        | `fast`                      | `ci`                                      | Integral                              |
-| -------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------- | ------------------------------------- |
-| Formatação                                                                                         | Repositório inteiro         | Repositório inteiro                       | Repositório inteiro                   |
-| Tipos e linter; testes das partes                                                                  | Partes com arquivo alterado | Pela tabela acima                         | Todas; os testes, em execução isolada |
-| Testes da montagem                                                                                 | Só o arquivo alterado       | Pela tabela acima                         | Todos                                 |
-| Cobertura                                                                                          | —                           | Partes que rodam os próprios testes       | —                                     |
-| Teste de arquitetura                                                                               | —                           | Toda mudança que não é só de documentação | Sim                                   |
-| Violações plantadas                                                                                | —                           | Quando `shared/` muda, e em «tudo»        | Sim                                   |
-| Testes de `scripts/` e de `test/architecture/`, menos a árvore de exemplo e as violações plantadas | —                           | Só em «tudo»                              | Sim                                   |
-| Testes em Go, com o detector de corridas                                                           | —                           | Quando a pasta deles muda, e em «tudo»    | Sim                                   |
-| `test/full/`                                                                                       | —                           | Quando a pasta muda                       | Todos                                 |
-| Mensagem de commit                                                                                 | —                           | Toda mudança                              | —                                     |
-| Links da documentação                                                                              | —                           | Toda mudança                              | Sim                                   |
-| Duplicação                                                                                         | —                           | Partes alcançadas                         | Todas                                 |
-| Provas contra provedores reais                                                                     | —                           | —                                         | Nunca                                 |
+O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, «Tudo» e as verificações do repositório inteiro, menos a mensagem de commit. As provas contra provedores reais não rodam em nenhum dos dois. O `test:ci` executa tudo o que escolheu, mesmo depois de uma falha, e mostra todas.
 
 - **Complexidade:** regra do linter, limite 10, variante `modified`: um `switch` conta como um caminho.
 - **Duplicação:** jscpd com 50 tokens e 5 linhas, até 3% das linhas de cada parte, sem `test/` nem `api-test/`. Entre partes, só informa.
 - **Mensagem de commit:** `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. Reprova também o que tiraria um arquivo dela ou do linter: um arquivo versionado que o Git ignora e, em qualquer pasta, `.oxfmtrc.json`, `oxfmt.config.*`, `.prettierignore`, `.eslintignore` e `.editorconfig`.
 - **Links:** todo link relativo de um `.md` aponta para um arquivo que existe no repositório.
-- No `fast`, documentação não conta como arquivo alterado de uma parte. Um arquivo fora das partes só roda a formatação, e o relatório manda usar o `ci`. Sem base ou sem história comum, o `fast` falha.
-- `fast` e `ci` executam tudo o que escolheram, mesmo depois de uma falha, e relatam todas.
 
-**Execução isolada.** Na integral, para cada parte menos a montagem: copiar para uma pasta vazia a parte, o que a lista dela permite, `package.json` e `tsconfig.base.json`, ligar `node_modules`, checar os tipos e rodar os testes ali. Uma dependência escondida falha, porque o arquivo não existe.
+**Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio, na forma que o teste de arquitetura confere: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação.
 
-**Um processo por parte.** Os `*.test.ts` de uma parte rodam num processo só, e partes diferentes, em paralelo, no máximo uma por CPU. Na integral, cada arquivo tem o próprio processo. O ponto de entrada é chamado com `node --test-timeout=10000`, e o limite vale para cada teste:
+**O que continua nosso.** O Turborepo só sabe se um comando saiu com 0. A tarefa `test` de cada parte chama `scripts/validation/`, que:
+
+- roda os `*.test.ts` da parte num processo só, com o ponto de entrada e o _reporter_ abaixo;
+- julga por «Um teste só conta como aprovado se passou de verdade»;
+- mede a cobertura, com as regras de «Cobertura e mutação».
+
+Os pacotes de `scripts/`, `test/architecture/` e `acceptance/` também são do monorepo, mas não são partes: mexer num deles roda os tipos e os testes dele, além do que a tabela diz. Os testes ficam ao lado do código. O `tsconfig.json` de cada um só estende `tsconfig.base.json` e inclui a própria pasta, menos `test/architecture/violations/`, que fica fora também do linter, dos links e do teste de arquitetura do repositório: só as violações plantadas a leem.
+
+**Regras do cache**
+
+1. Só entra no cache o que passou.
+2. Um teste só lê a própria parte, os pacotes que declara e pastas temporárias. O que ele lê de fora é declarado em `inputs`, no `turbo.json`. Sem isso, o cache daria um falso verde.
+3. As tarefas só recebem as variáveis de ambiente declaradas. Uma `NODE_OPTIONS` esquecida no terminal não chega aos testes.
+4. `test:full` ignora o cache.
+5. A seleção usa `affectedUsingTaskInputs`, que o Turborepo ainda marca como opção futura. A versão dele é fixa e só muda por PR próprio.
+
+**Um processo por parte.** Partes diferentes rodam em paralelo, no máximo uma por CPU. O ponto de entrada é chamado com `node --test-timeout=10000`, e o limite vale para cada teste:
 
 ```ts
 import { after, describe } from "node:test";
@@ -180,48 +172,29 @@ Os testes em Go rodam com `go test -race -json` e seguem as mesmas regras.
 
 O ponto de entrada roda com um _reporter_ próprio, que emite uma linha por teste: arquivo, resultado, `skip`, `todo` e `expectFailure`. Quem julga é o mecanismo.
 
-**Cucumber.** Os `.feature` são divididos por arquivo, em até um processo por CPU; na integral, um processo por arquivo. Ele sai com 0 em casos de falha: o mecanismo lê as mensagens dele e só aceita uma execução com `testRunFinished` e ao menos um cenário, em que cada cenário terminou como `PASSED`. Para rodar só os principais, separa antes os arquivos que têm a marca. Enquanto não há nenhum, o relatório diz isso.
-
-Uma `NODE_OPTIONS` do terminal não chega a nenhum programa da validação: com ela, um teste sairia sem deixar rastro.
+**Cucumber.** Os `.feature` são divididos por arquivo, em até um processo por CPU. Ele sai com 0 em casos de falha: o mecanismo lê as mensagens dele e só aceita uma execução com `testRunFinished` e ao menos um cenário, em que cada cenário terminou como `PASSED`. Para rodar só os principais, separa antes os arquivos que têm a marca. Enquanto não há nenhum, a tarefa diz isso e passa.
 
 **Um teste só conta como aprovado se passou de verdade**
 
-| Situação                                                      | Resultado, no `fast`, no `ci` e na integral |
-| ------------------------------------------------------------- | ------------------------------------------- |
-| `skip` com motivo `contract: …`                               | Passa, e o relatório mostra                 |
-| Outro `skip`; todo `todo` e `expectFailure`                   | Falha                                       |
-| Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                                       |
-| Arquivo ou verificação que devia rodar e não deixou resultado | Falha                                       |
+| Situação                                                      | Resultado, no `ci` e na integral |
+| ------------------------------------------------------------- | -------------------------------- |
+| `skip` com motivo `contract: …`                               | Passa, e a saída mostra          |
+| Outro `skip`; todo `todo` e `expectFailure`                   | Falha                            |
+| Arquivo sem nenhum teste; `.feature` sem cenário              | Falha                            |
+| Arquivo ou verificação que devia rodar e não deixou resultado | Falha                            |
 
-No `ci`, o que devia rodar é o que o seletor escolheu; na integral, `git ls-files '*.test.ts' '*.feature'` e todas as verificações, menos a árvore de exemplo e as violações plantadas. Por isso, scripts de aceite e provas contra provedores reais não usam esses dois nomes.
+O que devia rodar são todos os `*.test.ts` e `.feature` da pasta que a tarefa cobre, e o teste de arquitetura confere que toda pasta com um deles é de alguma tarefa. As violações plantadas ficam fora das duas regras. Por isso, scripts de aceite e provas contra provedores reais não usam esses dois nomes.
 
 **O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 
-**Tempos,** medidos por fora, da chamada ao resultado, em 2 CPUs e 4 GB:
-
-| Execução                                                      |          Meta a quente | Teto a quente | Teto a frio |
-| ------------------------------------------------------------- | ---------------------: | ------------: | ----------: |
-| `fast`                                                        | Mais rápido que o `ci` |          20 s |        60 s |
-| `ci`, classe interna; 20 s de meta se toca `sandbox-program/` |                   10 s |         180 s |       300 s |
-| `ci`, classe contrato                                         |                   30 s |         180 s |       300 s |
-| `ci`, classe transversal                                      |                  120 s |         180 s |       300 s |
-| Integral                                                      |                 10 min |        10 min |      15 min |
-| Mutação                                                       |                      — |        10 min |      10 min |
-
-- **Frio:** dependências instaladas, mas uma ou mais etapas com cache ainda não preparadas. Invalidar o cache mudando a configuração não torna frio um ambiente preparado.
-- **Acima da meta,** o relatório avisa e não reprova. Se a mudança introduziu a regressão, ela não está pronta para o merge até melhorar ou o usuário aceitar a exceção no PR.
-- **Acima do teto,** a execução para, relata o que ficou incompleto e nunca é verde. Só se repete quando a causa é identificada e é da infraestrutura.
-- **As metas existem** porque quem espera muito deixa de validar enquanto trabalha.
-- Não se ganha tempo tirando cobertura, isolamento ou verificação. Só o usuário muda estes números.
-
-**O relatório do `ci`** diz: a base, a classe e o arquivo que a definiu; cada parte alcançada, com o arquivo que a alcançou, e se rodou testes ou só tipos e linter; os cenários principais, pelo nome, e a soma do tempo deles; os casos dispensados e as exceções de cobertura; o que ficou para a integral; tempo, meta, teto, cache, CPUs e maiores custos; e, por último, as falhas. Avisa, sem falhar, quando passam de 2 s `src/execution/test/application/engine.test.ts` e `src/steering/test/application/journeys.test.ts`. Verde cobre só o que ele diz que rodou.
+**Saída.** A do Turborepo, com o texto só das tarefas que falharam, e as falhas por último. A tarefa `test` escreve também os casos dispensados e as exceções de cobertura; para os ver numa validação verde: `npx turbo run test --output-logs=full`.
 
 ## Cobertura e mutação
 
-**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual; o relatório mostra o número.
+**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual; a saída mostra o número.
 
-- Conta todo `.ts` da parte, menos `api/`, `api-test/` e `test/`. Um arquivo que nenhum teste carrega conta como zero; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
-- Não somam `test/full/` nem o E2E da solução. Mede-se no `ci`, em toda parte que roda os próprios testes.
+- Conta todo `.ts` de `src/` da parte, menos `src/api/`. Um arquivo que nenhum teste carrega conta como zero; se, retirados os tipos e os comentários, não sobra texto, não há o que cobrir.
+- O E2E da solução não soma. Mede-se na tarefa `test` de cada parte.
 
 **Exceção,** na linha de cima da instrução, com o motivo:
 
@@ -233,12 +206,12 @@ if (profiles.length === 0) throw new Error("no profile");
 1. Alcança a linha seguinte e as consecutivas com recuo maior que o do comentário, mais a que fecha o bloco no mesmo recuo. Na primeira linha de um bloco de controle, vale para o bloco inteiro.
 2. Sobre função, método ou classe, falha. Também falha a que não cobre nada descoberto.
 3. Só há dois motivos: o compilador exige o código, mas o tipo ou uma conferência anterior torna o caminho impossível; ou o caminho só acontece por uma falha da máquina que nem um dublê provoca.
-4. Não precisa do ticket. O relatório lista cada uma, e a revisão do PR julga.
+4. Não precisa do ticket. A saída lista cada uma, e a revisão do PR julga.
 
-**Mutação.** `npm run test:mutation`, fora do `fast`, do `ci` e da integral. Quem implementa a roda uma vez, com o `ci` verde, antes de abrir o PR.
+**Mutação.** `npm run test:mutation`, fora do `ci` e da integral. Quem implementa a roda uma vez, com o `ci` verde, antes de abrir o PR.
 
-- Altera as linhas que a mudança acrescentou ou alterou, com a mesma base do `ci`. Alcança `src/`, menos `test/`, `api/`, `assembly/`, `contract-cases/`, o programa em Go e os casos; de `api-test/` entra só o substituto. Não altera textos.
-- Julgam os `*.test.ts` da parte do arquivo, menos `test/full/`. Sem nenhum, o comando diz «sem testes» e sai com 1.
+- Altera as linhas que a mudança acrescentou ou alterou, com a mesma base do `ci`. Alcança o `src/` de cada parte, menos `src/api/`, a montagem, `contract-cases/` e o programa em Go; de `api-test/` entra só o substituto, e não os casos. Não altera textos.
+- Julgam os `*.test.ts` da parte do arquivo. Sem nenhum, o comando diz «sem testes» e sai com 1.
 - **Sobrevivente:** quem implementa escreve um teste que o acuse, ou explica no corpo do PR por que ele não importa. Não há lista de exceções no repositório.
 - Para aos 10 minutos e diz «incompleta», o que não impede o PR. Sai com 1 se há sobrevivente, se ficou incompleta, se falta a base ou se os testes já falhavam. Sem código a alterar, sai com 0.
 - `npm run test:mutation -- --part=<parte>` roda uma parte inteira, a pedido.

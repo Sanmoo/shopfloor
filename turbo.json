@@ -13,6 +13,8 @@
     ".oxlintrc.json",
     ".github/**"
   ],
+  // One task for each CPU: most of them are tests, and too many at once would reach their limits.
+  "concurrency": "100%",
   "tasks": {
     // These have no script: they only carry a change to the packages that depend on this one.
     "api": { "inputs": ["package.json", "src/api/**"] },
