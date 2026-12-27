@@ -4,11 +4,10 @@ Como cada módulo é testado, o que cada comando de validação roda e o que rep
 
 ## Vocabulário
 
-São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
+São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono. Os demais da engenharia estão em «Vocabulário», de [Arquitetura](architecture.md).
 
 | Termo                               | Quer dizer                                                                                                                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Contexto, módulo**                | Uma área do produto com linguagem, dados e contratos próprios. Cada contexto é um módulo, num pacote de `packages/`. São oito; seis nascem na 0.1                                                      |
 | **Parte**                           | Um pacote de `packages/`, com o nome `@factory/<parte>`. **Módulo:** a parte de um contexto, como `packages/resources/`. **Montagem:** `packages/assembly/`, que cria os módulos e liga uns aos outros |
 | **Contrato**                        | O que um módulo promete aos outros: a pasta `src/api/` dele, com os comentários e os casos                                                                                                             |
 | **Assunto**                         | Um arquivo de `api/`                                                                                                                                                                                   |
@@ -17,15 +16,9 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Caso do contrato**                | Teste de uma promessa, que serve a qualquer implementação do assunto. Fica em `api-test/`                                                                                                              |
 | **Substituto** (`<assunto>StandIn`) | Implementação pequena de um contrato, para os testes dos outros módulos. **Real:** a que vai para a Release                                                                                            |
 | **Dublê**                           | Implementação em memória de uma porta do próprio módulo, só para testes                                                                                                                                |
-| **Mecanismo**                       | Uma subpasta de `packages/shared/src/`, escrita aqui como `shared/clock/`                                                                                                                              |
-| **Defeito**                         | Exceção que nenhum contrato prevê. Recusa e «sem conclusão» são respostas, e não defeito                                                                                                               |
-| **Laço de trabalho**                | O código comum que executa as operações pendentes de um módulo                                                                                                                                         |
-| **Operação**                        | Um trabalho que o laço executa, sobre um **objeto**, como um Trabalho. O par objeto e nome a identifica                                                                                                |
-| **Região protegida**                | Trecho em que um fato de um módulo não muda, para outro poder gravar com base nele                                                                                                                     |
 | **E2E do módulo**                   | Teste do módulo inteiro, com os adaptadores reais dele. Os vizinhos são substitutos                                                                                                                    |
 | **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê em tudo o que sai do processo                                                                                                               |
 | **Cenário principal**               | Cenário do E2E da solução com a marca `@principal`: um por fluxo de ponta a ponta, no caminho que dá certo                                                                                             |
-| **Etapa**                           | Uma das quinze entregas do plano, da 0.1 à 1.0, pelo número e pelo nome                                                                                                                                |
 | **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                                                       |
 | **Validação integral**              | `npm run test:full`: tudo, sem seleção e sem cache. Verde é condição para publicar                                                                                                                     |
 | **Tarefa**                          | O que o Turborepo roda de uma vez num pacote, como os tipos ou os testes. O `turbo.json` diz de que arquivos cada uma depende                                                                          |
@@ -77,20 +70,11 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 Um teste em particular roda direto: `npm test -w @factory/steering -- start --coverage.enabled=false`.
 
-**O que tem teste.** O código do produto, em `packages/`, sempre tem teste. Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio; nas outras, e na configuração, quem muda mostra no PR que funciona.
-
 ## Validação
 
-| Comando             | O que é                                                                           |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `npm run test:ci`   | Validação por mudança. Verde é condição para o merge                              |
-| `npm run test:full` | Validação integral: tudo, sem seleção e sem cache. Verde é condição para publicar |
+Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`.
 
-Com o cache, repetir o `test:ci` só roda o que mudou desde a última vez que passou.
-
-Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`. Não se ganha tempo tirando cobertura ou verificação.
-
-**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. A base é `origin/main`; num PR empilhado, `TURBO_SCM_BASE=<ref>` diz a branch de baixo. Uma base que não existe é falha. Nada é buscado na rede.
+**O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. Uma base que não existe é falha.
 
 | O que muda                                                                                                                                                  | Tipos                               | Testes                               |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
@@ -114,7 +98,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 
 - **Complexidade:** regra do linter, limite 10, variante `modified`: um `switch` conta como um caminho.
 - **Duplicação:** o jscpd, no `src/` de cada parte, até 3% das linhas. Entre partes, pode repetir.
-- **Mensagem de commit:** o commitlint, com `tipo(escopo opcional): assunto`, até 120 caracteres. Tipos: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `style`, `chore`, `build`, `ci`, `revert`. `!` marca mudança incompatível. Lê os commits do PR, menos os de merge.
+- **Mensagem de commit:** o commitlint. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. `npm run format` formata, e o `format:check` confere.
 
 **Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
@@ -128,8 +112,7 @@ Os pacotes de `scripts/` e `acceptance/` também são do monorepo, mas não são
 1. Só entra no cache o que passou.
 2. Um teste só lê a própria parte, os pacotes que declara e pastas temporárias. O que ele lê de fora é declarado em `inputs`, no `turbo.json`. Sem isso, o cache daria um falso verde. Os testes da montagem executam o código de todas as partes, e por isso nunca vêm do cache.
 3. As tarefas só recebem as variáveis de ambiente declaradas. Uma `NODE_OPTIONS` esquecida no terminal não chega aos testes.
-4. `test:full` ignora o cache.
-5. A seleção usa `affectedUsingTaskInputs`, que o Turborepo ainda marca como opção futura. A versão dele é fixa e só muda por PR próprio.
+4. A seleção usa `affectedUsingTaskInputs`, que o Turborepo ainda marca como opção futura. A versão dele é fixa e só muda por PR próprio.
 
 Os testes em Go rodam com `go test -race`.
 
