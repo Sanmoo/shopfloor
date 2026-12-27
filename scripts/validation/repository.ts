@@ -30,18 +30,6 @@ export function changedFiles(ancestor: string, root: string): readonly string[] 
   return namesIn(`${tracked}${untracked}`).toSorted();
 }
 
-/** The commits of `HEAD` after the ancestor, without the merges. */
-export function commitsSince(ancestor: string, root: string) {
-  const format = ["--no-commit-header", "--format=%h %s"];
-  return git(root, ["rev-list", "--no-merges", ...format, `${ancestor}..HEAD`])
-    .split("\n")
-    .slice(0, -1)
-    .map((line) => {
-      const space = line.indexOf(" ");
-      return { hash: line.slice(0, space), subject: line.slice(space + 1) };
-    });
-}
-
 /** Every file inside a folder of the working tree that Git does not ignore, by paths from it. */
 export function repositoryFiles(folder: string): readonly string[] {
   const options = ["--cached", "--others", "--exclude-standard", "-z"];

@@ -41,7 +41,7 @@
     "//#linter": { "inputs": ["**"], "cache": false },
     "//#architecture": { "inputs": ["**"], "cache": false },
     "//#links": { "inputs": ["**"], "cache": false },
-    "//#commit-messages": {
+    "//#commits": {
       "inputs": ["**"],
       "cache": false,
       "passThroughEnv": ["TURBO_SCM_BASE"]
