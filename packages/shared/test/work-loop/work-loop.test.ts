@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { controlledClock } from "../../src/controlled-clock/index.ts";
-import { createRegion } from "../../src/region/index.ts";
+import { createMutex } from "../../src/mutex/index.ts";
 import { urgent } from "../../src/retry/index.ts";
 import { memoryDatabase, type Database, type MemoryDatabase } from "../../src/sqlite/index.ts";
 import {
@@ -621,14 +621,14 @@ test.each([
   },
 );
 
-test("waking the loop from inside a region does not take the region to the operation", async () => {
-  const region = createRegion(1);
+test("waking the loop while holding a mutex does not take the mutex to the operation", async () => {
+  const mutex = createMutex(1);
   let isDue = false;
-  const enter = () => region(async () => void (isDue = false));
+  const enter = () => mutex(async () => void (isDue = false));
   plans = { w1: () => ({ due: isDue ? [operation("enter", enter)] : [] }) };
   const loop = startLoop();
   await clock.advance(1 * seconds);
-  await region(async () => {
+  await mutex(async () => {
     isDue = true;
     loop.wake("w1");
   });
