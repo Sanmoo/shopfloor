@@ -24,6 +24,8 @@ export type Open = <Module extends administration.Lifecycle>(
 
 /** The modules of a Release, always in the order of their positions. */
 export type Modules = {
+  /** '<subject>.<function>' of everything the CLI may call. */
+  readonly exposed: readonly string[];
   readonly records: Readonly<Record<string, ModuleRecords>>;
   create(
     context: Context,
@@ -51,6 +53,7 @@ type Participants = {
 };
 
 export const modules = {
+  exposed: [],
   records,
   async create({ root, release, mode, clock, logOf, exit }, open) {
     const folderOf = (module: keyof typeof records) => join(root, "records", module);

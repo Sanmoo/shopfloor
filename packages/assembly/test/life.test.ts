@@ -1,43 +1,11 @@
-import { mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { openInstallation, type Lifecycle } from "@factory/administration/module";
-import { createDatabase, databaseVersion } from "@factory/shared/sqlite";
 import { assert, describe, expect, test, vi } from "vitest";
-import { modules, type Context, type Modules } from "../src/modules.ts";
+import type { Context, Modules } from "../src/modules.ts";
 import { openModules } from "../src/opening.ts";
-import { installationFor } from "./installation.ts";
-
-const nothing: Lifecycle = {
-  recover: async () => {},
-  start: () => {},
-  stop: async () => {},
-  close: () => {},
-};
-
-/** The modules of the Release, and one of the test after them. */
-const withAnother = (create: (context: Context) => Partial<Lifecycle>) => ({
-  modules: {
-    records: {
-      ...modules.records,
-      another: {
-        createRecords(directory: string) {
-          mkdirSync(directory);
-          createDatabase(join(directory, "records.db"), ["CREATE TABLE a (b TEXT) STRICT"]);
-        },
-        recordsVersion: (directory: string) => ({
-          found: databaseVersion(join(directory, "records.db")),
-          expected: 1,
-        }),
-      },
-    },
-    async create(context, open) {
-      const created = await modules.create(context, open);
-      const another = await open("another", async () => ({ ...nothing, ...create(context) }));
-      return { ...created, another };
-    },
-  } satisfies Modules,
-});
+import { installationFor, withAnother } from "./installation.ts";
 
 /** Nobody else has it any more. */
 async function expectFreeLock(
@@ -167,6 +135,7 @@ function noting(
   ) => Partial<Record<(typeof eight)[number], Partial<Lifecycle>>> = () => ({}),
 ): Modules {
   return {
+    exposed: [],
     records: {},
     async create(context, open) {
       const note = (what: string, name: string) => notes.push(`${what} ${name}`);
@@ -195,11 +164,21 @@ const each = (what: string, names: readonly string[] = eight) =>
 const backwards = eight.toReversed();
 
 test("everyone goes through a stage before the first one enters the next", async (t) => {
-  const { live } = await installationFor(t);
+  const { socket, live } = await installationFor(t);
   const notes: string[] = [];
+  let isAttending: boolean | undefined;
+  const last = {
+    start() {
+      notes.push("start experimentation");
+      isAttending = existsSync(socket);
+    },
+  };
 
   const onStop = () => void notes.push("listen to the host");
-  expect(await live({ modules: noting(notes), onStop })).toBe(0);
+  const modules = noting(notes, () => ({ experimentation: last }));
+  expect(await live({ modules, onStop })).toBe(0);
+  // An act could write a file that `recover` would sweep.
+  expect(isAttending).toBe(false);
   expect(notes).toEqual([
     ...each("create"),
     "mode controller",

@@ -1,3 +1,4 @@
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,11 +6,14 @@ import {
   openInstallation,
   type Administration,
   type Installation,
+  type Lifecycle,
 } from "@factory/administration/module";
 import { controlledClock } from "@factory/shared/controlled-clock";
+import { createDatabase, databaseVersion } from "@factory/shared/sqlite";
 import { type TestContext, vi } from "vitest";
 import { runController } from "../src/controller.ts";
-import { modules, type Modules } from "../src/modules.ts";
+import { openForCli, type Need } from "../src/for-cli.ts";
+import { modules, type Context, type Modules } from "../src/modules.ts";
 
 /** A `config.yaml` that the Release accepts. */
 export const example = `version: 1
@@ -28,6 +32,41 @@ sandboxProviders:
     project: prj_123
 `;
 
+const nothing: Lifecycle = {
+  recover: async () => {},
+  start: () => {},
+  stop: async () => {},
+  close: () => {},
+};
+
+/** The modules of the Release, and one of the test after them, which has a database. `exposed`: what the CLI may call. */
+export const withAnother = (
+  create: (context: Context) => object,
+  exposed: readonly string[] = [],
+) => ({
+  modules: {
+    exposed,
+    records: {
+      ...modules.records,
+      another: {
+        createRecords(directory: string) {
+          mkdirSync(directory);
+          createDatabase(join(directory, "records.db"), ["CREATE TABLE a (b TEXT) STRICT"]);
+        },
+        recordsVersion: (directory: string) => ({
+          found: databaseVersion(join(directory, "records.db")),
+          expected: 1,
+        }),
+      },
+    },
+    async create(context, open) {
+      const created = await modules.create(context, open);
+      const another = await open("another", async () => ({ ...nothing, ...create(context) }));
+      return { ...created, another };
+    },
+  } satisfies Modules,
+});
+
 /** Every file below the folder, with its content. */
 export async function contentOf(folder: string): Promise<Record<string, string>> {
   const found = await readdir(folder, { recursive: true, withFileTypes: true });
@@ -42,6 +81,7 @@ export async function installationFor(t: TestContext) {
   t.onTestFinished(() => rm(root, { recursive: true }));
   await writeFile(join(root, "config.yaml"), example);
   const clock = controlledClock("2026-12-24T10:00:00.000Z");
+  const socket = join(root, "run", "controller.sock");
   /** What went to the error output. */
   const lines: string[] = [];
   let administration: Administration;
@@ -54,8 +94,8 @@ export async function installationFor(t: TestContext) {
     },
   };
 
-  /** `stop`: the signal of the host, as soon as the Controller listens to it, which is when it calls `onStop`. `onCrash`: receives
-   *  how to throw what nobody catches. */
+  /** `started`: it attends the CLI. `stop`: the signal of the host, as soon as it can. `onStop`: the Controller began to listen to that
+   *  signal. `onCrash`: receives how to throw what nobody catches. */
   function start(
     change: {
       release?: string;
@@ -83,13 +123,18 @@ export async function installationFor(t: TestContext) {
       },
       { ...ofTheRelease, ...change.modules },
     );
-    const started = () => vi.waitUntil(() => listener, { interval: 1, timeout: 5000 });
+    const hasStarted = () => existsSync(socket) && listener;
+    const started = async () => {
+      const found = await vi.waitUntil(hasStarted, { interval: 1, timeout: 5000 });
+      return found as () => void;
+    };
     return { code, started, stop: async () => (await started())() };
   }
 
   return {
     root,
     clock,
+    socket,
     lines,
     /** The lines of the log, without the instant. */
     logged: () =>
@@ -100,6 +145,17 @@ export async function installationFor(t: TestContext) {
           return entry;
         }),
     start,
+    /** What a line of the CLI does, in the place of a process of its own. */
+    open: (needs: Need, change: { release?: string; modules?: Modules } = {}) => {
+      const { release = "0.1.0" } = change;
+      const installation = openInstallation({ root, release, clock });
+      const write = (line: string) => lines.push(line);
+      return openForCli(
+        { root, release, clock, installation, write },
+        { needs, seconds: 30 },
+        change.modules,
+      );
+    },
     /** From the start to the confirmed stop, with `work` in between. */
     live: async (
       change?: Parameters<typeof start>[0],
@@ -115,4 +171,15 @@ export async function installationFor(t: TestContext) {
       return await code;
     },
   };
+}
+
+/** The only programs of the machine are these scripts. */
+export async function onlyPrograms(t: TestContext, programs: Record<string, string>) {
+  const folder = await mkdtemp(join(tmpdir(), "assembly-"));
+  t.onTestFinished(() => rm(folder, { recursive: true }));
+  for (const [name, script] of Object.entries(programs)) {
+    await writeFile(join(folder, name), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+  }
+  vi.stubEnv("PATH", folder);
+  t.onTestFinished(() => void vi.unstubAllEnvs());
 }

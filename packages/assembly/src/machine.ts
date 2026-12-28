@@ -1,5 +1,7 @@
 import os from "node:os";
+import type { Installation } from "@factory/administration/module";
 import { runCommand } from "@factory/shared/command";
+import { tooLong } from "./refusals.ts";
 
 /** What the program says of its version. null: the machine does not have it. */
 async function versionOf(program: string): Promise<string | null> {
@@ -24,17 +26,24 @@ function gitProblem(said: string | null): string[] {
   return isRecent ? [] : [`O \`git\` ${version} é antigo. ${install}`];
 }
 
-/** Everything that this machine lacks to run a Controller, but Node, which was the first to be checked. */
-export async function machineProblems(): Promise<string[]> {
-  const [git, flock] = await Promise.all([versionOf("git"), versionOf("flock")]);
+/** What this machine lacks to have the lock. */
+export async function lockProblems(): Promise<string[]> {
+  const isMissing = (await versionOf("flock")) === null;
+  return isMissing ? ["O programa `flock` não foi encontrado. Instale o pacote `util-linux`."] : [];
+}
+
+/** Everything that keeps a Controller from running here, but Node, which was the first to be checked. */
+export async function machineProblems(
+  socket: ReturnType<Installation["socket"]>,
+): Promise<string[]> {
+  const [git, ofLock] = await Promise.all([versionOf("git"), lockProblems()]);
   const machine = `${os.type()} ${os.machine()}`;
   return [
     ...(machine === "Linux x86_64"
       ? []
       : [`A Factory só roda em Linux x86_64. Esta máquina é ${machine}.`]),
     ...gitProblem(git),
-    ...(flock === null
-      ? ["O programa `flock` não foi encontrado. Instale o pacote `util-linux`."]
-      : []),
+    ...ofLock,
+    ...(socket.kind === "root-too-long" ? [tooLong(socket.socketBytes)] : []),
   ];
 }
