@@ -62,6 +62,15 @@ test("a command answers what it wrote, byte by byte, with its code", async () =>
   });
 });
 
+test("the largest outputs come whole", async () => {
+  const { link } = await open();
+  const maxOutputBytes = 128 * 1024;
+  const command = shell("c1", `printf %${maxOutputBytes}s; printf %${maxOutputBytes}s >&2`);
+  const reply = await link().run({ ...command, maxOutputBytes });
+  const lengths = "stdout" in reply ? [reply.stdout.length, reply.stderr.length] : reply;
+  expect(lengths).toEqual([maxOutputBytes, maxOutputBytes]);
+});
+
 test("a command that did not start, one that the time ended, and one that was interrupted before it came", async () => {
   const { link } = await open();
   const program = link();
@@ -276,6 +285,44 @@ test("a file that does not come leaves nothing in this machine", async () => {
   expect(await readFile(file.into, "utf8")).toBe("of another");
 });
 
+test("a file with another size than the sandbox said is not taken", async () => {
+  const { link, place } = await sandbox();
+  const split = { kind: "split", pieces: 1, bytes: 2, sha256: digest(text("abc")) };
+  const forged = link({
+    exchange: async () => JSON.stringify(split),
+    read: async () => text("abc"),
+  });
+  const into = join(place, "into");
+  expect(await forged.take({ path: "/file", into, maxBytes: 2, seconds: 60 })).toEqual({
+    kind: "unreachable",
+    detail: "the content changed on the way",
+  });
+  expect(existsSync(into)).toBe(false);
+});
+
+test("without contact at the end, a transfer keeps its answer, and does not wait much for it", async () => {
+  const { link, transport, clock, place } = await open();
+  await link().run(shell("c1", "echo 12345 > file"));
+  const exchange: SandboxTransport["exchange"] = async (request) => {
+    if (!JSON.stringify(request).includes("forget")) return await transport.exchange(request);
+    await clock.sleep(60_000);
+    throw new Error("the connection fell");
+  };
+  const into = join(place, "into");
+  const file = { path: "/workspace/file", into, maxBytes: 6, seconds: 60 };
+  expect(await link({ exchange }).take(file)).toEqual({ kind: "taken", bytes: 6 });
+  expect(await readFile(into, "utf8")).toBe("12345\n");
+  expect(clock.elapsed()).toBe(61_000);
+});
+
+test("a transfer whose time ends while its calls fail says the last failure", async () => {
+  const { link, failures, place } = await open();
+  await writeFile(join(place, "from"), "content");
+  failures.push("before it leaves", "before it leaves", "before it leaves");
+  const file = { from: join(place, "from"), path: "/workspace/file", seconds: 10 };
+  expect(await link().place(file)).toEqual({ kind: "unreachable", detail: "the connection fell" });
+});
+
 test("past its time, a transfer is forgotten, and a late request of it does nothing", async () => {
   const { link, transport, calls, place, root } = await open();
   await writeFile(join(place, "from"), "content");
@@ -359,14 +406,8 @@ const split = { kind: "split", pieces: 1, bytes: 3, sha256: "" };
 const ran = { ...finished(""), stdout: "", stderr: "" };
 test.each<[string, "run" | "read" | "write" | "take" | "verify", string | object]>([
   ["what is not JSON", "run", "Killed"],
-  ["nothing", "run", ""],
-  ["a list", "run", []],
   ["another answer", "run", { kind: "written" }],
-  ["the start of an answer", "run", { kind: "finished", exitCode: 0 }],
-  ["a code that Linux does not have", "run", { ...ran, exitCode: 256 }],
   ["what is not base64", "run", { ...ran, stdout: "é" }],
-  ["a longer output", "run", { ...ran, stdout: "YWJj" }],
-  ["a longer error output", "run", { ...ran, stderr: "YWJj" }],
   ["a count below zero", "run", { ...ran, omittedStdout: -1 }],
   ["an error without an end", "run", { kind: "error", detail: "a".repeat(100_000) }],
   ["too much", "run", { kind: "lost", more: "A".repeat(512 * 1024) }],

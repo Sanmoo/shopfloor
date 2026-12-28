@@ -56,7 +56,11 @@ export type SandboxLink = {
   }): Promise<{ readonly kind: "report"; readonly items: readonly ContractItem[] } | Unreachable>;
 };
 
-/** Past `seconds` the answer is `unreachable`, and what was on the way is forgotten. */
+/**
+ * Past `seconds` no call begins, and the answer is `unreachable`. One that had begun goes to its end, and
+ * to forget what was on the way takes up to 30 seconds and one more call. If the sandbox does not hear
+ * that, the file may still appear.
+ */
 export type Transfer = { readonly from: string; readonly path: string; readonly seconds: number };
 export type Placed = { readonly kind: "placed" } | Denied | Unreachable;
 /** Each output has only its end. `omitted` counts the bytes before it. */
