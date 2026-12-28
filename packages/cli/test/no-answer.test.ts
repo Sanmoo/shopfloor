@@ -23,7 +23,7 @@ test.for<{ opened: Exclude<Opened, { kind: "open" | "declared" }>; code?: number
   },
   {
     opened: { kind: "other-closed", release: "0.0.9", archiveAs: "0.0.9-2026" },
-    err: "Os registros são da Release 0.0.9 e estão encerrados. A próxima partida os guarda em `archive/0.0.9-2026/` e começa outros. Para consultá-los: `/srv/factory/releases/0.0.9/factory.mjs status`.",
+    err: "Os registros são da Release 0.0.9 e estão encerrados. O próximo `factory run` os guarda em `archive/0.0.9-2026/` e começa outros. Para consultá-los: `/srv/factory/releases/0.0.9/factory.mjs status`.",
   },
   {
     opened: { kind: "other-open", release: "0.0.9" },

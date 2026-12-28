@@ -72,7 +72,8 @@ async function answered(
   }
 
   if (line.kind === "setup") {
-    return await told(async () => replyToPrepare(await preparation.prepare()), unknownResult());
+    const ask = async () => replyToPrepare(await preparation.prepare(), root);
+    return await told(ask, unknownResult());
   }
 
   const opened = await deps.open({ needs: line.needs, seconds });

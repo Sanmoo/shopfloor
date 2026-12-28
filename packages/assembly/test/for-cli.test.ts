@@ -142,7 +142,7 @@ const accepted: {
     start: 0,
     says: {
       ...refusedBecause(
-        `Os registros são da Release 0.1.0 e estão encerrados. A próxima partida os guarda em \`archive/0.1.0-${createdAt}/\` e começa outros. Para consultá-los: \`<root>/releases/0.1.0/factory.mjs status\`.`,
+        `Os registros são da Release 0.1.0 e estão encerrados. O próximo \`factory run\` os guarda em \`archive/0.1.0-${createdAt}/\` e começa outros. Para consultá-los: \`<root>/releases/0.1.0/factory.mjs status\`.`,
       ),
       "factory config check": { code: 0, out: canStart },
     },

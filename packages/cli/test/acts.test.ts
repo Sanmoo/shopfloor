@@ -249,11 +249,15 @@ describe("`factory setup`", () => {
   const next = "Preencha `config.yaml` e rode `factory config check`.\n";
 
   test.for([
-    { name: "a new Installation", root: [], out: `Criado: credentials, config.yaml.\n${next}` },
+    {
+      name: "a new Installation",
+      root: [],
+      out: `Criado em \`/srv/factory\`: credentials, config.yaml.\n${next}`,
+    },
     {
       name: "only the file was there",
       root: ["config.yaml"],
-      out: `Criado: credentials.\nJá existia: config.yaml.\n${next}`,
+      out: `Criado em \`/srv/factory\`: credentials.\nJá existia: config.yaml.\n${next}`,
     },
     {
       name: "again",
