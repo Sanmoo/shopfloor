@@ -29,6 +29,16 @@ test.each([
   expect(containsSecret(`a ${beginning}${almost}`)).toBe(false);
 });
 
+test("the token of a GitHub App, which carries a JWT, is one credential", () => {
+  const token = "gh" + `s_123456_eyJ${x(30)}.eyJ${x(200)}-_.${x(80)}_-${x(4)}`;
+
+  expect(containsSecret(`a ${token} b`)).toBe(true);
+  expect(maskSecrets(`a ${token} b`)).toBe("a [secret] b");
+  for (const length of [20, 100, 300]) {
+    expect(maskSecrets(`a ${token.slice(0, length)} b`)).toBe("a [secret] b");
+  }
+});
+
 test.each(["sk" + "-ant-", "sk" + "-", "AT" + "ATT", "oc" + "_sk_"])(
   "%s in the middle of a word is not a whole credential",
   (beginning) => {

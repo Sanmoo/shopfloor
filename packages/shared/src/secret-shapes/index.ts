@@ -2,7 +2,8 @@
 const wordStart = String.raw`(?:(?<![A-Za-z0-9_-])|(?<=\\(?:[bfnrtv]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4})))`;
 
 const whole = [
-  /gh[pousr]_[A-Za-z0-9]{36,}/,
+  // The token of a GitHub App carries a JWT.
+  /gh[pousr]_[A-Za-z0-9._-]{36,}/,
   /github_pat_[A-Za-z0-9_]{50,}/,
   /(AKIA|ASIA)[0-9A-Z]{16}/,
   /-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----/,
@@ -23,7 +24,7 @@ const privateKeyBlock =
 const masked = new RegExp(
   [
     privateKeyBlock.source,
-    `(${beginning.source})[A-Za-z0-9_=-]*`,
+    `(${beginning.source})[A-Za-z0-9._=-]*`,
     ...whole.map((shape) => shape.source),
   ].join("|"),
   "g",

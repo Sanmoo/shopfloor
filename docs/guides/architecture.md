@@ -518,7 +518,7 @@ No GitHub, os passos 2 a 4 são a função `confirm`. Num `git push`, o módulo 
 - **`secret-shapes/`.** Uma tabela só. Uma integração nova acrescenta a forma do token dela ali, e em nenhum outro lugar. `containsSecret` usa estas expressões, lidas como bytes:
 
 ```text
-gh[pousr]_[A-Za-z0-9]{36,}
+gh[pousr]_[A-Za-z0-9._-]{36,}
 github_pat_[A-Za-z0-9_]{50,}
 (AKIA|ASIA)[0-9A-Z]{16}
 -----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----
