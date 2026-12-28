@@ -1,0 +1,10 @@
+{
+  "name": "@factory/resources",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:go": "go -C src/adapters/sandbox-program test -race -count=1 ./...",
+    "duplication": "jscpd --threshold 3 src"
+  }
+}
