@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, existsSync, openSync } from "node:fs";
 import { constants, DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 
 export type { SQLInputValue, SQLOutputValue }; // the others cannot import node:sqlite
 export type Row = Record<string, SQLOutputValue>;
@@ -156,7 +157,10 @@ export function openDatabase(path: string, steps: readonly Step[]): Database {
 
 /** How many steps were applied. */
 export function databaseVersion(path: string): number {
-  using db = new DatabaseSync(path, { readOnly: true });
+  // Only to read, SQLite would leave two files next to it. When everything is already in the database, it does not need them.
+  const isWhole = existsSync(path) && !existsSync(`${path}-wal`);
+  const place = isWhole ? `${pathToFileURL(path).href}?immutable=1` : path;
+  using db = new DatabaseSync(place, { readOnly: true });
   return versionOf(db);
 }
 

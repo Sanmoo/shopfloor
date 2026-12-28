@@ -90,6 +90,7 @@ test("openDatabase refuses another version, and changes nothing", async () => {
 
   expect(() => openDatabase(path, [first])).toThrow("version 2, and not 1");
   expect(() => openDatabase(path, [first, second, second])).toThrow("version 2, and not 3");
+  expect(await readdir(folder)).toEqual(["records.db"]);
   expect(await readFile(path)).toEqual(before);
 });
 
@@ -116,6 +117,16 @@ test("migrateDatabase runs only the steps that are missing", async () => {
   using db = new DatabaseSync(path);
   expect(db.prepare("SELECT id FROM units").all()).toEqual([{ id: "w1" }, { id: "w2" }]);
   expect(() => migrateDatabase(path, [first])).toThrow("cannot migrate from version 2 to 1");
+});
+
+test("the version is the confirmed one, also when it is only in the file next to the database", () => {
+  createDatabase(path, [first]);
+  // While someone reads it, nobody brings the changes into the database.
+  using other = new DatabaseSync(path);
+  other.exec("SELECT * FROM units");
+  migrateDatabase(path, [first, second]);
+
+  expect(databaseVersion(path)).toBe(2);
 });
 
 test("a function that throws undoes everything", () => {
