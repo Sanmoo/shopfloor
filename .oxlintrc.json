@@ -86,7 +86,7 @@
       }
     },
     {
-      "files": ["packages/{definition,engineering,steering}/src/**"],
+      "files": ["packages/{definition,execution,engineering,steering}/src/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -321,7 +321,7 @@
       }
     },
     {
-      "files": ["packages/{definition,engineering,steering}/api-test/**"],
+      "files": ["packages/{definition,execution,engineering,steering}/api-test/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -432,7 +432,7 @@
       }
     },
     {
-      "files": ["packages/{definition,engineering,steering}/{src,api-test}/**"],
+      "files": ["packages/{definition,execution,engineering,steering}/{src,api-test}/**"],
       "rules": {
         "eslint/no-restricted-globals": [
           "error",
