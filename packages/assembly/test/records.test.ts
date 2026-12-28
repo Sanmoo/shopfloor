@@ -1,0 +1,180 @@
+import type * as promises from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, vi, type TestContext } from "vitest";
+import { modules } from "../src/modules.ts";
+import { contentOf, example, installationFor } from "./installation.ts";
+
+// The real disk, whose process may fall: after `last` steps, nothing else reaches it.
+const disk = vi.hoisted(() => ({
+  steps: [] as string[],
+  last: Number.POSITIVE_INFINITY,
+  step<T>(name: string, run: () => T): T {
+    if (disk.steps.length === disk.last) throw new Error("the process fell");
+    disk.steps.push(name);
+    return run();
+  },
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof promises>();
+  const mocked = {
+    mkdir: async (path: string, options: { mode: number }) =>
+      disk.step(`create ${path}`, () => real.mkdir(path, options)),
+    // To write a file, and to sync a folder.
+    open: async (path: string, flags?: string, mode?: number) =>
+      disk.step(`${flags ? "write" : "sync"} ${path}`, () => real.open(path, flags, mode)),
+    rename: async (from: string, to: string) =>
+      disk.step(`move ${from} ${to}`, () => real.rename(from, to)),
+    rm: async (path: string, options: object) =>
+      disk.step(`remove ${path}`, () => real.rm(path, options)),
+  };
+  return { ...real, ...mocked };
+});
+
+const { administration } = modules.records;
+/** The process may also fall before the database of a module. */
+const falling = {
+  records: {
+    administration: {
+      ...administration,
+      createRecords: (directory: string) =>
+        disk.step(`create ${directory}`, () => administration.createRecords(directory)),
+    },
+  },
+};
+
+type Installation = Awaited<ReturnType<typeof installationFor>>;
+
+/** Starts, and the process falls after `last` steps. `steps`: the ones that happened. */
+async function startAndFall(
+  installation: Installation,
+  release: string,
+  last = Number.POSITIVE_INFINITY,
+) {
+  Object.assign(disk, { steps: [], last });
+  const code = await installation.live({ release, modules: falling });
+  disk.last = Number.POSITIVE_INFINITY;
+  return { code, steps: disk.steps };
+}
+
+const newRecords = ["administration/records.db", "state.json"];
+
+test("new records, with a fall at every step, and the start that comes after it", async (t) => {
+  const { code, steps } = await startAndFall(await installationFor(t), "0.1.0");
+  expect(code).toBe(0);
+  const left = new Set<string>();
+
+  for (const last of steps.keys()) {
+    const installation = await installationFor(t);
+    const { root } = installation;
+    const building = join(root, "records.new");
+    expect(await startAndFall(installation, "0.1.0", last)).toMatchObject({ code: 1 });
+
+    const hasRecords = existsSync(join(root, "records"));
+    expect(existsSync(join(root, "records", "state.json"))).toBe(hasRecords);
+    if (existsSync(building)) {
+      left.add("records.new");
+      await writeFile(join(building, "of the fall"), "");
+    }
+
+    expect(await installation.live()).toBe(0);
+    expect(await readdir(root)).toEqual(["config.yaml", "records", "run"]);
+    expect(Object.keys(await contentOf(join(root, "records")))).toEqual(newRecords);
+  }
+  expect(left).toEqual(new Set(["records.new"]));
+});
+
+/** Records of 0.1.0, already closed, with a revision and a window of the provider. */
+async function closedRecords(t: TestContext) {
+  const installation = await installationFor(t);
+  const records = join(installation.root, "records");
+  await installation.live({}, async ({ configurationApplication }) => {
+    const applied = await configurationApplication.apply({ command: { id: "1-1", author: "ops" } });
+    expect(applied).toMatchObject({ kind: "applied" });
+  });
+  const file = join(records, "state.json");
+  const state = JSON.parse(await readFile(file, "utf8")) as object;
+  await writeFile(file, JSON.stringify({ ...state, closedAt: "2026-12-26T18:00:00.000Z" }));
+  await writeFile(join(records, "provider-limits.json"), '{"format":1,"windows":[]}');
+  return { ...installation, records, before: await contentOf(records) };
+}
+const archiveAs = "0.1.0-2026-12-24T10:00:00.000Z";
+
+test("closed records of another Release, with a fall at every step, and the start that comes after it", async (t) => {
+  const { code, steps } = await startAndFall(await closedRecords(t), "0.2.0");
+  expect(code).toBe(0);
+
+  for (const last of steps.keys()) {
+    const installation = await closedRecords(t);
+    const { root, records, before } = installation;
+    const archived = join(root, "archive", archiveAs);
+    await startAndFall(installation, "0.2.0", last);
+    // In one place or in the other, and always whole.
+    expect(await contentOf(existsSync(archived) ? archived : records)).toEqual(before);
+
+    let view: unknown;
+    const start = installation.live({ release: "0.2.0" }, async ({ configurationView }) => {
+      view = await configurationView.view();
+    });
+    expect(await start).toBe(0);
+    expect(view).toMatchObject({ revision: null });
+    expect(await contentOf(archived)).toEqual(before);
+    expect(await readdir(root)).toEqual(["archive", "config.yaml", "records", "run"]);
+    expect(Object.keys(await contentOf(records))).toEqual(newRecords);
+  }
+});
+
+test("with a refused `config.yaml`, the closed records stay where they are", async (t) => {
+  const { root, before, records, start } = await closedRecords(t);
+  await writeFile(join(root, "config.yaml"), example.replace("lizard", "other"));
+
+  expect(await start({ release: "0.2.0" }).code).toBe(2);
+  expect(await readdir(root)).toEqual(["config.yaml", "records", "run"]);
+  expect(await contentOf(records)).toEqual(before);
+});
+
+test("what is already in the archive is never replaced", async (t) => {
+  const { root, before, records, start } = await closedRecords(t);
+  const archived = join(root, "archive", archiveAs);
+  await mkdir(archived, { recursive: true, mode: 0o700 });
+  await writeFile(join(archived, "state.json"), "older");
+
+  expect(await start({ release: "0.2.0" }).code).toBe(1);
+  expect(await contentOf(archived)).toEqual({ "state.json": Buffer.from("older").toString("hex") });
+  expect(await contentOf(records)).toEqual(before);
+});
+
+test("what the assembly creates is only of the user", async (t) => {
+  const { root, live } = await closedRecords(t);
+  await live({ release: "0.2.0" });
+
+  const modeOf = async (path: string) => ((await stat(join(root, path))).mode & 0o777).toString(8);
+  expect(await modeOf("archive")).toBe("700");
+  expect(await modeOf("records")).toBe("700");
+});
+
+test("a folder only moves with what is inside already on disk, and the move too", async (t) => {
+  const installation = await closedRecords(t);
+  const { steps } = await startAndFall(installation, "0.2.0");
+
+  const shown = steps.map((step) =>
+    step.replaceAll(`${installation.root}/`, "").replace(/\.[\w-]+\.tmp/, "a copy"),
+  );
+  expect(shown).toEqual([
+    "create archive",
+    `move records archive/${archiveAs}`,
+    "sync archive",
+    `sync ${installation.root}`,
+    "remove records.new",
+    "create records.new",
+    "create records.new/administration",
+    "sync records.new/administration",
+    "write records.new/a copy",
+    "move records.new/a copy records.new/state.json",
+    "sync records.new",
+    "move records.new records",
+    `sync ${installation.root}`,
+  ]);
+});
