@@ -59,7 +59,7 @@ func seal() error {
 	if err := os.WriteFile("/factory/image.json", content, 0o644); err != nil {
 		return err
 	}
-	if err := i.cannotChangeIn("/factory"); err != nil {
+	if err := i.cannotChangeUnder("/factory", 1, map[string]bool{}); err != nil {
 		return err
 	}
 	if err := os.MkdirAll("/workspace", 0o755); err != nil {
@@ -150,30 +150,15 @@ func (u *user) cannotChangeTarget(link string) error {
 	return u.cannotChange(target)
 }
 
-// cannotChangeIn is the same for a folder and for what is directly in it.
-func (u *user) cannotChangeIn(folder string) error {
-	if err := u.cannotChange(folder); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(folder)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	for _, entry := range entries {
-		if err := u.cannotChange(filepath.Join(folder, entry.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+const everyLevel = -1
 
-// cannotChangeUnder is the same for a path and for all that is under it, at any level and through links.
-// `seen` has the paths already checked: a link may lead back to one.
-func (u *user) cannotChangeUnder(path string, seen map[string]bool) error {
+// cannotChangeUnder is the same for a path and for what is under it, down to that number of levels and
+// through links. `seen` has the folders already checked: a link may lead back to one.
+func (u *user) cannotChangeUnder(path string, levels int, seen map[string]bool) error {
 	if u == nil || u.UID == 0 {
 		return nil
 	}
-	if err := u.cannotChange(path); err != nil {
+	if err := u.cannotChange(path); err != nil || levels == 0 {
 		return err
 	}
 	folder, err := filepath.EvalSymlinks(path)
@@ -189,7 +174,7 @@ func (u *user) cannotChangeUnder(path string, seen map[string]bool) error {
 		return err
 	}
 	for _, entry := range entries {
-		if err := u.cannotChangeUnder(filepath.Join(folder, entry.Name()), seen); err != nil {
+		if err := u.cannotChangeUnder(filepath.Join(folder, entry.Name()), levels-1, seen); err != nil {
 			return err
 		}
 	}
