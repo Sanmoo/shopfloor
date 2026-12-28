@@ -1,0 +1,9 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    // It creates the modules, from what each one has inside, and its tests may use their doubles.
+    "types": { "dependsOn": ["$TURBO_EXTENDS$", "^source", "^doubles"] },
+    // They run the code of every part.
+    "test": { "cache": false }
+  }
+}
