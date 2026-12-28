@@ -3,8 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./api/*": "./src/api/*.ts",
+    "./api-test/*": "./api-test/*.ts"
+  },
   "scripts": {
+    "types": "tsc -p . --pretty false",
+    "test": "vitest run --config ../../vitest.config.ts",
     "test:go": "go -C src/adapters/sandbox-program test -race -count=1 ./...",
     "duplication": "jscpd --threshold 3 src"
+  },
+  "dependencies": {
+    "@factory/shared": "*"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
   }
 }
