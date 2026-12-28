@@ -104,6 +104,8 @@ Os comandos e os arquivos são desse usuário. Ao ambiente, o servidor acrescent
 - **`write` e `place`** trocam o arquivo de uma vez: quem lê vê o velho ou o novo, inteiro. Criam as pastas que faltam. Se o caminho é um link para um arquivo, trocam o arquivo, que mantém as permissões que tinha.
 - **`denied`:** a Sandbox recusou, por permissão, por falta de espaço porque uma pasta do caminho é um arquivo ou, em `write` e `place`, porque o que está no destino não é um arquivo comum.
 
+**Pedidos.** O que não cabe na variável fica em `/factory/transfers/requests/<nome>` até `call` o ler.
+
 **Peças.** Um arquivo grande passa em pedaços, que ficam em `/factory/transfers/<trânsito>/<n>`, com `n` a partir de 0, numa pasta que só o root lê.
 
 - **`place` e `unpack`** juntam as peças que quem pede gravou antes, conferem o tamanho e o SHA-256 e só então mostram o destino. As peças são apagadas no fim, com qualquer resposta.
