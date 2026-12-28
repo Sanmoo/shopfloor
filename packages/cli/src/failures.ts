@@ -55,7 +55,7 @@ export function notOpened(
       const { release, archiveAs } = opened;
       return reply(
         2,
-        `Os registros são da Release ${release} e estão encerrados. A próxima partida os guarda em \`archive/${archiveAs}/\` e começa outros. Para consultá-los: \`${programOf(root, release)} status\`.`,
+        `Os registros são da Release ${release} e estão encerrados. O próximo \`factory run\` os guarda em \`archive/${archiveAs}/\` e começa outros. Para consultá-los: \`${programOf(root, release)} status\`.`,
       );
     }
     case "database":

@@ -59,11 +59,16 @@ export const replyToView = ({ view: { complete, blocks } }: Listed): Reply => ({
 export const rootTooLong = (socketBytes: number) =>
   `O caminho da Instalação é longo demais: o do socket teria ${socketBytes} bytes, e o limite é 107. Mova a Instalação.`;
 
-export function replyToPrepare(answer: Answer<InstallationPreparation["prepare"]>): Reply {
+export function replyToPrepare(
+  answer: Answer<InstallationPreparation["prepare"]>,
+  root: string,
+): Reply {
   switch (answer.kind) {
     case "prepared": {
       const lines = [
-        ...(answer.created.length === 0 ? [] : [`Criado: ${answer.created.join(", ")}.`]),
+        ...(answer.created.length === 0
+          ? []
+          : [`Criado em \`${root}\`: ${answer.created.join(", ")}.`]),
         ...(answer.kept.length === 0 ? [] : [`Já existia: ${answer.kept.join(", ")}.`]),
         "Preencha `config.yaml` e rode `factory config check`.",
       ];

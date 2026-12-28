@@ -47,10 +47,10 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
 const identity = /^Identidade do comando: 1-[0-9a-f-]{36}\n$/;
 
 test("without a Controller, each line runs in a process of its own", async (t) => {
-  const { run } = await installedFor(t);
+  const { root, run } = await installedFor(t);
   const setup = await run("factory setup").ended();
   expect(setup).toMatchObject({ code: 0, err: "" });
-  expect(setup.out).toMatch(/^Criado: credentials\.\nJá existia: config\.yaml\.\n/);
+  expect(setup.out).toContain(`Criado em \`${root}\`: credentials.\nJá existia: config.yaml.\n`);
   const applied = await run("factory config apply").ended();
   expect(applied).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(applied.out).toMatch(/^Aplicado\. A Configuração vigente é a revisão 1\.\n/);
