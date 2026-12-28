@@ -21,6 +21,12 @@ import (
 // The program under test is the test binary itself, so that -race watches it too.
 func TestMain(m *testing.M) {
 	second = 20 * time.Millisecond
+	if filepath.Base(os.Args[0]) == "dockerd" {
+		beDaemon()
+	}
+	if len(os.Args) > 1 && os.Args[1] == "exchange" {
+		exchange(os.Args[2], os.Args[3])
+	}
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		main()
 		return
@@ -57,9 +63,16 @@ const prepareRoot = `
 set -e
 cd "$1"
 mkdir proc; mount -t proc proc proc
-mkdir -p usr tmp
+mkdir usr; mkdir -m 1777 tmp
 for folder in bin sbin lib lib64; do ln -sfn usr/$folder $folder; done
 mount -o bind,ro /usr usr
+# The Docker of who runs the test must never start.
+touch ../hidden
+for folder in local/sbin local/bin sbin bin; do
+	if test -e usr/$folder/dockerd; then mount -o bind ../hidden usr/$folder/dockerd; fi
+done
+mount -t tmpfs -o mode=755 none usr/local
+mkdir usr/local/sbin usr/local/bin
 exec sh`
 
 func newMachine(t testing.TB) *machine {
@@ -70,8 +83,8 @@ func newMachine(t testing.TB) *machine {
 	must(t, err)
 	m := &machine{t: t, root: folder + "/root", socket: folder + "/socket", program: program}
 	must(t, os.Mkdir(m.root, 0o755))
-	shell := isolated("--user", "--map-auto", "--map-root-user", "--mount", "--net", "--cgroup", "--pid",
-		"--fork", "--kill-child", "sh", "-c", prepareRoot, "sh", m.root)
+	namespaces := []string{"--user", "--map-auto", "--map-root-user", "--mount", "--net", "--cgroup", "--pid", "--mount-proc", "--fork", "--kill-child"}
+	shell := isolated(append(namespaces, "sh", "-c", prepareRoot, "sh", m.root)...)
 	// A race in the server stops it, and leaves a file that fails the test.
 	shell.Env = append(shell.Env, "GORACE=halt_on_error=1 atexit_sleep_ms=0 log_path="+folder+"/race")
 	shell.Stderr = os.Stderr
@@ -92,7 +105,8 @@ func newMachine(t testing.TB) *machine {
 			report, _ := os.ReadFile(race)
 			t.Errorf("%s", report)
 		}
-		must(t, os.RemoveAll(folder))
+		// What belongs to the user of the image has another owner outside.
+		must(t, isolated("--user", "--map-auto", "--map-root-user", "rm", "-r", folder).Run())
 	})
 	return m
 }

@@ -21,11 +21,7 @@ type entry struct {
 	Interrupted bool `json:"interrupted"`
 }
 
-func openJournal(path string) (*journal, []entry, error) {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, nil, err
-	}
+func openJournal(file *os.File) (*journal, []entry, error) {
 	content, err := io.ReadAll(file)
 	if err != nil {
 		return nil, nil, err
@@ -36,7 +32,7 @@ func openJournal(path string) (*journal, []entry, error) {
 	for line := range bytes.Lines(content) {
 		var e entry
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, fmt.Errorf("%s: %w", file.Name(), err)
 		}
 		entries = append(entries, e)
 	}

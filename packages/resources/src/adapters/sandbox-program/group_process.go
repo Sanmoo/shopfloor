@@ -60,17 +60,20 @@ func beGroup(root string) error {
 			go g.kill(o)
 			continue
 		}
-		g.start(o, reader.files[0], reader.files[1])
-		reader.files = reader.files[2:]
+		g.start(o, reader.files[:3])
+		reader.files = reader.files[3:]
 	}
 }
 
-func (g *groupProcess) start(o order, stdout, stderr int) {
-	defer syscall.Close(stdout)
-	defer syscall.Close(stderr)
+func (g *groupProcess) start(o order, files []int) {
+	defer func() {
+		for _, file := range files {
+			syscall.Close(file)
+		}
+	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	pid, err := g.fork(o, stdout, stderr)
+	pid, err := g.fork(o, files)
 	if err != nil {
 		g.results.Encode(result{Number: o.Number, NotStarted: err.Error()})
 		return
@@ -79,7 +82,7 @@ func (g *groupProcess) start(o order, stdout, stderr int) {
 	g.sessions[o.Number] = pid
 }
 
-func (g *groupProcess) fork(o order, stdout, stderr int) (int, error) {
+func (g *groupProcess) fork(o order, files []int) (int, error) {
 	if g.broken != nil {
 		return 0, g.broken
 	}
@@ -90,16 +93,11 @@ func (g *groupProcess) fork(o order, stdout, stderr int) (int, error) {
 			return 0, err
 		}
 	}
-	null, err := os.Open(os.DevNull)
-	if err != nil {
-		return 0, err
-	}
-	defer null.Close()
 	pid, err := syscall.ForkExec(path, o.Argv, &syscall.ProcAttr{
 		Dir:   o.Cwd,
 		Env:   os.Environ(),
-		Files: []uintptr{null.Fd(), uintptr(stdout), uintptr(stderr)},
-		Sys:   &syscall.SysProcAttr{Setsid: true},
+		Files: []uintptr{uintptr(files[0]), uintptr(files[1]), uintptr(files[2])},
+		Sys:   &syscall.SysProcAttr{Setsid: true, Credential: o.User.credential()},
 	})
 	if err != nil {
 		return 0, fmt.Errorf("start %s in %s: %w", o.Argv[0], o.Cwd, err)
@@ -216,7 +214,7 @@ type ordersReader struct {
 }
 
 func (r *ordersReader) Read(p []byte) (int, error) {
-	rights := make([]byte, syscall.CmsgSpace(2*4))
+	rights := make([]byte, syscall.CmsgSpace(3*4))
 	n, size, _, _, err := r.link.ReadMsgUnix(p, rights)
 	if err != nil {
 		return n, err

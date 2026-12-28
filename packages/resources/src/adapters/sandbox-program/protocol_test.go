@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"os"
 	"slices"
 	"strings"
@@ -20,11 +21,18 @@ func TestMalformedRequestIsAnError(t *testing.T) {
 		`{"op":"run","id":"c1","group":"g1","argv":["true"],"cwd":"/","seconds":0}`,
 		`{"op":"run","id":"c1","group":"g1","argv":["true"],"cwd":"/","seconds":86401}`,
 		`{"op":"run","id":"c1","group":"g1","argv":["true"],"cwd":"/","seconds":1,"maxOutputBytes":131073}`,
+		`{"op":"end"}`,
+		`{"op":"read","maxBytes":1}`,
+		`{"op":"read","path":"/f","maxBytes":262145}`,
+		`{"op":"write","path":"/f","content":"` + base64.StdEncoding.EncodeToString(make([]byte, 1<<20+1)) + `"}`,
+		`{"op":"split","transfer":"t1","path":"/f","maxBytes":1}`,
+		`{"op":"place","transfer":"..","path":"/f"}`,
+		`{"op":"forget","transfer":"a/b"}`,
 	} {
 		answer, err := m.send(line)
 		must(t, err)
 		if answer.Kind != "error" || !strings.HasPrefix(answer.Detail, "malformed request: ") {
-			t.Errorf("%s: %+v", line, answer)
+			t.Errorf("%.100s: %+v", line, answer)
 		}
 	}
 	expect(t, m.ask(shell("c1", "g1", "echo out")), finished(0, "out\n", ""))

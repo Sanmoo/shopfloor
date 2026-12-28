@@ -24,12 +24,15 @@ type group struct {
 	waiting map[int]chan<- result
 }
 
-// order goes from the server to the group: start a command, or kill the session of the command that the order `Kill` started.
+// order goes from the server to the group: start a command, with the three files that come along, or kill the
+// session of the command that the order `Kill` started.
 type order struct {
 	Number int
 	Kill   int
 	Argv   []string
 	Cwd    string
+	// Null: the one of the server.
+	User *user
 }
 
 // result is the only answer to an order: the command ended, did not start, or was killed.
@@ -39,7 +42,8 @@ type result struct {
 	NotStarted string
 }
 
-func newGroup(root string) (*group, error) {
+// newGroup starts a group. Its commands have this environment.
+func newGroup(root string, env []string) (*group, error) {
 	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -52,7 +56,7 @@ func newGroup(root string) (*group, error) {
 		return nil, err
 	}
 	process := exec.Command("/proc/self/exe", "group", "--root", root)
-	process.Stdin, process.Stderr = theirs, os.Stderr
+	process.Env, process.Stdin, process.Stderr = env, theirs, os.Stderr
 	process.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWPID | syscall.CLONE_NEWNS}
 	if err := process.Start(); err != nil {
 		link.Close()
