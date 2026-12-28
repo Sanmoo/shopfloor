@@ -38,6 +38,7 @@ installationViewContractTests("stand-in", async () => {
       if (end) view.controller = end;
       return view;
     },
+    close: async () => void (view.closedAt = "2026-12-24T23:00:00.000Z"),
   };
 });
 
@@ -64,5 +65,10 @@ installationViewContractTests("real", async (t) => {
       return module.installationView;
     },
     cli: async () => (await restart("cli")).installationView,
+    async close() {
+      clock.set("2026-12-24T23:00:00.000Z");
+      const { installationControl } = await restart("cli");
+      await installationControl.closeRecords({ command: { id: "1-1", author: "ops" } });
+    },
   };
 });

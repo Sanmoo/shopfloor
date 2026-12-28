@@ -10,9 +10,11 @@ export type ControllerState =
       readonly at: string | null;
     };
 export type InstallationView = {
+  /** `closedAt`: since when the records are closed. */
   view(): Promise<{
     readonly kind: "read";
     readonly release: string;
     readonly controller: ControllerState;
+    readonly closedAt: string | null;
   }>;
 };

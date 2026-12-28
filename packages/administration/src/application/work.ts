@@ -1,5 +1,6 @@
 import { urgent } from "@factory/shared/retry";
 import type { InstallationChanges } from "../api/installation-changes.ts";
+import type { RecordsClosure } from "../api/records-closure.ts";
 import type { SafeStop } from "../api/safe-stop.ts";
 import type { Waiting } from "../api/types.ts";
 import { confirmStop } from "../domain/control.ts";
@@ -10,8 +11,11 @@ type Answer = Awaited<ReturnType<SafeStop["check"]>>;
 /** The object of the loop that tells one participant. */
 export const noticeTo = (participant: string): string => `changes/${participant}`;
 
-/** Nothing for who confirmed. `answer` undefined: it did not answer. */
-function waitingFor(participant: string, answer: Answer | undefined): readonly Waiting[] {
+/** Nothing for who has nothing left to do. `answer` undefined: it did not answer. */
+export function waitingFor(
+  participant: string,
+  answer: Answer | Awaited<ReturnType<RecordsClosure["check"]>> | undefined,
+): readonly Waiting[] {
   switch (answer?.kind) {
     case undefined:
       return [{ participant, answer: "not-asked", items: [], reason: null }];
@@ -20,6 +24,7 @@ function waitingFor(participant: string, answer: Answer | undefined): readonly W
     case "inconclusive":
       return [{ participant, answer: "inconclusive", items: [], reason: answer.reason }];
     case "confirmed":
+    case "nothing-pending":
       return [];
   }
 }

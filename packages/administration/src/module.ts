@@ -4,6 +4,7 @@ import { textOf, type Clock } from "@factory/shared/clock";
 import type { Account } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { createMutex } from "@factory/shared/mutex";
+import type { RateUsage } from "@factory/shared/rate-limiter";
 import {
   createDatabase,
   databaseVersion,
@@ -12,11 +13,12 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
-import { startWorkLoop } from "@factory/shared/work-loop";
+import { failures, startWorkLoop } from "@factory/shared/work-loop";
 import { checkConfiguration } from "./adapters/configuration.ts";
 import { installationFolder } from "./adapters/installation-folder.ts";
 import { installationLock } from "./adapters/installation-lock.ts";
 import { recordsIn, steps } from "./adapters/records.ts";
+import type { AdministrationFailures } from "./api/administration-failures.ts";
 import type { ConfigurationApplication } from "./api/configuration-application.ts";
 import type { ConfigurationHold } from "./api/configuration-hold.ts";
 import type { ConfigurationValidation } from "./api/configuration-validation.ts";
@@ -29,6 +31,8 @@ import type { InstallationPreparation } from "./api/installation-preparation.ts"
 import type { InstallationView } from "./api/installation-view.ts";
 import type { OperatingCondition } from "./api/operating-condition.ts";
 import type { PollingCadence } from "./api/polling-cadence.ts";
+import type { ProviderUsage, Window } from "./api/provider-usage.ts";
+import type { RecordsClosure } from "./api/records-closure.ts";
 import type { ReservedReferences } from "./api/reserved-references.ts";
 import type { SafeStop } from "./api/safe-stop.ts";
 import type { SandboxProviders } from "./api/sandbox-providers.ts";
@@ -42,6 +46,7 @@ import { createControl } from "./application/control.ts";
 import { takeLock, type LockAnswer } from "./application/lock.ts";
 import type { InstallationAdapters, InstallationFolder } from "./application/ports.ts";
 import { createPreparation, type Socket } from "./application/preparation.ts";
+import { createRecordsClosing } from "./application/records-closing.ts";
 import { createWork } from "./application/work.ts";
 import { stateOf } from "./domain/control.ts";
 import { newState, situationOf, stateFile, type Situation } from "./domain/situation.ts";
@@ -126,6 +131,8 @@ export type Deps = {
   directory: string;
   root: string;
   release: string;
+  /** `records/state.json`. */
+  stateFile: string;
   /** The folder of the credentials. */
   credentials: string;
   mode: "controller" | "cli";
@@ -135,6 +142,10 @@ export type Deps = {
   configurationValidation: Readonly<Record<string, ConfigurationValidation>>;
   installationChanges: Readonly<Record<string, InstallationChanges>>;
   safeStop: Readonly<Record<string, SafeStop>>;
+  recordsClosure: Readonly<Record<string, RecordsClosure>>;
+  usage: RateUsage["usage"];
+  /** The ones still open in the file: what `usage` says is only of a Controller. */
+  readWindows(): Promise<readonly Window[]>;
   /** Only tells the assembly, and returns at once. */
   exit(result: "confirmed"): void;
 };
@@ -145,6 +156,7 @@ export type Adapters = {
 };
 
 export type Administration = {
+  administrationFailures: AdministrationFailures;
   configurationApplication: ConfigurationApplication;
   configurationHold: ConfigurationHold;
   configurationView: ConfigurationView;
@@ -154,6 +166,7 @@ export type Administration = {
   installationView: InstallationView;
   operatingCondition: OperatingCondition;
   pollingCadence: PollingCadence;
+  providerUsage: ProviderUsage;
   reservedReferences: ReservedReferences;
   sandboxProviders: SandboxProviders;
   timeZone: TimeZone;
@@ -191,8 +204,13 @@ export async function createAdministration(
   const work = createWork({ ...deps, controls, records, now });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const wake = () => loop?.wake();
+  const control = createControl({ controls, records, mode, now, wake });
+  const closing = createRecordsClosing({ ...deps, folder, controls, records, now });
 
   return {
+    administrationFailures: {
+      list: async () => ({ kind: "read", failures: failures(database) }),
+    },
     configurationApplication: createConfigurationApplication({
       ...declared,
       validators: Object.values(deps.configurationValidation),
@@ -208,11 +226,25 @@ export async function createAdministration(
     configurationView: createConfigurationView(declared),
     epoch,
     ...createConfigurationReads({ configurations, credentials }),
-    ...createControl({ controls, records, mode, now, wake }),
+    ...control,
+    installationControl: { ...control.installationControl, ...closing.acts },
     installationView: {
       async view() {
+        const closedAt = await closing.closedAt();
         const controller = stateOf(controls.find(), mode, work.waiting());
-        return { kind: "read", release, controller };
+        return { kind: "read", release, controller, closedAt };
+      },
+    },
+    providerUsage: {
+      async view() {
+        if (mode === "cli") return { kind: "windows-only", windows: await deps.readWindows() };
+        const { credentials, windows } = deps.usage();
+        return {
+          kind: "counted",
+          // Without how many calls there were, which nobody shows yet.
+          credentials: credentials.map(({ credential, buckets }) => ({ credential, buckets })),
+          windows,
+        };
       },
     },
     start() {

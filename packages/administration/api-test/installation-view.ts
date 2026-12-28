@@ -11,11 +11,17 @@ export type InstallationViewSetup = {
   run: (until: "running" | "stopping" | "confirmed") => Promise<InstallationView>;
   /** What the CLI sees over the same records, without a Controller. */
   cli: () => Promise<InstallationView>;
+  /** The team closes the records, at 23:00. */
+  close: () => Promise<void>;
 };
 
-async function viewed(view: InstallationView, controller: ControllerState): Promise<Viewed> {
+async function viewed(
+  view: InstallationView,
+  controller: ControllerState,
+  closedAt: string | null = null,
+): Promise<Viewed> {
   const answer = await view.view();
-  assert.deepEqual(answer, { kind: "read", release: "0.1.0", controller });
+  assert.deepEqual(answer, { kind: "read", release: "0.1.0", controller, closedAt });
   return answer;
 }
 
@@ -67,17 +73,27 @@ export const installationViewContractTests = contractTests<InstallationView, Ins
           ended(setup, "confirmed", "confirmed", "2026-12-24T22:05:00.000Z"),
         "after a crash": (setup) => ended(setup, "running", "crash", null),
         "after a crash in the middle of a stop": (setup) => ended(setup, "stopping", "crash", null),
+        "with the records closed": async ({ cli, close }) => {
+          await close();
+          const never = { state: "stopped", end: null, at: null } as const;
+          return await viewed(await cli(), never, "2026-12-24T23:00:00.000Z");
+        },
       },
     },
   },
 );
 
-/** `controller`: what it shows from now on. */
-export function installationViewStandIn(): InstallationView & { controller: ControllerState } {
+/** `controller` and `closedAt`: what it shows from now on. */
+export function installationViewStandIn(): InstallationView & {
+  controller: ControllerState;
+  closedAt: string | null;
+} {
   return {
     controller: { state: "stopped", end: null, at: null },
+    closedAt: null,
     async view() {
-      return { kind: "read", release: "0.1.0", controller: this.controller };
+      const { controller, closedAt } = this;
+      return { kind: "read", release: "0.1.0", controller, closedAt };
     },
   };
 }

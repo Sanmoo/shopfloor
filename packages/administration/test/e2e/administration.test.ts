@@ -200,6 +200,22 @@ test("what the CLI applied is told when the Controller starts", async (t) => {
   expect(changes.execution.told).toBe(2);
 });
 
+test("the records close when nobody has anything pending, and open again", async (t) => {
+  const { clock, installation, restart } = await administrationFor(t);
+  clock.set("2026-12-26T18:00:00.000Z");
+  const { installationControl } = await restart("cli");
+  const act = (id: string) => ({ command: { id, author: "ops" } });
+
+  expect(await installationControl.closeRecords(act("1-1"))).toMatchObject({ kind: "closed" });
+  expect(await installation.situation()).toEqual({
+    kind: "own-closed",
+    closedAt: "2026-12-26T18:00:00.000Z",
+  });
+
+  expect(await installationControl.reopenRecords(act("1-2"))).toEqual({ kind: "reopened" });
+  expect(await installation.situation()).toEqual({ kind: "own" });
+});
+
 test("the records in a file open again, with what was applied", async (t) => {
   const { root, clock, write } = await administrationFor(t);
   const directory = join(root, "administration");
@@ -213,6 +229,7 @@ test("the records in a file open again, with what was applied", async (t) => {
       directory,
       root,
       release: "0.1.0",
+      stateFile: join(root, "records", "state.json"),
       credentials: join(root, "credentials"),
       mode: "controller",
       clock,
@@ -220,6 +237,9 @@ test("the records in a file open again, with what was applied", async (t) => {
       configurationValidation: {},
       installationChanges: {},
       safeStop: {},
+      recordsClosure: {},
+      usage: () => ({ modules: [], credentials: [], windows: [] }),
+      readWindows: async () => [],
       exit: () => {},
     });
   await write(example);

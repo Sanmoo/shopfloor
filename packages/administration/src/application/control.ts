@@ -14,7 +14,7 @@ export function createControl(deps: {
   readonly wake: () => void;
 }): {
   readonly operatingCondition: OperatingCondition;
-  readonly installationControl: InstallationControl;
+  readonly installationControl: Pick<InstallationControl, "stop">;
   stopRequested(): void;
   recover(): Promise<void>;
 } {
