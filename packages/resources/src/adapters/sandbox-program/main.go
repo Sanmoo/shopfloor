@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 )
 
 func main() {
@@ -17,7 +18,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("missing subcommand: serve or call")
+		return errors.New("missing subcommand: serve, call, record, seal or idle")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ExitOnError)
 	socket := flags.String("socket", "", "path of the socket of the server")
@@ -33,11 +34,24 @@ func run(args []string) error {
 		return watch(*socket, *root, *resource)
 	case "call":
 		return call(*socket)
-	// The program starts these two by itself.
+	case "record":
+		return record()
+	case "seal":
+		return seal()
+	case "idle":
+		// `docker create` asks for a command, and this one has nothing to do.
+		for {
+			time.Sleep(time.Hour)
+		}
+	// The program starts these by itself.
 	case "server":
 		return listen(*socket, *root, *resource)
 	case "group":
 		return beGroup(*root)
+	case "docker":
+		return beDocker(flags.Arg(0))
+	case "file":
+		return beFile(flags.Arg(0))
 	}
 	return fmt.Errorf("unknown subcommand: %s", args[0])
 }

@@ -42,11 +42,20 @@ type command struct {
 type server struct {
 	root     string
 	resource *string
+	// The /factory of the sandbox. A link that leaves it is refused.
+	folder *os.Root
+	// Of the image, for the commands.
+	user *user
+	env  []string
+	// Closed when no command needs to wait for the daemon any more.
+	docker chan struct{}
 
 	mu       sync.Mutex
 	journal  *journal
 	commands map[string]*command
 	groups   map[string]*group
+	// The works on files that a transfer names.
+	transfers map[string]*command
 	// The commands that ended here, from the oldest.
 	answered      []*command
 	answeredBytes int
@@ -58,8 +67,11 @@ func listen(socket, root, resource string) error {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(1)
 	}()
-	s := &server{root: root, commands: map[string]*command{}, groups: map[string]*group{}}
-	if err := s.open(filepath.Join(root, "/factory"), resource); err != nil {
+	s := &server{root: root, commands: map[string]*command{}, groups: map[string]*group{}, transfers: map[string]*command{}, docker: make(chan struct{})}
+	if err := s.open(resource); err != nil {
+		return err
+	}
+	if err := s.startDocker(); err != nil {
 		return err
 	}
 	// Only a server that ended can have left it.
@@ -81,22 +93,39 @@ func listen(socket, root, resource string) error {
 	}
 }
 
-func (s *server) open(folder, resource string) error {
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+func (s *server) open(resource string) error {
+	root, err := os.OpenRoot(filepath.Join("/", s.root))
+	if err != nil {
 		return err
 	}
-	file := filepath.Join(folder, "resource")
+	defer root.Close()
+	if err := root.MkdirAll("factory", 0o755); err != nil {
+		return err
+	}
+	if s.folder, err = root.OpenRoot("factory"); err != nil {
+		return err
+	}
 	if resource != "" {
-		if err := os.WriteFile(file, []byte(resource), 0o644); err != nil {
+		if err := s.folder.WriteFile("resource", []byte(resource), 0o644); err != nil {
 			return err
 		}
 	}
-	if content, err := os.ReadFile(file); err == nil {
+	if content, err := s.folder.ReadFile("resource"); err == nil {
 		s.resource = new(string(content))
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	journal, entries, err := openJournal(filepath.Join(folder, "commands"))
+	if s.user, s.env, err = readImage(s.folder); err != nil {
+		return err
+	}
+	if err := s.folder.MkdirAll("transfers", 0o700); err != nil {
+		return err
+	}
+	file, err := s.folder.OpenFile("commands", os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	journal, entries, err := openJournal(file)
 	if err != nil {
 		return err
 	}
@@ -112,9 +141,14 @@ func (s *server) open(folder, resource string) error {
 }
 
 func settled(answer reply) *command {
-	c := &command{interrupted: make(chan struct{}), done: make(chan struct{}), answer: answer}
+	c := newCommand()
+	c.answer = answer
 	close(c.done)
 	return c
+}
+
+func newCommand() *command {
+	return &command{interrupted: make(chan struct{}), done: make(chan struct{}), answer: reply{Kind: "running"}}
 }
 
 func neverRan() reply {
@@ -140,6 +174,11 @@ func (s *server) attend(connection net.Conn) {
 func (s *server) answer(r request) reply {
 	switch r.Op {
 	case "hello":
+		select {
+		case <-s.docker:
+		default:
+			return reply{Kind: "running"}
+		}
 		return reply{Kind: "ready", Ready: &Ready{Version: version, Resource: s.resource}}
 	case "run":
 		return s.run(r)
@@ -147,6 +186,14 @@ func (s *server) answer(r request) reply {
 		return s.interrupt(r.ID)
 	case "end":
 		return s.end(r.Group)
+	case "read":
+		return s.read(r)
+	case "write":
+		return s.write(r)
+	case "place", "unpack", "split":
+		return s.transfer(r)
+	case "forget":
+		return s.forget(r.Transfer)
 	}
 	return failed("error", errors.New("malformed request: unknown op "+r.Op))
 }
@@ -156,9 +203,13 @@ func (s *server) run(r request) reply {
 	if err != nil {
 		return failed("error", err)
 	}
+	return s.wait(c, r.WaitSeconds)
+}
+
+func (s *server) wait(c *command, seconds int) reply {
 	select {
 	case <-c.done:
-	case <-time.After(time.Duration(r.WaitSeconds) * second):
+	case <-time.After(time.Duration(seconds) * second):
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,7 +232,7 @@ func (s *server) command(r request) (*command, error) {
 		s.commands[r.ID] = c
 		return c, nil
 	}
-	c := &command{interrupted: make(chan struct{}), done: make(chan struct{}), answer: reply{Kind: "running"}}
+	c := newCommand()
 	s.commands[r.ID] = c
 	if err := s.start(c, r); err != nil {
 		s.finish(c, failed("not-started", err))
@@ -190,6 +241,11 @@ func (s *server) command(r request) (*command, error) {
 }
 
 func (s *server) start(c *command, r request) error {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		return err
+	}
+	defer null.Close()
 	stdout, toStdout, err := newCapture(r.MaxOutputBytes)
 	if err != nil {
 		return err
@@ -210,7 +266,7 @@ func (s *server) start(c *command, r request) error {
 	}
 	c.group = s.groups[r.Group]
 	var ended <-chan result
-	c.number, ended = c.group.ask(order{Argv: r.Argv, Cwd: r.Cwd}, int(toStdout.Fd()), int(toStderr.Fd()))
+	c.number, ended = c.group.ask(order{Argv: r.Argv, Cwd: r.Cwd, User: s.user}, int(null.Fd()), int(toStdout.Fd()), int(toStderr.Fd()))
 	go func() {
 		answer := s.follow(c, ended, time.Duration(r.Seconds)*second)
 		if r.Single {
@@ -229,7 +285,7 @@ func (s *server) start(c *command, r request) error {
 }
 
 func (s *server) createGroup(name string) error {
-	g, err := newGroup(s.root)
+	g, err := newGroup(s.root, s.env)
 	if err != nil {
 		return err
 	}
