@@ -12,7 +12,7 @@ A v1 começou com um arquivo de formato fechado: uma lista de pacotes do Alpine,
 
 O time escreve um `Dockerfile` comum, com qualquer base e comandos livres. A Factory o constrói fora da máquina da Instalação, sem segredo, e acrescenta o programa dela, o da [ADR 0009](0009-a-program-of-the-factory-inside-the-sandbox-runs-every-command.md).
 
-Depois confere, dentro da imagem pronta, uma lista curta e fechada do que ela usa: o **Contrato de ambiente**. São, por exemplo, o `git` 2.47 ou posterior e uma pasta `/tmp` em que se escreve. Quem confere é o programa da Factory. Ele não acredita na versão que uma ferramenta diz ter: dá a ela um trabalho e confere o resultado.
+Depois confere, dentro da imagem pronta, uma lista curta e fechada do que ela usa: o **Contrato de ambiente**. São, por exemplo, o `git` 2.47 ou posterior e uma pasta `/tmp` em que se escreve. Quem confere é o programa da Factory. A palavra de uma ferramenta não basta: além de perguntar a versão, ele dá a ela um trabalho e confere o resultado.
 
 No exemplo, o time parte de uma imagem com o JDK e instala o resto com `apt-get`. Se a base traz um `git` antigo e o Docker não sobe, o time recebe os dois itens de uma vez, com o que foi encontrado e o que é exigido, antes de o agente começar.
 
