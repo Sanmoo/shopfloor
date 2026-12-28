@@ -6,7 +6,10 @@ const closedAt = "2026-12-26T18:00:00.000Z";
 const file = "records/state.json";
 const wrongForm = "o conteúdo dele não tem a forma esperada";
 
-const read = (state: object) => ({ kind: "read" as const, content: JSON.stringify(state) });
+const read = (state: object) => ({
+  kind: "read" as const,
+  content: Buffer.from(JSON.stringify(state)),
+});
 
 test.each([
   ["no `records/`", null, { kind: "no-records" }],
@@ -17,7 +20,7 @@ test.each([
   ],
   [
     "a file cut in the middle",
-    { kind: "read" as const, content: '{"format":1,"rele' },
+    { kind: "read" as const, content: Buffer.from('{"format":1,"rele') },
     { kind: "unreadable", file, reason: wrongForm },
   ],
   [

@@ -9,7 +9,7 @@ export type Situation =
 
 /** What came of reading a file. `reason`: without a full stop, because it goes in the middle of a sentence. */
 export type FileReading =
-  | { readonly kind: "read"; readonly content: string }
+  | { readonly kind: "read"; readonly content: Uint8Array }
   | { readonly kind: "unreadable"; readonly reason: string };
 
 /** `records/state.json`. It stays the same until 1.0, so that a Release recognizes the records of any other. */
@@ -37,9 +37,10 @@ function isState(value: unknown): value is State {
   );
 }
 
-function parse(content: string): unknown {
+function parse(content: Uint8Array): unknown {
   try {
-    return JSON.parse(content);
+    // The Factory only writes ASCII there: each byte is a character.
+    return JSON.parse(String.fromCharCode(...content));
   } catch {
     // It is not a state either, and that is what the team is told.
     return null;

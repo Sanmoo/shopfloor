@@ -27,7 +27,7 @@ export function folderInMemory(
       reach();
       const content = files.get(path);
       return typeof content === "string"
-        ? { kind: "read", content }
+        ? { kind: "read", content: Buffer.from(content) }
         : { kind: "unreadable", reason: "o arquivo não existe" };
     },
   };

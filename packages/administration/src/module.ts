@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { textOf, type Clock } from "@factory/shared/clock";
+import { checkConfiguration } from "./adapters/configuration.ts";
 import { installationFolder } from "./adapters/installation-folder.ts";
 import { installationLock } from "./adapters/installation-lock.ts";
 import type { InstallationPreparation } from "./api/installation-preparation.ts";
+import type { Problem } from "./api/types.ts";
 import { takeLock, type LockAnswer } from "./application/lock.ts";
 import type { InstallationAdapters } from "./application/ports.ts";
 import { createPreparation, type Socket } from "./application/preparation.ts";
@@ -19,6 +21,12 @@ export type Installation = {
   lock(holder: "controller" | "cli"): Promise<LockAnswer>;
   /** Whose records are these. Opens no database. Only with the lock. */
   situation(): Promise<Situation>;
+  /** The own validation of `config.yaml`, without validators and without records. */
+  declared(): Promise<
+    | { readonly kind: "valid" }
+    | { readonly kind: "refused"; readonly problems: readonly Problem[] }
+    | { readonly kind: "unreadable"; readonly reason: string }
+  >;
   /** Writes the `state.json` of new records, in the folder that the assembly is building. */
   writeState(directory: string): Promise<void>;
 };
@@ -43,6 +51,12 @@ export function openInstallation(
     async situation() {
       const hasRecords = await folder.has(join(root, "records"));
       return situationOf(hasRecords ? await folder.read(join(root, stateFile)) : null, release);
+    },
+    async declared() {
+      const found = await folder.read(join(root, "config.yaml"));
+      if (found.kind === "unreadable") return found;
+      const { problems } = checkConfiguration(found.content);
+      return problems.length === 0 ? { kind: "valid" } : { kind: "refused", problems };
     },
     writeState: (directory) =>
       folder.write(join(directory, "state.json"), newState(release, textOf(clock.now()))),

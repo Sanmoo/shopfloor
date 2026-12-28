@@ -6,6 +6,7 @@ export type InstallationFolder = {
   createFolder(path: string): Promise<void>;
   /** The whole content or none. Replaces what is there. */
   write(path: string, content: string): Promise<void>;
+  /** Only a regular file, up to 64 KiB. */
   read(path: string): Promise<FileReading>;
 };
 

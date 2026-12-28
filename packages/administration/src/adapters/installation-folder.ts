@@ -1,8 +1,10 @@
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { writeDurably } from "@factory/shared/files";
 import { describe } from "@factory/shared/log";
 import type { InstallationFolder } from "../application/ports.ts";
+
+const unreadable = (reason: string) => ({ kind: "unreadable", reason }) as const;
 
 export const installationFolder: InstallationFolder = {
   // By the name: a link that leads nowhere is also of the team.
@@ -13,10 +15,14 @@ export const installationFolder: InstallationFolder = {
   write: writeDurably,
   async read(path) {
     try {
-      return { kind: "read", content: await readFile(path, "utf8") };
+      const stat = await lstat(path);
+      if (stat.isSymbolicLink()) return unreadable("ele é um link");
+      if (!stat.isFile()) return unreadable("ele não é um arquivo comum");
+      if (stat.size > 64 * 1024) return unreadable("ele tem mais de 64 KiB");
+      return { kind: "read", content: await readFile(path) };
     } catch (error) {
       const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
-      return { kind: "unreadable", reason: isMissing ? "o arquivo não existe" : describe(error) };
+      return unreadable(isMissing ? "o arquivo não existe" : describe(error));
     }
   },
 };
