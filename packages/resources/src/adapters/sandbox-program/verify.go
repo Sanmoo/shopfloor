@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -99,6 +98,7 @@ func (s *server) report() ([]Item, error) {
 	for n, r := range requirements {
 		all.Go(func() {
 			f := verifiers[r.ID](r)
+			s.end("verify " + r.ID)
 			items[n] = Item{r.ID, f.state, textOrNull(f.found), r.Required, textOrNull(printable(f.detail))}
 		})
 	}
@@ -142,10 +142,11 @@ func (s *server) verifyDocker() finding {
 	if s.daemon == nil {
 		return met
 	}
+	<-s.docker
 	select {
 	case <-s.answers:
 		return met
-	case <-time.After(60 * second):
+	default:
 	}
 	s.daemon.settle()
 	return finding{state: "failed", detail: string(s.daemon.kept)}
@@ -175,32 +176,28 @@ func tools(input, secret string) []struct{ name, script, prints string } {
 }
 
 func (s *server) verifyShell(input, secret string) finding {
-	mark := rand.Text()
 	all := tools(input, secret)
-	var script strings.Builder
-	for _, tool := range all {
-		fmt.Fprintf(&script, "echo %s %s\n(%s) 2>&1\n", mark, tool.name, tool.script)
+	answers := make([]reply, len(all))
+	var every sync.WaitGroup
+	for n, tool := range all {
+		every.Go(func() { answers[n] = s.try("shell", "/bin/sh", "-c", tool.script) })
 	}
-	answer := s.try("shell", "/bin/sh", "-c", script.String())
-	printed := map[string]string{}
-	last := "sh"
-	for _, section := range strings.Split(string(stdout(answer)), mark+" ")[1:] {
-		last, section, _ = strings.Cut(section, "\n")
-		printed[last] = strings.TrimSpace(section)
-	}
-	if answer.Kind == "timed-out" {
-		return finding{"failed", "parou em `" + last + "`", detail(answer)}
-	}
-	if f := unusable(answer); f != nil {
-		return *f
+	every.Wait()
+	if answers[0].Kind == "not-started" && strings.HasSuffix(answers[0].Detail, syscall.ENOENT.Error()) {
+		return finding{state: "missing"}
 	}
 	var broken []string
 	var why strings.Builder
-	for _, tool := range all {
-		if printed[tool.name] != strings.TrimSpace(tool.prints) {
-			broken = append(broken, "`"+tool.name+"`")
-			fmt.Fprintf(&why, "%s: %s\n", tool.name, printed[tool.name])
+	for n, tool := range all {
+		f := unusable(answers[n])
+		if f == nil {
+			if strings.TrimSpace(string(stdout(answers[n]))) == strings.TrimSpace(tool.prints) {
+				continue
+			}
+			f = &finding{detail: detail(answers[n])}
 		}
+		broken = append(broken, "`"+tool.name+"`")
+		fmt.Fprintf(&why, "%s: %s\n", tool.name, strings.TrimSpace(f.found+"\n"+f.detail))
 	}
 	if broken == nil {
 		return met
@@ -209,8 +206,7 @@ func (s *server) verifyShell(input, secret string) finding {
 }
 
 func (s *server) verifyBash(r requirement, secret string) finding {
-	// An older one has no associative array, and does not give the version in this form.
-	answer := s.try("bash", "bash", "-c", `declare -A a; a[x]=`+secret+`; echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]} ${a[x]}"`)
+	answer := s.try("bash", "bash", "-c", `a[x]=`+secret+`; echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]} ${a[x]}"`)
 	return compareVersion(r, regexp.MustCompile(`^((\d{1,4})\.(\d{1,4})) `+secret+`\n$`), answer)
 }
 
@@ -218,7 +214,7 @@ func (s *server) verifyGit(r requirement, input string) finding {
 	var said, hashed reply
 	var both sync.WaitGroup
 	both.Go(func() { said = s.try("git", "git", "version") })
-	both.Go(func() { hashed = s.try("git hash", "git", "hash-object", "input") })
+	both.Go(func() { hashed = s.try("git", "git", "hash-object", "input") })
 	both.Wait()
 	sum := sha1.Sum(fmt.Appendf(nil, "blob %d\x00%s", len(input), input))
 	if f := unusable(hashed); f != nil {
@@ -247,11 +243,11 @@ func compareVersion(r requirement, form *regexp.Regexp, answer reply) finding {
 	return finding{state: "met", found: match[1]}
 }
 
-// try runs a program of the image, for up to 60 seconds, in a group that ends with it.
+// try runs a program of the image, for up to 60 seconds, in the group of the item, which ends with it.
 func (s *server) try(group string, argv ...string) reply {
 	c := newCommand()
 	s.mu.Lock()
-	err := s.start(c, request{Group: "verify " + group, Single: true, Argv: argv, Cwd: "/factory/verify", Seconds: 60, MaxOutputBytes: maxDetailBytes})
+	err := s.start(c, request{Group: "verify " + group, Argv: argv, Cwd: "/factory/verify", Seconds: 60, MaxOutputBytes: maxDetailBytes})
 	s.mu.Unlock()
 	if err != nil {
 		return failed("not-started", err)
@@ -267,7 +263,7 @@ func unusable(answer reply) *finding {
 	case "timed-out":
 		return &finding{"failed", "não terminou em 60 segundos", detail(answer)}
 	case "not-started":
-		if strings.HasSuffix(answer.Detail, exec.ErrNotFound.Error()) || strings.HasSuffix(answer.Detail, syscall.ENOENT.Error()) {
+		if strings.HasSuffix(answer.Detail, exec.ErrNotFound.Error()) {
 			return &finding{state: "missing"}
 		}
 	}

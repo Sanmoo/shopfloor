@@ -42,7 +42,7 @@ func (s *server) startDocker() error {
 	}
 	go g.receive()
 	runner, _ := json.Marshal(s.user)
-	g.ask(order{Argv: []string{"/proc/self/exe", "docker", string(runner)}, Cwd: "/"}, int(stdin.Fd()), int(stdout.Fd()), int(toOutput.Fd()))
+	_, ended := g.ask(order{Argv: []string{"/proc/self/exe", "docker", string(runner)}, Cwd: "/"}, int(stdin.Fd()), int(stdout.Fd()), int(toOutput.Fd()))
 	stdout.Close()
 	if _, err := fromStdout.Read(make([]byte, 1)); err != nil {
 		toStdin.Close()
@@ -59,8 +59,9 @@ func (s *server) startDocker() error {
 	go func() {
 		endDaemons()
 		toStdin.Close()
-		io.Copy(io.Discard, fromStdout)
-		close(s.answers)
+		if (<-ended).ExitCode == 0 {
+			close(s.answers)
+		}
 	}()
 	go func() {
 		select {
