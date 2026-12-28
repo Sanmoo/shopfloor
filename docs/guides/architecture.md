@@ -74,14 +74,14 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 O repositório é um monorepo de npm workspaces. Cada parte é um pacote privado, em `packages/<parte>/`, com o nome `@factory/<parte>`, e só depende de partes de posição menor. A tabela inteira existe desde a 0.1.
 
-| Posição | Pacote                                                                              | De que pode depender                                                             |
-| ------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 0       | `shared`                                                                            | Nenhuma outra parte                                                              |
-| 1 a 6   | `administration`, `definition`, `resources`, `execution`, `engineering`, `steering` | `shared` e os contextos de posição menor                                         |
-| 7, 8    | `retrospective` (0.10), `experimentation` (0.14)                                    | Idem                                                                             |
-| 9       | `queries`                                                                           | Os contextos e, de `shared`, só `clock`, `log`, `secret-shapes` e `display-time` |
-| 10      | `cli`, `dashboard` (0.6); um não depende do outro                                   | `shared`, `queries` e, só a `cli`, os contextos                                  |
-| 11      | `assembly`                                                                          | Tudo. Só ela importa `@factory/<parte>/module`                                   |
+| Posição | Pacote                                                                              | De que pode depender                                            |
+| ------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 0       | `shared`                                                                            | Nenhuma outra parte                                             |
+| 1 a 6   | `administration`, `definition`, `resources`, `execution`, `engineering`, `steering` | `shared` e os contextos de posição menor                        |
+| 7, 8    | `retrospective` (0.10), `experimentation` (0.14)                                    | Idem                                                            |
+| 9       | `queries`                                                                           | Os contextos e, de `shared`, só `clock`, `log` e `display-time` |
+| 10      | `cli`, `dashboard` (0.6); um não depende do outro                                   | `shared`, `queries` e, só a `cli`, os contextos                 |
+| 11      | `assembly`                                                                          | Tudo. Só ela importa `@factory/<parte>/module`                  |
 
 - Os nomes das partes valem também em `records/`.
 - O código em `packages/` é só `.ts`, com duas exceções: `packages/assembly/src/factory.mjs` e o programa em Go.
@@ -110,7 +110,7 @@ packages/resources/
 | ------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `src/api/`         | O contrato, só tipos                                                                        | Só a própria `api/`                                                                                                                 |
 | `api-test/`        | Casos e substituto de cada assunto                                                          | A `api/` do mesmo assunto, `api/types.ts`, `shared/contract-tests/`, `node:*` menos `node:sqlite`, e bibliotecas de desenvolvimento |
-| `src/domain/`      | Regras de negócio                                                                           | `domain/`, a própria `api/`, e `retry`, `secret-shapes` e `display-time` de `shared/`                                               |
+| `src/domain/`      | Regras de negócio                                                                           | `domain/`, a própria `api/`, e `retry` e `display-time` de `shared/`                                                                |
 | `src/application/` | Casos de uso e as portas, que os adaptadores implementam                                    | O mesmo que `domain/`, `application/` e a `api/` das partes de que depende                                                          |
 | `src/adapters/`    | Banco, rede, arquivos e processos                                                           | Tudo do módulo menos `test/`, a `api/` das partes de que depende, `shared/`, `node:*` e as bibliotecas permitidas                   |
 | `src/module.ts`    | Cria o módulo com o que a montagem entrega                                                  | Como `adapters/`                                                                                                                    |
@@ -151,7 +151,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 - **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
 - **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Execução, Engenharia e Condução, fora de `test/`.
 - **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/github-fake/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
-- `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
+- `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.
 
 ## Dependências entre partes
@@ -385,7 +385,6 @@ Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock
 | --------------------- | ------------------------------------------------------------------------------ |
 | `clock`               | Único lugar que lê o relógio                                                   |
 | `retry`               | As séries de repetição                                                         |
-| `secret-shapes`       | Reconhece e apaga o que tem forma de credencial                                |
 | `log`                 | Uma linha por defeito                                                          |
 | `files`               | Gravação que resiste à queda; conteúdo por SHA-256; leitura de arquivo privado |
 | `mutex`               | Um trabalho de cada vez, entre módulos                                         |
@@ -514,27 +513,11 @@ No GitHub, os passos 2 a 4 são a função `confirm`. Num `git push`, o módulo 
 
 - **`files/`.** Arquivo que a Factory lê depois de uma queda é gravado por `writeDurably` ou por `add`. Arquivos `0600`, pastas `0700`. `readPrivateFile` nunca traz o conteúdo recusado na resposta nem no erro.
 - **`command/`.** Prazo e limite de saída são obrigatórios; ao estourar um deles, o grupo de processos inteiro é encerrado. Também quando o programa termina bem: um filho em segundo plano não fica para trás. Sem shell. O programa só vê `PATH` e o `env` informado. Uma credencial vai em `env`, nunca em `args`. **`runGit`** ignora a configuração da máquina, desliga hooks, monitor de arquivos, perguntas, ajudantes de credencial e manutenção automática, e usa `core.fsync=all`. Uma transferência parada por 60 s é encerrada pelo próprio `git`. O processo de agente não usa este mecanismo, porque precisa morrer com o Controlador.
-- **`log/`.** Cada texto passa por `maskSecrets` antes de a linha ser montada. O erro sai com a pilha e a causa. Serve a defeito, partida e término do Controlador; o histórico de um Trabalho fica no banco do dono.
-- **`secret-shapes/`.** Uma tabela só. Uma integração nova acrescenta a forma do token dela ali, e em nenhum outro lugar. `containsSecret` usa estas expressões, lidas como bytes:
-
-```text
-gh[pousr]_[A-Za-z0-9._-]{36,}
-github_pat_[A-Za-z0-9_]{50,}
-(AKIA|ASIA)[0-9A-Z]{16}
------BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----
-xox[abprs]-[A-Za-z0-9-]{10,}
-<início>sk-ant-[A-Za-z0-9_-]{20,}
-<início>sk-(proj-)?[A-Za-z0-9_-]{40,}
-AIza[0-9A-Za-z_-]{35}
-glpat-[A-Za-z0-9_-]{20,}
-npm_[A-Za-z0-9]{36}
-<início>ATATT[A-Za-z0-9_=-]{20,}
-<início>oc_sk_[A-Za-z0-9_-]{20,}
-```
-
-`<início>` é o começo de uma palavra: o começo do texto, depois de um caractere fora de `[A-Za-z0-9_-]`, ou depois de um escape escrito no texto, como o `\n` de um JSON dentro de outro texto.
-
-`resemblesSecret` reconhece também só o começo: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-`, `ATATT` e `oc_sk_`. `sk-` só conta no começo de uma palavra: `task-list` não é credencial.
+- **`log/`.** O erro sai com a pilha e a causa. Serve a defeito, partida e término do Controlador; o histórico de um Trabalho fica no banco do dono.
+- **Credenciais.** A Factory não tenta reconhecer uma credencial pelo formato: ele é dos outros e muda sem aviso. O que as protege:
+  - quem tem o valor na mão não o escreve em resposta, erro nem `log`, e um teste o procura nos três. Se uma biblioteca de fora pode repeti-lo num erro, o adaptador troca o valor exato por `[secret]`;
+  - uma mensagem sobre o `config.yaml` ou a Definição cita o campo, e nunca o valor recusado;
+  - nenhuma credencial entra na Sandbox, e quem recusa uma credencial num commit é a push protection do GitHub, que o time liga em cada alvo.
 
 ## GitHub
 

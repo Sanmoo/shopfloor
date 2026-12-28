@@ -2,8 +2,6 @@ import { expect, test, vi } from "vitest";
 import { controlledClock } from "../../src/controlled-clock/index.ts";
 import { createLog, describe as describeError } from "../../src/log/index.ts";
 
-const token = "gh" + "p_" + "x".repeat(36);
-
 function memoryLog() {
   const lines: string[] = [];
   const onStorageFailure = vi.fn<() => void>();
@@ -12,47 +10,31 @@ function memoryLog() {
   return { lines, onStorageFailure, log };
 }
 
-test("one JSON line, with at, module and code, and no credential in a field", () => {
+test("one JSON line, with at, module, code and the fields", () => {
   const { lines, log } = memoryLog();
-  log({ code: "started", note: `uses ${token}`, nested: { list: [token] }, count: 1 });
+  log({ code: "started", note: "a", nested: { list: ["b"] }, count: 1 });
 
   expect(lines).toHaveLength(1);
   expect(JSON.parse(lines[0]!)).toEqual({
     at: "2026-12-24T10:00:00.000Z",
     module: "steering",
     code: "started",
-    note: "uses [secret]",
-    nested: { list: ["[secret]"] },
+    note: "a",
+    nested: { list: ["b"] },
     count: 1,
   });
 });
 
-test("an error goes in the same line, with its stack and cause, and no credential", () => {
+test("an error goes in the same line, with its stack and cause", () => {
   const { lines, log } = memoryLog();
-  const cause = new Error(`refused ${token}`);
-  log({ code: "failed", error: new Error(`could not push with ${token}`, { cause }) });
+  const cause = new Error("refused");
+  log({ code: "failed", error: new Error("could not push", { cause }) });
 
   expect(lines).toHaveLength(1);
   expect(lines[0]).not.toContain("\n");
   const { error } = JSON.parse(lines[0]!) as { error: string };
-  expect(error).toContain("Error: could not push with [secret]\n    at ");
-  expect(error).toContain("[cause]: Error: refused [secret]\n");
-  expect(error).not.toContain(token);
-});
-
-test.each([
-  ["sk" + "-", "\n"],
-  ["sk" + "-", "\t"],
-  ["sk" + "-ant-", "\n"],
-  ["sk" + "-ant-", "\t"],
-])("%s after %j, in a field of the error, is masked", (beginning, separator) => {
-  const { lines, log } = memoryLog();
-  const key = beginning + "x".repeat(40);
-  const stderr = `denied${separator}${key}`;
-  log({ code: "failed", error: Object.assign(new Error("git"), { stderr }) });
-
-  expect(lines[0]).toContain("denied");
-  expect(lines[0]).not.toContain(key);
+  expect(error).toContain("Error: could not push\n    at ");
+  expect(error).toContain("[cause]: Error: refused\n");
 });
 
 test("a chain of five causes goes whole", () => {
@@ -135,10 +117,8 @@ test.each([
   expect(onStorageFailure).not.toHaveBeenCalled();
 });
 
-test("describe answers one line, up to 500 characters, without credentials", () => {
-  expect(describeError(new TypeError(`no\n  access with ${token}`))).toBe(
-    "TypeError: no access with [secret]",
-  );
+test("describe answers one line, up to 500 characters", () => {
+  expect(describeError(new TypeError("no\n  access"))).toBe("TypeError: no access");
   expect(describeError("x".repeat(501))).toBe("x".repeat(500));
   // `String` throws with it.
   expect(describeError(Object.create(null))).toBe("an error without a text");
