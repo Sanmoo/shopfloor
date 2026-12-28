@@ -79,7 +79,8 @@ exec sh`
 
 func newMachine(t testing.TB) *machine {
 	t.Helper()
-	folder, err := os.MkdirTemp("", "sandbox-")
+	// Not in TMPDIR: the race detector of a command makes the same path in the root, where all can write only in /tmp.
+	folder, err := os.MkdirTemp("/tmp", "sandbox-")
 	must(t, err)
 	program, err := os.Executable()
 	must(t, err)
