@@ -124,7 +124,7 @@ Se a imagem tem `dockerd`, o servidor o inicia ao nascer, num grupo só dele, e 
 
 - **Nenhuma ferramenta da imagem ajuda a conferir outra coisa,** e a palavra dela não basta. Cada uma roda com o usuário e o `PATH` da imagem, sobre um texto sorteado na hora, e o programa compara o resultado com o que calculou. Um `git` que só escreve uma versão nova é `failed`.
 - **`missing`:** não existe. **`outdated`:** funciona, e a versão é anterior à exigida. **`failed`:** existe e não serve, ou não terminou em 60 segundos.
-- **`docker`** é atendido se a imagem não tem `dockerd`. Se tem e ele não responde, `detail` traz o fim do que ele escreveu.
+- **`docker`** é atendido se a imagem não tem `dockerd`. Se tem e ele não responde em 60 segundos, contados do início do servidor, `detail` traz o fim do que ele escreveu.
 - **`workspace`** só aparece depois de `seal`, que cria a pasta.
 - **`detail`** é texto da imagem: até 16 KiB, o fim dele, sem os caracteres que um terminal obedece.
 

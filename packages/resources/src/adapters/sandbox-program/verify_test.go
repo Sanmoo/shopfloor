@@ -84,6 +84,19 @@ func TestVerify(t *testing.T) {
 			m.write("broken", "")
 		},
 			map[string]string{"docker": "failed"}, "starting"},
+		{"a daemon that Linux does not run", func(m *machine) {
+			m.sh("cd %s/usr/local/bin; echo '#!/nowhere/ld.so' > dockerd; chmod 755 dockerd", m.root)
+		}, map[string]string{"docker": "failed"}, "dockerd: no such file or directory"},
+		{"a shell that warns, as bash without the language of the image", func(m *machine) {
+			m.sh("cd %s; rm bin; mkdir bin; printf '#!/usr/bin/sh\necho warning >&2\nexec /usr/bin/sh \"$@\"' > bin/sh; chmod 755 bin/sh", m.root)
+		}, nil, ""},
+		{"tools that write too much", func(m *machine) {
+			m.tool("sort", "while echo again; do :; done")
+			m.tool("tr", `head -c 20000 /dev/zero; exec /usr/bin/tr "$@"`)
+		}, map[string]string{"shell": "failed sem `sort` e `tr`"}, "THREE"},
+		{"a git that is there and does not run", func(m *machine) {
+			m.sh("mkdir -p %[1]s/go/bin; cd %[1]s/go/bin; echo '#!/nowhere/sh' > git; chmod 755 git", m.root)
+		}, map[string]string{"git": "failed"}, "start git in /factory/verify: no such file or directory"},
 	} {
 		t.Run(of.name, func(t *testing.T) {
 			t.Parallel()
@@ -107,6 +120,21 @@ func TestVerifyWithADaemonThatAnswers(t *testing.T) {
 	same(t, m.said("ls -A /workspace; ls /factory"), "commands\nimage.json\nprogram\nresource\ntransfers\n")
 }
 
+func TestADaemonThatAnswersAfterTheCommandsWereLetGo(t *testing.T) {
+	t.Parallel()
+	m := withImage(t, "1000:1001")
+	m.install("/usr/local/bin")
+	m.tool("bash", `echo > /tmp/verifying; exec /usr/bin/bash "$@"`)
+	m.serve()
+	eventually(t, func() bool { return m.hello().Kind == "ready" })
+	first := verify
+	first.WaitSeconds = 0
+	expect(t, m.ask(first), reply{Kind: "running"})
+	eventually(t, func() bool { return exists(m.root + "/tmp/verifying") })
+	m.write("gate", "")
+	m.verified(map[string]string{"docker": "failed"})
+}
+
 func TestAnItemThatHangsDoesNotHoldTheOthers(t *testing.T) {
 	t.Parallel()
 	m := withImage(t, "1000:1001")
@@ -118,11 +146,12 @@ func TestAnItemThatHangsDoesNotHoldTheOthers(t *testing.T) {
 	first.WaitSeconds = 1
 	expect(t, m.ask(first), reply{Kind: "running"})
 	began := time.Now()
-	details := m.verified(map[string]string{"bash": "failed não terminou em 60 segundos", "shell": "failed parou em `sort`"})
+	details := m.verified(map[string]string{"bash": "failed não terminou em 60 segundos", "shell": "failed sem `sort`"})
 	if waited := time.Since(began); waited > 180*second {
 		t.Errorf("it took %s", waited)
 	}
 	same(t, details["bash"], "started\n")
+	same(t, details["shell"], "sort: não terminou em 60 segundos\n")
 	if m.isAlive(left) {
 		t.Error("something of the item is alive")
 	}
