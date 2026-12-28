@@ -52,7 +52,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 **Exceção ao real.** Num caso de contrato, uma porta externa pode ser dublê quando o contrato não promete nada sobre ela e um cenário do E2E do módulo prova o adaptador real. Num provedor pago, as amostras gravadas e uma passada na conta real ficam no lugar desse cenário. A spec do módulo a nomeia.
 
-**Quem fala com o GitHub testa com a peça verdadeira,** ligada a `github-fake`. O módulo escreve só os dados do mundo dele. As respostas que o esquema oficial não cobre (REST, `git push`, corpos de erro) ficam em `test/samples/<etapa>/<nome>.json`, com pedido, status, cabeçalhos lidos e corpo. Quem as grava é o roteiro que uma pessoa roda contra o GitHub real. Ele troca cada credencial que usou, pelo valor exato, por `[secret]`, e todo e-mail por `someone@example.invalid`, e falha se ainda achar um deles. Ninguém edita uma amostra à mão. O adaptador lê cada amostra e devolve o fato escrito no teste.
+**Quem fala com o GitHub testa com a peça verdadeira,** ligada a `github-fake`. O módulo escreve só os dados do mundo dele. As respostas que o esquema oficial não cobre (REST, `git push`, corpos de erro) ficam em `test/samples/<etapa>/<nome>.json`, com pedido, status, cabeçalhos lidos e corpo. Quem as grava é o roteiro que uma pessoa roda contra o GitHub real. Ele troca cada credencial que usou ou recebeu, pelo valor exato, por `[secret]`, e todo e-mail por `someone@example.invalid`, e falha se ainda achar um deles. Ninguém edita uma amostra à mão. O adaptador lê cada amostra e devolve o fato escrito no teste.
 
 **E2E da solução**
 

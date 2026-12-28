@@ -515,9 +515,9 @@ No GitHub, os passos 2 a 4 são a função `confirm`. Num `git push`, o módulo 
 - **`command/`.** Prazo e limite de saída são obrigatórios; ao estourar um deles, o grupo de processos inteiro é encerrado. Também quando o programa termina bem: um filho em segundo plano não fica para trás. Sem shell. O programa só vê `PATH` e o `env` informado. Uma credencial vai em `env`, nunca em `args`. **`runGit`** ignora a configuração da máquina, desliga hooks, monitor de arquivos, perguntas, ajudantes de credencial e manutenção automática, e usa `core.fsync=all`. Uma transferência parada por 60 s é encerrada pelo próprio `git`. O processo de agente não usa este mecanismo, porque precisa morrer com o Controlador.
 - **`log/`.** O erro sai com a pilha e a causa. Serve a defeito, partida e término do Controlador; o histórico de um Trabalho fica no banco do dono.
 - **Credenciais.** A Factory não tenta reconhecer uma credencial pelo formato: ele é dos outros e muda sem aviso. O que as protege:
-  - quem tem o valor na mão não o escreve em resposta, erro nem `log`, e um teste o procura nos três. Se uma biblioteca de fora pode repeti-lo num erro, o adaptador troca o valor exato por `[secret]`;
+  - quem tem o valor na mão não o escreve em resposta, erro nem `log`. A exceção é o `env` que `git()` devolve. Um teste procura o valor nos três, em cada forma em que ele circula: o token do GitHub, também em base64. Se uma biblioteca de fora pode repeti-lo num erro, o adaptador troca cada uma dessas formas por `[secret]`;
   - uma mensagem sobre o `config.yaml` ou a Definição cita o campo, e nunca o valor recusado;
-  - nenhuma credencial entra na Sandbox, e quem recusa uma credencial num commit é a push protection do GitHub, que o time liga em cada alvo.
+  - nenhuma credencial entra na Sandbox. Num commit, a única barreira é a push protection do GitHub, que o time liga em cada alvo. Ela só recusa os formatos que conhece e, em repositório privado, é paga.
 
 ## GitHub
 
