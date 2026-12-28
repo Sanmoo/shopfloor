@@ -1,6 +1,5 @@
 import { inspect } from "node:util";
 import { textOf, type Clock } from "../clock/index.ts";
-import { maskSecrets } from "../secret-shapes/index.ts";
 
 export type Log = (entry: { code: string; error?: unknown } & Record<string, unknown>) => void;
 
@@ -39,10 +38,9 @@ export function createLog(
       error: error === undefined ? undefined : inspect(error, { depth: 10 }),
     };
     write(
-      JSON.stringify(line, (_key, value: unknown) => {
-        if (typeof value === "bigint") return String(value);
-        return typeof value === "string" ? maskSecrets(value) : value;
-      }),
+      JSON.stringify(line, (_key, value: unknown) =>
+        typeof value === "bigint" ? String(value) : value,
+      ),
     );
     if (isStorageLost || !isStorageFailure(error)) return;
     isStorageLost = true;
@@ -50,7 +48,7 @@ export function createLog(
   };
 }
 
-/** One line, up to 500 characters, without credentials. Never throws. */
+/** One line, up to 500 characters. Never throws. */
 export function describe(error: unknown): string {
   let text = "an error without a text";
   try {
@@ -58,5 +56,5 @@ export function describe(error: unknown): string {
   } catch {
     // Anything can be thrown, also what does not become text. The log shows it whole.
   }
-  return maskSecrets(text).replace(/\s+/g, " ").slice(0, 500);
+  return text.replace(/\s+/g, " ").slice(0, 500);
 }

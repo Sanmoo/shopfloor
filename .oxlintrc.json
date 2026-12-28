@@ -126,7 +126,6 @@
                 "group": [
                   "!@factory/shared/clock",
                   "!@factory/shared/log",
-                  "!@factory/shared/secret-shapes",
                   "!@factory/shared/display-time"
                 ]
               },
@@ -247,7 +246,7 @@
     },
     // Only calculation: neither Node, nor a package, nor another mechanism.
     {
-      "files": ["packages/shared/src/{retry,secret-shapes,display-time}/**"],
+      "files": ["packages/shared/src/{retry,display-time}/**"],
       "rules": {
         "eslint/no-restricted-imports": ["error", { "patterns": [{ "regex": "^[^.]|^\\.\\./" }] }]
       }
@@ -267,11 +266,7 @@
           {
             "patterns": [
               {
-                "group": [
-                  "!@factory/shared/retry",
-                  "!@factory/shared/secret-shapes",
-                  "!@factory/shared/display-time"
-                ]
+                "group": ["!@factory/shared/retry", "!@factory/shared/display-time"]
               },
               { "regex": "^[^.]|/(adapters|api-test|application|test)/|/module\\." }
             ]
@@ -291,7 +286,6 @@
                 "group": [
                   "!@factory/*/api/*",
                   "!@factory/shared/retry",
-                  "!@factory/shared/secret-shapes",
                   "!@factory/shared/display-time"
                 ]
               },
