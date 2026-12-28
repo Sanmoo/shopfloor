@@ -47,16 +47,26 @@ function parse(content: Uint8Array): unknown {
   }
 }
 
-/** `found`: what came of reading `state.json`. null: there is no `records/`. */
+/** `found`: what came of reading `state.json`. */
+export function readState(
+  found: FileReading,
+):
+  | { readonly kind: "read"; readonly state: State }
+  | { readonly kind: "unreadable"; readonly reason: string } {
+  if (found.kind === "unreadable") return found;
+  const state = parse(found.content);
+  return isState(state)
+    ? { kind: "read", state }
+    : { kind: "unreadable", reason: "o conteúdo dele não tem a forma esperada" };
+}
+
+/** `found` null: there is no `records/`. */
 export function situationOf(found: FileReading | null, release: string): Situation {
   if (found === null) return { kind: "no-records" };
-  if (found.kind === "unreadable") return { ...found, file: stateFile };
+  const reading = readState(found);
+  if (reading.kind === "unreadable") return { ...reading, file: stateFile };
 
-  const state = parse(found.content);
-  if (!isState(state)) {
-    const reason = "o conteúdo dele não tem a forma esperada";
-    return { kind: "unreadable", file: stateFile, reason };
-  }
+  const { state } = reading;
   const { closedAt } = state;
   if (state.release === release) {
     return closedAt === null ? { kind: "own" } : { kind: "own-closed", closedAt };
