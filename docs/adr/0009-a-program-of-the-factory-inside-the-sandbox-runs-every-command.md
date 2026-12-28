@@ -25,6 +25,6 @@ Os comandos de uma mesma invocação do agente rodam num namespace de processos 
 
 - **Mantemos uma parte em Go,** a exceção que a [ADR 0001](0001-typescript-on-node-without-build-one-sqlite-per-context.md) prevê.
 - **A imagem do time não precisa de nada da Factory.** Os comandos rodam com o usuário do `Dockerfile` dela, que é root se ele não diz outro.
-- **Um provedor novo só precisa** criar, ler, listar e apagar uma Sandbox, e repassar chamadas.
+- **Um provedor novo só precisa** criar, ler, listar e apagar uma Sandbox, gravar e ler arquivos nela, e repassar chamadas.
 - **Um container do Docker não é processo da invocação que o pediu:** só termina com a Sandbox.
-- **Um agente que roda como root pode atrapalhar o programa.** Isso só afeta a própria Sandbox: nada do que ela responde é aceito sem conferência.
+- **Um agente que roda como root pode atrapalhar o programa.** Isso só afeta a própria Sandbox: a Factory confere a forma do que ela responde, e não toma isso como prova.
