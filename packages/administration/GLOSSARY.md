@@ -17,7 +17,7 @@
 **Modo de aplicação** (`apply`): Explícito ou automático. Diz como uma candidata da fonte é autorizada. No explícito, o time confirma cada versão; no automático, vale a ponta da branch.
 
 **Capacidade configurada** (`capacity`): O número de Vagas pesadas que o time declara para cada Provedor de Sandbox. A da Instalação é a soma.
-_Avoid_: ambiente de execução, adapter, para o Provedor
+_Avoid_: ambiente de execução, adapter
 
 **Referência de acesso** (`reference`): O nome de um segredo guardado no diretório de credenciais da Instalação. Nunca é o valor nem um caminho para fora desse diretório.
 

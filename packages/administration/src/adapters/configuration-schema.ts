@@ -4,9 +4,9 @@ import { pathOf } from "../domain/document.ts";
 
 // The message of each rule is what the team may write there.
 const text = (serves: string, accepts: (value: string) => boolean) =>
-  z.string(serves).refine(accepts, serves);
+  z.string(serves).refine(accepts);
 const integer = (serves: string, min: number, max = Number.MAX_SAFE_INTEGER) =>
-  z.int(serves).min(min, serves).max(max, serves);
+  z.int(serves).min(min).max(max);
 const block = "o bloco inteiro, como no guia de instalação";
 const providers = "uma lista com ao menos um Provedor de Sandbox";
 
@@ -74,7 +74,7 @@ const schema = z.strictObject({
       }),
       providers,
     )
-    .min(1, providers),
+    .min(1),
   pollingSeconds: integer("um número inteiro de 60 a 900", 60, 900).optional(),
   piRetries: integer("um número inteiro de 0 a 10", 0, 10).optional(),
   simultaneousDelegations: integer("um número inteiro de 1 a 16", 1, 16).optional(),

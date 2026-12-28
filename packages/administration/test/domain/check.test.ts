@@ -164,7 +164,8 @@ test.each(
 )("$code, at $at", ({ code, at, text, says = `\`${at}\`` }) => {
   const place = typeof at === "number" ? { path: null, line: at } : { path: at, line: null };
   const message = expect.stringContaining(says) as string;
-  const fix = expect.stringMatching(/./) as string;
+  // The words of `zod` are in English.
+  const fix = expect.stringMatching(/^(?!.*expected)./) as string;
   expect(problemsOf(text)).toEqual([{ code, ...place, message, fix, affected: [] }]);
 });
 
