@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { text } from "node:stream/consumers";
+import { run } from "./program.ts";
 
 export const owner = "Sanmoo";
 
@@ -8,22 +7,9 @@ export const owner = "Sanmoo";
  * visible to the whole machine.
  */
 export async function gh(args: readonly string[], stdin = ""): Promise<string> {
-  const child = spawn("gh", args);
-  const exit = new Promise<number | null>((resolve, reject) => {
-    child.on("error", () => {
-      reject(new Error("não consegui rodar o programa `gh`: instale-o e rode `gh auth login`"));
-    });
-    child.on("close", resolve);
+  const { code, stdout, stderr } = await run("gh", args, { stdin }).catch(() => {
+    throw new Error("não consegui rodar o programa `gh`: instale-o e rode `gh auth login`");
   });
-  child.stdin.on("error", () => {
-    // `gh` may leave without reading its input; the exit code tells what happened.
-  });
-  child.stdin.end(stdin);
-  const [code, printed, complaint] = await Promise.all([
-    exit,
-    text(child.stdout),
-    text(child.stderr),
-  ]);
-  if (code !== 0) throw new Error(`\`gh ${args.join(" ")}\` falhou: ${complaint.trim()}`);
-  return printed;
+  if (code !== 0) throw new Error(`\`gh ${args.join(" ")}\` falhou: ${stderr.trim()}`);
+  return stdout;
 }
