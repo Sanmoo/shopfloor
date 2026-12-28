@@ -150,7 +150,7 @@ func (u *user) cannotChangeTarget(link string) error {
 	return u.cannotChange(target)
 }
 
-// cannotChangeIn is the same for a folder and for everything that is in it.
+// cannotChangeIn is the same for a folder and for what is directly in it.
 func (u *user) cannotChangeIn(folder string) error {
 	if err := u.cannotChange(folder); err != nil {
 		return err
@@ -161,6 +161,35 @@ func (u *user) cannotChangeIn(folder string) error {
 	}
 	for _, entry := range entries {
 		if err := u.cannotChange(filepath.Join(folder, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cannotChangeUnder is the same for a path and for all that is under it, at any level and through links.
+// `seen` has the paths already checked: a link may lead back to one.
+func (u *user) cannotChangeUnder(path string, seen map[string]bool) error {
+	if u == nil || u.UID == 0 {
+		return nil
+	}
+	if err := u.cannotChange(path); err != nil {
+		return err
+	}
+	folder, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) || seen[folder] {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	seen[folder] = true
+	entries, err := os.ReadDir(folder)
+	if err != nil && !errors.Is(err, syscall.ENOTDIR) {
+		return err
+	}
+	for _, entry := range entries {
+		if err := u.cannotChangeUnder(filepath.Join(folder, entry.Name()), seen); err != nil {
 			return err
 		}
 	}

@@ -215,6 +215,11 @@ func TestTheDaemonDoesNotStartIfTheAgentCanChangeWhatItReads(t *testing.T) {
 		{"/usr/libexec/docker", "install -m 777 /dev/null docker-proxy"},
 		{"/usr/local/lib/docker", "install -m 775 -g 2000 /dev/null docker-proxy"},
 		{"/usr/lib/docker", "ln -s /workspace/docker-proxy docker-proxy; touch ../../../workspace/docker-proxy"},
+		{"/etc/containerd", "install -o 1000 /dev/null config.toml"},
+		{"/etc/cdi", "install -o 1000 /dev/null gpu.yaml"},
+		{"/opt/containerd", "mkdir bin; install -o 1000 /dev/null bin/runc"},
+		{"/etc/docker", "mkdir -p certs.d/registry; install -o 1000 /dev/null certs.d/registry/ca.crt"},
+		{"/usr/lib/docker", "mkdir ../../../opt/plugins; install -o 1000 /dev/null ../../../opt/plugins/compose; ln -s /opt/plugins cli-plugins"},
 	} {
 		m.sh("cd %s; mkdir -p .%[2]s; mount -t tmpfs -o mode=755 none .%[2]s; cd .%[2]s; %s", m.root, of.folder, of.change)
 		m.restartServer()
@@ -225,8 +230,8 @@ func TestTheDaemonDoesNotStartIfTheAgentCanChangeWhatItReads(t *testing.T) {
 		m.sh("umount %s%s", m.root, of.folder)
 	}
 
-	// Every image of Debian has this one.
-	m.sh("mkdir -p -m 1777 %s/run/lock", m.root)
+	// Every image of Debian has /run/lock. A link that leads back is not followed forever.
+	m.sh("cd %s; mkdir -p -m 1777 run/lock; ln -s . etc/docker/again", m.root)
 	m.restartServer()
 	eventually(t, func() bool { return m.isAlive("/usr/local/sbin/" + daemon) })
 }
