@@ -21,7 +21,7 @@ export const replies = {
     running,
   ]),
   run: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("finished"), exitCode: count.max(255), ...outputs }),
+    z.object({ kind: z.literal("finished"), exitCode: count, ...outputs }),
     z.object({ kind: z.enum(["timed-out", "interrupted"]), ...outputs }),
     z.object({ kind: z.literal("not-started"), detail: z.string() }),
     is("lost"),

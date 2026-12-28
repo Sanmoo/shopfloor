@@ -36,13 +36,15 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
   const after = (seconds: number) => clock.elapsed() + seconds * 1000;
 
   async function call<Answer>(work: () => Promise<Answer>, end = Infinity): Promise<Answer> {
+    let last = "the time ended";
     for (let failures = 0; ; failures++) {
-      if (clock.elapsed() >= end) throw new NoContact("the time ended");
+      if (clock.elapsed() >= end) throw new NoContact(last);
       try {
         return await work();
       } catch (error) {
+        last = (error as Error).message;
         const seconds = delay(contact, failures);
-        if (seconds === null) throw new NoContact((error as Error).message);
+        if (seconds === null) throw new NoContact(last);
         await clock.sleep(seconds * 1000);
       }
     }
@@ -71,14 +73,14 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
     }
   }
 
-  /** At the end the server forgets the transfer: nothing of it goes on, and a late request does nothing. */
+  /** At the end the server, if this reaches it, forgets the transfer: nothing of it goes on, and a late request does nothing. */
   async function attempt<Answer>(work: (transfer: string) => Promise<Answer>): Promise<Answer> {
     const transfer = randomUUID();
     try {
       return await work(transfer);
     } finally {
       // What matters is the answer of the work. The pieces that stay behind end with the sandbox.
-      await ask(replies.forget, { op: "forget", transfer }).catch(() => undefined);
+      await ask(replies.forget, { op: "forget", transfer }, after(30)).catch(() => undefined);
     }
   }
 
@@ -150,13 +152,7 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
       answered(async () => {
         const group = { group: invocation ?? id, single: invocation === null };
         const request = { op: "run", id, ...group, argv, cwd, seconds, maxOutputBytes };
-        const reply = await wait(replies.run, request, after(seconds + graceSeconds));
-        if (
-          "stdout" in reply &&
-          Math.max(reply.stdout.length, reply.stderr.length) > maxOutputBytes
-        )
-          throw new Error("the sandbox answered more than was asked");
-        return reply;
+        return await wait(replies.run, request, after(seconds + graceSeconds));
       }),
     interrupt: (id) => answered(() => ask(replies.interrupt, { op: "interrupt", id })),
     read: ({ path, maxBytes }) =>
