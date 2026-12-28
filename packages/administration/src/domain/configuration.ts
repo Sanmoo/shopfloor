@@ -22,13 +22,23 @@ const providerDefaults = { region: "us-east-1", size: "small" };
 
 export const optionalFields = Object.keys({ ...defaults, ...providerDefaults });
 
-type Settings = {
-  readonly githubApp: { readonly privateKey: string };
+/** What a document says, with the defaults. */
+export type Settings = {
+  readonly definition: {
+    readonly repository: string;
+    readonly branch: string;
+    readonly apply: "explicit";
+  };
+  readonly githubApp: { readonly id: number; readonly privateKey: string };
   readonly sandboxProviders: readonly SandboxProvider[];
+  readonly pollingSeconds: number;
+  readonly piRetries: number;
+  readonly simultaneousDelegations: number;
+  readonly timeZone: string;
 };
 
 /** Only of an accepted document: nothing is checked again. */
-function settingsOf(document: string): Settings {
+export function settingsOf(document: string): Settings {
   const written = JSON.parse(document) as Settings;
   const sandboxProviders = written.sandboxProviders.map((provider) => ({
     ...providerDefaults,
@@ -37,10 +47,15 @@ function settingsOf(document: string): Settings {
   return { ...defaults, ...written, sandboxProviders };
 }
 
-export function validatedOf(document: string): ValidatedConfiguration {
-  const { githubApp, sandboxProviders } = settingsOf(document);
+/** Each one once, in alphabetical order. */
+export function referencesOf({ githubApp, sandboxProviders }: Settings): string[] {
   const cited = [githubApp.privateKey, ...sandboxProviders.map(({ key }) => key)];
-  return { references: [...new Set(cited)].sort(), sandboxProviders };
+  return [...new Set(cited)].sort();
+}
+
+export function validatedOf(document: string): ValidatedConfiguration {
+  const settings = settingsOf(document);
+  return { references: referencesOf(settings), sandboxProviders: settings.sandboxProviders };
 }
 
 /** Each field that holds, also the ones that nobody wrote. */
