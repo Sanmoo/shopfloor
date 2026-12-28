@@ -176,5 +176,6 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "sync records.new",
     "move records.new records",
     `sync ${installation.root}`,
+    "remove run/controller.sock",
   ]);
 });

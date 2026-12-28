@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { describe } from "@factory/shared/log";
-import type { Context, Modules } from "./modules.ts";
+import type { Context, Modules, Open } from "./modules.ts";
 import type { ModuleRecords } from "./records.ts";
 
 /** The database of a module does not open. `file`: from the root. `reason`: without a full stop, because it goes in the middle of a
@@ -15,14 +15,14 @@ export type Unopened = {
 export class UnopenedDatabases extends Error {
   readonly databases: readonly Unopened[];
   constructor(databases: readonly Unopened[], options?: ErrorOptions) {
-    super("a database does not open", options);
+    super(databases.map(({ file, reason }) => `${file}: ${reason}`).join("; "), options);
     this.databases = databases;
   }
 }
 
 const fileOf = (module: string) => join("records", module, "records.db");
 
-function isMissing(path: string): boolean {
+export function isMissing(path: string): boolean {
   try {
     lstatSync(path);
     return false;
@@ -74,17 +74,36 @@ export async function withDatabase<T>(
   }
 }
 
+/** In the place of a module: whatever is called in its contracts throws. */
+function unavailable(error: UnopenedDatabases): object {
+  return new Proxy(() => Promise.reject(error), {
+    // `then` would make a promise of it, for who waits for the module.
+    get: (_, name) => (name === "then" ? undefined : unavailable(error)),
+  });
+}
+
 /** Creates every module, if all the databases serve. They close with `ending`, from the last to the first. In the mode `cli` this is
- *  all: nobody recovers nor starts. */
+ *  all: nobody recovers nor starts. With `lose`, a module whose database does not open is only told to it, and its contracts throw. */
 export async function openModules(
   modules: Modules,
   context: Context,
   ending: AsyncDisposableStack,
+  lose?: (database: Unopened) => void,
 ): Promise<Awaited<ReturnType<Modules["create"]>>> {
   const { root } = context;
   const unopened = unopenedIn(root, modules.records);
-  if (unopened.length > 0) throw new UnopenedDatabases(unopened);
-  return await modules.create(context, async (name, create) =>
-    ending.adopt(await withDatabase(root, name, create), (module) => module.close()),
-  );
+  if (unopened.length > 0 && !lose) throw new UnopenedDatabases(unopened);
+
+  const open: Open = async (name, create) => {
+    try {
+      const found = unopened.filter(({ file }) => file === fileOf(name));
+      if (found.length > 0) throw new UnopenedDatabases(found);
+      return ending.adopt(await withDatabase(root, name, create), (module) => module.close());
+    } catch (error) {
+      if (!lose || !(error instanceof UnopenedDatabases)) throw error;
+      error.databases.forEach(lose);
+      return unavailable(error) as Awaited<ReturnType<typeof create>>;
+    }
+  };
+  return await modules.create(context, open);
 }

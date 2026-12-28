@@ -682,7 +682,7 @@ Uma partida recusada escreve uma linha `start-refused`, com todos os motivos, e 
 1. O sinal do host (`SIGTERM`, `SIGINT`) e o ato do time levam ao mesmo lugar, em Administração, que grava «em parada». O sinal não tem identidade de comando; repetido, não muda nada. **A montagem só passa a tratar o sinal depois de `recover`.** Antes disso vale o padrão do sistema: o processo morre na hora, como numa queda, e nada foi enviado para fora.
 2. **Os laços continuam:** é por eles que cada módulo cessa e preserva a sua parte.
 3. Quando Administração confirma a parada, chama a função de saída que recebeu da montagem, `exit('confirmed')`. Ela só avisa e devolve na hora.
-4. A montagem para de aceitar pedidos no socket, entrega a resposta em curso, chama `stop` e `close` na ordem inversa e termina. A espera pelas operações em curso é de no máximo 10 s; uma operação cortada ali vale como cortada por uma queda.
+4. A montagem para de aceitar pedidos no socket, entrega a resposta em curso, chama `stop` e `close` na ordem inversa e termina. A espera pela resposta em curso é de no máximo 10 s, e a pelas operações em curso dos módulos, de outros 10 s: um pedido preso no socket não tira o tempo dos módulos, e a saída pode levar até 20 s. Uma operação cortada ali vale como cortada por uma queda.
 
 | Código | Quer dizer                                                                             | O que o supervisor do host faz                         |
 | -----: | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -706,8 +706,8 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 
 **Um banco que não abre, com a trava livre:** todo ato é recusado, com o nome do arquivo. As leituras seguem: a montagem põe no lugar daquele módulo contratos que lançam, e a parte dele aparece como indisponível. Neles, uma falha do armazenamento não termina a CLI.
 
-1. **Protocolo:** HTTP do Node sobre `run/controller.sock`, acessível só ao dono. `POST /<assunto>/<função>`, com o argumento em JSON no corpo e a Release no cabeçalho `x-factory-release`.
-2. **Respostas:** 200, com a resposta do contrato; 409, quando a Release é outra, com a do Controlador; 404, para função que não existe ou não está exposta; 500, para defeito, que vai para o `log`, e o servidor segue atendendo.
+1. **Protocolo:** HTTP do Node sobre `run/controller.sock`, acessível só ao dono. `POST /<assunto>/<função>`, com o argumento em JSON no corpo e a Release no cabeçalho `x-factory-release`. Antes de tudo, a CLI espera a resposta de um `GET /`, que não pede nada: um pedido a um Controlador preso ficaria na fila do socket e rodaria depois de ela dizer que nada foi enviado.
+2. **Respostas:** 200, com a resposta do contrato; 409, quando a Release é outra, com a do Controlador; 404, para função que não existe ou não está exposta; 500, para defeito, que vai para o `log`, em `request-failed`, e o servidor segue atendendo. Um pedido incompleto é cortado, sem executar nada.
 3. **Só é exposto** o que a CLI usa, em «Assuntos usados na 0.1». Uma função que segura um mutex nunca é exposta.
 4. O prazo é da linha de comando, e fica na spec da CLI. Prazo vencido, conexão que cai depois do envio ou 500: a CLI não sabe o resultado, e repetir com a mesma identidade não repete o efeito.
 5. Arquivo ou texto grande não passa pelo socket: a resposta traz o caminho, porque a CLI roda na mesma máquina, com o mesmo usuário.

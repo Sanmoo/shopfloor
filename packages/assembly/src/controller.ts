@@ -1,17 +1,13 @@
 import type { Installation } from "@factory/administration/module";
 import type { Clock } from "@factory/shared/clock";
 import { createLog } from "@factory/shared/log";
+import { exposedIn } from "./exposed.ts";
 import { machineProblems } from "./machine.ts";
 import { modules as ofTheRelease, type Modules } from "./modules.ts";
 import { openModules, UnopenedDatabases, withDatabase } from "./opening.ts";
 import { archiveRecords, createRecords } from "./records.ts";
-import {
-  configurationRefusals,
-  databaseRefusal,
-  situationRefusal,
-  taken,
-  tooLong,
-} from "./refusals.ts";
+import { configurationRefusals, databaseRefusal, situationRefusal, taken } from "./refusals.ts";
+import { startServer } from "./server.ts";
 
 /** 0: the stop was confirmed. 1: something broke, and to start again may solve it. 2: refused, and only the team can solve it. */
 export type ExitCode = 0 | 1 | 2;
@@ -29,7 +25,8 @@ export type ControllerDeps = {
   readonly onCrash: (listener: (error: unknown) => void) => void;
 };
 
-const longestExit = 10_000;
+/** For each wait of the exit: a request that is stuck does not take the time of the modules. */
+const longestWait = 10_000;
 
 /** One life of the Controller, from the start until everything is closed. */
 export async function runController(
@@ -84,10 +81,9 @@ export async function runController(
 
   async function live(): Promise<ExitCode> {
     log({ code: "controller-starting" });
-    const unfit = await machineProblems();
     const socket = installation.socket();
-    if (socket.kind === "root-too-long") unfit.push(tooLong(socket.socketBytes));
-    if (unfit.length > 0) return refuse(unfit);
+    const unfit = await machineProblems(socket);
+    if (socket.kind === "root-too-long" || unfit.length > 0) return refuse(unfit);
 
     await using ending = new AsyncDisposableStack();
     const lock = await installation.lock("controller");
@@ -118,11 +114,19 @@ export async function runController(
     for (const [name, module] of all) await withDatabase(root, name, () => module.recover());
 
     onStop(() => created.administration.stopRequested());
+    const limit = () => clock.sleep(longestWait);
     ending.defer(async () => {
       const stopped = all.toReversed().map(([, module]) => module.stop().catch(crashed));
-      await Promise.race([Promise.all(stopped), clock.sleep(longestExit)]);
+      await Promise.race([Promise.all(stopped), limit()]);
     });
     for (const [, module] of all) module.start();
+    const server = await startServer({
+      socket: socket.path,
+      release,
+      log,
+      find: (name) => exposedIn(created, modules.exposed, name),
+    });
+    ending.defer(() => server.close(limit()));
     return await ended;
   }
 

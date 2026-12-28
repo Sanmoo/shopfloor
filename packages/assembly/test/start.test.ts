@@ -1,12 +1,12 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { join } from "node:path";
 import { openInstallation } from "@factory/administration/module";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createDatabase } from "@factory/shared/sqlite";
-import { describe, expect, test, vi, type TestContext } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { modules } from "../src/modules.ts";
-import { contentOf, example, installationFor } from "./installation.ts";
+import { contentOf, example, installationFor, onlyPrograms } from "./installation.ts";
 
 type Installation = Awaited<ReturnType<typeof installationFor>>;
 
@@ -243,17 +243,6 @@ test("Administration works over the files of this Installation", async (t) => {
   administration.close();
   expect(logs).toContain("administration");
 });
-
-/** The only programs of the machine are these scripts. */
-async function onlyPrograms(t: TestContext, programs: Record<string, string>) {
-  const folder = await mkdtemp(join(os.tmpdir(), "assembly-"));
-  t.onTestFinished(() => rm(folder, { recursive: true }));
-  for (const [name, script] of Object.entries(programs)) {
-    await writeFile(join(folder, name), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
-  }
-  vi.stubEnv("PATH", folder);
-  t.onTestFinished(() => void vi.unstubAllEnvs());
-}
 
 describe("a machine that does not serve", () => {
   test("lacks everything, and has a long path: all of it is said at once", async (t) => {
