@@ -19,4 +19,4 @@ Um exemplo: o time integra um PR às 10:00:10, e o último ciclo de Engenharia c
 ## Consequências
 
 - **Há um atraso de até um ciclo,** que aceitamos. Nenhuma decisão pode depender de saber de um fato antes do ciclo seguinte.
-- **As chamadas gastam a cota da credencial.** Por isso, a leitura de cada ciclo é feita em lote, e não com uma chamada por Ticket ou por PR, e os testes de cada módulo conferem um teto de chamadas por cenário.
+- **As chamadas gastam a cota da credencial.** Por isso, a leitura de cada ciclo é feita em lote, e não com uma chamada por Ticket ou por PR. A exceção é o Ticket que espera o PR de um Trabalho cancelado, lido à parte até a espera acabar. E os testes de cada módulo conferem um teto de chamadas por cenário.

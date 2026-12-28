@@ -207,7 +207,7 @@ slotsContractTests("stand-in", async (t) => standInSetup(t));
 slotsContractTests("real", async (t) => realSetup(t));
 // an inverted contract, in the test of who implements it, with the kind it never answers and the reason
 safeStopContractTests("real", setup, {
-  check: { inconclusive: "Definition reads nothing that can fail" },
+  check: { inconclusive: "Resources reads only its own records" },
 });
 ```
 
@@ -290,7 +290,7 @@ Um marcador no Ticket, um comando do time, um código da CLI e a forma da Defini
 | Entidade interna   | Tem identidade dentro do agregado **e** muda depois de criada. Mudar de situação conta como mudar                                                                    |
 | Objeto de valor    | O resto do agregado: para mudar, troca-se o valor inteiro. Só entra na tabela se tem regra própria ou nome num contrato ou glossário                                 |
 | Serviço de domínio | Regra pura que usa dados de mais de um agregado, serve a mais de um ou roda antes de existir um. Recebe os dados prontos: não carrega, não grava e não chama ninguém |
-| Registro técnico   | Serve ao mecanismo, e não ao negócio: recibo, falha do laço, histórico só para mostrar, calendário de leitura                                                        |
+| Registro técnico   | Serve ao mecanismo, e não ao negócio: recibo, falha do laço, calendário de leitura                                                                                   |
 
 Uma transação altera **um** agregado. Um registro técnico na mesma transação não conta como segundo agregado. Uma regra que só usa um agregado é função do arquivo dele.
 
@@ -298,14 +298,14 @@ Uma transação altera **um** agregado. Um registro técnico na mesma transaçã
 
 Os da 0.1, que as specs das duas pontas declaram com a mesma função:
 
-| Evento                                                                                               | De → para                                 | Função                                                                                                |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Parada aberta; Parada resolvida; Espera ou Parada superada; Ambiente necessário; Ambiente dispensado | Execução → Condução                       | `run-events.stopOpened`, `.stopResolved`, `.superseded`, `.environmentNeeded`, `.environmentReleased` |
-| Concluída; Encerrada                                                                                 | Execução → Condução e Engenharia          | `run-endings.concluded`, `.ended`                                                                     |
-| Resposta de Atividade nativa mudou                                                                   | Engenharia → Execução                     | `native-answers.published`                                                                            |
-| PR próprio integrado; integrado fora do destino                                                      | Engenharia → Condução                     | `observed-integration.integrated`, `.integratedElsewhere`                                             |
-| Unidade encerrada                                                                                    | Condução → Engenharia e, depois, Execução | `work-units.end`, `run-units.end`                                                                     |
-| Descarte feito                                                                                       | Condução → Engenharia                     | `preservation-risk.discarded`                                                                         |
+| Evento                                                                    | De → para                                 | Função                                                                                 |
+| ------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| Parada aberta; Parada resolvida; Ambiente necessário; Ambiente dispensado | Execução → Condução                       | `run-events.stopOpened`, `.stopResolved`, `.environmentNeeded`, `.environmentReleased` |
+| Concluída; Encerrada                                                      | Execução → Condução e Engenharia          | `run-endings.concluded`, `.ended`                                                      |
+| Resposta de Atividade nativa mudou                                        | Engenharia → Execução                     | `native-answers.published`                                                             |
+| PR próprio integrado; integrado fora do destino                           | Engenharia → Condução                     | `observed-integration.integrated`, `.integratedElsewhere`                              |
+| Unidade encerrada                                                         | Condução → Engenharia e, depois, Execução | `work-units.end`, `run-units.end`                                                      |
+| Descarte feito                                                            | Condução → Engenharia                     | `preservation-risk.discarded`                                                          |
 
 **Repositórios.** Um por agregado: uma interface em `application/`, implementada em `adapters/`. Cada módulo declara estes tipos, porque `application/` não importa `shared/receipts/`.
 
@@ -323,10 +323,10 @@ export type Receipt = {
 /** What is saved in the same transaction and is not the aggregate. Each module lists its own kinds. */
 export type TechnicalRecord =
   | {
-      readonly kind: "history";
-      readonly unit: string;
-      readonly type: string;
-      readonly fact: object;
+      readonly kind: "ended-command";
+      readonly ticket: string;
+      readonly command: string;
+      readonly result: object;
     }
   | { readonly kind: "kept-answer"; readonly request: string; readonly answer: Answer }
   | { readonly kind: "renew"; readonly object: string; readonly operation: string }
@@ -362,7 +362,7 @@ export type TechnicalRecords = {
 };
 ```
 
-1. **Uma chamada, um agregado, uma transação.** O que vai junto entra na mesma chamada: a dívida de entrega é dado do agregado; o histórico, a resposta gravada, o `renew` e o `forget` vão em `records`; o recibo é o último parâmetro.
+1. **Uma chamada, um agregado, uma transação.** O que vai junto entra na mesma chamada: a dívida de entrega é dado do agregado; a resposta gravada, o comando terminado, o `renew` e o `forget` vão em `records`; o recibo é o último parâmetro.
 2. **`create` e `update` são separados de propósito.** Criar o que existe e alterar o que não existe são defeitos. Quem não sabe se existe chama `find` logo antes.
 3. **`decide` é pura.** Não lê nada, nem outro repositório.
 4. **Não há `await` entre a primeira leitura que a decisão usa e a gravação.** Depois de um `await`, o caso de uso lê de novo. Por isso não há versão a comparar.
@@ -460,7 +460,7 @@ Qualquer outro é defeito daquela operação, e o laço o repete: um arquivo que
 | `effectCheck`     | Conferir um efeito externo. São 30 passos: 10 s, 30 s, 1, 5 e 10 min depois de o efeito ficar devido, e daí a cada 30 min | Acaba        |
 | `observation`     | Leitura periódica e sob demanda; passos do Trabalho                                                                       | A cada 900 s |
 | `internalFailure` | Defeito, no laço                                                                                                          | A cada 900 s |
-| `urgent`          | Execução, para cessar, preservar, dispensar, concluir e encerrar                                                          | A cada 60 s  |
+| `urgent`          | Administração, para confirmar a parada; Execução, para cessar, preservar, dispensar, concluir e encerrar                  | A cada 60 s  |
 
 Numa leitura periódica, o próximo passo conta do instante marcado do anterior, e não do fim da leitura. No laço, conta da hora em que a falha é registrada: assim, uma operação lenta não é repetida sem intervalo. Uma série que só um módulo usa fica nele.
 
@@ -481,10 +481,10 @@ Um fato de um módulo não pode mudar entre a leitura e a gravação de outro. O
 whileApplied<T>(work: (applied: Applied) => Promise<T>): Promise<{ kind: 'done'; result: T } | { kind: 'nothing-applied' }>;
 ```
 
-| Dono e posição   | O fato que não muda                                  | Quem entra                                                                                              |
-| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Administração, 1 | A Configuração vigente                               | Administração, ao aplicar; Definição, ao promover; Recursos, ao conceder Vaga e ao registrar um Recurso |
-| Definição, 2     | A Definição aplicada e o conjunto dos vínculos vivos | Definição, ao promover; Condução, ao gravar um vínculo                                                  |
+| Dono e posição   | O fato que não muda                                      | Quem entra                                                                                              |
+| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Administração, 1 | A Configuração vigente                                   | Administração, ao aplicar; Definição, ao promover; Recursos, ao conceder Vaga e ao registrar um Recurso |
+| Definição, 2     | A Definição aplicada e o conjunto das versões vinculadas | Definição, ao promover; Condução, ao gravar um vínculo                                                  |
 
 1. **Dentro** cabem transações do próprio banco e chamadas a funções que o contrato diz serem leitura local. Nunca rede, arquivo grande, programa externo nem espera.
 2. **Quem segura um mutex só pega outro de posição maior.** O contrário lança na hora. Por isso dois módulos nunca esperam um pelo outro.
@@ -513,7 +513,7 @@ No GitHub, os passos 2 a 4 são a função `confirm`. Num `git push`, o módulo 
 ### Arquivos, programas, `log` e credenciais
 
 - **`files/`.** Arquivo que a Factory lê depois de uma queda é gravado por `writeDurably` ou por `add`. Arquivos `0600`, pastas `0700`. `readPrivateFile` nunca traz o conteúdo recusado na resposta nem no erro.
-- **`command/`.** Prazo e limite de saída são obrigatórios; ao estourar um deles, o grupo de processos inteiro é encerrado. Sem shell. O programa só vê `PATH` e o `env` informado. Uma credencial vai em `env`, nunca em `args`. **`runGit`** ignora a configuração da máquina, desliga hooks, monitor de arquivos, perguntas, ajudantes de credencial e manutenção automática, e usa `core.fsync=all`. Uma transferência parada por 60 s é encerrada pelo próprio `git`. O processo de agente não usa este mecanismo, porque precisa morrer com o Controlador.
+- **`command/`.** Prazo e limite de saída são obrigatórios; ao estourar um deles, o grupo de processos inteiro é encerrado. Também quando o programa termina bem: um filho em segundo plano não fica para trás. Sem shell. O programa só vê `PATH` e o `env` informado. Uma credencial vai em `env`, nunca em `args`. **`runGit`** ignora a configuração da máquina, desliga hooks, monitor de arquivos, perguntas, ajudantes de credencial e manutenção automática, e usa `core.fsync=all`. Uma transferência parada por 60 s é encerrada pelo próprio `git`. O processo de agente não usa este mecanismo, porque precisa morrer com o Controlador.
 - **`log/`.** Cada texto passa por `maskSecrets` antes de a linha ser montada. O erro sai com a pilha e a causa. Serve a defeito, partida e término do Controlador; o histórico de um Trabalho fica no banco do dono.
 - **`secret-shapes/`.** Uma tabela só. Uma integração nova acrescenta a forma do token dela ali, e em nenhum outro lugar. `containsSecret` usa estas expressões, lidas como bytes:
 
@@ -589,14 +589,14 @@ Toda requisição passa por `shared/github/`, que cuida do transporte, da autent
 1. Janela fechada: `limited`, sem enviar.
 2. Obter o token, por estes mesmos passos, **antes** de entrar na fila.
 3. Entrar na fila da credencial. Saem no máximo 4 ao mesmo tempo, somando todos os módulos. `periodic` e o pedido de token passam na frente; o resto segue a ordem de chegada.
-4. Na vez, conferir de novo a janela e a conta. Se a conta mudou, recomeçar. Num `effect`, chamar `confirm`: com `true`, enviar sem nenhuma espera; com `false`, `withheld`, sem enviar nem contar; se ela lança, a vez é liberada, e a exceção sobe.
+4. Na vez, conferir de novo a janela e a conta. Se a conta mudou, recomeçar. Num `effect`, chamar `confirm`, que não pode falar com o GitHub: se tenta, lança na hora, porque ocupa uma das quatro posições. Com `true`, enviar sem nenhuma espera; com `false`, `withheld`, sem enviar nem contar; se ela lança, a vez é liberada, e a exceção sobe.
 5. Enviar, contar e classificar.
 
 **Fim da janela.** Para `periodic` e para o pedido de token, é o instante de fim. Para as outras finalidades, e para `git()`, `self()`, `permissions()` e `checkCredential()`, 5 s depois; `retryAt` já traz o instante certo. A duração fica entre 1 s e 24 h. O fim de uma janela aberta só pode ser adiado. **Contagem de sinais seguidos:** um sinal só conta como outro se a requisição saiu no fim da janela anterior ou depois. Só um `answered` de uma requisição assim zera a contagem; um 5xx e o balde `app`, não. O limite primário não mexe nela.
 
 **O módulo, com uma leitura recusada:** só ela espera. O lote `periodic` sai em `retryAt`, mas nunca antes de uma cadência depois do último envio dele. As outras finalidades saem no primeiro passo depois de `retryAt`.
 
-**`git()`** devolve o ambiente de **um** comando em `https://github.com/`, com o cabeçalho `Authorization: Basic` de `x-access-token:<token>` só para aquele endereço. Responde `limited` só se a janela fecha a credencial inteira. Não conta no teto de 4 nem nos contadores.
+**`git()`** devolve o ambiente de **um** comando em `https://github.com/`, com o cabeçalho `Authorization: Basic` de `x-access-token:<token>` só para aquele endereço. Responde `limited` só se a janela fecha a credencial inteira ou, sem token em memória, se não dá para pedir um. Não conta no teto de 4 nem nos contadores.
 
 **`checkCredential()`** pede `GET /app`: sucesso, `accepted`; 401, `refused`; janela ou limite, `limited`; o resto, também o arquivo ausente, `inconclusive`.
 
@@ -606,13 +606,13 @@ Toda requisição passa por `shared/github/`, que cuida do transporte, da autent
 
 Vale para Condução e Engenharia, que leem o GitHub em ciclos. A Factory não recebe webhooks.
 
-1. **Em lote e por estado.** A cada ciclo, o módulo lê o próprio conjunto observado e compara com o último estado guardado no banco dele. Não há leitor nem cache comum. Nenhuma leitura periódica custa uma chamada por Ticket, Trabalho ou PR. Feed de eventos, cursor por data e índice de busca não são fonte de verdade.
+1. **Em lote e por estado.** A cada ciclo, o módulo lê o próprio conjunto observado e compara com o último estado guardado no banco dele. Não há leitor nem cache comum. Nenhuma leitura periódica custa uma chamada por Ticket, Trabalho ou PR. A exceção é o Ticket que espera o PR de um Trabalho cancelado: Condução o lê sob demanda, uma chamada por ciclo, enquanto a recusa dura. Feed de eventos, cursor por data e índice de busca não são fonte de verdade.
 2. **O que já é observado é lido por identidade.** Não aparecer numa lista filtrada não prova nada sobre o objeto. Uma lista cortada prova presença, nunca ausência. O fato é registrado pelo primeiro ciclo que começa depois de ele estar visível no GitHub.
 3. **Cadência:** a de Administração, de 60 a 900 s. O próximo ciclo começa em `max(início anterior + cadência, fim do anterior)`. Há um ciclo em curso por módulo. O início do último fica no banco: depois de um reinício, vale a mesma conta.
 4. **A verificação antes de cada efeito lê na hora,** e nunca usa o que o ciclo guardou. Teto de 3 leituras para um efeito no Ticket e de 15 para um no PR.
 5. **De duas observações, vale a de `sentAt` mais novo.** Um fato irreversível, como PR integrado, não é desfeito por leitura posterior.
 6. **Falha:** recuo pela série `observation`, nunca menor que a cadência; o primeiro sucesso o zera. Da quinta falha seguida em diante, aparece como pendência. Um lote de várias fontes que falha inteiro é refeito uma vez dividido por fonte: a que falhar segue sozinha, e as outras voltam ao lote. Um item ausente ou com erro fica sem conclusão e é relido no ciclo seguinte.
-7. **Reserva.** Com menos de 20% de um balde, o módulo suspende nele a varredura, a leitura de detalhe por sinal de mudança e a descoberta de Tickets novos. O lote do que já é observado, as verificações e os efeitos continuam.
+7. **Reserva.** Com menos de 20% de um balde, o módulo suspende nele a descoberta de Tickets novos. O lote do que já é observado, as verificações e os efeitos continuam.
 8. **A leitura do tracker pelo agente** tem teto de 100 leituras por Ocorrência e fica fora dos tetos abaixo.
 
 | Cenário de referência, a 60 s | Trabalhos; PRs; fontes       | Condução: chamadas por ciclo; unidades por hora | Engenharia: idem |
@@ -662,13 +662,13 @@ São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `github-f
    } satisfies Record<RequiredParticipant, SafeStop>;
    ```
 
-5. **Recebem algo a mais:** Administração, a raiz, a versão, o caminho de `state.json`, a pasta de credenciais, `readWindows`, `usage` e a função de saída; Recursos, a pasta de credenciais e a pasta dos programas da Sandbox; Execução, a versão. Definição, Engenharia e Condução recebem o acesso ao GitHub com o nome delas.
+5. **Recebem algo a mais:** Administração, a raiz, a versão, o caminho de `state.json`, a pasta de credenciais, `readWindows`, `usage` e a função de saída; Recursos, a pasta de credenciais e a pasta dos programas da Sandbox. Definição, Engenharia e Condução recebem o acesso ao GitHub com o nome delas.
 
 **O que está construído e ainda desligado**
 
 A `main` pode ter código de uma capacidade incompleta, desde que nada numa Instalação o alcance. Uma Release pode sair a qualquer momento, por uma correção urgente.
 
-1. **O que o time declara:** a tabela de capacidades futuras de Definição e de Administração recusa o nome, e **vence o schema,** mesmo que o tipo, a regra e o caso já existam. A tabela é um parâmetro da validação: o teste de uma regra nova a passa sem aquele nome. Os JSON Schemas entregues ao time também não trazem esses nomes.
+1. **O que o time declara:** a tabela de capacidades futuras de Definição e de Administração recusa o nome, e **vence o schema,** mesmo que o tipo, a regra e o caso já existam. A tabela é um parâmetro da validação: o teste de uma regra nova a passa sem aquele nome.
 2. **O que o time pede:** a CLI não oferece o comando.
 3. **O que reage a um evento ou ao tempo:** a montagem passa o nome em `off`, uma constante escrita nela. O módulo não cria a operação e recusa o pedido como se a capacidade não existisse. Um teste por nome prova que nada acontece; os outros rodam com a lista vazia. O normal é ela ser vazia.
 4. Não há outro mecanismo de liga e desliga: nenhuma variável, opção ou arquivo.
@@ -686,7 +686,7 @@ A `main` pode ter código de uma capacidade incompleta, desde que nada numa Inst
 
 O `git` da Sandbox tem o mesmo mínimo. O systemd não é exigido. A recusa diz de uma vez tudo o que falta, menos o Node, que é conferido antes de tudo.
 
-1. Escrever `controller-starting` no `log`. Conferir a máquina e, com ela aceita, pegar a trava, que usa o `flock`. A trava é de Administração e diz quem a tem. Com um Controlador vivo, a partida é recusada na hora. Com uma CLI, tenta de novo por até 30 s e então sai com 1, para o supervisor repetir.
+1. Escrever `controller-starting` no `log`. Conferir a máquina e se o caminho do socket cabe, por `socket()`, de Administração. Com os dois aceitos, pegar a trava, que usa o `flock`. A trava é de Administração e diz quem a tem. Com um Controlador vivo, a partida é recusada na hora. Com uma CLI, tenta de novo por até 30 s e então sai com 1, para o supervisor repetir.
 2. Ler a situação dos registros, por `openInstallation`, de Administração, e agir como ela manda: partir, criar, arquivar ou recusar. Arquivar é renomear `records/` inteira para `archive/<versão>-<createdAt>/`. Só se cria ou arquiva depois de aceitar a máquina e o `config.yaml`.
 3. Para criar: apagar uma `records.new/` que tenha sobrado, montar ali o banco de cada módulo com `createRecords`, gravar `state.json` por último, sincronizar a pasta e renomeá-la para `records/`.
 4. Criar, recuperar e iniciar os módulos. **Um banco só faz a partida ser recusada** quando falta, está vazio, é de outra versão ou não é um SQLite íntegro (`SQLITE_NOTADB`, `SQLITE_CORRUPT`). Qualquer outra falha ao abrir, como disco cheio ou permissão, é falha do armazenamento: `storage-failed`, com o arquivo e o motivo, e saída 1. Na partida, `start-refused` e `storage-failed` levam o arquivo e o motivo como texto, sem `error`: com ele, o `log` trataria a recusa como falha do armazenamento.
@@ -741,7 +741,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 | Cobertura                                   | Código executável em `api/` que nenhum teste roda                                                                                                                                                                                                                                                 |
 | Revisão do PR                               | Dependência nova sem ticket que a nomeie; `api/` que expõe entidade, conexão, SQL ou função; promessa sem caso; significado que mudou sem nome novo; marca de operação que muda a cada execução                                                                                                   |
 
-**Testes de contrato,** a partir do primeiro contrato, em Administração: um teste confere que todo assunto com função tem o arquivo em `api-test/`, e que as chamadas com `'stand-in'` e com `'real'` existem nos testes de quem deve rodá-las. Sem isso, a implementação real poderia divergir do substituto com tudo verde.
+**Testes de contrato.** Nenhuma ferramenta percebe que ninguém rodou os casos de um contrato na implementação real, e ela poderia divergir do substituto com tudo verde. Quem confere é a revisão do PR, abaixo.
 
 **O que fica com a revisão do PR,** porque aparece no diff:
 
@@ -750,7 +750,8 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 - código fora das pastas da estrutura, ou que não é `.ts`, salvo as duas exceções;
 - regra de fronteira desligada, comentário de linter sem motivo, `jscpd:ignore`, exceção de cobertura fora da forma `/* v8 ignore next */`, `declare module` e `declare global`;
 - em `src/`, uma biblioteca de `devDependencies` ou um import por dentro de `node_modules`; e, em `packages/`, `import()` com o caminho entre crases, que o linter não lê;
-- um assunto com o nome de outro, e casos que importam outro assunto.
+- um assunto com o nome de outro, e casos que importam outro assunto;
+- assunto com função sem o arquivo em `api-test/`; e casos que ninguém roda com `'stand-in'` em quem declara, ou com `'real'` em quem implementa: tudo ficaria verde com a implementação real nunca testada.
 
 **Desligar uma regra do linter** só com um comentário na linha ou na anterior, que nomeia a regra e dá o motivo: `// oxlint-disable-next-line eslint/complexity -- <motivo>`. `reportUnusedDisableDirectives` acusa a que sobrou. Não há arquivo de exceções para nenhuma verificação.
 
