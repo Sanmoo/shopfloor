@@ -15,7 +15,7 @@ export function createConfigurationView(deps: {
   const { file, folder, check, configurations } = deps;
 
   function compare(found: FileReading, current: Revision | undefined): Declared {
-    if (found.kind === "unreadable") return { state: "unreadable", reason: found.reason };
+    if (found.kind !== "read") return { state: "unreadable", reason: found.reason };
     const { document, refused } = check(found.content);
     if (document === current?.document) return { state: "applied" };
     const changes = changesBetween(current?.document ?? null, document, refused);

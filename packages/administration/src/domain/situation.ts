@@ -10,6 +10,7 @@ export type Situation =
 /** What came of reading a file. `reason`: without a full stop, because it goes in the middle of a sentence. */
 export type FileReading =
   | { readonly kind: "read"; readonly content: Uint8Array }
+  | { readonly kind: "missing"; readonly reason: string }
   | { readonly kind: "unreadable"; readonly reason: string };
 
 /** `records/state.json`. It stays the same until 1.0, so that a Release recognizes the records of any other. */
@@ -53,7 +54,7 @@ export function readState(
 ):
   | { readonly kind: "read"; readonly state: State }
   | { readonly kind: "unreadable"; readonly reason: string } {
-  if (found.kind === "unreadable") return found;
+  if (found.kind !== "read") return { kind: "unreadable", reason: found.reason };
   const state = parse(found.content);
   return isState(state)
     ? { kind: "read", state }

@@ -1,12 +1,6 @@
 import type { Installation, Situation } from "@factory/administration/module";
-import { programOf } from "@factory/cli/module";
-import { showInstant } from "@factory/shared/display-time";
+import { configurationNotRead, recordsRefused } from "@factory/cli/module";
 import type { Unopened } from "./opening.ts";
-
-const damaged = "Siga «Registro estragado», no guia de instalação.";
-
-export const tooLong = (socketBytes: number) =>
-  `O caminho da Instalação é longo demais: o do socket teria ${socketBytes} bytes, e o limite é 107. Mova a Instalação.`;
 
 export const taken = {
   controller: (pid: number) => `Já há um Controlador nesta Instalação (processo ${pid}).`,
@@ -21,24 +15,10 @@ export function situationRefusal(situation: Situation, root: string): string[] {
     case "own":
     case "other-closed":
       return [];
-    case "own-closed": {
-      const since = showInstant(situation.closedAt, "UTC");
-      return [
-        `Os registros estão encerrados desde ${since}. Para voltar a trabalhar com eles: \`factory records reopen\`.`,
-      ];
-    }
-    case "other-open": {
-      const { release } = situation;
-      return [
-        `Os registros são da Release ${release} e não estão encerrados. Encerre-os com ela: \`${programOf(root, release)} records close\`.`,
-      ];
-    }
-    case "unreadable": {
-      const { file, reason } = situation;
-      return [
-        `\`${file}\` não pode ser lido: ${reason}. A Factory não toca nos registros. ${damaged}`,
-      ];
-    }
+    case "own-closed":
+    case "other-open":
+    case "unreadable":
+      return [recordsRefused(situation, root)];
   }
 }
 
@@ -49,8 +29,9 @@ export function configurationRefusals(
   switch (declared.kind) {
     case "valid":
       return [];
+    case "missing":
     case "unreadable":
-      return [`O \`config.yaml\` não pode ser lido: ${declared.reason}.`];
+      return [configurationNotRead(declared)];
     case "refused":
       return declared.problems.map(({ path, line, message, fix }) => {
         const place = path === null ? `linha ${line}` : `\`${path}\``;
@@ -60,4 +41,4 @@ export function configurationRefusals(
 }
 
 export const databaseRefusal = ({ file, reason }: Unopened) =>
-  `O banco \`${file}\` não abre: ${reason}. ${damaged}`;
+  `O banco \`${file}\` não abre: ${reason}. Siga «Registro estragado», no guia de instalação.`;

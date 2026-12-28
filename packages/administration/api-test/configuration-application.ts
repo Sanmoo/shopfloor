@@ -50,6 +50,16 @@ async function refused(
   return answer;
 }
 
+async function notKept(
+  setup: ConfigurationApplicationSetup,
+  file: "missing" | "large",
+): Promise<Applied> {
+  const answer = await refused(setup, file);
+  await setup.write("new");
+  assert.equal((await (await setup.open()).apply({ command })).kind, "applied");
+  return answer;
+}
+
 export const configurationApplicationContractTests = contractTests<
   ConfigurationApplication,
   ConfigurationApplicationSetup
@@ -77,8 +87,10 @@ export const configurationApplicationContractTests = contractTests<
         return answer;
       },
     },
+    missing: {
+      "nobody created it": (setup) => checked(setup, "missing"),
+    },
     unreadable: {
-      "it is not there": (setup) => checked(setup, "missing"),
       "it is a link": (setup) => checked(setup, "link"),
       "it has more than 64 KiB": (setup) => checked(setup, "large"),
     },
@@ -151,13 +163,11 @@ export const configurationApplicationContractTests = contractTests<
         refused(setup, "refused"),
       "a module could not tell": (setup) => refused(setup, "inconclusive"),
     },
+    missing: {
+      "it is not kept: the same identity tries again": (setup) => notKept(setup, "missing"),
+    },
     unreadable: {
-      "it is not kept: the same identity tries again": async (setup) => {
-        const answer = await refused(setup, "missing");
-        await setup.write("new");
-        assert.equal((await (await setup.open()).apply({ command })).kind, "applied");
-        return answer;
-      },
+      "it is not kept: the same identity tries again": (setup) => notKept(setup, "large"),
     },
     conflict: {
       "the identity was used by another act": async ({ open, write, revision, useElsewhere }) => {
@@ -201,7 +211,7 @@ export function configurationApplicationStandIn(): ConfigurationApplication & {
       if (this.elsewhere.has(id)) return { kind: "conflict" };
       if (id.startsWith("0-")) return { kind: "stale-epoch" };
       const { file } = this;
-      if (file.kind === "unreadable") return file;
+      if (file.kind === "missing" || file.kind === "unreadable") return file;
       if (file.kind !== "acceptable") {
         kept.set(id, file);
         return file;

@@ -40,11 +40,11 @@ const id = "1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11";
 const old = "0-c92e4f1a-7b06-4a7e-b8a3-20d6e1f4a333";
 const refusal = "O `config.yaml` não pode ser aplicado. Nada mudou.\n";
 const same = "O `config.yaml` é igual à Configuração vigente.\n";
-const reason = "ele não existe";
-const unreadable = "O `config.yaml` não pode ser lido: ele não existe.\n";
+const reason = "ele não abre";
+const unreadable = "O `config.yaml` não pode ser lido: ele não abre.\n";
 const conflict = `A identidade ${id} já foi usada com outro comando. Nada mudou. Para dar um comando novo, repita sem \`--id\`.\n`;
 const staleEpoch = `A identidade ${old} é de antes da última restauração. Nada mudou. Confira a situação e, se ainda quiser, repita sem \`--id\`.\n`;
-const missing = "O `config.yaml` não pode ser lido: o arquivo não existe. Rode `factory setup`.\n";
+const missing = "O `config.yaml` não pode ser lido: ele não abre. Rode `factory setup`.\n";
 const running = "Pare o Controlador antes: `factory stop`.\n";
 
 describe("what a context answers goes to the standard output, with its code", () => {
@@ -89,9 +89,9 @@ describe("what a context answers goes to the standard output, with its code", ()
     },
     {
       line: "factory config check",
-      name: "unreadable, because there is no file",
+      name: "missing",
       given: ({ configurationApplication }) =>
-        (configurationApplication.file = { kind: "unreadable", reason: "o arquivo não existe" }),
+        (configurationApplication.file = { kind: "missing", reason }),
       code: 2,
       out: missing,
     },
@@ -118,6 +118,14 @@ describe("what a context answers goes to the standard output, with its code", ()
         (configurationApplication.file = { kind: "unreadable", reason }),
       code: 2,
       out: unreadable,
+    },
+    {
+      line: "factory config apply",
+      name: "missing",
+      given: ({ configurationApplication }) =>
+        (configurationApplication.file = { kind: "missing", reason }),
+      code: 2,
+      out: missing,
     },
     {
       line: `factory config --id ${id} apply`,
@@ -300,6 +308,12 @@ test.for<{
     opened: { kind: "declared", archives: false, answer: { kind: "unreadable", reason } },
     code: 2,
     out: unreadable,
+  },
+  {
+    name: "missing",
+    opened: { kind: "declared", archives: false, answer: { kind: "missing", reason } },
+    code: 2,
+    out: missing,
   },
 ])("only the `config.yaml` was checked: $name", async ({ opened, code, out }) => {
   const { run } = installation();

@@ -4,6 +4,25 @@ import { reply } from "./replies.ts";
 import { linesToCopy } from "./terminal.ts";
 import { NoAnswer, type Opened, type Reply } from "./types.ts";
 
+/** Why nobody works over these records. The start of a Controller says the same. */
+export function recordsRefused(
+  situation: Extract<Opened, { kind: "own-closed" | "other-open" | "unreadable" }>,
+  root: string,
+): string {
+  switch (situation.kind) {
+    case "own-closed": {
+      const since = showInstant(situation.closedAt, "UTC");
+      return `Os registros estão encerrados desde ${since}: só dá para consultar e exportar. Para voltar a trabalhar com eles: \`factory records reopen\`.`;
+    }
+    case "other-open": {
+      const { release } = situation;
+      return `Os registros são da Release ${release} e não estão encerrados. Encerre-os com ela: \`${programOf(root, release)} records close\`.`;
+    }
+    case "unreadable":
+      return `\`${situation.file}\` não pode ser lido: ${situation.reason}. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.`;
+  }
+}
+
 /** Why the line was not even asked. */
 export function notOpened(
   opened: Exclude<Opened, { kind: "open" | "declared" }>,
@@ -28,13 +47,10 @@ export function notOpened(
         : "Rode `factory setup` primeiro.";
       return reply(2, `Esta Instalação ainda não tem registros. ${next}`);
     }
-    case "own-closed": {
-      const since = showInstant(opened.closedAt, "UTC");
-      return reply(
-        2,
-        `Os registros estão encerrados desde ${since}: só dá para consultar e exportar. Para voltar a trabalhar com eles: \`factory records reopen\`.`,
-      );
-    }
+    case "own-closed":
+    case "other-open":
+    case "unreadable":
+      return reply(2, recordsRefused(opened, root));
     case "other-closed": {
       const { release, archiveAs } = opened;
       return reply(
@@ -42,18 +58,6 @@ export function notOpened(
         `Os registros são da Release ${release} e estão encerrados. A próxima partida os guarda em \`archive/${archiveAs}/\` e começa outros. Para consultá-los: \`${programOf(root, release)} status\`.`,
       );
     }
-    case "other-open": {
-      const { release } = opened;
-      return reply(
-        2,
-        `Os registros são da Release ${release} e não estão encerrados. Encerre-os com ela: \`${programOf(root, release)} records close\`.`,
-      );
-    }
-    case "unreadable":
-      return reply(
-        2,
-        `\`${opened.file}\` não pode ser lido: ${opened.reason}. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.`,
-      );
     case "database":
       return reply(
         2,

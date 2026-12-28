@@ -51,7 +51,7 @@ test.for([
     name: "closed",
     content: { ...state, closedAt: "2026-12-26T18:00:00.000Z" },
     reason:
-      "Os registros estão encerrados desde 2026-12-26 18:00 UTC. Para voltar a trabalhar com eles: `factory records reopen`.",
+      "Os registros estão encerrados desde 2026-12-26 18:00 UTC: só dá para consultar e exportar. Para voltar a trabalhar com eles: `factory records reopen`.",
   },
   {
     name: "of another Release, still open",
@@ -78,7 +78,7 @@ test.for([
   {
     name: "missing",
     content: null,
-    reasons: ["O `config.yaml` não pode ser lido: o arquivo não existe."],
+    reasons: ["O `config.yaml` não pode ser lido: o arquivo não existe. Rode `factory setup`."],
   },
   {
     name: "with every problem",

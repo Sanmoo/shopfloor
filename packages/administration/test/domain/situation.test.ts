@@ -15,7 +15,7 @@ test.each([
   ["no `records/`", null, { kind: "no-records" }],
   [
     "`records/` without `state.json`",
-    { kind: "unreadable" as const, reason: "o arquivo não existe" },
+    { kind: "missing" as const, reason: "o arquivo não existe" },
     { kind: "unreadable", file, reason: "o arquivo não existe" },
   ],
   [

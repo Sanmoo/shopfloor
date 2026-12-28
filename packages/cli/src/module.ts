@@ -15,7 +15,8 @@ import { render } from "./terminal.ts";
 import type { CliDeps, ExitCode, Reply } from "./types.ts";
 
 export type { CliDeps, Contracts, ExitCode, Need, Opened } from "./types.ts";
-export { programOf } from "./ready-line.ts";
+export { recordsRefused } from "./failures.ts";
+export { configurationNotRead, rootTooLong } from "./replies.ts";
 export { NoAnswer } from "./types.ts";
 
 /** The deadline of each call through the socket. */
