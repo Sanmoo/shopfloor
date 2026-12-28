@@ -65,7 +65,9 @@ cd "$1"
 mkdir proc; mount -t proc proc proc
 mkdir usr; mkdir -m 1777 tmp
 for folder in bin sbin lib lib64; do ln -sfn usr/$folder $folder; done
-mount -o bind,ro /usr usr
+# Folders of Docker that this machine may not have, and that nobody can make in what is read-only.
+mkdir -p ../usr/lib/docker ../usr/libexec/docker
+mount -t overlay -o "lowerdir=$PWD/../usr:/usr" none usr
 # The Docker of who runs the test must never start.
 touch ../hidden
 for folder in local/sbin local/bin sbin bin; do
