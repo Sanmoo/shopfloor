@@ -101,7 +101,7 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 - **Mensagem de commit:** o commitlint. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. `npm run format` formata, e o `format:check` confere.
 
-**Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas e lê `model-definition/` e o guia de instalação. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
+**Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas. `model-definition/` e o guia de instalação ainda não existem: o PR que os cria os declara ali, em `inputs`, porque os testes da montagem os leem. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
 
 **Os testes são do Vitest.** A tarefa `test` de cada parte é `vitest run`, com a configuração única de `vitest.config.ts`, na raiz. Roda todos os `*.test.ts` da pasta, com 10 segundos por teste, e confere a cobertura.
 
