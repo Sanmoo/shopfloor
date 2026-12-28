@@ -3,9 +3,6 @@ import type { Contracts } from "@factory/cli/module";
 /** A function of a contract, as it is called from another process. */
 export type Exposed = (argument?: unknown) => Promise<unknown>;
 
-/** By subject and by function, with the names in the code. */
-export type AnyContracts = Readonly<Record<string, Readonly<Record<string, Exposed>>>>;
-
 /** What they are given runs with the mutex taken: it is a function, which does not leave the process. */
 const holdingMutex = new Set(["configuration-hold.whileUnchanged"]);
 

@@ -44,14 +44,17 @@ export type Modules = {
 const records = { administration };
 
 /** Who has to answer each question of Administration. */
-type Required = {
+type RequiredParticipant = {
   configurationValidation: never;
   installationChanges: never;
   safeStop: never;
   recordsClosure: never;
 };
 type Participants = {
-  [Question in keyof Required]: Record<Required[Question], administration.Deps[Question][string]>;
+  [Question in keyof RequiredParticipant]: Record<
+    RequiredParticipant[Question],
+    administration.Deps[Question][string]
+  >;
 };
 
 /** Of who has no database nor loop: nothing happens at any stage. */
