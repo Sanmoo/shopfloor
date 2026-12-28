@@ -198,11 +198,35 @@ func TestTheDaemonDoesNotUseWhatTheAgentCanChange(t *testing.T) {
 	if !m.isAlive("/usr/local/sbin/" + daemon) {
 		t.Error("it did not start")
 	}
+}
 
-	m.sh("chown 1000 %s/etc", m.root)
-	m.restartServer()
-	eventually(t, func() bool { return m.hello().Kind == "ready" })
-	if m.isAlive("/usr/local/sbin/" + daemon) {
-		t.Error("it started with a configuration that the agent can put there")
+func TestTheDaemonDoesNotStartIfTheAgentCanChangeWhatItReads(t *testing.T) {
+	t.Parallel()
+	m := withImage(t, "1000:1001")
+	m.install("/usr/local/sbin")
+	m.write("gate", "")
+	m.serve()
+	for _, of := range []struct{ folder, change string }{
+		{"/etc/docker", "install -o 1000 /dev/null daemon.json"},
+		{"/run", "chmod 777 ."},
+		{"/var/lib/docker", "install -o 1000 /dev/null engine-id"},
+		{"/opt/containerd", "install -d -o 1000 bin"},
+		{"/usr/local/libexec/docker", "install -d -o 1000 cli-plugins"},
+		{"/usr/libexec/docker", "install -m 777 /dev/null docker-proxy"},
+		{"/usr/local/lib/docker", "install -m 775 -g 2000 /dev/null docker-proxy"},
+		{"/usr/lib/docker", "ln -s /workspace/docker-proxy docker-proxy; touch ../../../workspace/docker-proxy"},
+	} {
+		m.sh("cd %s; mkdir -p .%[2]s; mount -t tmpfs -o mode=755 none .%[2]s; cd .%[2]s; %s", m.root, of.folder, of.change)
+		m.restartServer()
+		eventually(t, func() bool { return m.hello().Kind == "ready" })
+		if m.isAlive("/usr/local/sbin/" + daemon) {
+			t.Errorf("it started with what the agent can change in %s", of.folder)
+		}
+		m.sh("umount %s%s", m.root, of.folder)
 	}
+
+	// Every image of Debian has this one.
+	m.sh("mkdir -p -m 1777 %s/run/lock", m.root)
+	m.restartServer()
+	eventually(t, func() bool { return m.isAlive("/usr/local/sbin/" + daemon) })
 }
