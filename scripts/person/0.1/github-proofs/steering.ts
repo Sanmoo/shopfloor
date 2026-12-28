@@ -1,4 +1,5 @@
 import { gh, owner } from "../../github-cli.ts";
+import { passed, type Proof } from "../../proofs.ts";
 import { bodyOf, type Reply } from "./github.ts";
 import { pullRequestsBatch, ticketsBatch } from "./queries.ts";
 import {
@@ -10,7 +11,7 @@ import {
   privateRepository,
   unarchive,
 } from "./restore.ts";
-import { type Created, dataOf, keepReply, passed, path, type Proof, type Steps } from "./steps.ts";
+import { type Created, dataOf, keepReply, path, type Steps } from "./steps.ts";
 
 interface Author {
   readonly __typename: string;

@@ -3,8 +3,9 @@ import { dirname, join } from "node:path";
 import { callGithub } from "../../github-api.ts";
 import { owner } from "../../github-cli.ts";
 import { type Ran, run } from "../../program.ts";
+import { nobody } from "../../samples.ts";
 import { createToken } from "../github-app.ts";
-import { clean, nobody, protect, protectTokensOf } from "./samples.ts";
+import { clean, protect, protectTokensOf } from "./samples.ts";
 
 /** A sample of the API. */
 export interface Reply {
