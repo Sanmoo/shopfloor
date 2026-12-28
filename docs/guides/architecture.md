@@ -149,7 +149,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 - Uma pasta pode não existir. Não há código do módulo fora destas.
 - `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou biblioteca. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
 - **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. Um módulo recebe o relógio da montagem.
-- **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Engenharia e Condução, fora de `test/`.
+- **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Execução, Engenharia e Condução, fora de `test/`.
 - **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/github-fake/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
 - `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/`, `secret-shapes/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.

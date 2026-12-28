@@ -10,7 +10,7 @@ O provedor conta os limites de uso por credencial, e não por módulo. Um exempl
 
 Um mecanismo comum, em `shared/github/`, é o único lugar que envia requisições ao GitHub. Ele guarda o token e respeita, por todos os módulos, a **janela de limite**, que é o intervalo em que nada pode sair, e o teto de quatro requisições ao mesmo tempo. O módulo diz o que enviar e decide o que a resposta significa. O Jira, quando entrar, segue a mesma regra.
 
-Esses três módulos não têm rede, e o linter recusa que a usem. Eles só recebem o token no ambiente de cada comando `git`.
+Esses três módulos não têm rede, nem Execução, e o linter recusa que a usem. Os três só recebem o token no ambiente de cada comando `git`.
 
 O token é um só, reaproveitado até perto de vencer. Na v1, cada escrita pedia o próprio token. Isso deixou de ser necessário porque o token não sai mais da máquina que guarda a chave do App.
 
