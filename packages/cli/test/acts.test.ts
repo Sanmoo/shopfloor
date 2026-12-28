@@ -100,7 +100,7 @@ describe("what a context answers goes to the standard output, with its code", ()
       name: "applied",
       given: ({ configurationApplication }) =>
         (configurationApplication.file = { kind: "acceptable", changes }),
-      out: `Aplicado. A Configuração vigente é a revisão 1.\n\n${ofChanges}`,
+      out: `Aplicado. A Configuração vigente é a revisão 1.\n\n${ofChanges}\nPara ver a situação: \`factory status\`.\n`,
     },
     { line: "factory config apply", name: "nothing-to-apply", out: same },
     {

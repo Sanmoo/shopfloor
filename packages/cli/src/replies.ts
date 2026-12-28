@@ -174,6 +174,7 @@ export function replyToApply(
         0,
         `Aplicado. A Configuração vigente é a revisão ${answer.revision}.`,
         tableOfChanges(answer.changes),
+        note("Para ver a situação: `factory status`."),
       );
     case "nothing-to-apply":
     case "refused":
