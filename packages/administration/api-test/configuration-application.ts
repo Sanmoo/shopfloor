@@ -105,13 +105,15 @@ export const configurationApplicationContractTests = contractTests<
         return answer;
       },
       "the same identity, after a restart, whatever the file says now": async (setup) => {
-        const { open, write, revision } = setup;
+        const { open, write, validations, revision } = setup;
         await write("new");
         const answer = await (await open()).apply({ command });
+        const asked = validations();
         for (const file of ["new", "missing"] as const) {
           await write(file);
           assert.deepEqual(await (await open()).apply({ command }), answer);
         }
+        assert.equal(validations(), asked);
         assert.equal(await revision(), 1);
         return answer;
       },
