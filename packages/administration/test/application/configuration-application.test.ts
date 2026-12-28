@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createMutex } from "@factory/shared/mutex";
 import { describe, expect, test, vi } from "vitest";
 import { configurationValidationStandIn } from "../../api-test/configuration-validation.ts";
-import { epochStandIn } from "../../api-test/epoch.ts";
 import { checkConfiguration } from "../../src/adapters/configuration.ts";
 import { createConfigurationApplication } from "../../src/application/configuration-application.ts";
 import { createConfigurationView } from "../../src/application/configuration-view.ts";
@@ -39,7 +38,7 @@ async function installation() {
       validators: validators.map(watch),
       configurations: watch(configurations),
       records: watch(records),
-      epoch: watch(epochStandIn()),
+      controls: watch(controls),
       whileUnchanged,
       now,
       wake,
@@ -54,7 +53,7 @@ async function installation() {
 type Installation = Awaited<ReturnType<typeof installation>>;
 
 // What `apply` calls, in order. The mutex is taken after the file is read.
-const calls = ["received", "current", "read", "find", "validate", "validate", "find", "create"];
+const calls = ["received", "find", "read", "find", "validate", "validate", "find", "create"];
 const points = calls.map((call, at) => ({ call, at, isBeforeMutex: at <= calls.indexOf("read") }));
 
 /** Applies `piRetries: 7`. Just before the call number `at`, `event` happens. */
@@ -76,9 +75,7 @@ async function cross<Outcome>(
           if (called.push(String(name)) !== at + 1) return call();
           outcome = outside(() => event(crossed));
           // The others do not wait: they are synchronous, or hold the mutex that the event may need.
-          return name === "current" || name === "read"
-            ? Promise.resolve(outcome).then(call)
-            : call();
+          return name === "read" ? Promise.resolve(outcome).then(call) : call();
         },
     });
   const answer = await crossed.create(watch).apply(commandOf(2));

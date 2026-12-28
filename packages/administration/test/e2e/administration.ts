@@ -55,8 +55,6 @@ export async function administrationFor(t: TestContext) {
         directory: join(records, "administration"),
         root,
         release: "0.1.0",
-        stateFile: join(records, "state.json"),
-        credentials: join(root, "credentials"),
         mode,
         clock,
         log: createLog(

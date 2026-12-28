@@ -1,11 +1,10 @@
 import type { ConfigurationApplication } from "../api/configuration-application.ts";
 import type { ConfigurationValidation } from "../api/configuration-validation.ts";
-import type { Epoch } from "../api/epoch.ts";
 import type { Problem } from "../api/types.ts";
 import { inOrder, type Checked } from "../domain/check.ts";
 import { validatedOf } from "../domain/configuration.ts";
 import { changesBetween } from "../domain/document.ts";
-import type { Configurations, InstallationFolder, TechnicalRecords } from "./ports.ts";
+import type { Configurations, Controls, InstallationFolder, TechnicalRecords } from "./ports.ts";
 
 type Answer = Awaited<ReturnType<ConfigurationApplication["apply"]>>;
 
@@ -37,14 +36,14 @@ export function createConfigurationApplication(deps: {
   readonly validators: readonly ConfigurationValidation[];
   readonly configurations: Configurations;
   readonly records: TechnicalRecords;
-  readonly epoch: Epoch;
+  readonly controls: Controls;
   /** The mutex of the Configuration. */
   readonly whileUnchanged: <T>(work: () => Promise<T>) => Promise<T>;
   readonly now: () => string;
   /** The loop has something new to do. */
   readonly wake: () => void;
 }): ConfigurationApplication {
-  const { file, folder, validators, configurations, records, epoch, whileUnchanged, now } = deps;
+  const { file, folder, validators, configurations, records, controls, whileUnchanged, now } = deps;
 
   /** What the file would do now to the Configuration in force. */
   async function judge({ document, problems: own, refused }: Checked) {
@@ -82,7 +81,7 @@ export function createConfigurationApplication(deps: {
       const receipt = { id, at: now(), author, act: "apply", input: {} };
       const known = records.received<Answer>(receipt);
       if (known) return known;
-      if (Number.parseInt(id, 10) < (await epoch.current()).epoch) {
+      if (Number.parseInt(id, 10) < controls.find().epoch) {
         return records.keep<Answer>(receipt, { kind: "stale-epoch" });
       }
 

@@ -645,7 +645,7 @@ São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `github-f
    } satisfies Record<RequiredParticipant, SafeStop>;
    ```
 
-5. **Recebem algo a mais:** Administração, a raiz, a versão, o caminho de `state.json`, a pasta de credenciais, `readWindows`, `usage` e a função de saída; Recursos, a pasta de credenciais e a pasta dos programas da Sandbox. Definição, Engenharia e Condução recebem o acesso ao GitHub com o nome delas.
+5. **Recebem algo a mais:** Administração, a raiz, a versão, `readWindows`, `usage` e a função de saída; Recursos, a pasta de credenciais e a pasta dos programas da Sandbox. Definição, Engenharia e Condução recebem o acesso ao GitHub com o nome delas.
 
 **O que está construído e ainda desligado**
 
