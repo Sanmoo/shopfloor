@@ -8,11 +8,12 @@ import {
   type Installation,
   type Lifecycle,
 } from "@factory/administration/module";
+import { runCli, type Need } from "@factory/cli/module";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createDatabase, databaseVersion } from "@factory/shared/sqlite";
 import { type TestContext, vi } from "vitest";
 import { runController } from "../src/controller.ts";
-import { openForCli, type Need } from "../src/for-cli.ts";
+import { openForCli } from "../src/for-cli.ts";
 import { modules, type Context, type Modules } from "../src/modules.ts";
 
 /** A `config.yaml` that the Release accepts. */
@@ -155,6 +156,29 @@ export async function installationFor(t: TestContext) {
         { needs, seconds: 30 },
         change.modules,
       );
+    },
+    /** A line of the CLI, as it is typed, in this process, and what a person sees. */
+    line: async (line: string, release = "0.1.0") => {
+      const installation = openInstallation({ root, release, clock });
+      const deps = {
+        root,
+        release,
+        clock,
+        installation,
+        write: (text: string) => lines.push(text),
+      };
+      const said = { out: "", err: "" };
+      const ended = await runCli({
+        args: line.split(" ").slice(1),
+        root,
+        release,
+        author: "ops",
+        preparation: installation.preparation,
+        open: (request) => openForCli(deps, request),
+        out: (text) => (said.out += `${text}\n`),
+        err: (text) => (said.err += `${text}\n`),
+      });
+      return { ...ended, ...said };
     },
     /** From the start to the confirmed stop, with `work` in between. */
     live: async (

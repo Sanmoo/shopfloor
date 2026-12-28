@@ -1,8 +1,10 @@
+import type { Contracts } from "@factory/cli/module";
+
 /** A function of a contract, as it is called from another process. */
 export type Exposed = (argument?: unknown) => Promise<unknown>;
 
 /** By subject and by function, with the names in the code. */
-export type Contracts = Readonly<Record<string, Readonly<Record<string, Exposed>>>>;
+export type AnyContracts = Readonly<Record<string, Readonly<Record<string, Exposed>>>>;
 
 /** What they are given runs with the mutex taken: it is a function, which does not leave the process. */
 const holdingMutex = new Set(["configuration-hold.whileUnchanged"]);
@@ -30,12 +32,12 @@ export function exposedIn(
   return (owner as Record<string, Record<string, Exposed>> | undefined)?.[subject]?.[operation];
 }
 
-/** Each of the `names` in its place. */
+/** Each of the `names` in its place. The CLI is who says the names, and so who knows the types. */
 export function contractsOf(names: readonly string[], of: (name: string) => Exposed): Contracts {
   const contracts: Record<string, Record<string, Exposed>> = {};
   for (const name of names) {
     const { subject, operation } = partsOf(name);
     (contracts[subject] ??= {})[operation] = of(name);
   }
-  return contracts;
+  return contracts as unknown as Contracts;
 }

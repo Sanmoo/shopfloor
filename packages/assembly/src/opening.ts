@@ -31,15 +31,33 @@ export function isMissing(path: string): boolean {
   }
 }
 
+const fileFailures = ["ENOSPC", "EDQUOT", "EIO", "EROFS", "EACCES", "EPERM"];
+// The primary codes: READONLY, IOERR, FULL and CANTOPEN; and, of a damaged file, CORRUPT and NOTADB.
+const databaseFailures = [8, 10, 13, 14];
+const damages = [11, 26];
+
+/** The primary code of SQLite, which is the low byte of an extended one. 0: the error is not of SQLite. */
+function primaryOf(error: unknown): number {
+  const { code, errcode = 0 } = error as { code?: string; errcode?: number };
+  return code === "ERR_SQLITE_ERROR" ? errcode & 0xff : 0;
+}
+
+/** A full disk or a folder without permission, for example: it may pass, and there is no record to repair. */
+export function isStorageFailure(error: unknown): boolean {
+  if (error instanceof UnopenedDatabases) {
+    return error.databases.some(({ isDamaged }) => !isDamaged);
+  }
+  const { code = "" } = error as { code?: string };
+  return fileFailures.includes(code) || databaseFailures.includes(primaryOf(error));
+}
+
 /** undefined: it is not a failure of the storage. */
 function unopenedBy(error: unknown, root: string, module: string): Unopened | undefined {
-  const { code, errcode = 0 } = error as { code?: string; errcode?: number };
-  // The low byte of an extended code is the primary one: READONLY, IOERR, CORRUPT, FULL, CANTOPEN and NOTADB.
-  const primary = errcode & 0xff;
-  if (code !== "ERR_SQLITE_ERROR" || ![8, 10, 11, 13, 14, 26].includes(primary)) return undefined;
+  const primary = primaryOf(error);
+  if (![...databaseFailures, ...damages].includes(primary)) return undefined;
   const file = fileOf(module);
   if (isMissing(join(root, file))) return { file, reason: "o arquivo não existe", isDamaged: true };
-  const isDamaged = primary === 11 || primary === 26;
+  const isDamaged = damages.includes(primary);
   return { file, reason: isDamaged ? "ele está estragado" : describe(error), isDamaged };
 }
 

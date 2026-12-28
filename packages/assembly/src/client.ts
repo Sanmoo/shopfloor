@@ -1,20 +1,9 @@
 import { request } from "node:http";
 import { text } from "node:stream/consumers";
+import { NoAnswer } from "@factory/cli/module";
 import type { Clock } from "@factory/shared/clock";
 
 type Controller = { readonly socket: string; readonly release: string; readonly clock: Clock };
-
-/** In the place of an answer that did not come. In `timed-out`, `dropped` and `failed`, what was asked may have been done. */
-export class NoAnswer extends Error {
-  readonly reason: "timed-out" | "dropped" | "failed" | "not-exposed" | "other-release";
-  /** The one of the Controller, with `other-release`. */
-  readonly release: string | null;
-  constructor(reason: NoAnswer["reason"], release: string | null = null, options?: ErrorOptions) {
-    super(`the Controller gave no answer: ${reason}`, options);
-    this.reason = reason;
-    this.release = release;
-  }
-}
 
 /** One request, in a connection of its own. Rejects if the whole answer does not come. */
 function send(

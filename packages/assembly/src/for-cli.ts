@@ -1,32 +1,20 @@
 import { join } from "node:path";
-import type { Installation, Situation } from "@factory/administration/module";
+import type { Situation } from "@factory/administration/module";
+import type { Contracts, Need, Opened } from "@factory/cli/module";
 import { createLog } from "@factory/shared/log";
 import { callController, isAttending } from "./client.ts";
 import type { ControllerDeps } from "./controller.ts";
-import { contractsOf, exposedIn, type Contracts } from "./exposed.ts";
+import { contractsOf, exposedIn } from "./exposed.ts";
 import { lockProblems, machineProblems } from "./machine.ts";
 import { modules as ofTheRelease, type Modules } from "./modules.ts";
-import { isMissing, openModules, UnopenedDatabases, type Unopened } from "./opening.ts";
+import {
+  isMissing,
+  isStorageFailure,
+  openModules,
+  UnopenedDatabases,
+  type Unopened,
+} from "./opening.ts";
 import { createRecords } from "./records.ts";
-
-/** What a line of the CLI asks of the Installation. */
-export type Need = "read" | "act" | "records" | "check-configuration" | "apply-configuration";
-
-export type Opened =
-  | { readonly kind: "open"; readonly contracts: Contracts; close(): Promise<void> }
-  /** There are no records of this Release to compare with: only the file was checked. `archives`: there are ended records of another
-   *  Release. */
-  | {
-      readonly kind: "declared";
-      readonly archives: boolean;
-      readonly answer: Awaited<ReturnType<Installation["declared"]>>;
-    }
-  | { readonly kind: "machine-refused"; readonly reasons: readonly string[] }
-  /** Nothing was sent, and nothing was done. */
-  | { readonly kind: "controller-silent" | "busy"; readonly pid: number }
-  | { readonly kind: "no-records"; readonly hasConfiguration: boolean }
-  | { readonly kind: "database"; readonly file: string; readonly reason: string }
-  | Exclude<Situation, { kind: "no-records" | "own" }>;
 
 /** The contracts of the Controller, if there is one, or of modules created here, which no Controller shares: until `close`, this
  *  process has the lock. `seconds`: the deadline of each call to the Controller. */
@@ -37,6 +25,7 @@ export async function openForCli(
 ): Promise<Opened> {
   const { root, release, clock, installation, write } = deps;
   const { exposed } = modules;
+  let hasCreated = false;
 
   async function throughSocket(pid: number): Promise<Opened> {
     const socket = installation.socket();
@@ -57,7 +46,12 @@ export async function openForCli(
     if (reasons.length > 0) return { kind: "machine-refused", reasons };
     const checked = await declared(false);
     if (checked.answer.kind !== "valid") return checked;
-    await createRecords(root, modules.records, installation);
+    try {
+      await createRecords(root, modules.records, installation);
+    } finally {
+      // It may also fail with the folder already in its place.
+      hasCreated = !isMissing(join(root, "records"));
+    }
     return undefined;
   }
 
@@ -106,24 +100,31 @@ export async function openForCli(
     });
   }
 
-  const reasons = await lockProblems();
-  if (reasons.length > 0) return { kind: "machine-refused", reasons };
-  const lock = await installation.lock("cli");
-  if (lock.kind === "busy") {
-    const { holder, pid } = lock;
-    return holder === "cli" ? { kind: "busy", pid } : await throughSocket(pid);
-  }
-  await using ending = new AsyncDisposableStack();
-  // After everything else: nobody opens a database that is still open here.
-  ending.defer(() => lock.release());
+  async function opened(): Promise<Opened> {
+    const reasons = await lockProblems();
+    if (reasons.length > 0) return { kind: "machine-refused", reasons };
+    const lock = await installation.lock("cli");
+    if (lock.kind === "busy") {
+      const { holder, pid } = lock;
+      return holder === "cli" ? { kind: "busy", pid } : await throughSocket(pid);
+    }
+    await using ending = new AsyncDisposableStack();
+    // After everything else: nobody opens a database that is still open here.
+    ending.defer(() => lock.release());
 
-  const refusal = await refusalOf(await installation.situation());
-  if (refusal) return refusal;
-  try {
+    const refusal = await refusalOf(await installation.situation());
+    if (refusal) return refusal;
     const contracts = await ownModules(ending);
-    const opened = ending.move();
-    return { kind: "open", contracts, close: () => opened.disposeAsync() };
+    const open = ending.move();
+    return { kind: "open", contracts, close: () => open.disposeAsync() };
+  }
+
+  try {
+    return await opened();
   } catch (error) {
+    if (isStorageFailure(error)) {
+      return { kind: "storage-failed", reason: (error as Error).message, hasCreated };
+    }
     if (!(error instanceof UnopenedDatabases)) throw error;
     const { file, reason } = error.databases[0]!;
     return { kind: "database", file, reason };
