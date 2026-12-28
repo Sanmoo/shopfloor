@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -53,7 +55,9 @@ func beGroup(root string) error {
 	for {
 		var o order
 		// The server ended, and the group ends with it.
-		if err := orders.Decode(&o); err != nil {
+		if err := orders.Decode(&o); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
 			return err
 		}
 		if o.Kill != 0 {

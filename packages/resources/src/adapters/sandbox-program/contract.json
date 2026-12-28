@@ -1,0 +1,18 @@
+[
+  {
+    "id": "starts",
+    "required": "uma Sandbox que nasça da Imagem, com o programa da Factory respondendo"
+  },
+  { "id": "tmp", "required": "que o usuário da Imagem escreva em `/tmp`" },
+  { "id": "docker", "required": "que o `dockerd`, se a Imagem tem um, responda em 60 segundos" },
+  {
+    "id": "workspace",
+    "required": "que o usuário da Imagem seja o dono de `/workspace` e escreva ali"
+  },
+  {
+    "id": "shell",
+    "required": "um `/bin/sh` POSIX, com `cat`, `cp`, `find`, `grep`, `head`, `ls`, `mkdir`, `mv`, `rm`, `sed`, `sort`, `tail`, `test`, `tr`, `wc` e `xargs`"
+  },
+  { "id": "bash", "required": "4.0 ou posterior, no `PATH`", "minimum": [4, 0] },
+  { "id": "git", "required": "2.47 ou posterior, no `PATH`", "minimum": [2, 47] }
+]

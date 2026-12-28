@@ -41,6 +41,7 @@ type reply struct {
 	Pieces   *int    `json:"pieces,omitempty"`
 	Bytes    *int64  `json:"bytes,omitempty"`
 	SHA256   string  `json:"sha256,omitempty"`
+	Items    []Item  `json:"items,omitempty"`
 	*Ready
 	*Outputs
 }

@@ -126,7 +126,7 @@ func (u *user) cannotChange(path string) error {
 	owner := info.Sys().(*syscall.Stat_t)
 	isInGroup := int(owner.Gid) == u.GID || slices.Contains(u.Groups, int(owner.Gid))
 	if int(owner.Uid) == u.UID || info.Mode()&0o002 != 0 || isInGroup && info.Mode()&0o020 != 0 {
-		return fmt.Errorf("the user of the image can change %s", path)
+		return fmt.Errorf("o usuário da Imagem pode alterar %s", path)
 	}
 	return nil
 }

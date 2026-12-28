@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"reflect"
@@ -12,7 +16,8 @@ import (
 )
 
 // beDaemon is a Docker daemon that runs no container. As the real one, it does not start if an earlier one
-// left its number of process. It accepts from the moment when /gate exists.
+// left its number of process. It listens at once, and answers
+// from the moment when /gate exists. With /broken, it falls instead.
 func beDaemon() {
 	if os.Args[1] == "stubborn" {
 		signal.Ignore(syscall.SIGTERM)
@@ -30,16 +35,25 @@ func beDaemon() {
 		}
 	}
 	os.WriteFile("/daemon-environment", []byte(strings.Join(os.Environ(), "\n")), 0o644)
-	for !exists("/gate") {
-		time.Sleep(second / 20)
-	}
+	fmt.Fprintln(os.Stderr, "starting")
 	os.Remove("/run/docker.sock")
 	listener, err := net.Listen("unix", "/run/docker.sock")
 	if err != nil {
 		os.Exit(1)
 	}
-	for {
+	if exists("/broken") {
 		listener.Accept()
+		os.Exit(1)
+	}
+	for !exists("/gate") {
+		time.Sleep(second / 20)
+	}
+	for {
+		if connection, err := listener.Accept(); err == nil {
+			http.ReadRequest(bufio.NewReader(connection))
+			io.WriteString(connection, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK")
+			connection.Close()
+		}
 	}
 }
 
