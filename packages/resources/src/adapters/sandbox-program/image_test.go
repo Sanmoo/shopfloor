@@ -53,7 +53,7 @@ func TestTheUserOfTheImageCannotHaveTheFolderOfTheFactory(t *testing.T) {
 	} {
 		said := m.sh(`cd %s; %s
 			chroot --userspec=1000:1001 . /factory/program record; ! chroot . /factory/program seal`, m.root, of.script)
-		same(t, said, "factory-sandbox: the user of the image can change "+of.path+"\n")
+		same(t, said, "factory-sandbox: o usuário da Imagem pode alterar "+of.path+"\n")
 	}
 }
 

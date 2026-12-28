@@ -36,7 +36,8 @@ type Request =
       pieceBytes: number;
       waitSeconds: number;
     }
-  | { op: "forget"; transfer: string };
+  | { op: "forget"; transfer: string }
+  | { op: "verify"; waitSeconds: number };
 
 type Reply =
   | { kind: "ready"; version: string; resource: string | null }
@@ -47,6 +48,7 @@ type Reply =
   | { kind: "read"; content: string }
   | { kind: "too-large"; bytes: number }
   | { kind: "split"; pieces: number; bytes: number; sha256: string }
+  | { kind: "report"; items: ContractItem[] } // of ../../api/types.ts
   | { kind: "not-started" | "denied" | "error"; detail: string }; // error: malformed request, or a defect of the program
 
 type Outputs = { stdout: string; stderr: string; omittedStdout: number; omittedStderr: number };
@@ -63,6 +65,7 @@ type Outputs = { stdout: string; stderr: string; omittedStdout: number; omittedS
 | `place`, `unpack` | `placed`, `mismatch`, `denied`, ou `running` se não terminou em `waitSeconds`                                          |
 | `split`           | `split`, `missing`, `not-a-file`, `too-large`, `denied` ou `running`                                                   |
 | `forget`          | `forgotten`                                                                                                            |
+| `verify`          | `report`, ou `running` se não terminou em `waitSeconds`                                                                |
 
 Qualquer pedido pode responder `error`.
 
@@ -111,6 +114,18 @@ Os comandos e os arquivos são desse usuário. Ao ambiente, o servidor acrescent
 
 ## Docker
 
-Se a imagem tem `dockerd`, o servidor o inicia ao nascer, num grupo só dele, e ele vive até o servidor acabar, com os containers. Antes, o servidor encerra o que o provedor tenha iniciado e apaga o que uma queda deixou em `/run`. `hello` responde `running` até ele aceitar conexão, ou por 60 segundos desde o início do servidor.
+Se a imagem tem `dockerd`, o servidor o inicia ao nascer, num grupo só dele, e ele vive até o servidor acabar, com os containers. Antes, o servidor encerra o que o provedor tenha iniciado e apaga o que uma queda deixou em `/run`. `hello` responde `running` até ele responder, ou por 60 segundos desde o início do servidor. Aceitar conexão não basta: o `dockerd` abre o socket antes de saber se consegue subir.
 
 **O `dockerd` é root, e o usuário da imagem não pode escolher o que ele roda.** O `PATH` da imagem não conta. O servidor o procura em `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin` e `/bin`, e deixa de fora a pasta em que esse usuário pode alterar algo: ela mesma, uma acima, um programa ou o destino de um link. O `dockerd` recebe um `PATH` só com as que sobram, e nenhuma outra variável. Ele também não sobe se o usuário pode alterar `/etc/docker`, `/run`, `/var/lib/docker`, `/opt/containerd` ou a pasta `docker` de `lib` e `libexec`, em `/usr` e `/usr/local`. Quando o usuário é root, nada disso se aplica.
+
+## Contrato de ambiente
+
+`contract.json` tem a lista fechada do que toda imagem precisa prover. O item `starts` não é conferido aqui: ele vale quando o servidor responde. `verify` confere os outros ao mesmo tempo, cada um por até 60 segundos, e responde um relatório só. Repetir o pedido espera o mesmo trabalho ou devolve o mesmo relatório.
+
+- **Nenhuma ferramenta da imagem ajuda a conferir outra coisa,** e a palavra dela não basta. Cada uma roda com o usuário e o `PATH` da imagem, sobre um texto sorteado na hora, e o programa compara o resultado com o que calculou. Um `git` que só escreve uma versão nova é `failed`.
+- **`missing`:** não existe. **`outdated`:** funciona, e a versão é anterior à exigida. **`failed`:** existe e não serve, ou não terminou em 60 segundos.
+- **`docker`** é atendido se a imagem não tem `dockerd`. Se tem e ele não responde, `detail` traz o fim do que ele escreveu.
+- **`workspace`** só aparece depois de `seal`, que cria a pasta.
+- **`detail`** é texto da imagem: até 16 KiB, o fim dele, sem os caracteres que um terminal obedece.
+
+O time confere a própria imagem com `verify --user <o USER do Dockerfile>`, que escreve o mesmo relatório em texto e sai com 1 se falta algo. `--user` aceita o que o `USER` aceita: nome ou número, com ou sem `:grupo`.

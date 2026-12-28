@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -30,8 +31,34 @@ func beFile(line string) error {
 		return tell(place(r))
 	case "unpack":
 		return tell(unpack(r))
+	case "writes", "owns":
+		return json.NewEncoder(os.Stdout).Encode(tryFolder(r))
 	}
 	return send(r)
+}
+
+// tryFolder answers with the operation if the user writes in the folder and, in `owns`, is its owner.
+func tryFolder(r request) reply {
+	info, err := os.Stat(r.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return reply{Kind: "missing"}
+	}
+	if err != nil {
+		return failed("denied", err)
+	}
+	if owner := int(info.Sys().(*syscall.Stat_t).Uid); r.Op == "owns" && owner != os.Getuid() {
+		return reply{Kind: "not-owner", Detail: strconv.Itoa(owner)}
+	}
+	file, err := os.CreateTemp(r.Path, ".factory-")
+	if err != nil {
+		return failed("denied", err)
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString("factory")
+	if err := errors.Join(err, file.Close()); err != nil {
+		return failed("denied", err)
+	}
+	return reply{Kind: r.Op}
 }
 
 func tell(err error) error {

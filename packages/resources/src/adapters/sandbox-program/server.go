@@ -49,6 +49,10 @@ type server struct {
 	env  []string
 	// Closed when no command needs to wait for the daemon any more.
 	docker chan struct{}
+	// What the daemon of the image writes. Null: the image has none.
+	daemon *capture
+	// Closed when the daemon answers.
+	answers chan struct{}
 
 	mu       sync.Mutex
 	journal  *journal
@@ -56,6 +60,8 @@ type server struct {
 	groups   map[string]*group
 	// The works on files that a transfer names.
 	transfers map[string]*command
+	// Of the environment contract. There is only one.
+	verification *command
 	// The commands that ended here, from the oldest.
 	answered      []*command
 	answeredBytes int
@@ -67,7 +73,7 @@ func listen(socket, root, resource string) error {
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(1)
 	}()
-	s := &server{root: root, commands: map[string]*command{}, groups: map[string]*group{}, transfers: map[string]*command{}, docker: make(chan struct{})}
+	s := newServer(root)
 	if err := s.open(resource); err != nil {
 		return err
 	}
@@ -91,6 +97,10 @@ func listen(socket, root, resource string) error {
 		}
 		go s.attend(connection)
 	}
+}
+
+func newServer(root string) *server {
+	return &server{root: root, commands: map[string]*command{}, groups: map[string]*group{}, transfers: map[string]*command{}, docker: make(chan struct{}), answers: make(chan struct{})}
 }
 
 func (s *server) open(resource string) error {
@@ -194,6 +204,8 @@ func (s *server) answer(r request) reply {
 		return s.transfer(r)
 	case "forget":
 		return s.forget(r.Transfer)
+	case "verify":
+		return s.verify(r)
 	}
 	return failed("error", errors.New("malformed request: unknown op "+r.Op))
 }

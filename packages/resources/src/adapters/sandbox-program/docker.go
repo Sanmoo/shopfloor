@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,31 +31,40 @@ func (s *server) startDocker() error {
 		return err
 	}
 	defer stdout.Close()
+	output, toOutput, err := newCapture(maxDetailBytes)
+	if err != nil {
+		return err
+	}
+	defer toOutput.Close()
 	g, err := newGroup(s.root, s.env)
 	if err != nil {
 		return err
 	}
 	go g.receive()
 	runner, _ := json.Marshal(s.user)
-	g.ask(order{Argv: []string{"/proc/self/exe", "docker", string(runner)}, Cwd: "/"}, int(stdin.Fd()), int(stdout.Fd()), syscall.Stderr)
+	g.ask(order{Argv: []string{"/proc/self/exe", "docker", string(runner)}, Cwd: "/"}, int(stdin.Fd()), int(stdout.Fd()), int(toOutput.Fd()))
 	stdout.Close()
 	if _, err := fromStdout.Read(make([]byte, 1)); err != nil {
 		toStdin.Close()
 		g.process.Process.Kill()
+		// A daemon that is there and does not serve leaves the reason.
+		if output.settle(); output.total > 0 {
+			s.daemon = output
+		}
 		close(s.docker)
 		return nil
 	}
+	s.daemon = output
 	// From here on, the group ends only with the server.
-	accepted := make(chan struct{})
 	go func() {
 		endDaemons()
 		toStdin.Close()
 		io.Copy(io.Discard, fromStdout)
-		close(accepted)
+		close(s.answers)
 	}()
 	go func() {
 		select {
-		case <-accepted:
+		case <-s.answers:
 		case <-time.After(60 * second):
 		}
 		close(s.docker)
@@ -62,7 +73,7 @@ func (s *server) startDocker() error {
 }
 
 // beDocker runs in the group of the daemon, as root. It writes something if there is a daemon, waits for
-// the end of stdin, and ends when the daemon accepts.
+// the end of stdin, and ends when the daemon answers. What the two say goes to stderr.
 func beDocker(line string) error {
 	var runner *user
 	if err := json.Unmarshal([]byte(line), &runner); err != nil {
@@ -84,13 +95,26 @@ func beDocker(line string) error {
 	daemon := exec.Command(path, "-H", "unix://"+dockerSocket)
 	// Another variable of the image could name a library or a folder of the agent.
 	daemon.Env = []string{"PATH=" + strings.Join(folders, ":")}
+	daemon.Stdout, daemon.Stderr = os.Stderr, os.Stderr
 	if err := daemon.Start(); err != nil {
 		return err
 	}
-	for !accepts(dockerSocket) {
+	for !daemonAnswers() {
 		time.Sleep(second / 20)
 	}
 	return nil
+}
+
+// daemonAnswers asks, because to accept is not enough: a daemon listens before it knows if it can start.
+func daemonAnswers() bool {
+	connection, err := net.Dial("unix", dockerSocket)
+	if err != nil {
+		return false
+	}
+	defer connection.Close()
+	io.WriteString(connection, "GET /_ping HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n")
+	line, _ := bufio.NewReader(connection).ReadString('\n')
+	return strings.HasPrefix(line, "HTTP/1.1 200 ")
 }
 
 // findDaemon gives the daemon and the folders of its PATH. The daemon is root: what the user of the image
