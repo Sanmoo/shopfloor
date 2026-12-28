@@ -6,6 +6,7 @@ import { epochStandIn } from "../../api-test/epoch.ts";
 import { checkConfiguration } from "../../src/adapters/configuration.ts";
 import { createConfigurationApplication } from "../../src/application/configuration-application.ts";
 import { createConfigurationView } from "../../src/application/configuration-view.ts";
+import { createControl } from "../../src/application/control.ts";
 import { added, changed, example } from "../domain/example.ts";
 import { folderInMemory } from "../doubles/installation-folder.ts";
 import { recordsInMemory } from "../doubles/records.ts";
@@ -24,7 +25,8 @@ async function installation() {
   const writes = endless();
   const files = new Map<string, string | null>([[file, five]]);
   const folder = folderInMemory(files, writes);
-  const { configurations, records, kept } = recordsInMemory(writes);
+  const { configurations, controls, records, kept } = recordsInMemory(writes);
+  const now = () => "2026-12-24T10:00:00.000Z";
   const validators = [configurationValidationStandIn(), configurationValidationStandIn()] as const;
   const whileUnchanged = createMutex(1);
   /** `watch`: receives each port and contract, and answers what is used in its place. */
@@ -38,12 +40,13 @@ async function installation() {
       records: watch(records),
       epoch: watch(epochStandIn()),
       whileUnchanged,
-      now: () => "2026-12-24T10:00:00.000Z",
+      now,
     });
   const view = createConfigurationView({ file, folder, check: checkConfiguration, configurations });
+  const control = createControl({ controls, mode: "controller", now });
   await create().apply(commandOf(1));
   files.set(file, seven);
-  return { writes, files, kept, validators, whileUnchanged, create, view };
+  return { writes, files, kept, validators, whileUnchanged, create, view, control };
 }
 
 type Installation = Awaited<ReturnType<typeof installation>>;
@@ -115,6 +118,13 @@ describe.each(points)("just before `$call`, call $at of `apply`", ({ at, isBefor
     expect(answer).toEqual(applied("7"));
     expect(outcome).toEqual(answer);
     expect(kept).toMatchObject({ revisions: [{ number: 2 }, { number: 1 }], changes: 2 });
+  });
+
+  test("a stop begins", async () => {
+    const { answer, kept } = await cross(at, ({ control }) => control.stopRequested());
+
+    expect(answer).toEqual(applied("7"));
+    expect(kept).toMatchObject({ control: { stop: "stopping" }, changes: 3 });
   });
 
   test("another module asks for the Configuration not to change", async () => {

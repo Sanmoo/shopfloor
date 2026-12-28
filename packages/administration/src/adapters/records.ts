@@ -1,16 +1,18 @@
 import { once, received, receiptsTable } from "@factory/shared/receipts";
-import type { Connection, Database, Step } from "@factory/shared/sqlite";
+import type { Connection, Database, Reader, Step } from "@factory/shared/sqlite";
 import { failuresTable } from "@factory/shared/work-loop";
-import type { Epoch } from "../api/epoch.ts";
 import type {
   Answer,
   Configurations,
   Conflict,
+  Controls,
+  Decision,
   Receipt,
   TechnicalRecord,
   TechnicalRecords,
 } from "../application/ports.ts";
 import type { Revision } from "../domain/configuration.ts";
+import type { Control } from "../domain/control.ts";
 
 /** `control.change`: the number of the last change. `stop_change`: the one that began the stop. `announcements.change`: the last one that the participant answered. */
 export const steps: readonly Step[] = [
@@ -40,6 +42,9 @@ export const steps: readonly Step[] = [
 
 const newestFirst = "SELECT number, at, author, document FROM revisions ORDER BY number DESC";
 
+const controlIn = (db: Reader) =>
+  db.one("SELECT stop, started_at AS startedAt, epoch FROM control") as Control;
+
 function save(db: Connection, record: TechnicalRecord): number {
   switch (record.kind) {
     case "change":
@@ -50,7 +55,7 @@ function save(db: Connection, record: TechnicalRecord): number {
 export function recordsIn(database: Database): {
   readonly configurations: Configurations;
   readonly records: TechnicalRecords;
-  readonly epoch: Epoch;
+  readonly controls: Controls;
 } {
   const { read } = database;
   /** One transaction: what `work` does, and the receipt. */
@@ -74,11 +79,16 @@ export function recordsIn(database: Database): {
       received: (receipt) => received(read, receipt),
       keep: (receipt, answer) => commit(receipt, () => answer),
     },
-    epoch: {
-      current: async () => {
-        const row = read.one("SELECT epoch FROM control");
-        return { kind: "known", epoch: Number(row?.["epoch"]) };
-      },
+    controls: {
+      find: () => controlIn(read),
+      update: <A extends Answer>(decide: (current: Control) => Decision<Control, A>) =>
+        database.transaction<Answer>((db) => {
+          const { aggregate, answer, records } = decide(controlIn(db));
+          const { stop, startedAt, epoch } = aggregate;
+          db.run("UPDATE control SET stop = ?, started_at = ?, epoch = ?", stop, startedAt, epoch);
+          for (const record of records) save(db, record);
+          return answer;
+        }) as A,
     },
   };
 }

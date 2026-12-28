@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { textOf, type Clock } from "@factory/shared/clock";
+import type { Account } from "@factory/shared/github";
 import { createMutex } from "@factory/shared/mutex";
 import {
   createDatabase,
@@ -19,10 +20,19 @@ import type { ConfigurationHold } from "./api/configuration-hold.ts";
 import type { ConfigurationValidation } from "./api/configuration-validation.ts";
 import type { ConfigurationView } from "./api/configuration-view.ts";
 import type { Epoch } from "./api/epoch.ts";
+import type { HarnessSettings } from "./api/harness-settings.ts";
 import type { InstallationPreparation } from "./api/installation-preparation.ts";
+import type { OperatingCondition } from "./api/operating-condition.ts";
+import type { PollingCadence } from "./api/polling-cadence.ts";
+import type { ReservedReferences } from "./api/reserved-references.ts";
+import type { SandboxProviders } from "./api/sandbox-providers.ts";
+import type { TimeZone } from "./api/time-zone.ts";
+import type { TrustSource } from "./api/trust-source.ts";
 import type { Problem } from "./api/types.ts";
 import { createConfigurationApplication } from "./application/configuration-application.ts";
+import { createConfigurationReads } from "./application/configuration-reads.ts";
 import { createConfigurationView } from "./application/configuration-view.ts";
+import { createControl } from "./application/control.ts";
 import { takeLock, type LockAnswer } from "./application/lock.ts";
 import type { InstallationAdapters, InstallationFolder } from "./application/ports.ts";
 import { createPreparation, type Socket } from "./application/preparation.ts";
@@ -107,6 +117,9 @@ export type Deps = {
   /** `records/administration`. */
   directory: string;
   root: string;
+  /** The folder of the credentials. */
+  credentials: string;
+  mode: "controller" | "cli";
   clock: Clock;
   /** By the name of the participant. */
   configurationValidation: Readonly<Record<string, ConfigurationValidation>>;
@@ -122,16 +135,31 @@ export type Administration = {
   configurationHold: ConfigurationHold;
   configurationView: ConfigurationView;
   epoch: Epoch;
+  harnessSettings: HarnessSettings;
+  operatingCondition: OperatingCondition;
+  pollingCadence: PollingCadence;
+  reservedReferences: ReservedReferences;
+  sandboxProviders: SandboxProviders;
+  timeZone: TimeZone;
+  trustSource: TrustSource;
+  /** The signal of the host: the same as `stop`, without a command nor a receipt. Repeated, changes nothing. */
+  stopRequested(): void;
+  /** What `createGitHub` asks at every request. */
+  account(): Promise<Account>;
 };
 
 export async function createAdministration(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Administration & Lifecycle> {
-  const { directory, root, clock, configurationValidation } = deps;
+  const { directory, root, credentials, mode, clock, configurationValidation } = deps;
   const { folder = installationFolder, openDatabase: open = openDatabase } = adapters;
   const database = open(databaseIn(directory), steps);
-  const { configurations, records, epoch } = recordsIn(database);
+  const { configurations, controls, records } = recordsIn(database);
+  const now = () => textOf(clock.now());
+  const epoch: Epoch = {
+    current: async () => ({ kind: "known", epoch: controls.find().epoch }),
+  };
   // The position of the module, which is the order in which who needs more than one takes them.
   const whileUnchanged = createMutex(1);
   const declared = {
@@ -148,16 +176,15 @@ export async function createAdministration(
       records,
       epoch,
       whileUnchanged,
-      now: () => textOf(clock.now()),
+      now,
     }),
     configurationHold: {
       whileUnchanged: async (work) => ({ kind: "done", result: await whileUnchanged(work) }),
     },
     configurationView: createConfigurationView(declared),
     epoch,
-    async recover() {
-      // Nothing is left behind by a fall.
-    },
+    ...createConfigurationReads({ configurations, credentials }),
+    ...createControl({ controls, mode, now }),
     start() {
       // There is nothing to do without being asked.
     },

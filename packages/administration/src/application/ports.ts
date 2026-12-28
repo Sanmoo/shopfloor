@@ -1,4 +1,5 @@
 import type { Revision } from "../domain/configuration.ts";
+import type { Control } from "../domain/control.ts";
 import type { FileReading } from "../domain/situation.ts";
 
 /** The files of the Installation. Every path is absolute. What it creates is only of the user. */
@@ -49,6 +50,13 @@ export type Configurations = {
   all(): readonly Revision[];
   /** One transaction. Throws if there is already a revision with this number. There is no `update`: a revision never changes. */
   create<A extends Answer>(decision: Decision<Revision, A>, receipt: Receipt): A | Conflict;
+};
+
+/** There is always one: the records are born with it. */
+export type Controls = {
+  find(): Control;
+  /** One transaction: loads, applies `decide`, saves. */
+  update<A extends Answer>(decide: (current: Control) => Decision<Control, A>): A;
 };
 
 export type TechnicalRecords = {

@@ -32,3 +32,9 @@ _Avoid_: ambiente de execução, adapter, para o Provedor
 **Validador** (`configuration-validation`): Contexto que implementa o contrato de validação da Configuração para uma regra própria.
 
 **Época** (`epoch`): Contador da Instalação que avança a cada liberação de uma restauração. Separa os comandos de antes e de depois dela. Vale 1 e só avança da 1.0 em diante.
+
+**Referência reservada** (`reserved-references`): Referência de acesso que a Configuração cita para atos da própria Factory. Nunca é entregue a uma atividade.
+
+**Conta de integração** (`account`): Os dados com que a Factory acessa um provedor em nome próprio, como o GitHub App. Cita uma referência reservada.
+
+**Condição de operação** (`operating-condition`): Quais restrições valem agora na Instalação e que classes de operação elas permitem.

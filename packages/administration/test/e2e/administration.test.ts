@@ -39,6 +39,32 @@ test("from an empty root to the first revision", async (t) => {
   expect(await apply("ops")).toMatchObject({ kind: "applied", revision: 1 });
   expect((await module().configurationView.view()).declared).toEqual({ state: "applied" });
   expect(await readFile(file, "utf8")).toBe(example);
+
+  const { trustSource, reservedReferences, sandboxProviders } = module();
+  const { harnessSettings, pollingCadence, timeZone } = module();
+  expect(await trustSource.current()).toEqual({
+    kind: "configured",
+    revision: 1,
+    source: "acme/factory-definition",
+    branch: "main",
+    apply: "explicit",
+  });
+  expect(await reservedReferences.current()).toMatchObject({
+    references: ["github-app.pem", "lizard-key"],
+  });
+  expect(await sandboxProviders.current()).toMatchObject({
+    providers: [{ name: "main", key: "lizard-key", region: "us-east-1", size: "small" }],
+  });
+  expect(await harnessSettings.current()).toMatchObject({
+    piRetries: 5,
+    simultaneousDelegations: 4,
+  });
+  expect(await pollingCadence.current()).toMatchObject({ seconds: 60 });
+  expect(await timeZone.current()).toMatchObject({ timeZone: "UTC" });
+  expect(await module().account()).toMatchObject({
+    appId: 123456,
+    privateKeyPath: join(root, "credentials", "github-app.pem"),
+  });
 });
 
 test("a file that is not YAML, before the first revision, is not the Configuration in force", async (t) => {
@@ -52,14 +78,15 @@ test("a file that is not YAML, before the first revision, is not the Configurati
   });
 });
 
-test("`apply` is accepted during a stop", async (t) => {
-  const { memory, write, apply } = await administrationFor(t);
-  await write(example);
-  const database = memory.open();
-  database.transaction((db) => db.run("UPDATE control SET stop = 'stopping'"));
-  database.close();
+test("what was left of a stop holds until the Controller recovers", async (t) => {
+  const { module, create } = await administrationFor(t);
+  module().stopRequested();
+  const next = await create("controller");
+  t.onTestFinished(() => next.close());
+  expect(await next.operatingCondition.check({ act: "start" })).toEqual({ kind: "withheld" });
 
-  expect(await apply("ops")).toMatchObject({ kind: "applied" });
+  await next.recover();
+  expect(await next.operatingCondition.check({ act: "start" })).toEqual({ kind: "allowed" });
 });
 
 test("the records in a file open again, with what was applied", async (t) => {
@@ -70,7 +97,15 @@ test("the records in a file open again, with what was applied", async (t) => {
   migrateRecords(directory);
   expect(recordsVersion(directory)).toEqual({ found: 1, expected: 1 });
 
-  const open = () => createAdministration({ directory, root, clock, configurationValidation: {} });
+  const open = () =>
+    createAdministration({
+      directory,
+      root,
+      credentials: join(root, "credentials"),
+      mode: "controller",
+      clock,
+      configurationValidation: {},
+    });
   await write(example);
   const first = await open();
   await first.recover();

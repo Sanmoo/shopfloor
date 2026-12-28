@@ -19,12 +19,19 @@ export async function administrationFor(t: TestContext) {
     definition: configurationValidationStandIn(),
     resources: configurationValidationStandIn(),
   };
-  const create = () =>
+  const create = (mode: "controller" | "cli") =>
     createAdministration(
-      { directory: join(root, "records"), root, clock, configurationValidation: validators },
+      {
+        directory: join(root, "records"),
+        root,
+        credentials: join(root, "credentials"),
+        mode,
+        clock,
+        configurationValidation: validators,
+      },
       { openDatabase: () => memory.open() },
     );
-  let module: Administration & Lifecycle = await create();
+  let module: Administration & Lifecycle = await create("controller");
   t.onTestFinished(() => {
     module.close();
     memory.discard();
@@ -36,11 +43,13 @@ export async function administrationFor(t: TestContext) {
     clock,
     memory,
     validators,
+    create,
     module: () => module,
-    /** Over the same records. */
-    restart: async () => {
+    /** Over the same records. Only a Controller recovers. */
+    restart: async (mode: "controller" | "cli" = "controller") => {
       module.close();
-      module = await create();
+      module = await create(mode);
+      if (mode === "controller") await module.recover();
       return module;
     },
     write: async (text: string) => {

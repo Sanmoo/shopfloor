@@ -2,19 +2,30 @@ import type {
   Answer,
   Conflict,
   Configurations,
+  Controls,
   Receipt,
+  TechnicalRecord,
   TechnicalRecords,
 } from "../../src/application/ports.ts";
 import type { Revision } from "../../src/domain/configuration.ts";
+import type { Control } from "../../src/domain/control.ts";
 import { reach, type Writes } from "./writes.ts";
 
 /** A small database. `changes`: the number of the last change. */
 export function recordsInMemory(writes: Writes): {
   readonly configurations: Configurations;
   readonly records: TechnicalRecords;
-  readonly kept: { revisions: readonly Revision[]; changes: number };
+  readonly controls: Controls;
+  readonly kept: { revisions: readonly Revision[]; control: Control; changes: number };
 } {
-  const kept = { revisions: [] as readonly Revision[], changes: 0 };
+  const kept = {
+    revisions: [] as readonly Revision[],
+    control: { stop: "running", startedAt: null, epoch: 1 } as Control,
+    changes: 0,
+  };
+  const count = (records: readonly TechnicalRecord[]) => {
+    kept.changes += records.filter(({ kind }) => kind === "change").length;
+  };
   const receipts = new Map<string, { act: string; answer: Answer }>();
 
   function received<A extends Answer>({ id, act }: Receipt): A | Conflict | undefined {
@@ -48,8 +59,22 @@ export function recordsInMemory(writes: Writes): {
           const isRepeated = kept.revisions.some(({ number }) => number === aggregate.number);
           if (isRepeated) throw new Error(`there is already a revision ${aggregate.number}`);
           kept.revisions = [aggregate, ...kept.revisions];
-          kept.changes += records.filter(({ kind }) => kind === "change").length;
+          count(records);
         }),
+    },
+    controls: {
+      find() {
+        reach(writes);
+        return kept.control;
+      },
+      update(decide) {
+        reach(writes);
+        const { aggregate, answer, records } = decide(kept.control);
+        kept.control = aggregate;
+        count(records);
+        writes.done += 1;
+        return answer;
+      },
     },
     records: {
       received,
