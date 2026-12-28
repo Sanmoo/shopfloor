@@ -62,8 +62,8 @@ type Outputs = { stdout: string; stderr: string; omittedStdout: number; omittedS
 | `end`             | `ended`                                                                                                                |
 | `read`            | `read`, `missing`, `not-a-file`, `too-large` ou `denied`                                                               |
 | `write`           | `written` ou `denied`                                                                                                  |
-| `place`, `unpack` | `placed`, `mismatch`, `denied`, ou `running` se não terminou em `waitSeconds`                                          |
-| `split`           | `split`, `missing`, `not-a-file`, `too-large`, `denied` ou `running`                                                   |
+| `place`, `unpack` | `placed`, `mismatch`, `denied`, `forgotten`, ou `running` se não terminou em `waitSeconds`                             |
+| `split`           | `split`, `missing`, `not-a-file`, `too-large`, `denied`, `forgotten` ou `running`                                      |
 | `forget`          | `forgotten`                                                                                                            |
 | `verify`          | `report`, ou `running` se não terminou em `waitSeconds`                                                                |
 
@@ -102,7 +102,7 @@ Os comandos e os arquivos são desse usuário. Ao ambiente, o servidor acrescent
 
 - **Quem abre o caminho pedido** é um processo com a raiz e as permissões dos comandos, nunca o servidor. Um link que aponta para fora da raiz se resolve dentro dela, também se o agente o troca no meio da operação.
 - **`write` e `place`** trocam o arquivo de uma vez: quem lê vê o velho ou o novo, inteiro. Criam as pastas que faltam. Se o caminho é um link para um arquivo, trocam o arquivo, que mantém as permissões que tinha.
-- **`denied`:** a Sandbox recusou, por permissão, por falta de espaço porque uma pasta do caminho é um arquivo ou, em `write` e `place`, porque o que está no destino não é um arquivo comum.
+- **`denied`:** a Sandbox recusou, por permissão, por falta de espaço, porque uma pasta do caminho é um arquivo ou, em `write` e `place`, porque o que está no destino não é um arquivo comum.
 
 **Pedidos.** O que não cabe na variável fica em `/factory/transfers/requests/<nome>` até `call` o ler.
 
@@ -112,11 +112,13 @@ Os comandos e os arquivos são desse usuário. Ao ambiente, o servidor acrescent
 - **`unpack`** lê um tar no formato `pax`, só com pastas e arquivos, e cada pasta antes do que está nela. Outra coisa ali dentro é `denied`. Se o destino já existe, responde `placed`, sem ler as peças.
 - **`split`** grava as peças, que ficam até `forget`.
 - **Repetir** um pedido do mesmo trânsito espera o mesmo trabalho ou devolve a mesma resposta. Por isso, recomeçar depois de `mismatch` pede outro trânsito.
-- **`forget`** para o trabalho, apaga as peças e só responde quando nada dele continua. Um pedido atrasado daquele trânsito responde `forgotten`, sem fazer nada.
+- **`forget`** para o trabalho, apaga as peças e só responde quando nada dele continua. Um pedido atrasado daquele trânsito responde `forgotten`, sem fazer nada. **Isso só vale até o servidor cair,** porque o que foi esquecido não fica em disco. Depois, `place` e `unpack` respondem `mismatch`, porque as peças já saíram, salvo com um conteúdo vazio, que é posto; e `split` grava as peças de novo.
 
 ## Docker
 
 Se a imagem tem `dockerd`, o servidor o inicia ao nascer, num grupo só dele, e ele vive até o servidor acabar, com os containers. Antes, o servidor encerra o que o provedor tenha iniciado e apaga o que uma queda deixou em `/run`. `hello` responde `running` até ele responder, ou por 60 segundos desde o início do servidor. Aceitar conexão não basta: o `dockerd` abre o socket antes de saber se consegue subir.
+
+**Só `hello` espera pelo Docker.** Depois de uma queda do servidor, quem repete um `run` não chama `hello`: o comando roda na hora, e nos primeiros segundos um `docker` dele pode falhar.
 
 **O `dockerd` é root, e o usuário da imagem não pode escolher o que ele roda.** O `PATH` da imagem não conta. O servidor o procura em `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin` e `/bin`, e deixa de fora a pasta em que esse usuário pode alterar algo: ela mesma, uma acima, um programa ou o destino de um link. O `dockerd` recebe um `PATH` só com as que sobram, e nenhuma outra variável. Ele também não sobe se o usuário pode alterar a pasta `/run`, a `/var/lib/docker` ou algo diretamente nela, ou algo em qualquer nível destas, também por um link: `/etc/docker`, `/etc/containerd`, `/etc/cdi`, `/opt/containerd` e a `docker` de `lib` e `libexec`, em `/usr` e `/usr/local`. Quando o usuário é root, nada disso se aplica.
 
