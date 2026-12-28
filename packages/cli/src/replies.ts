@@ -1,0 +1,255 @@
+import type {
+  ConfigurationApplication,
+  NotAccepted,
+} from "@factory/administration/api/configuration-application";
+import type { InstallationControl } from "@factory/administration/api/installation-control";
+import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
+import type { Change, NotApplied, Problem, Waiting } from "@factory/administration/api/types";
+import type { Block } from "@factory/queries/api/types";
+import { argumentsOf } from "./ready-line.ts";
+import { linesToCopy, note } from "./terminal.ts";
+import type { ExitCode, Opened, Reply } from "./types.ts";
+
+type Answer<Operation extends (...request: never[]) => Promise<unknown>> = Awaited<
+  ReturnType<Operation>
+>;
+
+export const reply = (code: ExitCode, text: string, ...blocks: readonly Block[]): Reply => ({
+  code,
+  blocks: [note(text), ...blocks],
+});
+
+/** null: absent. Without rows, it is left out. */
+const table = (
+  columns: readonly string[],
+  rows: readonly (readonly (string | null)[])[],
+): Block => ({
+  kind: "table",
+  heading: null,
+  columns,
+  rows: rows.map((cells) => ({
+    cells: cells.map((text) => ({ text: text ?? "—", link: null })),
+    next: [],
+  })),
+  empty: null,
+});
+
+const tableOfChanges = (changes: readonly Change[]) =>
+  table(
+    ["Item", "Antes", "Depois"],
+    changes.map(({ path, before, after }) => [path, before, after]),
+  );
+
+const tableOfProblems = (problems: readonly Problem[]) =>
+  table(
+    ["Onde", "Problema", "Como corrigir"],
+    problems.map(({ path, line, message, fix, affected }) => [
+      path ?? (line === null ? null : `config.yaml:${line}`),
+      message,
+      affected.length === 0 ? fix : `${fix} Afeta: ${affected.join(", ")}.`,
+    ]),
+  );
+
+export function replyToPrepare(answer: Answer<InstallationPreparation["prepare"]>): Reply {
+  switch (answer.kind) {
+    case "prepared": {
+      const lines = [
+        ...(answer.created.length === 0 ? [] : [`Criado: ${answer.created.join(", ")}.`]),
+        ...(answer.kept.length === 0 ? [] : [`Já existia: ${answer.kept.join(", ")}.`]),
+        "Preencha `config.yaml` e rode `factory config check`.",
+      ];
+      return reply(0, lines.join("\n"));
+    }
+    case "root-too-long":
+      return reply(
+        2,
+        `O caminho da Instalação é longo demais: o do socket teria ${answer.socketBytes} bytes, e o limite é 107. Mova a Instalação.`,
+      );
+  }
+}
+
+/** The only sign that Administration gives of a file that nobody created yet. */
+const missing = "o arquivo não existe";
+
+function notAccepted(answer: NotAccepted): Reply {
+  switch (answer.kind) {
+    case "nothing-to-apply":
+      return reply(0, "O `config.yaml` é igual à Configuração vigente.");
+    case "refused":
+      return reply(
+        2,
+        "O `config.yaml` não pode ser aplicado. Nada mudou.",
+        tableOfProblems(answer.problems),
+        tableOfChanges(answer.changes),
+      );
+    case "unreadable": {
+      const next = answer.reason === missing ? " Rode `factory setup`." : "";
+      return reply(2, `O \`config.yaml\` não pode ser lido: ${answer.reason}.${next}`);
+    }
+  }
+}
+
+/** What an act with an identity ends in. `isTyped`: the team wrote it, and the answer may be the one that the command already had. */
+export function replyToCommand(
+  answer: Reply | NotApplied,
+  { id, isTyped }: { readonly id: string; readonly isTyped: boolean },
+): Reply {
+  if (!("kind" in answer)) {
+    if (!isTyped) return answer;
+    const old = note(
+      `Esta é a resposta do comando ${id}, que pode ser de antes. Para dar um comando novo, repita sem \`--id\`.`,
+    );
+    return { ...answer, blocks: [...answer.blocks, old] };
+  }
+  switch (answer.kind) {
+    case "conflict":
+      return reply(
+        2,
+        `A identidade ${id} já foi usada com outro comando. Nada mudou. Para dar um comando novo, repita sem \`--id\`.`,
+      );
+    case "stale-epoch":
+      return reply(
+        2,
+        `A identidade ${id} é de antes da última restauração. Nada mudou. Confira a situação e, se ainda quiser, repita sem \`--id\`.`,
+      );
+  }
+}
+
+export function replyToDeclared(declared: Extract<Opened, { kind: "declared" }>): Reply {
+  const { archives, answer } = declared;
+  switch (answer.kind) {
+    case "valid":
+      return archives
+        ? reply(0, "O `config.yaml` serve a esta Release. Para partir: `factory run`.")
+        : reply(
+            0,
+            "O `config.yaml` pode ser aplicado. Para criar os registros: `factory config apply`.",
+          );
+    case "refused":
+      return notAccepted({ ...answer, changes: [] });
+    case "unreadable":
+      return notAccepted(answer);
+  }
+}
+
+export function replyToCheck(answer: Answer<ConfigurationApplication["check"]>): Reply {
+  switch (answer.kind) {
+    case "acceptable":
+      return reply(
+        0,
+        "O `config.yaml` pode ser aplicado.",
+        tableOfChanges(answer.changes),
+        note("Para aplicar: `factory config apply`."),
+      );
+    case "nothing-to-apply":
+    case "refused":
+    case "unreadable":
+      return notAccepted(answer);
+  }
+}
+
+export function replyToApply(
+  answer: Answer<ConfigurationApplication["apply"]>,
+): Reply | NotApplied {
+  switch (answer.kind) {
+    case "applied":
+      return reply(
+        0,
+        `Aplicado. A Configuração vigente é a revisão ${answer.revision}.`,
+        tableOfChanges(answer.changes),
+      );
+    case "nothing-to-apply":
+    case "refused":
+    case "unreadable":
+      return notAccepted(answer);
+    case "conflict":
+    case "stale-epoch":
+      return answer;
+  }
+}
+
+export function replyToStop(answer: Answer<InstallationControl["stop"]>): Reply | NotApplied {
+  switch (answer.kind) {
+    case "stopping":
+      return reply(
+        0,
+        "A parada começou. O Controlador sai quando nada mais estiver rodando e o progresso estiver guardado. Veja o que falta: `factory status`.",
+      );
+    case "not-running":
+      return reply(0, "O Controlador já está parado.");
+    case "conflict":
+    case "stale-epoch":
+      return answer;
+  }
+}
+
+/** By the name of the participant, which no type lists. */
+const contexts = new Map([
+  ["administration", "Administração"],
+  ["definition", "Definição"],
+  ["resources", "Recursos"],
+  ["execution", "Execução"],
+  ["engineering", "Engenharia"],
+  ["steering", "Condução"],
+]);
+
+const situations: Record<Waiting["answer"], string> = {
+  "not-asked": "ainda não respondeu",
+  pending: "falta",
+  inconclusive: "sem conclusão",
+};
+
+const tableOfWaiting = (waiting: readonly Waiting[]) =>
+  table(
+    ["Contexto", "Situação", "O quê", "O que fazer"],
+    waiting.flatMap(({ participant, answer, items, reason }) => {
+      const start = [contexts.get(participant) ?? participant, situations[answer]];
+      if (items.length === 0) return [[...start, reason, null]];
+      return items.map(({ subject, cause, action }) => [...start, `${subject}: ${cause}`, action]);
+    }),
+  );
+
+const controllerRunning = reply(2, "Pare o Controlador antes: `factory stop`.");
+
+export function replyToClose(
+  answer: Answer<InstallationControl["closeRecords"]>,
+): Reply | NotApplied {
+  switch (answer.kind) {
+    case "closed": {
+      const lines = answer.unpublished.map(
+        (unit) => `factory work ${argumentsOf([unit])} export <pasta>`,
+      );
+      return reply(
+        0,
+        "Os registros estão encerrados. O Controlador não parte mais com eles.",
+        ...(lines.length === 0
+          ? []
+          : [
+              note("Estes Trabalhos têm commits que nunca foram publicados. Para guardar cada um:"),
+              linesToCopy(...lines),
+            ]),
+      );
+    }
+    case "pending":
+      return reply(3, "Ainda não dá para encerrar. Falta:", tableOfWaiting(answer.waiting));
+    case "controller-running":
+      return controllerRunning;
+    case "conflict":
+    case "stale-epoch":
+      return answer;
+  }
+}
+
+export function replyToReopen(
+  answer: Answer<InstallationControl["reopenRecords"]>,
+): Reply | NotApplied {
+  switch (answer.kind) {
+    case "reopened":
+      return reply(0, "Os registros foram reabertos. Para continuar: `factory run`.");
+    case "controller-running":
+      return controllerRunning;
+    case "conflict":
+    case "stale-epoch":
+      return answer;
+  }
+}
