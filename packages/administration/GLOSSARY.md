@@ -20,3 +20,15 @@
 _Avoid_: ambiente de execução, adapter, para o Provedor
 
 **Referência de acesso** (`reference`): O nome de um segredo guardado no diretório de credenciais da Instalação. Nunca é o valor nem um caminho para fora desse diretório.
+
+**Aplicar a configuração** (`apply`): Ato explícito do time, pela CLI, que submete a declarada à validação conjunta e, se aceita, cria uma revisão.
+
+**Revisão** (`revision`): Uma configuração declarada que Administração aceitou inteira. É numerada em sequência e imutável.
+
+**Configuração vigente** (`configured`): Os valores da última revisão, que os contratos fornecem.
+
+**Pendente** (`not-applied`): O que foi declarado e ainda não está em uso, porque difere da última revisão.
+
+**Validador** (`configuration-validation`): Contexto que implementa o contrato de validação da Configuração para uma regra própria.
+
+**Época** (`epoch`): Contador da Instalação que avança a cada liberação de uma restauração. Separa os comandos de antes e de depois dela. Vale 1 e só avança da 1.0 em diante.

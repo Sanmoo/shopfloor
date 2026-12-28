@@ -1,3 +1,8 @@
+/** `id`: '<epoch>-<UUID>', made by the CLI. `author`: the user of the operating system that ran it. No person is inferred. */
+export type Command = { readonly id: string; readonly author: string };
+/** Every act that receives a `command` also answers these. `conflict`: the identity was used by another act.
+ *  `stale-epoch`: the identity is of an Epoch before the current one, and nobody knew it. In both, nothing changed. */
+export type NotApplied = { readonly kind: "conflict" } | { readonly kind: "stale-epoch" };
 /** What is wrong in `config.yaml`. `path`: the field. null: it has none. `line`: only in `invalid-yaml`, which has no `path`. Never repeats a credential. */
 export type Problem = {
   readonly code: string;

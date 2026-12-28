@@ -1,5 +1,6 @@
 import type { Problem } from "../api/types.ts";
 import { manySlots, type Capabilities, type Capability } from "./capabilities.ts";
+import { optionalFields } from "./configuration.ts";
 import { documentOf, isInside, valuesIn } from "./document.ts";
 
 /** The problems that Administration finds by itself. */
@@ -36,8 +37,6 @@ const definitionKeys = [
   "retro",
 ];
 
-const optional = /(region|size|pollingSeconds|piRetries|simultaneousDelegations|timeZone)$/;
-
 /** The name of a field in the tables above, which is the same in every provider. */
 const nameOf = (path: string) => path.replace(/\[\d+\]/g, "[]");
 
@@ -51,6 +50,12 @@ function problem<Path extends string | null>(
   line: number | null = null,
 ): Problem & { readonly path: Path } {
   return { code, path, line, message, fix, affected: [] };
+}
+
+/** By `path`. The ones without it, which only another module has, come last. */
+export function inOrder(problems: readonly Problem[]): Problem[] {
+  const place = ({ path }: Problem) => path ?? "\uffff";
+  return problems.toSorted((a, b) => Number(place(a) > place(b)) - Number(place(a) < place(b)));
 }
 
 /** `what`: never the text of the file, which may be a credential. */
@@ -77,7 +82,7 @@ function ofFault({ path, serves }: Fault, value: unknown): Found {
     return problem("unknown-field", path, message, "Corrija o nome ou retire a chave.");
   }
   const isEmpty = value === undefined || value === null || value === "";
-  if (isEmpty && !optional.test(path)) {
+  if (isEmpty && !optionalFields.some((field) => path.endsWith(field))) {
     return problem("missing-field", path, `Falta \`${path}\`.`, `Preencha com ${serves}.`);
   }
   const message =
@@ -162,6 +167,5 @@ export function check(
   const accepted = [...values].filter(([path]) => !isInside(path, refused));
   const count = [...values.keys()].filter((path) => nameOf(path) === "sandboxProviders[]").length;
   problems.push(...betweenProviders(accepted, count, capabilities[manySlots]));
-  problems.sort((a, b) => (a.path < b.path ? -1 : 1));
-  return { document: documentOf(value), problems, refused };
+  return { document: documentOf(value), problems: inOrder(problems), refused };
 }

@@ -31,7 +31,8 @@ export function documentOf(value: unknown): string {
   );
 }
 
-const leavesOf = (document: string | null): Map<string, string> =>
+/** Each value that has nothing inside it, as text, by its path. */
+export const leavesOf = (document: string | null): Map<string, string> =>
   new Map(
     [...valuesIn(JSON.parse(document ?? "null"))]
       .filter(([, value]) => typeof value !== "object")
