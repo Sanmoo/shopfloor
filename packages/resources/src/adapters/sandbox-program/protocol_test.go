@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/base64"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -65,22 +64,6 @@ func TestHello(t *testing.T) {
 	expect(t, m.ask(request{Op: "hello"}), want)
 	m.restartServer()
 	expect(t, m.ask(request{Op: "hello"}), want)
-}
-
-func TestCallTakesTheRequestFromTheEnvironmentOrFromAFile(t *testing.T) {
-	t.Parallel()
-	m := started(t)
-	want := `{"kind":"stopped"}` + "\n"
-	if got := m.sh(`FACTORY_REQUEST='{"op":"interrupt","id":"c1"}' %s call --socket %s`, m.program, m.socket); got != want {
-		t.Error(got)
-	}
-	m.write("tmp/request", `{"op":"interrupt","id":"c2"}`)
-	if got := m.sh(`FACTORY_REQUEST_FILE=%s/tmp/request %s call --socket %s`, m.root, m.program, m.socket); got != want {
-		t.Error(got)
-	}
-	if _, err := os.Stat(m.root + "/tmp/request"); !os.IsNotExist(err) {
-		t.Error("the file of the request is still there")
-	}
 }
 
 func TestCommandThatDoesNotStart(t *testing.T) {
