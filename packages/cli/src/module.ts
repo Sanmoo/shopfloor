@@ -9,7 +9,7 @@ import {
   unknownResult,
   type Unknown,
 } from "./failures.ts";
-import { readLine } from "./line.ts";
+import { readLine, written } from "./line.ts";
 import { reply, replyToCommand, replyToDeclared, replyToPrepare } from "./replies.ts";
 import { render } from "./terminal.ts";
 import type { CliDeps, ExitCode, Reply } from "./types.ts";
@@ -49,10 +49,6 @@ export async function runCli(
   }
 }
 
-/** The line, without `factory`. */
-const written = ({ noun, act }: Line, id: string | null) =>
-  [noun, id === null ? [] : ["--id", id], act ?? []].flat().join(" ");
-
 async function answered(
   line: Exclude<Line, { kind: "run" }>,
   typedId: string | null,
@@ -80,6 +76,10 @@ async function answered(
 
   const opened = await deps.open({ needs: line.needs, seconds });
   if (opened.kind === "declared") return say(deps, "out", replyToDeclared(opened));
+  // In a new Installation, it is what `factory status` has to say.
+  if (opened.kind === "no-records" && line.noun === "status") {
+    return say(deps, "out", { ...notOpened(opened, root), code: 0 });
+  }
   if (opened.kind !== "open") return say(deps, "err", notOpened(opened, root));
   const { contracts } = opened;
   try {

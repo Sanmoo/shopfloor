@@ -14,8 +14,13 @@ export type Read =
 const options = {
   help: { type: "boolean" },
   version: { type: "boolean" },
+  history: { type: "boolean" },
   id: { type: "string" },
 } as const;
+
+/** The line, without `factory`. */
+export const written = ({ noun, act, option }: Line, id: string | null) =>
+  [noun, id === null ? [] : ["--id", id], act ?? [], option ? `--${option}` : []].flat().join(" ");
 
 const help = (items: readonly (readonly [line: string, phrase: string])[]): Block => ({
   kind: "facts",
@@ -39,9 +44,9 @@ const generalHelp = (): readonly Block[] => [
 
 const helpOf = (ofNoun: readonly Line[]) =>
   help(
-    ofNoun.map(({ noun, act, help: phrase }) => [
-      act === null ? noun : `${noun} ${act}`,
-      phrase.charAt(0).toUpperCase() + phrase.slice(1),
+    ofNoun.map((line) => [
+      written(line, null),
+      line.help.charAt(0).toUpperCase() + line.help.slice(1),
     ]),
   );
 
@@ -110,6 +115,27 @@ export function readLine(args: readonly string[]): Read {
   return { kind: "help", blocks: generalHelp() };
 }
 
+const hasIdentity = ({ kind }: Line) => kind === "with-identity";
+
+/** The line of the noun that was typed, and the options that belong to it. Without a line, the act is not known or is missing. */
+function lineOf(
+  ofNoun: readonly Line[],
+  act: string | undefined,
+  found: readonly Option[],
+): { readonly line: Line | undefined; readonly allowed: readonly string[] } {
+  const has = (option: string) => found.some(({ name }) => name === option);
+  const named = ofNoun.filter((line) => line.act === (act ?? null));
+  // `--id` is of an act, which is missing: a line of the CLI was copied by half.
+  const isHalf = act === undefined && has("id") && !named.some(hasIdentity);
+  const line = isHalf ? undefined : (named.find(({ option }) => option && has(option)) ?? named[0]);
+  const allowed = [
+    "help",
+    ...((line ? [line] : ofNoun).some(hasIdentity) ? ["id"] : []),
+    ...named.flatMap(({ option }) => option ?? []),
+  ];
+  return { line, allowed };
+}
+
 function readNoun(
   noun: string,
   words: readonly string[],
@@ -117,16 +143,13 @@ function readNoun(
   isHelp: boolean,
 ): Read {
   const ofNoun = lines.filter((line) => line.noun === noun);
-  const line = ofNoun.find(({ act }) => act === (words[0] ?? null));
+  const { line, allowed } = lineOf(ofNoun, words[0], found);
   const blocks = ofNoun.length === 0 ? generalHelp() : [helpOf(ofNoun)];
 
-  // Without the act, `--id` may be of any of them: a line of the CLI may have been copied by half.
-  const hasIdentity = (line ? [line] : ofNoun).some(({ kind }) => kind === "with-identity");
-  const allowed = hasIdentity ? ["help", "id"] : ["help"];
   const problem = wrongWord(noun, words, ofNoun, line) ?? wrongOption(found, allowed);
   if (problem !== undefined) return { kind: "invalid", blocks: [note(problem), ...blocks] };
   if (isHelp) return { kind: "help", blocks };
-  // The noun only has acts, and none was typed.
+  // The act is missing.
   if (!line) return { kind: "invalid", blocks };
   return { kind: "line", line, id: found.find(({ name }) => name === "id")?.value ?? null };
 }

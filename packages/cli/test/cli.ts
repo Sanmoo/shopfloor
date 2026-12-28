@@ -2,14 +2,17 @@ import { configurationApplicationStandIn } from "@factory/administration/api-tes
 import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { installationControlStandIn } from "@factory/administration/api-test/installation-control";
 import { installationPreparationStandIn } from "@factory/administration/api-test/installation-preparation";
+import { viewsStandIn } from "@factory/queries/api-test/views";
 import { runCli, type CliDeps, type Contracts, type Opened } from "../src/module.ts";
 
 /** An Installation of the Release 0.1.0, and what a person sees of each line. */
 export function installation() {
   const configurationApplication = configurationApplicationStandIn();
   const installationControl = installationControlStandIn();
+  const views = viewsStandIn();
   const contracts: Contracts = {
     epoch: epochStandIn(),
+    views,
     configurationApplication,
     installationControl,
   };
@@ -46,5 +49,5 @@ export function installation() {
     });
     return { ...ended, ...said };
   }
-  return { configurationApplication, installationControl, asked, state, said, run };
+  return { configurationApplication, installationControl, views, asked, state, said, run };
 }

@@ -5,7 +5,7 @@ import type {
 import type { InstallationControl } from "@factory/administration/api/installation-control";
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Change, NotApplied, Problem, Waiting } from "@factory/administration/api/types";
-import type { Block } from "@factory/queries/api/types";
+import type { Block, Listed } from "@factory/queries/api/types";
 import { argumentsOf } from "./ready-line.ts";
 import { linesToCopy, note } from "./terminal.ts";
 import type { ExitCode, Opened, Reply } from "./types.ts";
@@ -49,6 +49,12 @@ const tableOfProblems = (problems: readonly Problem[]) =>
       affected.length === 0 ? fix : `${fix} Afeta: ${affected.join(", ")}.`,
     ]),
   );
+
+/** 3: some part of it did not answer, and its place says so. */
+export const replyToView = ({ view: { complete, blocks } }: Listed): Reply => ({
+  code: complete ? 0 : 3,
+  blocks,
+});
 
 export function replyToPrepare(answer: Answer<InstallationPreparation["prepare"]>): Reply {
   switch (answer.kind) {

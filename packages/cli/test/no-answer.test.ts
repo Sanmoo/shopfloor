@@ -149,28 +149,35 @@ describe("an act that has an identity", () => {
 });
 
 describe("a line that changes nothing", () => {
-  const failing = (error: Error) => {
-    const { configurationApplication, run } = installation();
-    const check = () => Promise.reject(error);
-    return run("factory config check", {
-      contracts: { configurationApplication: { ...configurationApplication, check } },
+  const failing = (line: string, error: Error) => {
+    const { configurationApplication, views, run } = installation();
+    const fail = () => Promise.reject(error);
+    return run(line, {
+      contracts: {
+        views: { ...views, status: fail, configurationHistory: fail },
+        configurationApplication: { ...configurationApplication, check: fail },
+      },
     });
   };
 
-  test.for(causes)("$cause", async ({ error, cause }) => {
+  test.for([
+    ...causes.map((one) => ({ line: "factory status", ...one })),
+    { line: "factory config check", ...causes[0]! },
+  ])("`$line`: $cause", async ({ line, error, cause }) => {
     const err = `A leitura falhou: ${cause}. Repita.\n`;
-    expect(await failing(error)).toEqual({ kind: "done", code: 3, out: "", err });
+    expect(await failing(line, error)).toEqual({ kind: "done", code: 3, out: "", err });
   });
 
   test("the Controller is of another Release", async () => {
-    const err = otherRelease("config check");
-    const done = { kind: "done", code: 2, out: "", err };
-    expect(await failing(new NoAnswer("other-release", "0.2.0"))).toEqual(done);
+    const line = "config --history";
+    const done = { kind: "done", code: 2, out: "", err: otherRelease(line) };
+    const error = new NoAnswer("other-release", "0.2.0");
+    expect(await failing(`factory ${line}`, error)).toEqual(done);
   });
 
   test("the Controller does not know the function: it is a defect", async () => {
     const done = { kind: "done", code: 1, out: "", err: notExposed };
-    expect(await failing(new NoAnswer("not-exposed"))).toEqual(done);
+    expect(await failing("factory status", new NoAnswer("not-exposed"))).toEqual(done);
   });
 });
 
