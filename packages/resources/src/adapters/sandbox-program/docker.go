@@ -137,11 +137,16 @@ func findDaemon(runner *user) (daemon string, folders []string, err error) {
 	if daemon == "" {
 		return "", nil, err
 	}
-	// What a daemon runs and reads whatever its PATH is.
-	for _, folder := range []string{"/etc/docker", "/var/lib/docker", "/opt/containerd", "/usr/local/libexec/docker", "/usr/libexec/docker", "/usr/local/lib/docker", "/usr/lib/docker"} {
-		if err := runner.cannotChangeIn(folder); err != nil {
+	// What it and its containerd run and read whatever the PATH is.
+	seen := map[string]bool{}
+	for _, folder := range []string{"/etc/docker", "/etc/containerd", "/etc/cdi", "/opt/containerd", "/usr/local/libexec/docker", "/usr/libexec/docker", "/usr/local/lib/docker", "/usr/lib/docker"} {
+		if err := runner.cannotChangeUnder(folder, seen); err != nil {
 			return "", nil, err
 		}
+	}
+	// It may have millions of files: only the first level is checked.
+	if err := runner.cannotChangeIn("/var/lib/docker"); err != nil {
+		return "", nil, err
 	}
 	// In Debian, all can write in /run/lock, which is of no use to the daemon.
 	if err := runner.cannotChange("/run"); err != nil {
