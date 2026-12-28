@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { argumentsOf } from "../src/ready-line.ts";
 
-// `queries` has the original of this function, and the same examples.
 test.for([
   {
     values: ["acme/app", "w2", "a@b:c%d+e=f,g-h_i.txt"],
