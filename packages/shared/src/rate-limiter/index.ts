@@ -116,7 +116,7 @@ const openWindows = (items: readonly Item[], now: number): Window[] =>
     .filter(({ until }) => until > now)
     .map(({ credential, bucket, until }) => ({ credential, bucket, until: textAt(until) }));
 
-/** Reads the file once. An absent or damaged file means no window. */
+/** Reads the file once. An absent file, which is the usual, or a damaged one means no window. */
 export async function openRateLimiter(deps: {
   file: string;
   clock: Clock;
@@ -129,7 +129,8 @@ export async function openRateLimiter(deps: {
   try {
     items = await load(file, nowMs());
   } catch (error) {
-    log({ code: "provider-limits-ignored", error });
+    const isAbsent = (error as NodeJS.ErrnoException).code === "ENOENT";
+    if (!isAbsent) log({ code: "provider-limits-ignored", error });
   }
   let saved = Promise.resolve();
   const queues = new Map<

@@ -66,8 +66,9 @@ test("the file keeps the windows, and `readWindows` shows the ones still open", 
   expect(limiter.usage()).toMatchObject({ windows });
 });
 
-test("10. an absent or damaged file means no window, and the log says it", async () => {
+test("10. a damaged file means no window, and the log says it; an absent one is the usual", async () => {
   await closeBucket(await open(), ms("10:25:00"));
+  expect(logged).toEqual([]);
   const content = await readFile(file, "utf8");
   await writeFile(file, content.slice(0, content.length / 2));
   expect((await open()).usage()).toMatchObject(none);
@@ -76,7 +77,6 @@ test("10. an absent or damaged file means no window, and the log says it", async
   expect((await open()).usage()).toMatchObject(none);
 
   expect(logged).toEqual([
-    { code: "provider-limits-ignored", error: expect.objectContaining({ code: "ENOENT" }) },
     { code: "provider-limits-ignored", error: expect.any(SyntaxError) },
     { code: "provider-limits-ignored", error: new Error(`${file} has an unknown format`) },
   ]);
@@ -161,7 +161,6 @@ test("one write at a time, and the next one takes what the memory has when it st
 
 test("a write that fails does not undo the window, nor hold the next write", async () => {
   const limiter = await open();
-  logged = [];
   await mkdir(file);
   await closeBucket(limiter, ms("10:20:00"));
   expect(logged).toEqual([
