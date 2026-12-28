@@ -21,6 +21,18 @@ const sqliteError = (message: string, errcode: number) =>
   Object.assign(new Error(message), { code: "ERR_SQLITE_ERROR", errcode });
 const full = sqliteError("database or disk is full", 13);
 
+test("the log says that it attends the CLI once it does", async (t) => {
+  const { lines, live, socket } = await installationFor(t);
+  const push = lines.push.bind(lines);
+  const attends: boolean[] = [];
+  vi.spyOn(lines, "push").mockImplementation((line) => {
+    if (line.includes("controller-started")) attends.push(existsSync(socket));
+    return push(line);
+  });
+  expect(await live()).toBe(0);
+  expect(attends).toEqual([true]);
+});
+
 describe("ends with 1", () => {
   test("an exception that nobody expected", async (t) => {
     const { root, clock, logged, start } = await installationFor(t);
@@ -41,7 +53,7 @@ describe("ends with 1", () => {
     }));
 
     expect(await start(failing).code).toBe(1);
-    expect(logged().at(-1)).toEqual({ code: "storage-failed", module: "assembly" });
+    expect(logged()).toContainEqual({ code: "storage-failed", module: "assembly" });
   });
 
   test("a whole database that does not open without space", async (t) => {
@@ -258,6 +270,7 @@ describe("after the confirmed stop, the code is 0", () => {
     });
     expect(logged()).toMatchObject([
       { code: "controller-starting" },
+      { code: "controller-started" },
       failure("no stop"),
       { code: "operation-failed" },
       { code: "storage-failed" },

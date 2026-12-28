@@ -127,6 +127,7 @@ export async function runController(
       find: (name) => exposedIn(created, modules.exposed, name),
     });
     ending.defer(() => server.close(limit()));
+    log({ code: "controller-started" });
     return await ended;
   }
 
