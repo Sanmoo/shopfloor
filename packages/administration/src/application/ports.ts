@@ -1,3 +1,4 @@
+import type { Revision } from "../domain/configuration.ts";
 import type { FileReading } from "../domain/situation.ts";
 
 /** The files of the Installation. Every path is absolute. What it creates is only of the user. */
@@ -22,6 +23,40 @@ export type InstallationLock = {
 };
 
 export type Clock = { elapsed(): number; sleep(ms: number): Promise<void> };
+
+export type Answer = { readonly kind: string };
+export type Conflict = { readonly kind: "conflict" };
+/** A command of the team. The same identity gets the same answer, and has no second effect. */
+export type Receipt = {
+  readonly id: string;
+  readonly at: string;
+  readonly author: string;
+  readonly act: string;
+  readonly input: object;
+};
+/** What is saved in the same transaction and is not the aggregate. `change`: the other modules have to read again. */
+export type TechnicalRecord = { readonly kind: "change" };
+export type Decision<Aggregate, A extends Answer> = {
+  readonly aggregate: Aggregate;
+  readonly answer: A;
+  readonly records: readonly TechnicalRecord[];
+};
+
+export type Configurations = {
+  /** The revision in force. undefined: nobody applied one yet. */
+  find(): Revision | undefined;
+  /** From the newest to the oldest. */
+  all(): readonly Revision[];
+  /** One transaction. Throws if there is already a revision with this number. There is no `update`: a revision never changes. */
+  create<A extends Answer>(decision: Decision<Revision, A>, receipt: Receipt): A | Conflict;
+};
+
+export type TechnicalRecords = {
+  /** The answer already given to this command. */
+  received<A extends Answer>(receipt: Receipt): A | Conflict | undefined;
+  /** Keeps an answer that changes no aggregate, as a refusal. */
+  keep<A extends Answer>(receipt: Receipt, answer: A): A | Conflict;
+};
 
 export type InstallationAdapters = {
   readonly folder: InstallationFolder;
