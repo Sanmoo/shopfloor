@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { openInstallation } from "@factory/administration/module";
 import type { Need, Opened } from "@factory/cli/module";
 import { assert, describe, expect, test, vi, type TestContext } from "vitest";
-import type { AnyContracts } from "../src/exposed.ts";
+import type { Exposed } from "../src/exposed.ts";
 import { modules } from "../src/modules.ts";
 import { createRecords } from "../src/records.ts";
 import { contentOf, example, installationFor, onlyPrograms, withAnother } from "./installation.ts";
 
+/** By subject and by function, with the names in the code. */
+type AnyContracts = Record<string, Record<string, Exposed>>;
 type Installation = Awaited<ReturnType<typeof installationFor>>;
 
 const createdAt = "2026-12-24T10:00:00.000Z";
