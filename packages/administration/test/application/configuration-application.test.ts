@@ -27,6 +27,7 @@ async function installation() {
   const folder = folderInMemory(files, writes);
   const { configurations, controls, records, kept } = recordsInMemory(writes);
   const now = () => "2026-12-24T10:00:00.000Z";
+  const wake = () => {};
   const validators = [configurationValidationStandIn(), configurationValidationStandIn()] as const;
   const whileUnchanged = createMutex(1);
   /** `watch`: receives each port and contract, and answers what is used in its place. */
@@ -41,9 +42,10 @@ async function installation() {
       epoch: watch(epochStandIn()),
       whileUnchanged,
       now,
+      wake,
     });
   const view = createConfigurationView({ file, folder, check: checkConfiguration, configurations });
-  const control = createControl({ controls, mode: "controller", now });
+  const control = createControl({ controls, records, mode: "controller", now, wake });
   await create().apply(commandOf(1));
   files.set(file, seven);
   return { writes, files, kept, validators, whileUnchanged, create, view, control };

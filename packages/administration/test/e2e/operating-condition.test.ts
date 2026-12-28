@@ -1,3 +1,4 @@
+import { assert } from "vitest";
 import {
   operatingConditionContractTests,
   operatingConditionStandIn,
@@ -12,13 +13,20 @@ operatingConditionContractTests("stand-in", async () => {
       return condition;
     },
     stop: async () => void (condition.isStopping = true),
+    // It is still stopping.
+    confirm: async () => {},
   };
 });
 
 operatingConditionContractTests("real", async (t) => {
-  const { module, restart } = await administrationFor(t);
+  const { clock, module, exits, restart } = await administrationFor(t);
   return {
     open: async (mode) => (await restart(mode)).operatingCondition,
     stop: async () => module().stopRequested(),
+    async confirm() {
+      module().start();
+      await clock.advance(2000);
+      assert.lengthOf(exits, 1);
+    },
   };
 });

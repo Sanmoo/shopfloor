@@ -1,3 +1,4 @@
+import type { Series } from "@factory/shared/retry";
 import type { Revision } from "../domain/configuration.ts";
 import type { Control } from "../domain/control.ts";
 import type { FileReading } from "../domain/situation.ts";
@@ -35,8 +36,11 @@ export type Receipt = {
   readonly act: string;
   readonly input: object;
 };
-/** What is saved in the same transaction and is not the aggregate. `change`: the other modules have to read again. */
-export type TechnicalRecord = { readonly kind: "change" };
+/** What is saved in the same transaction and is not the aggregate. `change`: the other modules have to read again, and hear of it
+ *  at once, also the ones whose last notice failed. `forget`: the object of the loop is over, with what failed in it. */
+export type TechnicalRecord =
+  | { readonly kind: "change" }
+  | { readonly kind: "forget"; readonly object: string };
 export type Decision<Aggregate, A extends Answer> = {
   readonly aggregate: Aggregate;
   readonly answer: A;
@@ -56,7 +60,10 @@ export type Configurations = {
 export type Controls = {
   find(): Control;
   /** One transaction: loads, applies `decide`, saves. */
-  update<A extends Answer>(decide: (current: Control) => Decision<Control, A>): A;
+  update<A extends Answer>(
+    decide: (current: Control) => Decision<Control, A>,
+    receipt?: Receipt,
+  ): A | Conflict;
 };
 
 export type TechnicalRecords = {
@@ -64,6 +71,20 @@ export type TechnicalRecords = {
   received<A extends Answer>(receipt: Receipt): A | Conflict | undefined;
   /** Keeps an answer that changes no aggregate, as a refusal. */
   keep<A extends Answer>(receipt: Receipt, answer: A): A | Conflict;
+  /** The number of the last change. */
+  lastChange(): number;
+  /** The last change that this participant answered. 0: none. */
+  noted(participant: string): number;
+  /** One transaction. */
+  note(participant: string, change: number): void;
+};
+
+/** What the work loop runs. `mark`: what is pending. */
+export type Operation = {
+  readonly name: string;
+  readonly mark: string;
+  readonly series?: Series;
+  run(): Promise<void | { waitSeconds: number }>;
 };
 
 export type InstallationAdapters = {

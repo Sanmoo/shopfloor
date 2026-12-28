@@ -7,6 +7,8 @@ export type OperatingConditionSetup = {
   open: (mode: "controller" | "cli") => Promise<OperatingCondition>;
   /** The Installation begins to stop. */
   stop: () => Promise<void>;
+  /** Every module confirms the stop, and the process is about to end. */
+  confirm: () => Promise<void>;
 };
 
 const inStop: Readonly<Record<Act, "allowed" | "withheld">> = {
@@ -61,6 +63,12 @@ export const operatingConditionContractTests = contractTests<
       "in a stop, the other nine, at once": async ({ open, stop }) => {
         const condition = await open("controller");
         await stop();
+        return await checkAll(condition, withheld, "withheld");
+      },
+      "the same, after every module confirmed": async ({ open, stop, confirm }) => {
+        const condition = await open("controller");
+        await stop();
+        await confirm();
         return await checkAll(condition, withheld, "withheld");
       },
     },

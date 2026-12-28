@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { Account } from "@factory/shared/github";
+import type { Log } from "@factory/shared/log";
 import { createMutex } from "@factory/shared/mutex";
 import {
   createDatabase,
@@ -11,6 +12,7 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
+import { startWorkLoop } from "@factory/shared/work-loop";
 import { checkConfiguration } from "./adapters/configuration.ts";
 import { installationFolder } from "./adapters/installation-folder.ts";
 import { installationLock } from "./adapters/installation-lock.ts";
@@ -21,10 +23,14 @@ import type { ConfigurationValidation } from "./api/configuration-validation.ts"
 import type { ConfigurationView } from "./api/configuration-view.ts";
 import type { Epoch } from "./api/epoch.ts";
 import type { HarnessSettings } from "./api/harness-settings.ts";
+import type { InstallationChanges } from "./api/installation-changes.ts";
+import type { InstallationControl } from "./api/installation-control.ts";
 import type { InstallationPreparation } from "./api/installation-preparation.ts";
+import type { InstallationView } from "./api/installation-view.ts";
 import type { OperatingCondition } from "./api/operating-condition.ts";
 import type { PollingCadence } from "./api/polling-cadence.ts";
 import type { ReservedReferences } from "./api/reserved-references.ts";
+import type { SafeStop } from "./api/safe-stop.ts";
 import type { SandboxProviders } from "./api/sandbox-providers.ts";
 import type { TimeZone } from "./api/time-zone.ts";
 import type { TrustSource } from "./api/trust-source.ts";
@@ -36,6 +42,8 @@ import { createControl } from "./application/control.ts";
 import { takeLock, type LockAnswer } from "./application/lock.ts";
 import type { InstallationAdapters, InstallationFolder } from "./application/ports.ts";
 import { createPreparation, type Socket } from "./application/preparation.ts";
+import { createWork } from "./application/work.ts";
+import { stateOf } from "./domain/control.ts";
 import { newState, situationOf, stateFile, type Situation } from "./domain/situation.ts";
 
 export type { Situation };
@@ -117,12 +125,18 @@ export type Deps = {
   /** `records/administration`. */
   directory: string;
   root: string;
+  release: string;
   /** The folder of the credentials. */
   credentials: string;
   mode: "controller" | "cli";
   clock: Clock;
-  /** By the name of the participant. */
+  log: Log;
+  // By the name of the participant.
   configurationValidation: Readonly<Record<string, ConfigurationValidation>>;
+  installationChanges: Readonly<Record<string, InstallationChanges>>;
+  safeStop: Readonly<Record<string, SafeStop>>;
+  /** Only tells the assembly, and returns at once. */
+  exit(result: "confirmed"): void;
 };
 
 export type Adapters = {
@@ -136,6 +150,8 @@ export type Administration = {
   configurationView: ConfigurationView;
   epoch: Epoch;
   harnessSettings: HarnessSettings;
+  installationControl: InstallationControl;
+  installationView: InstallationView;
   operatingCondition: OperatingCondition;
   pollingCadence: PollingCadence;
   reservedReferences: ReservedReferences;
@@ -152,10 +168,13 @@ export async function createAdministration(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Administration & Lifecycle> {
-  const { directory, root, credentials, mode, clock, configurationValidation } = deps;
+  const { directory, root, release, credentials, mode, clock, log } = deps;
   const { folder = installationFolder, openDatabase: open = openDatabase } = adapters;
   const database = open(databaseIn(directory), steps);
-  const { configurations, controls, records } = recordsIn(database);
+  const participants = Object.keys(deps.installationChanges);
+  const { configurations, controls, records } = recordsIn(database, participants, () =>
+    clock.now(),
+  );
   const now = () => textOf(clock.now());
   const epoch: Epoch = {
     current: async () => ({ kind: "known", epoch: controls.find().epoch }),
@@ -169,14 +188,19 @@ export async function createAdministration(
     configurations,
   };
 
+  const work = createWork({ ...deps, controls, records, now });
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
+  const wake = () => loop?.wake();
+
   return {
     configurationApplication: createConfigurationApplication({
       ...declared,
-      validators: Object.values(configurationValidation),
+      validators: Object.values(deps.configurationValidation),
       records,
       epoch,
       whileUnchanged,
       now,
+      wake,
     }),
     configurationHold: {
       whileUnchanged: async (work) => ({ kind: "done", result: await whileUnchanged(work) }),
@@ -184,13 +208,17 @@ export async function createAdministration(
     configurationView: createConfigurationView(declared),
     epoch,
     ...createConfigurationReads({ configurations, credentials }),
-    ...createControl({ controls, mode, now }),
+    ...createControl({ controls, records, mode, now, wake }),
+    installationView: {
+      async view() {
+        const controller = stateOf(controls.find(), mode, work.waiting());
+        return { kind: "read", release, controller };
+      },
+    },
     start() {
-      // There is nothing to do without being asked.
+      loop = startWorkLoop({ ...work, database, clock, log });
     },
-    async stop() {
-      // Nothing goes on by itself.
-    },
+    stop: async () => await loop?.stop(),
     close: () => database.close(),
   };
 }

@@ -1,5 +1,4 @@
 import { rename, rm, symlink } from "node:fs/promises";
-import { once } from "@factory/shared/receipts";
 import {
   configurationApplicationContractTests,
   configurationApplicationStandIn,
@@ -89,7 +88,7 @@ configurationApplicationContractTests("stand-in", async () => {
 });
 
 configurationApplicationContractTests("real", async (t) => {
-  const { file: path, memory, validators, module, restart, write } = await administrationFor(t);
+  const { file: path, validators, module, restart, write } = await administrationFor(t);
   const { definition, resources } = validators;
   let text = example;
   let written = 0;
@@ -129,11 +128,8 @@ configurationApplicationContractTests("real", async (t) => {
     },
     validations: () => definition.requests.length + resources.requests.length,
     revision: async () => (await module().configurationView.view()).revision?.number ?? 0,
-    async useElsewhere({ id, author }) {
-      const db = memory.open();
-      const receipt = { id, at: "2026-12-24T09:00:00.000Z", author, act: "stop", input: {} };
-      db.transaction((tx) => once(tx, receipt, () => ({ kind: "stopping" })));
-      db.close();
+    async useElsewhere(command) {
+      await module().installationControl.stop({ command });
     },
   };
 });
