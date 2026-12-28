@@ -2,11 +2,10 @@ import { writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { usedFunctions } from "@factory/cli/module";
+import { viewsStandIn } from "@factory/queries/api-test/views";
 import { systemClock } from "@factory/shared/clock";
-import { assert, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { callController, isAttending } from "../src/client.ts";
-import type { AnyContracts } from "../src/exposed.ts";
-import { modules } from "../src/modules.ts";
 import { example, installationFor } from "./installation.ts";
 import { installedFor } from "./installed.ts";
 
@@ -14,7 +13,8 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);
   const answered: string[] = [];
   const code = await live({}, async (administration) => {
-    const all = Object.entries(administration).flatMap(([subject, contract]) => {
+    const views = viewsStandIn();
+    const all = Object.entries({ ...administration, views }).flatMap(([subject, contract]) => {
       const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       return Object.keys(contract).map((operation) => `${words}.${operation}`);
     });
@@ -36,46 +36,59 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "installation-control.closeRecords",
     "installation-control.reopenRecords",
     "installation-control.stop",
+    "views.configuration",
+    "views.configurationHistory",
+    "views.quota",
+    "views.status",
   ]);
   expect(usedFunctions.toSorted()).toEqual(answered.toSorted());
 });
 
 const identity = /^Identidade do comando: 1-[0-9a-f-]{36}\n$/;
 
-test("each line runs in a process of its own, without a Controller and then with it", async (t) => {
-  const { root, socket, open, run } = await installedFor(t);
-  await writeFile(join(root, "config.yaml"), example.replace("acme/", ""));
+test("without a Controller, each line runs in a process of its own", async (t) => {
+  const { run } = await installedFor(t);
   const setup = await run("factory setup").ended();
   expect(setup).toMatchObject({ code: 0, err: "" });
   expect(setup.out).toMatch(/^Criado: credentials\.\nJá existia: config\.yaml\.\n/);
-  expect(await run("factory config apply").ended()).toMatchObject({ code: 2, err: "" });
-  expect(await run("factory config aply").ended()).toMatchObject({ code: 2, out: "" });
-
-  await writeFile(join(root, "config.yaml"), example);
   const applied = await run("factory config apply").ended();
   expect(applied).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(applied.out).toMatch(/^Aplicado\. A Configuração vigente é a revisão 1\.\n/);
 
-  const revisions = { ...modules, exposed: ["configuration-view.revisions"] };
-  const opened = await open("read", { modules: revisions });
-  assert(opened.kind === "open");
-  const { configurationView } = opened.contracts as unknown as AnyContracts;
-  const { username: author } = userInfo();
-  expect(await configurationView!["revisions"]!()).toMatchObject({ revisions: [{ author }] });
-  await opened.close();
+  const history = await run("factory config --history").ended();
+  expect(history).toMatchObject({ code: 0, err: "" });
+  expect(history.out).toContain(` ${userInfo().username}\n`);
+});
 
+test("with a Controller, it answers each line, until the one that stops it", async (t) => {
+  const { socket, run } = await installedFor(t);
   const controller = run("factory run");
   const attends = () => isAttending({ socket, release: "0.1.0", clock: systemClock });
   await vi.waitUntil(attends, { timeout: 9000 });
-  expect(await run("factory config check").ended()).toMatchObject({
-    code: 0,
-    out: "O `config.yaml` é igual à Configuração vigente.\n",
-    err: "",
-  });
+  const status = await run("factory status").ended();
+  expect(status).toMatchObject({ code: 0, err: "" });
+  expect(status.out).toContain(" 0.1.0\n");
   const stopped = await run("factory stop").ended();
   expect(stopped).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(stopped.out).toMatch(/^A parada começou\. /);
   expect(await controller.ended()).toMatchObject({ code: 0, out: "" });
+});
+
+test("a long view goes out whole", async (t) => {
+  const { root, run } = await installedFor(t);
+  const providers = Array.from(
+    { length: 700 },
+    (_, index) => `  - { name: p${index}, type: lizard, capacity: 0, key: k, project: p }\n`,
+  );
+  await writeFile(join(root, "config.yaml"), example + providers.join(""));
+  expect(await run("factory config apply").ended()).toMatchObject({ code: 0 });
+
+  const { code, out } = await run("factory config").ended();
+  expect(code).toBe(0);
+  // More than a pipe holds.
+  expect(out.length).toBeGreaterThan(65_536);
+  // The last field of the file.
+  expect(out).toMatch(/\nversion +1\n/);
 });
 
 test("nobody reads what a line says: its code is the same", async (t) => {
@@ -105,9 +118,11 @@ test("with a Controller that is stuck, nothing is sent", async (t) => {
     timers.setTimeout = (ms, ...others) => wait(ms / 100, ...others);
     syncBuiltinESMExports();
   `;
-  expect(await run("factory stop", { before }).ended()).toMatchObject({
-    code: 3,
-    out: "",
-    err: `O Controlador está com a Instalação (processo ${controller.pid}), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.\n`,
-  });
+  for (const line of ["factory stop", "factory status"]) {
+    expect(await run(line, { before }).ended()).toMatchObject({
+      code: 3,
+      out: "",
+      err: `O Controlador está com a Instalação (processo ${controller.pid}), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.\n`,
+    });
+  }
 });
