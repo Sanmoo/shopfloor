@@ -263,7 +263,7 @@ test("24 h of a running loop without being asked, while `plan` works, erase the 
   startLoop({ objects });
   await clock.advance(0);
   isAsked = false;
-  await clock.advance(20 * hours);
+  await clock.advance(1 * hours);
 
   // Each start counts from zero.
   crash(48 * hours);
