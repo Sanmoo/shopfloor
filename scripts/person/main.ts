@@ -2,6 +2,7 @@ import { anthropic } from "./0.1/anthropic.ts";
 import { githubApp } from "./0.1/github-app.ts";
 import { githubProofs } from "./0.1/github-proofs.ts";
 import { lizard } from "./0.1/lizard.ts";
+import { lizardProofs } from "./0.1/lizard-proofs.ts";
 import { personToken } from "./0.1/person-token.ts";
 import { recordsKey } from "./0.1/records-key.ts";
 import { repositories } from "./0.1/repositories.ts";
@@ -10,7 +11,19 @@ import { GaveUp } from "./terminal.ts";
 
 /** In the order in which they run: the repositories come before what depends on them. */
 const stages = new Map<string, readonly Part[]>([
-  ["0.1", [repositories, githubApp, personToken, lizard, anthropic, recordsKey, githubProofs]],
+  [
+    "0.1",
+    [
+      repositories,
+      githubApp,
+      personToken,
+      lizard,
+      anthropic,
+      recordsKey,
+      githubProofs,
+      lizardProofs,
+    ],
+  ],
 ]);
 
 const parts = stages.get(process.argv[2] ?? "");

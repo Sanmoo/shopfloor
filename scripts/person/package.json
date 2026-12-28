@@ -5,5 +5,8 @@
   "type": "module",
   "scripts": {
     "types": "tsc -p . --pretty false"
+  },
+  "dependencies": {
+    "@lizard-build/sdk": "1.0.44"
   }
 }
