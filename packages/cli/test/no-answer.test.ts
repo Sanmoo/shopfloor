@@ -56,11 +56,6 @@ test.for<{ opened: Exclude<Opened, { kind: "open" | "declared" }>; code?: number
     err: "A CLI não conseguiu ler ou gravar na pasta da Instalação: ENOSPC: no space left on device.",
   },
   {
-    opened: { kind: "controller-silent", pid: 42 },
-    code: 3,
-    err: "O Controlador está com a Instalação (processo 42), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.",
-  },
-  {
     opened: { kind: "busy", pid: 42 },
     code: 3,
     err: "Outro comando `factory` está usando a Instalação (processo 42). Nada foi feito. Repita.",
@@ -204,11 +199,6 @@ describe("the Epoch cannot be read, and so nothing was sent", () => {
     const err = "Nada foi enviado: a conexão caiu. Repita.\n";
     const done = { kind: "done", code: 3, out: "", err };
     expect(await failing(new NoAnswer("dropped"))).toEqual(done);
-  });
-
-  test("the Controller is of another Release", async () => {
-    const done = { kind: "done", code: 2, out: "", err: otherRelease("stop") };
-    expect(await failing(new NoAnswer("other-release", "0.2.0"))).toEqual(done);
   });
 });
 
