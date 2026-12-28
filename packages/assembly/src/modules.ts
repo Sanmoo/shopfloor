@@ -83,8 +83,6 @@ export const modules = {
         directory: folderOf("administration"),
         root,
         release,
-        stateFile: join(root, "records", "state.json"),
-        credentials: join(root, "credentials"),
         mode,
         clock,
         log: logOf("administration"),

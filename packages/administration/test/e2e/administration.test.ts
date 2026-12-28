@@ -229,8 +229,6 @@ test("the records in a file open again, with what was applied", async (t) => {
       directory,
       root,
       release: "0.1.0",
-      stateFile: join(root, "records", "state.json"),
-      credentials: join(root, "credentials"),
       mode: "controller",
       clock,
       log: () => {},

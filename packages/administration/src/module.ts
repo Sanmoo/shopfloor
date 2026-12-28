@@ -132,10 +132,6 @@ export type Deps = {
   directory: string;
   root: string;
   release: string;
-  /** `records/state.json`. */
-  stateFile: string;
-  /** The folder of the credentials. */
-  credentials: string;
   mode: "controller" | "cli";
   clock: Clock;
   log: Log;
@@ -182,7 +178,7 @@ export async function createAdministration(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Administration & Lifecycle> {
-  const { directory, root, release, credentials, mode, clock, log } = deps;
+  const { directory, root, release, mode, clock, log } = deps;
   const { folder = installationFolder, openDatabase: open = openDatabase } = adapters;
   const database = open(databaseIn(directory), steps);
   const participants = Object.keys(deps.installationChanges);
@@ -190,9 +186,6 @@ export async function createAdministration(
     clock.now(),
   );
   const now = () => textOf(clock.now());
-  const epoch: Epoch = {
-    current: async () => ({ kind: "known", epoch: controls.find().epoch }),
-  };
   // The position of the module, which is the order in which who needs more than one takes them.
   const whileUnchanged = createMutex(1);
   const declared = {
@@ -206,7 +199,14 @@ export async function createAdministration(
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const wake = () => loop?.wake();
   const control = createControl({ controls, records, mode, now, wake });
-  const closing = createRecordsClosing({ ...deps, folder, controls, records, now });
+  const closing = createRecordsClosing({
+    ...deps,
+    stateFile: join(root, stateFile),
+    folder,
+    controls,
+    records,
+    now,
+  });
 
   return {
     administrationFailures: {
@@ -216,7 +216,7 @@ export async function createAdministration(
       ...declared,
       validators: Object.values(deps.configurationValidation),
       records,
-      epoch,
+      controls,
       whileUnchanged,
       now,
       wake,
@@ -225,8 +225,8 @@ export async function createAdministration(
       whileUnchanged: async (work) => ({ kind: "done", result: await whileUnchanged(work) }),
     },
     configurationView: createConfigurationView(declared),
-    epoch,
-    ...createConfigurationReads({ configurations, credentials }),
+    epoch: { current: async () => ({ kind: "known", epoch: controls.find().epoch }) },
+    ...createConfigurationReads({ configurations, credentials: join(root, "credentials") }),
     ...control,
     installationControl: { ...control.installationControl, ...closing.acts },
     installationView: {
