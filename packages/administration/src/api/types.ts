@@ -5,6 +5,8 @@ export type Command = { readonly id: string; readonly author: string };
 export type NotApplied = { readonly kind: "conflict" } | { readonly kind: "stale-epoch" };
 /** No revision yet: the team never applied a Configuration. */
 export type NotConfigured = { readonly kind: "not-configured" };
+/** Something that is missing. `action`: what the team can do about it. */
+export type Item = { readonly subject: string; readonly cause: string; readonly action: string };
 /** What is wrong in `config.yaml`. `path`: the field. null: it has none. `line`: only in `invalid-yaml`, which has no `path`. Never repeats a credential. */
 export type Problem = {
   readonly code: string;
@@ -19,4 +21,12 @@ export type Change = {
   readonly path: string;
   readonly before: string | null;
   readonly after: string | null;
+};
+/** One participant that did not confirm. `not-asked`: it did not answer, because it does not know about the stop yet or because it failed.
+ *  `reason`: only with `inconclusive`. */
+export type Waiting = {
+  readonly participant: string;
+  readonly answer: "not-asked" | "pending" | "inconclusive";
+  readonly items: readonly Item[];
+  readonly reason: string | null;
 };

@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlledClock } from "@factory/shared/controlled-clock";
+import { createLog } from "@factory/shared/log";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import type { TestContext } from "vitest";
 import { configurationValidationStandIn } from "../../api-test/configuration-validation.ts";
+import { installationChangesStandIn } from "../../api-test/installation-changes.ts";
+import { safeStopStandIn } from "../../api-test/safe-stop.ts";
 import { steps } from "../../src/adapters/records.ts";
 import { createAdministration, type Administration, type Lifecycle } from "../../src/module.ts";
 import { temporaryFolder } from "./folder.ts";
@@ -19,20 +22,40 @@ export async function administrationFor(t: TestContext) {
     definition: configurationValidationStandIn(),
     resources: configurationValidationStandIn(),
   };
+  const changes = {
+    execution: installationChangesStandIn(),
+    resources: installationChangesStandIn(),
+  };
+  const stops = { execution: safeStopStandIn(), resources: safeStopStandIn() };
+  /** The lines of the log. */
+  const logged: string[] = [];
+  /** When the module called `exit`. */
+  const exits: [result: string, at: string][] = [];
   const create = (mode: "controller" | "cli") =>
     createAdministration(
       {
         directory: join(root, "records"),
         root,
+        release: "0.1.0",
         credentials: join(root, "credentials"),
         mode,
         clock,
+        log: createLog(
+          "administration",
+          clock,
+          () => {},
+          (line) => logged.push(line),
+        ),
         configurationValidation: validators,
+        installationChanges: changes,
+        safeStop: stops,
+        exit: (result) => exits.push([result, String(clock.now())]),
       },
       { openDatabase: () => memory.open() },
     );
   let module: Administration & Lifecycle = await create("controller");
-  t.onTestFinished(() => {
+  t.onTestFinished(async () => {
+    await module.stop();
     module.close();
     memory.discard();
   });
@@ -43,10 +66,15 @@ export async function administrationFor(t: TestContext) {
     clock,
     memory,
     validators,
+    changes,
+    stops,
+    logged,
+    exits,
     create,
     module: () => module,
     /** Over the same records. Only a Controller recovers. */
     restart: async (mode: "controller" | "cli" = "controller") => {
+      await module.stop();
       module.close();
       module = await create(mode);
       if (mode === "controller") await module.recover();

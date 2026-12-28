@@ -38,3 +38,10 @@ _Avoid_: ambiente de execução, adapter, para o Provedor
 **Conta de integração** (`account`): Os dados com que a Factory acessa um provedor em nome próprio, como o GitHub App. Cita uma referência reservada.
 
 **Condição de operação** (`operating-condition`): Quais restrições valem agora na Instalação e que classes de operação elas permitem.
+
+**Participante obrigatório** (`participant`): Contexto que a Release instalada exige nas consultas de Administração.
+
+**Parada do controlador** (`stop`): Operação de infraestrutura que encerra o Controlador.
+_Avoid_: hold, drenar, manutenção
+
+**Parada segura** (`safe-stop`): Parada do controlador em que todo Participante obrigatório confirmou a sua parte.

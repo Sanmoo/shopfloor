@@ -12,7 +12,12 @@ function open(t: TestContext) {
     memory.discard();
   });
   const transaction = vi.spyOn(database, "transaction");
-  return { ...recordsIn(database), read: database.read, transaction };
+  return {
+    ...recordsIn(database, ["execution", "resources"], () => Temporal.Instant.from(at)),
+    database,
+    read: database.read,
+    transaction,
+  };
 }
 
 test("a revision enters together with the number of the change and the receipt", (t) => {
@@ -33,7 +38,14 @@ test("a revision enters together with the number of the change and the receipt",
 
 test("the control changes together with the number of the change", (t) => {
   const { controls, read, transaction } = open(t);
-  const control = { stop: "stopping", startedAt: at, epoch: 2 } as const;
+  const control = {
+    stop: "stopping",
+    stopChange: 7,
+    stoppingAt: "2026-12-24T22:00:00.000Z",
+    confirmedAt: "2026-12-24T22:00:16.000Z",
+    startedAt: at,
+    epoch: 2,
+  } as const;
   controls.update(() => ({
     aggregate: control,
     answer: { kind: "stopping" },
@@ -43,4 +55,28 @@ test("the control changes together with the number of the change", (t) => {
   expect(transaction).toHaveBeenCalledTimes(1);
   expect(controls.find()).toEqual(control);
   expect(read.one("SELECT change FROM control")).toEqual({ change: 1 });
+});
+
+test("a change renews the notice of every participant, and a stop that ends forgets what failed in it", (t) => {
+  const { controls, database, read } = open(t);
+  const failed = [
+    ["changes/execution", "announce"],
+    ["changes/resources", "announce"],
+    ["stop", "confirm"],
+  ];
+  const later = "2026-12-24T10:15:00.000Z";
+  database.transaction((db) => {
+    const sql = "INSERT INTO failures VALUES (?, ?, 5, ?, ?, 'broken', 0)";
+    for (const [object = "", operation = ""] of failed) db.run(sql, object, operation, at, later);
+  });
+  controls.update((current) => ({
+    aggregate: current,
+    answer: { kind: "done" },
+    records: [{ kind: "change" }, { kind: "forget", object: "stop" }],
+  }));
+
+  expect(read.all("SELECT object, times, next_at FROM failures")).toEqual([
+    { object: "changes/execution", times: 0, next_at: at },
+    { object: "changes/resources", times: 0, next_at: at },
+  ]);
 });

@@ -41,6 +41,8 @@ export function createConfigurationApplication(deps: {
   /** The mutex of the Configuration. */
   readonly whileUnchanged: <T>(work: () => Promise<T>) => Promise<T>;
   readonly now: () => string;
+  /** The loop has something new to do. */
+  readonly wake: () => void;
 }): ConfigurationApplication {
   const { file, folder, validators, configurations, records, epoch, whileUnchanged, now } = deps;
 
@@ -89,7 +91,7 @@ export function createConfigurationApplication(deps: {
       if (found.kind === "unreadable") return records.received<Answer>(receipt) ?? found;
       const checked = deps.check(found.content);
 
-      return await whileUnchanged(async () => {
+      const answer = await whileUnchanged(async () => {
         const judged = await judge(checked);
         if (judged.kind !== "acceptable") return records.keep<Answer>(receipt, judged);
 
@@ -97,9 +99,14 @@ export function createConfigurationApplication(deps: {
         const number = (configurations.find()?.number ?? 0) + 1;
         // What is acceptable has a document.
         const aggregate = { number, at, author, document: checked.document! };
-        const answer: Answer = { kind: "applied", revision: number, changes: judged.changes };
-        return configurations.create({ aggregate, answer, records: [{ kind: "change" }] }, receipt);
+        const applied: Answer = { kind: "applied", revision: number, changes: judged.changes };
+        return configurations.create(
+          { aggregate, answer: applied, records: [{ kind: "change" }] },
+          receipt,
+        );
       });
+      deps.wake();
+      return answer;
     },
   };
 }
