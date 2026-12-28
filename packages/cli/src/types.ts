@@ -4,11 +4,13 @@ import type { InstallationControl } from "@factory/administration/api/installati
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Problem } from "@factory/administration/api/types";
 import type { Block } from "@factory/queries/api/types";
+import type { Views } from "@factory/queries/api/views";
 
 /** What a line asks of the Installation. The assembly checks it against the situation of the records, before opening a database. */
 export type Need = "read" | "act" | "records" | "check-configuration" | "apply-configuration";
 
 export type Contracts = {
+  readonly views: Views;
   readonly epoch: Epoch;
   readonly configurationApplication: ConfigurationApplication;
   readonly installationControl: InstallationControl;

@@ -5,20 +5,25 @@ const general = `\
 factory setup    Cria o que falta na pasta da Instalação
 factory run      Inicia o Controlador
 factory stop     Manda o Controlador parar, guardando o progresso
-factory config   Confere o \`config.yaml\`, sem aplicar; aplica o \`config.yaml\`
+factory status   Mostra o que espera uma pessoa, o que anda e o que está na fila
+factory config   Mostra a Configuração vigente; as revisões dela; confere o \`config.yaml\`, sem aplicar; aplica o \`config.yaml\`
+factory quota    Mostra a cota do GitHub e as janelas fechadas
 factory records  Encerra os registros, antes de trocar de Release; reabre os registros
 
 Para ver as linhas de um: \`factory help config\`.
 `;
 const ofConfig = `\
-factory config check  Confere o \`config.yaml\`, sem aplicar
-factory config apply  Aplica o \`config.yaml\`
+factory config            Mostra a Configuração vigente
+factory config --history  As revisões dela
+factory config check      Confere o \`config.yaml\`, sem aplicar
+factory config apply      Aplica o \`config.yaml\`
 `;
 const ofRecords = `\
 factory records close   Encerra os registros, antes de trocar de Release
 factory records reopen  Reabre os registros
 `;
 const ofSetup = "factory setup  Cria o que falta na pasta da Instalação\n";
+const ofQuota = "factory quota  Mostra a cota do GitHub e as janelas fechadas\n";
 const ofStop = "factory stop  Manda o Controlador parar, guardando o progresso\n";
 
 test.for([
@@ -29,6 +34,7 @@ test.for([
   { line: "factory config --help", out: ofConfig },
   { line: "factory records close --help", out: ofRecords },
   { line: "factory help records close", out: ofRecords },
+  { line: "factory config --history --help", out: ofConfig },
   { line: "factory stop --help", out: ofStop },
   { line: "factory --version", out: "0.1.0\n" },
 ])("`$line` only writes, and ends with 0", async ({ line, out }) => {
@@ -64,6 +70,17 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: `factory setup --id ${id}`, problem: "`--id` não vale aqui.", help: ofSetup },
     { line: `factory config check --id ${id}`, problem: "`--id` não vale aqui.", help: ofConfig },
     {
+      line: "factory config check --history",
+      problem: "`--history` não vale aqui.",
+      help: ofConfig,
+    },
+    { line: "factory quota --history", problem: "`--history` não vale aqui.", help: ofQuota },
+    {
+      line: "factory config --history --history",
+      problem: "`--history` aparece mais de uma vez.",
+      help: ofConfig,
+    },
+    {
       line: `factory stop --id ${id} --id ${id}`,
       problem: "`--id` aparece mais de uma vez.",
       help: ofStop,
@@ -82,11 +99,11 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
   });
 
   test.for([
-    { line: "factory config", help: ofConfig },
     { line: "factory records", help: ofRecords },
     // Half of a line that the CLI wrote: another problem would hide what is missing.
     { line: `factory records --id ${id}`, help: ofRecords },
-  ])("`$line`, which only has acts", async ({ line, help }) => {
+    { line: `factory config --id ${id}`, help: ofConfig },
+  ])("`$line`, which lacks the act", async ({ line, help }) => {
     const { asked, run } = installation();
     expect(await run(line)).toEqual({ kind: "done", code: 2, out: "", err: help });
     expect(asked).toEqual([]);

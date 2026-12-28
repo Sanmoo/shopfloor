@@ -1,4 +1,5 @@
-import type { Command } from "@factory/administration/api/types";
+import type { Command, Problem } from "@factory/administration/api/types";
+import { installationPreparationStandIn } from "@factory/administration/api-test/installation-preparation";
 import { expect, test } from "vitest";
 import { NoAnswer } from "../src/module.ts";
 import { installation } from "./cli.ts";
@@ -7,6 +8,7 @@ const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const typed = "1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11";
 
 test.for([
+  { line: "factory status", needs: "read" },
   { line: "factory config check", needs: "check-configuration" },
   { line: "factory config apply", needs: "apply-configuration" },
   { line: "factory stop", needs: "act" },
@@ -91,4 +93,51 @@ test("a CLI of another Release says how to speak to the Controller", async () =>
     err: "O Controlador roda a Release 0.1.0, e esta CLI é da 0.2.0. Nada foi feito. Para falar com ele:\n\n  '/home/ana maria/factory/releases/0.1.0/factory.mjs' stop\n",
   });
   expect(installationControl.isStopping).toBe(false);
+});
+
+test("a new Installation, from nothing to the first revision", async () => {
+  const { configurationApplication, run } = installation();
+  const files = new Map<string, null>();
+  const preparation = installationPreparationStandIn(107, files);
+  const noRecords = { opened: { kind: "no-records", hasConfiguration: false } } as const;
+  expect(await run("factory status", noRecords)).toEqual({
+    kind: "done",
+    code: 0,
+    out: "Esta Instalação ainda não tem registros. Rode `factory setup` primeiro.\n",
+    err: "",
+  });
+  expect(await run("factory setup", { preparation })).toMatchObject({ code: 0 });
+  expect([...files.keys()]).toContain("config.yaml");
+
+  const problem: Problem = {
+    code: "invalid-value",
+    path: "timeZone",
+    line: null,
+    message: "`Brasilia` não é um fuso.",
+    fix: "Use um nome como `America/Sao_Paulo`.",
+    affected: [],
+  };
+  const refused = { kind: "refused", problems: [problem] } as const;
+  expect(
+    await run("factory config check", {
+      opened: { kind: "declared", archives: false, answer: refused },
+    }),
+  ).toMatchObject({ code: 2, out: expect.stringContaining("\ntimeZone  `Brasilia`") as string });
+
+  const change = { path: "timeZone", before: null, after: "America/Sao_Paulo" };
+  configurationApplication.file = { kind: "acceptable", changes: [change] };
+  expect(await run("factory config apply")).toMatchObject({
+    code: 0,
+    out: expect.stringMatching(/^Aplicado\. A Configuração vigente é a revisão 1\./) as string,
+  });
+});
+
+test("a Controller that is stuck: a reading and an act say it, and no act seems to have been sent", async () => {
+  const { run } = installation();
+  const opened = { kind: "controller-silent", pid: 42 } as const;
+  const err =
+    "O Controlador está com a Instalação (processo 42), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.\n";
+  for (const line of ["factory status", "factory stop"]) {
+    expect(await run(line, { opened })).toEqual({ kind: "done", code: 3, out: "", err });
+  }
 });
