@@ -30,6 +30,7 @@
       "dependsOn": ["^cases"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
     },
+    "test:go": { "inputs": ["src/adapters/sandbox-program/**"] },
 
     "duplication": { "inputs": ["src/**"] },
 
