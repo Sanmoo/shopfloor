@@ -26,13 +26,16 @@ export async function runParts(parts: readonly Part[]): Promise<boolean> {
     } catch (error) {
       if (error instanceof GaveUp) throw error;
       failed.push(part.name);
-      console.log(`Falhou: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`Falhou: ${messageOf(error)}`);
     }
   }
   if (waiting.length > 0) console.log(`Ainda não dá: ${waiting.join(", ")}.`);
   if (failed.length > 0) console.log(`Falhou: ${failed.join(", ")}.`);
   return failed.length === 0;
 }
+
+export const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 async function runPart(part: Part): Promise<Outcome> {
   if ((await part.isDone()) && !(await confirm("Já foi feita. Refazer?"))) return "done";
