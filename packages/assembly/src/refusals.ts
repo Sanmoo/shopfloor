@@ -1,4 +1,5 @@
 import type { Installation, Situation } from "@factory/administration/module";
+import { programOf } from "@factory/cli/module";
 import { showInstant } from "@factory/shared/display-time";
 import type { Unopened } from "./opening.ts";
 
@@ -14,7 +15,7 @@ export const taken = {
 };
 
 /** Why nobody works over these records. Nothing for the ones that serve, or that may give place to new ones. */
-export function situationRefusal(situation: Situation): string[] {
+export function situationRefusal(situation: Situation, root: string): string[] {
   switch (situation.kind) {
     case "no-records":
     case "own":
@@ -29,7 +30,7 @@ export function situationRefusal(situation: Situation): string[] {
     case "other-open": {
       const { release } = situation;
       return [
-        `Os registros são da Release ${release} e não estão encerrados. Encerre-os com ela: \`releases/${release}/factory.mjs records close\`.`,
+        `Os registros são da Release ${release} e não estão encerrados. Encerre-os com ela: \`${programOf(root, release)} records close\`.`,
       ];
     }
     case "unreadable": {

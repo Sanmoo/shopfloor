@@ -1,15 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openInstallation } from "@factory/administration/module";
+import type { Need, Opened } from "@factory/cli/module";
 import { assert, describe, expect, test, vi, type TestContext } from "vitest";
-import type { Need, Opened } from "../src/for-cli.ts";
+import type { AnyContracts } from "../src/exposed.ts";
 import { modules } from "../src/modules.ts";
 import { createRecords } from "../src/records.ts";
 import { contentOf, example, installationFor, onlyPrograms, withAnother } from "./installation.ts";
 
 type Installation = Awaited<ReturnType<typeof installationFor>>;
-type Contracts = Extract<Opened, { kind: "open" }>["contracts"];
 
 const createdAt = "2026-12-24T10:00:00.000Z";
 const closedAt = "2026-12-26T18:00:00.000Z";
@@ -26,18 +26,25 @@ const ofTheTest = withAnother(
 const command = { id: "1-1", author: "ops" };
 
 /** `work` with what was opened, and the end of the line. */
-async function through<T>(opened: Opened, work: (contracts: Contracts) => Promise<T>): Promise<T> {
+async function through<T>(
+  opened: Opened,
+  work: (contracts: AnyContracts) => Promise<T>,
+): Promise<T> {
   assert(opened.kind === "open", JSON.stringify(opened));
   try {
-    return await work(opened.contracts);
+    return await work(opened.contracts as unknown as AnyContracts);
   } finally {
     await opened.close();
   }
 }
 
 /** The records of the Release 0.1.0, with the databases of all the modules, and with this in `state.json`. */
-async function recordsOf({ root, clock }: Installation, state: object = {}) {
-  await createRecords(root, ofTheTest.records, openInstallation({ root, release: "0.1.0", clock }));
+async function recordsOf(
+  { root, clock }: Installation,
+  state: object = {},
+  { records }: Pick<typeof modules, "records"> = ofTheTest,
+) {
+  await createRecords(root, records, openInstallation({ root, release: "0.1.0", clock }));
   const own = { format: 1, release: "0.1.0", createdAt, closedAt: null };
   await writeFile(join(root, "records", "state.json"), JSON.stringify({ ...own, ...state }));
 }
@@ -49,22 +56,29 @@ const all: readonly Need[] = [
   "check-configuration",
   "apply-configuration",
 ];
-const every = (answer: unknown) => Object.fromEntries(all.map((needs) => [needs, answer]));
 /** It opened, and this is what `installation-view` answers. */
 const open: unknown = expect.objectContaining({
   kind: "read",
   controller: { state: "stopped", end: null, at: null },
 });
-const noRecords = { kind: "no-records", hasConfiguration: true };
-const ownClosed = { kind: "own-closed", closedAt };
-const otherClosed = { kind: "other-closed", release: "0.1.0", archiveAs: `0.1.0-${createdAt}` };
-const otherOpen = { kind: "other-open", release: "0.1.0" };
-const unreadable = {
-  kind: "unreadable",
-  file: "records/state.json",
-  reason: "o conteúdo dele não tem a forma esperada",
-};
-const checked = (archives: boolean) => ({ kind: "declared", archives, answer: { kind: "valid" } });
+
+type Said = { readonly code: number; readonly out?: string; readonly err?: string };
+const acts = [
+  "factory config check",
+  "factory config apply",
+  "factory stop",
+  "factory records close",
+  "factory records reopen",
+] as const;
+const every = (said: Said) =>
+  Object.fromEntries(acts.map((line) => [line, said])) as Record<(typeof acts)[number], Said>;
+const refusedBecause = (err: string) => every({ code: 2, err });
+const canStart = "O `config.yaml` serve a esta Release. Para partir: `factory run`.";
+const canCreate =
+  "O `config.yaml` pode ser aplicado. Para criar os registros: `factory config apply`.";
+const applied = { code: 0, out: "Aplicado. A Configuração vigente é a revisão 1." };
+const closed = "Os registros estão encerrados. O Controlador não parte mais com eles.";
+const reopened = "Os registros foram reabertos. Para continuar: `factory run`.";
 
 const accepted: {
   name: string;
@@ -73,56 +87,97 @@ const accepted: {
   release: string;
   /** The code of a Controller that parts and receives the signal to stop. */
   start: 0 | 2;
-  answers: Record<string, unknown>;
+  read: unknown;
+  /** The first line of what each act says. Only with `out`, something was asked of a context. */
+  says: Record<(typeof acts)[number], Said>;
 }[] = [
   {
     name: "no records",
     state: null,
     release: "0.1.0",
     start: 0,
-    answers: {
-      ...every(noRecords),
-      "check-configuration": checked(false),
-      "apply-configuration": open,
+    read: { kind: "no-records", hasConfiguration: true },
+    says: {
+      ...refusedBecause(
+        "Esta Instalação ainda não tem registros. Rode `factory config apply` para criá-los.",
+      ),
+      "factory config check": { code: 0, out: canCreate },
+      "factory config apply": applied,
     },
   },
-  { name: "own records", state: {}, release: "0.1.0", start: 0, answers: every(open) },
+  {
+    name: "own records",
+    state: {},
+    release: "0.1.0",
+    start: 0,
+    read: open,
+    says: {
+      "factory config check": { code: 0, out: "O `config.yaml` pode ser aplicado." },
+      "factory config apply": applied,
+      "factory stop": { code: 0, out: "O Controlador já está parado." },
+      "factory records close": { code: 0, out: closed },
+      "factory records reopen": { code: 0, out: reopened },
+    },
+  },
   {
     name: "own records, closed",
     state: { closedAt },
     release: "0.1.0",
     start: 2,
-    answers: { ...every(ownClosed), read: open, records: open },
+    read: open,
+    says: {
+      ...refusedBecause(
+        "Os registros estão encerrados desde 2026-12-26 18:00 UTC: só dá para consultar e exportar. Para voltar a trabalhar com eles: `factory records reopen`.",
+      ),
+      "factory records close": { code: 0, out: closed },
+      "factory records reopen": { code: 0, out: reopened },
+    },
   },
   {
     name: "records of another Release, closed",
     state: { closedAt },
     release: "0.2.0",
     start: 0,
-    answers: { ...every(otherClosed), "check-configuration": checked(true) },
+    read: { kind: "other-closed", release: "0.1.0", archiveAs: `0.1.0-${createdAt}` },
+    says: {
+      ...refusedBecause(
+        `Os registros são da Release 0.1.0 e estão encerrados. A próxima partida os guarda em \`archive/0.1.0-${createdAt}/\` e começa outros. Para consultá-los: \`<root>/releases/0.1.0/factory.mjs status\`.`,
+      ),
+      "factory config check": { code: 0, out: canStart },
+    },
   },
   {
     name: "records of another Release, open",
     state: {},
     release: "0.2.0",
     start: 2,
-    answers: every(otherOpen),
+    read: { kind: "other-open", release: "0.1.0" },
+    says: refusedBecause(
+      "Os registros são da Release 0.1.0 e não estão encerrados. Encerre-os com ela: `<root>/releases/0.1.0/factory.mjs records close`.",
+    ),
   },
   {
     name: "records whose state cannot be read",
     state: { format: 2 },
     release: "0.1.0",
     start: 2,
-    answers: every(unreadable),
+    read: {
+      kind: "unreadable",
+      file: "records/state.json",
+      reason: "o conteúdo dele não tem a forma esperada",
+    },
+    says: refusedBecause(
+      "`records/state.json` não pode ser lido: o conteúdo dele não tem a forma esperada. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.",
+    ),
   },
 ];
 
-describe.for(accepted)("$name", ({ state, release, start, answers }) => {
+describe.for(accepted)("$name", ({ state, release, start, read, says }) => {
   /** `isRefused`: no database may be touched, and what is in the place of each one would not open. */
   const prepared = async (t: TestContext, isRefused: boolean) => {
     const installation = await installationFor(t);
-    if (state) await recordsOf(installation, state);
-    for (const name of state && isRefused ? Object.keys(ofTheTest.records) : []) {
+    if (state) await recordsOf(installation, state, modules);
+    for (const name of state && isRefused ? Object.keys(modules.records) : []) {
       await writeFile(join(installation.root, "records", name, "records.db"), "not a database");
     }
     const content = async () => {
@@ -130,27 +185,52 @@ describe.for(accepted)("$name", ({ state, release, start, answers }) => {
       return files;
     };
     const before: unknown = isRefused ? await content() : expect.anything();
-    return { installation, content, before };
+    /** Whatever the answer was, the next one finds the Installation free. */
+    const expectFreeLock = async () => {
+      const lock = await openInstallation({ ...installation, release }).lock("cli");
+      assert(lock.kind === "held");
+      lock.release();
+    };
+    return { installation, content, before, expectFreeLock };
   };
 
   test(`a Controller ends with ${start}`, async (t) => {
     const { installation, content, before } = await prepared(t, start === 2);
-    expect(await installation.live({ release, modules: ofTheTest })).toBe(start);
+    expect(await installation.live({ release })).toBe(start);
     expect(await content()).toEqual(before);
   });
 
-  test.for(all)("%s", async (needs, t) => {
-    const { installation, content, before } = await prepared(t, answers[needs] !== open);
-    const opened = await installation.open(needs, { release, modules: ofTheTest });
-    const view = (contracts: Contracts) => contracts["installationView"]!["view"]!();
-    const answer = opened.kind === "open" ? await through(opened, view) : opened;
-
-    expect(answer).toEqual(answers[needs]);
+  test("a reading", async (t) => {
+    const { installation, content, before, expectFreeLock } = await prepared(t, read !== open);
+    const view = { ...modules, exposed: ["installation-view.view"] };
+    const opened = await installation.open("read", { release, modules: view });
+    const answer =
+      opened.kind === "open"
+        ? await through(opened, (contracts) => contracts["installationView"]!["view"]!())
+        : opened;
+    expect(answer).toEqual(read);
     expect(await content()).toEqual(before);
-    // Whatever the answer was, the next one finds the Installation free.
-    const lock = await openInstallation({ ...installation, release }).lock("cli");
-    assert(lock.kind === "held");
-    lock.release();
+    await expectFreeLock();
+  });
+
+  test.for(acts)("`%s`", async (line, t) => {
+    const { code, out = "", err = "" } = says[line];
+    const { installation, content, before, expectFreeLock } = await prepared(t, err !== "");
+    const said = await installation.line(line, release);
+    const first = (text: string) =>
+      text
+        .replace(/^Identidade do comando: .*\n/, "")
+        .replace(installation.root, "<root>")
+        .split("\n")[0];
+
+    expect({ ...said, out: first(said.out), err: first(said.err) }).toEqual({
+      kind: "done",
+      code,
+      out,
+      err,
+    });
+    expect(await content()).toEqual(before);
+    await expectFreeLock();
   });
 });
 
@@ -184,7 +264,8 @@ describe("the first `apply`", () => {
     expect(opened).toMatchObject({ kind: "declared", archives: false, answer });
     expect(await readdir(root)).not.toContain("records");
     // Who asks for something else learns which is the first step.
-    expect(await openFor("read")).toEqual({ ...noRecords, hasConfiguration: content !== null });
+    const hasConfiguration = content !== null;
+    expect(await openFor("read")).toEqual({ kind: "no-records", hasConfiguration });
   });
 
   test("in a machine where no Controller would start, it creates nothing", async (t) => {
@@ -196,6 +277,68 @@ describe("the first `apply`", () => {
       reasons: ["O `git` 2.40.1 é antigo. Instale a versão 2.47 ou posterior."],
     });
     expect(await readdir(root)).not.toContain("records");
+  });
+});
+
+test("without a `config.yaml`, the CLI says how to create it", async (t) => {
+  const { root, line } = await installationFor(t);
+  await rm(join(root, "config.yaml"));
+  expect(await line("factory config check")).toMatchObject({
+    code: 2,
+    out: "O `config.yaml` não pode ser lido: o arquivo não existe. Rode `factory setup`.\n",
+  });
+});
+
+describe("a failure of the storage, which may pass", () => {
+  test("the folder of the Installation does not let the CLI in", async (t) => {
+    const { root, open: openFor } = await installationFor(t);
+    await chmod(root, 0o500);
+    t.onTestFinished(() => chmod(root, 0o700));
+    expect(await openFor("read")).toEqual({
+      kind: "storage-failed",
+      reason: `EACCES: permission denied, mkdir '${join(root, "run")}'`,
+      hasCreated: false,
+    });
+  });
+
+  test("a database that is whole does not open, and nobody has to repair it", async (t) => {
+    const installation = await installationFor(t);
+    await recordsOf(installation);
+    const folder = join(installation.root, "records/another");
+    await chmod(folder, 0o000);
+    t.onTestFinished(() => chmod(folder, 0o700));
+    expect(await installation.open("act", { modules: ofTheTest })).toEqual({
+      kind: "storage-failed",
+      reason: "records/another/records.db: Error: unable to open database file",
+      hasCreated: false,
+    });
+  });
+
+  const full = Object.assign(new Error("database or disk is full"), {
+    code: "ERR_SQLITE_ERROR",
+    errcode: 13,
+  });
+  const fail = () => {
+    throw full;
+  };
+  test.for([
+    {
+      name: "while the records are created",
+      hasCreated: false,
+      failing: {
+        ...ofTheTest,
+        records: {
+          ...ofTheTest.records,
+          another: { ...ofTheTest.records.another, createRecords: fail },
+        },
+      },
+    },
+    { name: "after that", hasCreated: true, failing: withAnother(fail, exposed).modules },
+  ])("the disk is full $name", async ({ hasCreated, failing }, t) => {
+    const { root, open: openFor } = await installationFor(t);
+    const opened = await openFor("apply-configuration", { modules: failing });
+    expect(opened).toMatchObject({ kind: "storage-failed", hasCreated });
+    expect((await readdir(root)).includes("records")).toBe(hasCreated);
   });
 });
 

@@ -1,65 +1,20 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir, symlink, writeFile } from "node:fs/promises";
-import { delimiter, dirname, join } from "node:path";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { openInstallation } from "@factory/administration/module";
 import { systemClock } from "@factory/shared/clock";
-import { assert, expect, test, vi, type TestContext } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 import { isAttending } from "../src/client.ts";
-import { installationFor } from "./installation.ts";
-
-const parts = join(import.meta.dirname, "../..");
-const programs = [dirname(process.execPath), process.env["PATH"]].join(delimiter);
-
-/** An installed Release, which runs in a process of its own. Without `packages`, it breaks if it looks for any `.ts`. */
-async function installedFor(t: TestContext, { hasPackages = true } = {}) {
-  const installation = await installationFor(t);
-  const { root } = installation;
-  const release = join(root, "releases", "0.1.0");
-  await mkdir(release, { recursive: true });
-  await copyFile(join(parts, "assembly/src/factory.mjs"), join(release, "factory.mjs"));
-  await writeFile(join(release, "release.json"), '{ "version": "0.1.0" }');
-  if (hasPackages) await symlink(parts, join(release, "packages"));
-  await symlink("releases/0.1.0/factory.mjs", join(root, "factory"));
-
-  /** `before`: what runs in the process before the Factory. */
-  const run = (before: string, path = programs) => {
-    const hook = `--import=data:text/javascript,${encodeURIComponent(before)}`;
-    const child = spawn(join(root, "factory"), ["run"], {
-      env: { PATH: path, NODE_OPTIONS: hook },
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-    let said = "";
-    child.stderr.setEncoding("utf8").on("data", (more: string) => (said += more));
-    // After the end of the process and of what it said.
-    const closed = once(child, "close");
-    t.onTestFinished(async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      await closed;
-    });
-    return {
-      send: (signal: "SIGTERM" | "SIGINT" | "SIGKILL") => child.kill(signal),
-      stopReading: () => child.stderr.destroy(),
-      hasSaid: (part: string) =>
-        vi.waitUntil(() => said.includes(part), { interval: 5, timeout: 9000 }),
-      ended: async () => {
-        const [code, signal] = (await closed) as [number | null, string | null];
-        return { code, signal, lines: said.trimEnd().split("\n") };
-      },
-    };
-  };
-  return { ...installation, run };
-}
+import { installedFor, programs } from "./installed.ts";
 
 test.for(["20.19.0", "26.5.1", "26.15.0", "27.15.1"])(
   "Node %s is refused, without loading any `.ts`",
   async (version, t) => {
     const { root, run } = await installedFor(t, { hasPackages: false });
     const versions = `{ ...process.versions, node: "${version}" }`;
-    const { code, lines } = await run(
-      `Object.defineProperty(process, "versions", { value: ${versions} })`,
-    ).ended();
+    const { code, lines } = await run("factory run", {
+      before: `Object.defineProperty(process, "versions", { value: ${versions} })`,
+    }).ended();
 
     const reason = `O Node ${version} não serve. A Factory pede \`>= 26.15.1 < 27\`.`;
     const at = expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) as string;
@@ -80,7 +35,7 @@ const listening = onceListening('process.stderr.write("listening\\n")');
 
 test("the signal of the host leads to the confirmed stop, also when it is repeated", async (t) => {
   const { run } = await installedFor(t);
-  const { hasSaid, send, ended } = run(listening);
+  const { hasSaid, send, ended } = run("factory run", { before: listening });
   await hasSaid("listening");
   send("SIGINT");
   send("SIGINT");
@@ -90,15 +45,15 @@ test("the signal of the host leads to the confirmed stop, also when it is repeat
 test("one process attends the CLI, another is refused, and a fall does not keep the next one out", async (t) => {
   const { root, socket, run } = await installedFor(t);
   const attends = () => isAttending({ socket, release: "0.1.0", clock: systemClock });
-  const fallen = run("");
+  const fallen = run("factory run");
   await vi.waitUntil(attends, { timeout: 9000 });
   fallen.send("SIGKILL");
   await fallen.ended();
   expect(existsSync(socket)).toBe(true);
 
-  const first = run("");
+  const first = run("factory run");
   await vi.waitUntil(attends, { timeout: 9000 });
-  const second = await run("").ended();
+  const second = await run("factory run").ended();
   expect(second.code).toBe(2);
   expect(JSON.parse(second.lines.at(-1)!)).toMatchObject({ code: "start-refused" });
   expect(await attends()).toBe(true);
@@ -110,13 +65,13 @@ test("one process attends the CLI, another is refused, and a fall does not keep 
 
 test("nobody reads what it says any more: it goes on, and the signal leads to the stop", async (t) => {
   const { run } = await installedFor(t);
-  const { hasSaid, stopReading, ended } = run(
-    onceListening(`
+  const { hasSaid, stopReading, ended } = run("factory run", {
+    before: onceListening(`
       const say = () => process.stderr.write("more\\n", (failure) =>
         failure ? process.kill(process.pid, "SIGTERM") : setTimeout(say, 5));
       say();
     `),
-  );
+  });
   await hasSaid("more");
   stopReading();
   expect(await ended()).toMatchObject({ code: 0, signal: null });
@@ -134,7 +89,7 @@ test("during the wait for the lock, the signal ends the process, and there are n
   await mkdir(folder);
   await writeFile(join(folder, "flock"), script, { mode: 0o700 });
 
-  const { send, ended } = run("", [folder, programs].join(delimiter));
+  const { send, ended } = run("factory run", { path: [folder, programs].join(delimiter) });
   await vi.waitUntil(() => existsSync(asked), { interval: 5, timeout: 9000 });
   send("SIGTERM");
   expect(await ended()).toMatchObject({ code: null, signal: "SIGTERM" });
@@ -143,7 +98,9 @@ test("during the wait for the lock, the signal ends the process, and there are n
 
 test("what nobody caught ends the process with 1, and says why", async (t) => {
   const { run } = await installedFor(t);
-  const { code, lines } = await run(onceListening('throw new Error("broken")')).ended();
+  const { code, lines } = await run("factory run", {
+    before: onceListening('throw new Error("broken")'),
+  }).ended();
 
   expect(code).toBe(1);
   expect(JSON.parse(lines.at(-1)!)).toMatchObject({

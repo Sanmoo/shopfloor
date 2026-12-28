@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import * as administration from "@factory/administration/module";
+import { usedFunctions } from "@factory/cli/module";
 import type { Clock } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import { openRateLimiter, readWindows } from "@factory/shared/rate-limiter";
@@ -53,7 +54,7 @@ type Participants = {
 };
 
 export const modules = {
-  exposed: [],
+  exposed: usedFunctions,
   records,
   async create({ root, release, mode, clock, logOf, exit }, open) {
     const folderOf = (module: keyof typeof records) => join(root, "records", module);

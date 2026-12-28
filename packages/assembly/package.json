@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@factory/administration": "*",
+    "@factory/cli": "*",
     "@factory/shared": "*"
   },
   "devDependencies": {

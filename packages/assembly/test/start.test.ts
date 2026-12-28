@@ -57,7 +57,7 @@ test.for([
     name: "of another Release, still open",
     content: { ...state, release: "0.0.9" },
     reason:
-      "Os registros são da Release 0.0.9 e não estão encerrados. Encerre-os com ela: `releases/0.0.9/factory.mjs records close`.",
+      "Os registros são da Release 0.0.9 e não estão encerrados. Encerre-os com ela: `<root>/releases/0.0.9/factory.mjs records close`.",
   },
   {
     name: "whose state cannot be read",
@@ -71,7 +71,7 @@ test.for([
   await writeFile(join(root, "records", "administration", "records.db"), "not a database");
   await writeFile(join(root, "records", "state.json"), JSON.stringify(content));
 
-  expect(await startOver(installation)).toEqual(refusedWith([reason]));
+  expect(await startOver(installation)).toEqual(refusedWith([reason.replace("<root>", root)]));
 });
 
 test.for([

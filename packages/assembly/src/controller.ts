@@ -69,7 +69,7 @@ export async function runController(
   /** Leaves `records/` as this Release needs it, or answers why it does not touch it. */
   async function prepareRecords(): Promise<string[]> {
     const situation = await installation.situation();
-    const refusal = situationRefusal(situation);
+    const refusal = situationRefusal(situation, root);
     if (situation.kind === "own" || refusal.length > 0) return refusal;
 
     const refusals = configurationRefusals(await installation.declared());

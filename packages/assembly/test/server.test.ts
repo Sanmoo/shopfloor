@@ -2,8 +2,9 @@ import { once } from "node:events";
 import { stat } from "node:fs/promises";
 import { connect } from "node:net";
 import { text } from "node:stream/consumers";
+import type { NoAnswer } from "@factory/cli/module";
 import { describe, expect, test, vi, type TestContext } from "vitest";
-import { callController, type NoAnswer } from "../src/client.ts";
+import { callController } from "../src/client.ts";
 import { installationFor, withAnother } from "./installation.ts";
 
 /** A Controller with a module of the test that has these functions, and how to call them as the CLI does. */
