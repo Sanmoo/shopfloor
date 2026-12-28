@@ -1,0 +1,5 @@
+# Mapa dos glossários
+
+| Contexto                    | Responsabilidade                                                                                        | Glossário                             | Conceitos de fronteira                                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Administração da Instalação | O que é da Instalação inteira: a Configuração, a condição de operação, a parada e a posse dos registros | `packages/administration/GLOSSARY.md` | Instalação, Release, Configuração da Instalação, capacidade configurada, fonte de confiança, modo de aplicação, referência reservada, condição de operação, Época, Participante obrigatório |
