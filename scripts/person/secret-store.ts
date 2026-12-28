@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { gh, owner } from "./github-cli.ts";
@@ -22,6 +22,17 @@ export async function areStored(names: readonly string[]): Promise<boolean> {
       listed.some((secret) => secret.name === name) &&
       (name === withoutLocalCopy || (existsSync(copyOf(name)) && !existsSync(unfinished(name)))),
   );
+}
+
+/** The local copies, or nothing when one of them is missing or may differ from what GitHub has. */
+export function load<Name extends string>(
+  names: readonly Name[],
+): Record<Name, string> | undefined {
+  if (names.some((name) => !existsSync(copyOf(name)) || existsSync(unfinished(name))))
+    return undefined;
+  return Object.fromEntries(
+    names.map((name) => [name, readFileSync(copyOf(name), "utf8")]),
+  ) as Record<Name, string>;
 }
 
 /** GitHub never gives a secret back, so each value also goes to a file that only its owner reads. */

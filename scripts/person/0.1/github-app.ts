@@ -94,7 +94,7 @@ function codeOf(error: unknown): string {
 }
 
 /** The JWT with which an App identifies itself, valid for less than the ten minutes that GitHub takes. */
-function createToken(appId: string, privateKey: string): string {
+export function createToken(appId: string, privateKey: string): string {
   const encode = (value: object): string =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
