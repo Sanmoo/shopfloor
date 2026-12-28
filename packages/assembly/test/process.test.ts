@@ -46,13 +46,13 @@ test("one process attends the CLI, another is refused, and a fall does not keep 
   const { root, socket, run } = await installedFor(t);
   const attends = () => isAttending({ socket, release: "0.1.0", clock: systemClock });
   const fallen = run("factory run");
-  await vi.waitUntil(attends, { timeout: 9000 });
+  await fallen.hasSaid("controller-started");
   fallen.send("SIGKILL");
   await fallen.ended();
   expect(existsSync(socket)).toBe(true);
 
   const first = run("factory run");
-  await vi.waitUntil(attends, { timeout: 9000 });
+  await first.hasSaid("controller-started");
   const second = await run("factory run").ended();
   expect(second.code).toBe(2);
   expect(JSON.parse(second.lines.at(-1)!)).toMatchObject({ code: "start-refused" });

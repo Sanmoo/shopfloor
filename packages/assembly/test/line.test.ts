@@ -3,9 +3,8 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { usedFunctions } from "@factory/cli/module";
 import { viewsStandIn } from "@factory/queries/api-test/views";
-import { systemClock } from "@factory/shared/clock";
-import { expect, test, vi } from "vitest";
-import { callController, isAttending } from "../src/client.ts";
+import { expect, test } from "vitest";
+import { callController } from "../src/client.ts";
 import { example, installationFor } from "./installation.ts";
 import { installedFor } from "./installed.ts";
 
@@ -61,10 +60,9 @@ test("without a Controller, each line runs in a process of its own", async (t) =
 });
 
 test("with a Controller, it answers each line, until the one that stops it", async (t) => {
-  const { socket, run } = await installedFor(t);
+  const { run } = await installedFor(t);
   const controller = run("factory run");
-  const attends = () => isAttending({ socket, release: "0.1.0", clock: systemClock });
-  await vi.waitUntil(attends, { timeout: 9000 });
+  await controller.hasSaid("controller-started");
   const status = await run("factory status").ended();
   expect(status).toMatchObject({ code: 0, err: "" });
   expect(status.out).toContain(" 0.1.0\n");
@@ -104,10 +102,9 @@ test("nobody reads what a line says: its code is the same", async (t) => {
 });
 
 test("with a Controller that is stuck, nothing is sent", async (t) => {
-  const { socket, run } = await installedFor(t);
+  const { run } = await installedFor(t);
   const controller = run("factory run");
-  const attends = () => isAttending({ socket, release: "0.1.0", clock: systemClock });
-  await vi.waitUntil(attends, { timeout: 9000 });
+  await controller.hasSaid("controller-started");
   controller.send("SIGSTOP");
 
   // The same clock, a hundred times faster.

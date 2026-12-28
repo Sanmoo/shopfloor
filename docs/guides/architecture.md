@@ -673,7 +673,7 @@ O `git` da Sandbox tem o mesmo mínimo. O systemd não é exigido. A recusa diz 
 2. Ler a situação dos registros, por `openInstallation`, de Administração, e agir como ela manda: partir, criar, arquivar ou recusar. Arquivar é renomear `records/` inteira para `archive/<versão>-<createdAt>/`. Só se cria ou arquiva depois de aceitar a máquina e o `config.yaml`.
 3. Para criar: apagar uma `records.new/` que tenha sobrado, montar ali o banco de cada módulo com `createRecords`, gravar `state.json` por último, sincronizar a pasta e renomeá-la para `records/`.
 4. Criar, recuperar e iniciar os módulos. **Um banco só faz a partida ser recusada** quando falta, está vazio, é de outra versão ou não é um SQLite íntegro (`SQLITE_NOTADB`, `SQLITE_CORRUPT`). Qualquer outra falha ao abrir, como disco cheio ou permissão, é falha do armazenamento: `storage-failed`, com o arquivo e o motivo, e saída 1. Na partida, `start-refused` e `storage-failed` levam o arquivo e o motivo como texto, sem `error`: com ele, o `log` trataria a recusa como falha do armazenamento.
-5. Abrir o socket da CLI. Antes disso, um ato poderia gravar um arquivo que `recover` ainda vai varrer.
+5. Abrir o socket da CLI e escrever `controller-started` no `log`. Antes disso, um ato poderia gravar um arquivo que `recover` ainda vai varrer.
 
 Uma partida recusada escreve uma linha `start-refused`, com todos os motivos, e sai com 2. A recusa pelo Node escreve as mesmas duas linhas, sem carregar nenhum `.ts`. O `run/controller.sock` que sobrou de uma queda é apagado com a trava na mão, antes de abrir o novo.
 

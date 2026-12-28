@@ -91,7 +91,7 @@ test("a defect goes to the log, and the server goes on attending", async (t) => 
   const { failure, call, logged } = installation;
 
   expect(await failure("test-acts.give")).toEqual({ reason: "failed", release: null });
-  expect(logged().at(-1)).toEqual({
+  expect(logged()).toContainEqual({
     code: "request-failed",
     module: "assembly",
     function: "test-acts.give",
@@ -135,7 +135,10 @@ describe("a client that does not behave", () => {
     end();
     expect(await installation.call("test-acts.give")).toEqual({ kind: "given" });
     await stopped(installation);
-    expect(installation.logged()).toHaveLength(1);
+    expect(installation.logged()).toMatchObject([
+      { code: "controller-starting" },
+      { code: "controller-started" },
+    ]);
   });
 });
 
