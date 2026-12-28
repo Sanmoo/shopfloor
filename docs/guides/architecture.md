@@ -636,15 +636,7 @@ São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `github-f
    const steering = await createSteering({ /* … */ workUnits: engineering.workUnits });
    ```
 
-4. **Participantes obrigatórios.** A montagem tem um tipo com os nomes que a Release exige em cada consulta, e a lista de implementações tem de o cumprir. Esquecer um não compila:
-
-   ```ts
-   const safeStop = {
-     resources: resources.safeStop,
-     execution: execution.safeStop,
-   } satisfies Record<RequiredParticipant, SafeStop>;
-   ```
-
+4. **Participantes obrigatórios.** A montagem tem um tipo com os nomes que a Release exige em cada consulta, `RequiredParticipant`, em `packages/assembly/src/modules.ts`, e a lista de implementações tem de o cumprir. Esquecer um não compila.
 5. **Recebem algo a mais:** Administração, a raiz, a versão, `readWindows`, `usage` e a função de saída; Recursos, a pasta de credenciais e a pasta dos programas da Sandbox. Definição, Engenharia e Condução recebem o acesso ao GitHub com o nome delas.
 
 **O que está construído e ainda desligado**
@@ -711,7 +703,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 3. **Só é exposto** o que a CLI usa, em «Assuntos usados na 0.1». Uma função que segura um mutex nunca é exposta.
 4. O prazo é da linha de comando, e fica na spec da CLI. Prazo vencido, conexão que cai depois do envio ou 500: a CLI não sabe o resultado, e repetir com a mesma identidade não repete o efeito.
 5. Arquivo ou texto grande não passa pelo socket: a resposta traz o caminho, porque a CLI roda na mesma máquina, com o mesmo usuário.
-6. **Toda leitura passa por Consultas; um ato vai direto ao dono.** Três leituras vão direto ao módulo, por usarem rede ou pastas do time: `definition-application`, `change-export` e `run-sessions`.
+6. **Toda leitura passa por Consultas; um ato vai direto ao dono.** Quatro leituras vão direto ao módulo, por usarem rede ou arquivos do time: `configuration-application.check`, `definition-application.check`, `change-export` e `run-sessions`.
 
 ## Quem impõe as fronteiras
 
