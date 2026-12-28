@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import * as administration from "@factory/administration/module";
 import { usedFunctions } from "@factory/cli/module";
+import { createQueries } from "@factory/queries/module";
 import type { Clock } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import { openRateLimiter, readWindows } from "@factory/shared/rate-limiter";
@@ -53,6 +54,14 @@ type Participants = {
   [Question in keyof Required]: Record<Required[Question], administration.Deps[Question][string]>;
 };
 
+/** Of who has no database nor loop: nothing happens at any stage. */
+const withoutLife: administration.Lifecycle = {
+  recover: async () => undefined,
+  start: () => undefined,
+  stop: async () => undefined,
+  close: () => undefined,
+};
+
 export const modules = {
   exposed: usedFunctions,
   records,
@@ -84,8 +93,14 @@ export const modules = {
         exit,
       }),
     );
-    return { administration: created } satisfies Record<
-      keyof typeof records,
+    const { installationView, configurationView, providerUsage, timeZone } = created;
+    const log = logOf("queries");
+    const queries = {
+      ...withoutLife,
+      ...createQueries({ log, installationView, configurationView, providerUsage, timeZone }),
+    };
+    return { administration: created, queries } satisfies Record<
+      keyof typeof records | "queries",
       administration.Lifecycle
     >;
   },

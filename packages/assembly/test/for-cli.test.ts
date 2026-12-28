@@ -49,21 +49,19 @@ async function recordsOf(
   await writeFile(join(root, "records", "state.json"), JSON.stringify({ ...own, ...state }));
 }
 
-const all: readonly Need[] = [
-  "read",
+const allButRead: readonly Need[] = [
   "act",
   "records",
   "check-configuration",
   "apply-configuration",
 ];
-/** It opened, and this is what `installation-view` answers. */
-const open: unknown = expect.objectContaining({
-  kind: "read",
-  controller: { state: "stopped", end: null, at: null },
-});
 
+/** `err`: the first line. `out`: a part of it. Of a view, only what comes from this Installation: its phrases are of Queries, and
+ *  only the tests of that part run when they change. */
 type Said = { readonly code: number; readonly out?: string; readonly err?: string };
-const acts = [
+const lines = [
+  "factory status",
+  "factory quota",
   "factory config check",
   "factory config apply",
   "factory stop",
@@ -71,8 +69,14 @@ const acts = [
   "factory records reopen",
 ] as const;
 const every = (said: Said) =>
-  Object.fromEntries(acts.map((line) => [line, said])) as Record<(typeof acts)[number], Said>;
+  Object.fromEntries(lines.map((line) => [line, said])) as Record<(typeof lines)[number], Said>;
 const refusedBecause = (err: string) => every({ code: 2, err });
+const allShown = {
+  "factory status": { code: 0, out: " 0.1.0\n" },
+  "factory quota": { code: 0 },
+};
+const noRecords =
+  "Esta Instalação ainda não tem registros. Rode `factory config apply` para criá-los.";
 const canStart = "O `config.yaml` serve a esta Release. Para partir: `factory run`.";
 const canCreate =
   "O `config.yaml` pode ser aplicado. Para criar os registros: `factory config apply`.";
@@ -87,20 +91,16 @@ const accepted: {
   release: string;
   /** The code of a Controller that parts and receives the signal to stop. */
   start: 0 | 2;
-  read: unknown;
-  /** The first line of what each act says. Only with `out`, something was asked of a context. */
-  says: Record<(typeof acts)[number], Said>;
+  says: Record<(typeof lines)[number], Said>;
 }[] = [
   {
     name: "no records",
     state: null,
     release: "0.1.0",
     start: 0,
-    read: { kind: "no-records", hasConfiguration: true },
     says: {
-      ...refusedBecause(
-        "Esta Instalação ainda não tem registros. Rode `factory config apply` para criá-los.",
-      ),
+      ...refusedBecause(noRecords),
+      "factory status": { code: 0, out: noRecords },
       "factory config check": { code: 0, out: canCreate },
       "factory config apply": applied,
     },
@@ -110,8 +110,8 @@ const accepted: {
     state: {},
     release: "0.1.0",
     start: 0,
-    read: open,
     says: {
+      ...allShown,
       "factory config check": { code: 0, out: "O `config.yaml` pode ser aplicado." },
       "factory config apply": applied,
       "factory stop": { code: 0, out: "O Controlador já está parado." },
@@ -124,11 +124,11 @@ const accepted: {
     state: { closedAt },
     release: "0.1.0",
     start: 2,
-    read: open,
     says: {
       ...refusedBecause(
         "Os registros estão encerrados desde 2026-12-26 18:00 UTC: só dá para consultar e exportar. Para voltar a trabalhar com eles: `factory records reopen`.",
       ),
+      ...allShown,
       "factory records close": { code: 0, out: closed },
       "factory records reopen": { code: 0, out: reopened },
     },
@@ -138,7 +138,6 @@ const accepted: {
     state: { closedAt },
     release: "0.2.0",
     start: 0,
-    read: { kind: "other-closed", release: "0.1.0", archiveAs: `0.1.0-${createdAt}` },
     says: {
       ...refusedBecause(
         `Os registros são da Release 0.1.0 e estão encerrados. A próxima partida os guarda em \`archive/0.1.0-${createdAt}/\` e começa outros. Para consultá-los: \`<root>/releases/0.1.0/factory.mjs status\`.`,
@@ -151,7 +150,6 @@ const accepted: {
     state: {},
     release: "0.2.0",
     start: 2,
-    read: { kind: "other-open", release: "0.1.0" },
     says: refusedBecause(
       "Os registros são da Release 0.1.0 e não estão encerrados. Encerre-os com ela: `<root>/releases/0.1.0/factory.mjs records close`.",
     ),
@@ -161,18 +159,13 @@ const accepted: {
     state: { format: 2 },
     release: "0.1.0",
     start: 2,
-    read: {
-      kind: "unreadable",
-      file: "records/state.json",
-      reason: "o conteúdo dele não tem a forma esperada",
-    },
     says: refusedBecause(
       "`records/state.json` não pode ser lido: o conteúdo dele não tem a forma esperada. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.",
     ),
   },
 ];
 
-describe.for(accepted)("$name", ({ state, release, start, read, says }) => {
+describe.for(accepted)("$name", ({ state, release, start, says }) => {
   /** `isRefused`: no database may be touched, and what is in the place of each one would not open. */
   const prepared = async (t: TestContext, isRefused: boolean) => {
     const installation = await installationFor(t);
@@ -200,33 +193,19 @@ describe.for(accepted)("$name", ({ state, release, start, read, says }) => {
     expect(await content()).toEqual(before);
   });
 
-  test("a reading", async (t) => {
-    const { installation, content, before, expectFreeLock } = await prepared(t, read !== open);
-    const view = { ...modules, exposed: ["installation-view.view"] };
-    const opened = await installation.open("read", { release, modules: view });
-    const answer =
-      opened.kind === "open"
-        ? await through(opened, (contracts) => contracts["installationView"]!["view"]!())
-        : opened;
-    expect(answer).toEqual(read);
-    expect(await content()).toEqual(before);
-    await expectFreeLock();
-  });
-
-  test.for(acts)("`%s`", async (line, t) => {
+  test.for(lines)("`%s`", async (line, t) => {
     const { code, out = "", err = "" } = says[line];
     const { installation, content, before, expectFreeLock } = await prepared(t, err !== "");
     const said = await installation.line(line, release);
-    const first = (text: string) =>
-      text
-        .replace(/^Identidade do comando: .*\n/, "")
-        .replace(installation.root, "<root>")
-        .split("\n")[0];
+    const [reason] = said.err
+      .replace(/^Identidade do comando: .*\n/, "")
+      .replace(installation.root, "<root>")
+      .split("\n");
 
-    expect({ ...said, out: first(said.out), err: first(said.err) }).toEqual({
+    expect({ ...said, err: reason }).toEqual({
       kind: "done",
       code,
-      out,
+      out: expect.stringContaining(out),
       err,
     });
     expect(await content()).toEqual(before);
@@ -428,7 +407,7 @@ describe.for([
     if (content !== null) await writeFile(join(root, file), content);
     const before = await contentOf(join(root, "records"));
 
-    for (const needs of all.filter((other) => other !== "read")) {
+    for (const needs of allButRead) {
       const refused = { kind: "database", file, reason };
       expect(await openFor(needs, { modules: ofTheTest })).toEqual(refused);
     }
@@ -440,6 +419,19 @@ describe.for([
     });
     expect(await contentOf(join(root, "records"))).toEqual(before);
   });
+});
+
+test("a view over a database that does not open tells the cause, and is not whole", async (t) => {
+  const installation = await installationFor(t);
+  await recordsOf(installation, {}, modules);
+  await writeFile(join(installation.root, "records/administration/records.db"), "not a database");
+  installation.lines.length = 0;
+  expect(await installation.line("factory status")).toMatchObject({ code: 3, err: "" });
+  const causes = installation.logged().map(({ code, module, error }) => {
+    expect(error).toContain(`records/administration/records.db: ${damaged}`);
+    return `${String(module)} ${String(code)}`;
+  });
+  expect(causes).toEqual(Array.from({ length: 3 }, () => "queries reading-failed"));
 });
 
 test("who receives the contracts of a module that does not open is created, and only its calls throw", async (t) => {
