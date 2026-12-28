@@ -67,7 +67,7 @@ const answers = {
     changes: firstChanges.filter(({ path }) => !path.startsWith("sandboxProviders[0]")),
   },
   inconclusive: { kind: "refused", problems: [inconclusive], changes: firstChanges },
-  missing: { kind: "unreadable", reason: "o arquivo não existe" },
+  missing: { kind: "missing", reason: "o arquivo não existe" },
   link: { kind: "unreadable", reason: "ele é um link" },
   large: { kind: "unreadable", reason: "ele tem mais de 64 KiB" },
 } as const;

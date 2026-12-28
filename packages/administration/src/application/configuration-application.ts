@@ -75,7 +75,7 @@ export function createConfigurationApplication(deps: {
   return {
     async check() {
       const found = await folder.read(file);
-      return found.kind === "unreadable" ? found : await judge(deps.check(found.content));
+      return found.kind === "read" ? await judge(deps.check(found.content)) : found;
     },
 
     async apply({ command: { id, author } }) {
@@ -88,7 +88,7 @@ export function createConfigurationApplication(deps: {
 
       const found = await folder.read(file);
       // The same command may have been answered while this one was reading.
-      if (found.kind === "unreadable") return records.received<Answer>(receipt) ?? found;
+      if (found.kind !== "read") return records.received<Answer>(receipt) ?? found;
       const checked = deps.check(found.content);
 
       const answer = await whileUnchanged(async () => {

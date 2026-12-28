@@ -35,8 +35,13 @@ test("a file with 64 KiB is read", async (t) => {
   expect(await open(root).declared()).toEqual({ kind: "valid" });
 });
 
+test("a file that nobody created", async (t) => {
+  const root = await temporaryFolder(t);
+  const missing = { kind: "missing", reason: "o arquivo não existe" };
+  expect(await open(root).declared()).toEqual(missing);
+});
+
 test.for<[reason: string, create: (path: string) => Promise<unknown>]>([
-  ["o arquivo não existe", async () => undefined],
   [
     "ele é um link",
     async (path) => {

@@ -66,6 +66,7 @@ export type Installation = {
   declared(): Promise<
     | { readonly kind: "valid" }
     | { readonly kind: "refused"; readonly problems: readonly Problem[] }
+    | { readonly kind: "missing"; readonly reason: string }
     | { readonly kind: "unreadable"; readonly reason: string }
   >;
   /** Writes the `state.json` of new records, in the folder that the assembly is building. */
@@ -95,7 +96,7 @@ export function openInstallation(
     },
     async declared() {
       const found = await folder.read(join(root, "config.yaml"));
-      if (found.kind === "unreadable") return found;
+      if (found.kind !== "read") return found;
       const { problems } = checkConfiguration(found.content);
       return problems.length === 0 ? { kind: "valid" } : { kind: "refused", problems };
     },

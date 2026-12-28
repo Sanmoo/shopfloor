@@ -23,7 +23,7 @@ export function folderInMemory(
       const content = files.get(path);
       return typeof content === "string"
         ? { kind: "read", content: Buffer.from(content) }
-        : { kind: "unreadable", reason: "o arquivo não existe" };
+        : { kind: "missing", reason: "o arquivo não existe" };
     },
   };
 }

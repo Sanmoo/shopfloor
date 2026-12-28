@@ -56,6 +56,9 @@ export const replyToView = ({ view: { complete, blocks } }: Listed): Reply => ({
   blocks,
 });
 
+export const rootTooLong = (socketBytes: number) =>
+  `O caminho da Instalação é longo demais: o do socket teria ${socketBytes} bytes, e o limite é 107. Mova a Instalação.`;
+
 export function replyToPrepare(answer: Answer<InstallationPreparation["prepare"]>): Reply {
   switch (answer.kind) {
     case "prepared": {
@@ -67,15 +70,17 @@ export function replyToPrepare(answer: Answer<InstallationPreparation["prepare"]
       return reply(0, lines.join("\n"));
     }
     case "root-too-long":
-      return reply(
-        2,
-        `O caminho da Instalação é longo demais: o do socket teria ${answer.socketBytes} bytes, e o limite é 107. Mova a Instalação.`,
-      );
+      return reply(2, rootTooLong(answer.socketBytes));
   }
 }
 
-/** The only sign that Administration gives of a file that nobody created yet. */
-const missing = "o arquivo não existe";
+/** Why there is no `config.yaml` to check. The start of a Controller says the same. */
+export const configurationNotRead = (
+  answer: Extract<NotAccepted, { kind: "missing" | "unreadable" }>,
+) => {
+  const next = answer.kind === "missing" ? " Rode `factory setup`." : "";
+  return `O \`config.yaml\` não pode ser lido: ${answer.reason}.${next}`;
+};
 
 function notAccepted(answer: NotAccepted): Reply {
   switch (answer.kind) {
@@ -88,10 +93,9 @@ function notAccepted(answer: NotAccepted): Reply {
         tableOfProblems(answer.problems),
         tableOfChanges(answer.changes),
       );
-    case "unreadable": {
-      const next = answer.reason === missing ? " Rode `factory setup`." : "";
-      return reply(2, `O \`config.yaml\` não pode ser lido: ${answer.reason}.${next}`);
-    }
+    case "missing":
+    case "unreadable":
+      return reply(2, configurationNotRead(answer));
   }
 }
 
@@ -133,6 +137,7 @@ export function replyToDeclared(declared: Extract<Opened, { kind: "declared" }>)
           );
     case "refused":
       return notAccepted({ ...answer, changes: [] });
+    case "missing":
     case "unreadable":
       return notAccepted(answer);
   }
@@ -149,6 +154,7 @@ export function replyToCheck(answer: Answer<ConfigurationApplication["check"]>):
       );
     case "nothing-to-apply":
     case "refused":
+    case "missing":
     case "unreadable":
       return notAccepted(answer);
   }
@@ -166,6 +172,7 @@ export function replyToApply(
       );
     case "nothing-to-apply":
     case "refused":
+    case "missing":
     case "unreadable":
       return notAccepted(answer);
     case "conflict":

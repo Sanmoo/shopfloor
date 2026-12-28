@@ -26,6 +26,7 @@ export type Opened =
       readonly answer:
         | { readonly kind: "valid" }
         | { readonly kind: "refused"; readonly problems: readonly Problem[] }
+        | { readonly kind: "missing"; readonly reason: string }
         | { readonly kind: "unreadable"; readonly reason: string };
     }
   | { readonly kind: "machine-refused"; readonly reasons: readonly string[] }
@@ -35,7 +36,8 @@ export type Opened =
   | { readonly kind: "own-closed"; readonly closedAt: string }
   | { readonly kind: "other-closed"; readonly release: string; readonly archiveAs: string }
   | { readonly kind: "other-open"; readonly release: string }
-  | { readonly kind: "unreadable" | "database"; readonly file: string; readonly reason: string }
+  | { readonly kind: "unreadable"; readonly file: string; readonly reason: string }
+  | { readonly kind: "database"; readonly file: string; readonly reason: string }
   /** A full disk or a folder without permission, for example, which may pass. `hasCreated`: `apply-configuration` had already created
    *  the records. If not, nothing was done. */
   | { readonly kind: "storage-failed"; readonly reason: string; readonly hasCreated: boolean };

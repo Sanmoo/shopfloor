@@ -22,7 +22,9 @@ export const installationFolder: InstallationFolder = {
       return { kind: "read", content: await readFile(path) };
     } catch (error) {
       const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
-      return unreadable(isMissing ? "o arquivo não existe" : describe(error));
+      return isMissing
+        ? { kind: "missing", reason: "o arquivo não existe" }
+        : unreadable(describe(error));
     }
   },
 };

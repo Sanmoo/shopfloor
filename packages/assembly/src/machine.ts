@@ -1,7 +1,7 @@
 import os from "node:os";
 import type { Installation } from "@factory/administration/module";
+import { rootTooLong } from "@factory/cli/module";
 import { runCommand } from "@factory/shared/command";
-import { tooLong } from "./refusals.ts";
 
 /** What the program says of its version. null: the machine does not have it. */
 async function versionOf(program: string): Promise<string | null> {
@@ -44,6 +44,6 @@ export async function machineProblems(
       : [`A Factory só roda em Linux x86_64. Esta máquina é ${machine}.`]),
     ...gitProblem(git),
     ...ofLock,
-    ...(socket.kind === "root-too-long" ? [tooLong(socket.socketBytes)] : []),
+    ...(socket.kind === "root-too-long" ? [rootTooLong(socket.socketBytes)] : []),
   ];
 }

@@ -228,7 +228,7 @@ test.each([
   ["acceptable", seven],
   ["nothing-to-apply", five],
   ["refused", added("targets:")],
-  ["unreadable", null],
+  ["missing", null],
 ])("`check` that answers `%s` writes nothing", async (kind, text) => {
   const { writes, files, create } = await installation();
   files.set(file, text);

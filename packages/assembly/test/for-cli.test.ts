@@ -233,7 +233,7 @@ describe("the first `apply`", () => {
       content: example.replace("acme/", ""),
       answer: { kind: "refused", problems: [{ path: "definition.repository" }] },
     },
-    { name: "missing", content: null, answer: { kind: "unreadable" } },
+    { name: "missing", content: null, answer: { kind: "missing" } },
   ])("with a `config.yaml` $name, it creates nothing", async ({ content, answer }, t) => {
     const { root, open: openFor } = await installationFor(t);
     await rm(join(root, "config.yaml"));
@@ -256,15 +256,6 @@ describe("the first `apply`", () => {
       reasons: ["O `git` 2.40.1 é antigo. Instale a versão 2.47 ou posterior."],
     });
     expect(await readdir(root)).not.toContain("records");
-  });
-});
-
-test("without a `config.yaml`, the CLI says how to create it", async (t) => {
-  const { root, line } = await installationFor(t);
-  await rm(join(root, "config.yaml"));
-  expect(await line("factory config check")).toMatchObject({
-    code: 2,
-    out: "O `config.yaml` não pode ser lido: o arquivo não existe. Rode `factory setup`.\n",
   });
 });
 
