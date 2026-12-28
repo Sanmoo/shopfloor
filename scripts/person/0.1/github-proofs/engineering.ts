@@ -1,4 +1,5 @@
 import { gh, owner } from "../../github-cli.ts";
+import { passed, type Proof } from "../../proofs.ts";
 import { fakeCredentials } from "./fake-credentials.ts";
 import { addressOf, mainOf, type Push } from "./github.ts";
 import { pullRequestsBatch } from "./queries.ts";
@@ -11,9 +12,7 @@ import {
   keepPush,
   keepReply,
   lineOf,
-  passed,
   path,
-  type Proof,
   pullRequestOf,
   type Steps,
 } from "./steps.ts";

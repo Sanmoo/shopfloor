@@ -1,9 +1,10 @@
 import { ask, confirm, openPage } from "../../terminal.ts";
+import { passed, type Proof } from "../../proofs.ts";
 import { bodyOf, call } from "./github.ts";
 import { pullRequestsBatch, type Query, ticketsBatch } from "./queries.ts";
 import { appsPage, mark } from "./restore.ts";
 import { keep } from "./samples.ts";
-import { dataOf, keepPush, passed, path, type Proof, type Steps } from "./steps.ts";
+import { dataOf, keepPush, path, type Steps } from "./steps.ts";
 
 /** The reference scenarios, with what each cycle reads. */
 const scenarios = [

@@ -14,17 +14,7 @@ import type { Query } from "./queries.ts";
 import { deleteBranches, mark, privateRepository } from "./restore.ts";
 import { clean, keep } from "./samples.ts";
 
-export interface Proof {
-  readonly name: string;
-  /** What to do when it does not pass. */
-  readonly otherwise: string;
-  /** The result, in words for the person. Throws when it does not pass. */
-  run(): Promise<string>;
-}
-
-export const passed = "passou";
-
-export interface Tools {
+interface Tools {
   readonly app: App;
   /** Of the App, and only one, except in the proof about a new one. */
   readonly token: string;

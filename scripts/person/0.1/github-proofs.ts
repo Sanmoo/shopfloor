@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gh, owner } from "../github-cli.ts";
-import { messageOf, type Part } from "../run-parts.ts";
+import { interruptible, isPublished, publish, runProofs } from "../proofs.ts";
+import type { Part } from "../run-parts.ts";
 import { load } from "../secret-store.ts";
-import { confirm, GaveUp } from "../terminal.ts";
+import { confirm } from "../terminal.ts";
 import {
   fakeCredential,
   pullRequestAndComment,
@@ -21,7 +22,7 @@ import {
   publicRepository,
   restore,
 } from "./github-proofs/restore.ts";
-import { clean, commentsWith, isKept, protect } from "./github-proofs/samples.ts";
+import { protect, samples } from "./github-proofs/samples.ts";
 import {
   accountOfTheApp,
   archived,
@@ -32,12 +33,10 @@ import {
   transferred,
   writesOnTicket,
 } from "./github-proofs/steering.ts";
-import { createSteps, type Tools } from "./github-proofs/steps.ts";
+import { createSteps } from "./github-proofs/steps.ts";
 import { missingRepositories } from "./repositories.ts";
 
-/** Where the result goes. It is public. */
-const destination = ["69", "--repo", `${owner}/shopfloor`];
-const title = "## Resultado das provas no GitHub real";
+const destination = { issue: 69, title: "## Resultado das provas no GitHub real", mark };
 
 const introduction = `
 Mexe em ${owner}/${privateRepository}, transfere uma issue para ${owner}/${otherRepository} e tenta enviar uma
@@ -114,11 +113,10 @@ export const githubProofs: Part = {
     console.log(introduction);
     return (await confirm("Começar?")) ? [] : ["o seu sim"];
   },
-  isDone: async () =>
-    (await gh(["issue", "view", ...destination, "--json", "comments"])).includes(title),
+  isDone: () => isPublished(destination),
   run: async () => {
     const { rows, isRestored } = await proveAll();
-    await publish(reportWith(rows));
+    await publish(destination, rows, wanted, samples);
     if (!isRestored)
       throw new Error(
         "nem tudo voltou ao que era, como dito acima: rode de novo e responda «s» a «Refazer?», ou acerte à mão",
@@ -130,100 +128,37 @@ export const githubProofs: Part = {
 async function proveAll(): Promise<{ rows: readonly string[]; isRestored: boolean }> {
   const stored = loadApp();
   if (stored === undefined) throw new Error("a cópia local da chave do App sumiu");
-  const interruption = new AbortController();
-  const interrupt = (): void => {
-    // `npm run` repeats the Ctrl+C that the terminal already sent to everybody.
-    if (interruption.signal.aborted) return;
-    console.log("\nInterrompido: devolvo tudo ao que era. Outro Ctrl+C sai já, sem devolver.");
-    interruption.abort();
-    setTimeout(() => process.off("SIGINT", interrupt), 1000).unref();
-  };
   const folder = mkdtempSync(join(tmpdir(), `${mark}-`));
-  process.on("SIGINT", interrupt);
   try {
-    const app = appWith(stored.ACCEPTANCE_APP_ID, stored.ACCEPTANCE_APP_PRIVATE_KEY);
-    const local = await createRepository(folder);
-    const person = protect((await gh(["auth", "token"])).trim());
+    return await interruptible(
+      "devolvo tudo ao que era. Outro Ctrl+C sai já, sem devolver.",
+      async (signal) => {
+        const app = appWith(stored.ACCEPTANCE_APP_ID, stored.ACCEPTANCE_APP_PRIVATE_KEY);
+        const local = await createRepository(folder);
+        const person = protect((await gh(["auth", "token"])).trim());
 
-    console.log("Limpo o que sobrou de uma execução interrompida.");
-    if (!(await restore(app, local.git, person)))
-      throw new Error("não consegui limpar tudo, e por isso não comecei as provas");
-    let rows: readonly string[];
-    let isRestored = false;
-    try {
-      await local.prepare([privateRepository, publicRepository], person);
-      await gh(["label", "create", mark, "--repo", `${owner}/${privateRepository}`]);
-      const token = await app.token();
-      rows = await prove({ app, token, person, local, signal: interruption.signal });
-    } finally {
-      console.log("Devolvo tudo ao que era.");
-      isRestored = await restore(app, local.git, person);
-    }
-    if (interruption.signal.aborted) throw new GaveUp();
-    return { rows, isRestored };
+        console.log("Limpo o que sobrou de uma execução interrompida.");
+        if (!(await restore(app, local.git, person)))
+          throw new Error("não consegui limpar tudo, e por isso não comecei as provas");
+        let rows: readonly string[];
+        let isRestored = false;
+        try {
+          await local.prepare([privateRepository, publicRepository], person);
+          await gh(["label", "create", mark, "--repo", `${owner}/${privateRepository}`]);
+          const steps = createSteps({ app, token: await app.token(), person, local, signal });
+          rows = await runProofs(
+            proofs.map((create) => create(steps)),
+            samples,
+            signal,
+          );
+        } finally {
+          console.log("Devolvo tudo ao que era.");
+          isRestored = await restore(app, local.git, person);
+        }
+        return { rows, isRestored };
+      },
+    );
   } finally {
-    process.off("SIGINT", interrupt);
     rmSync(folder, { recursive: true, force: true });
   }
-}
-
-/** The rows of the result. One that fails does not prevent the others. */
-async function prove(tools: Tools): Promise<readonly string[]> {
-  const steps = createSteps(tools);
-  const rows: string[] = [];
-  for (const create of proofs) {
-    if (tools.signal.aborted) throw new GaveUp();
-    const proof = create(steps);
-    console.log(`- ${proof.name}`);
-    let result: string;
-    try {
-      result = await proof.run();
-    } catch (error) {
-      if (error instanceof GaveUp || tools.signal.aborted) throw new GaveUp();
-      result = `falhou: ${messageOf(error)}`;
-    }
-    result = clean(result);
-    console.log(`  ${result}`);
-    rows.push(`| ${[proof.name, result, proof.otherwise].map(cell).join(" | ")} |`);
-  }
-  return rows;
-}
-
-const cell = (text: string): string => text.replaceAll(/\s+/g, " ").replaceAll("|", "\\|");
-
-const reportWith = (rows: readonly string[]): string =>
-  [
-    title,
-    "",
-    "| Prova | Resultado | Se contraria a spec |",
-    "| --- | --- | --- |",
-    ...rows,
-    "",
-    "| Amostra pedida | |",
-    "| --- | --- |",
-    ...wanted.map(
-      (name) => `| \`${name}\` | ${isKept(name) ? "gravada" : "não consegui provocar"} |`,
-    ),
-    "",
-  ].join("\n");
-
-async function publish(report: string): Promise<void> {
-  const comments = commentsWith(report);
-  const folder = mkdtempSync(join(tmpdir(), `${mark}-amostras-`));
-  for (const [index, comment] of comments.entries())
-    writeFileSync(join(folder, `${index + 1}.md`), comment);
-  console.log(`
-O resultado e as amostras estão em ${folder}. Cada arquivo vira um comentário na issue ${destination[0]}, que é
-pública: olhe se há algo que não pode aparecer.`);
-  if (!(await confirm(`Publicar ${comments.length} comentários?`)))
-    throw new Error(`nada foi publicado, e as amostras continuam em ${folder}`);
-  for (const [index, comment] of comments.entries())
-    try {
-      await gh(["issue", "comment", ...destination, "--body-file", "-"], comment);
-    } catch (error) {
-      throw new Error(
-        `publiquei ${index} de ${comments.length} comentários, e os outros continuam em ${folder}: ${messageOf(error)}`,
-      );
-    }
-  rmSync(folder, { recursive: true });
 }
