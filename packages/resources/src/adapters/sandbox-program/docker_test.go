@@ -182,14 +182,15 @@ func TestTheDaemonDoesNotUseWhatTheAgentCanChange(t *testing.T) {
 	t.Parallel()
 	m := withImage(t, "1000:1001")
 	m.install("/usr/local/sbin")
-	// The agent changes a program of /usr/local/bin, which is also /sbin.
-	m.sh(`cd %s; ln -s /nowhere usr/local/sbin/dangling; ln -sfn usr/local/bin sbin
+	// The agent changes a program of /usr/local/bin, which is also /sbin. In /bin there is only a shell.
+	m.sh(`cd %s; ln -s /nowhere usr/local/sbin/dangling; ln -sfn usr/local/bin sbin; rm bin; mkdir bin; cp /bin/sh bin
 		mkdir usr/local/lib; echo > usr/local/lib/tool; chown 1000 usr/local/lib/tool; ln -s ../lib/tool usr/local/bin/containerd`, m.root)
 	m.write("gate", "")
 	m.serve()
 	eventually(t, func() bool { return m.hello().Kind == "ready" })
 	// Neither the variables of the image, like LD_PRELOAD, nor the folder with a program of the agent.
-	same(t, m.said("cat /daemon-environment"), "PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/bin")
+	// What this machine has in /usr may be open to all, as in the ones of the Actions.
+	same(t, m.said("sed 's,:/usr/s*bin,,g' /daemon-environment"), "PATH=/usr/local/sbin:/bin")
 
 	// A link that leads to itself, in a folder that is not used, takes nothing from the others.
 	m.sh("ln -s a-loop %s/usr/local/bin/a-loop", m.root)
