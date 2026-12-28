@@ -1,5 +1,5 @@
 import type * as promises from "node:fs/promises";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi, type TestContext } from "vitest";
@@ -103,12 +103,21 @@ async function closedRecords(t: TestContext) {
 const archiveAs = "0.1.0-2026-12-24T10:00:00.000Z";
 
 test("closed records of another Release, with a fall at every step, and the start that comes after it", async (t) => {
-  const { code, steps } = await startAndFall(await closedRecords(t), "0.2.0");
+  const closed = await closedRecords(t);
+  const { before } = closed;
+  /** The same records in another folder: to make them again at every step is most of the time of the test. */
+  async function copied() {
+    const installation = await installationFor(t);
+    await cp(closed.records, join(installation.root, "records"), { recursive: true });
+    return installation;
+  }
+  const { code, steps } = await startAndFall(await copied(), "0.2.0");
   expect(code).toBe(0);
 
   for (const last of steps.keys()) {
-    const installation = await closedRecords(t);
-    const { root, records, before } = installation;
+    const installation = await copied();
+    const { root } = installation;
+    const records = join(root, "records");
     const archived = join(root, "archive", archiveAs);
     await startAndFall(installation, "0.2.0", last);
     // In one place or in the other, and always whole.
