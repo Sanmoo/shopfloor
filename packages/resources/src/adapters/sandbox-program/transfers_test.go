@@ -3,9 +3,12 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/binary"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -145,16 +148,27 @@ func TestForgetInTheMiddleOfATransfer(t *testing.T) {
 	same(t, m.sh("ls -A %[1]s/factory/transfers %[1]s/workspace", m.root), m.root+"/factory/transfers:\n\n"+m.root+"/workspace:\nlarge\n")
 }
 
+// Linux tells everything that happens to the name of the file. Who opened it before still has the old one.
 func TestWhoReadsDuringAReplacementSeesAWholeFile(t *testing.T) {
 	t.Parallel()
 	m := team(t)
-	old, other := strings.Repeat("a", 200_000), strings.Repeat("b", 100_000)
-	expect(t, m.ask(write("/workspace/file", old)), reply{Kind: "written"})
-	reader := m.begin("reader", "g1", "echo > /tmp/reader; until test -e /tmp/stop; do tr -s ab < /workspace/file; cat /workspace/file | wc -c; done | sort -u")
-	for range 20 {
-		expect(t, m.ask(write("/workspace/file", other)), reply{Kind: "written"})
-		expect(t, m.ask(write("/workspace/file", old)), reply{Kind: "written"})
+	expect(t, m.ask(write("/workspace/file", strings.Repeat("a", 200_000))), reply{Kind: "written"})
+	watch, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
+	must(t, err)
+	defer syscall.Close(watch)
+	_, err = syscall.InotifyAddWatch(watch, m.root+"/workspace", syscall.IN_CREATE|syscall.IN_MODIFY|syscall.IN_ATTRIB|syscall.IN_DELETE|syscall.IN_MOVE)
+	must(t, err)
+	expect(t, m.ask(write("/workspace/file", strings.Repeat("b", 100_000))), reply{Kind: "written"})
+	var happened []string
+	events := make([]byte, 1<<16)
+	n, err := syscall.Read(watch, events)
+	must(t, err)
+	for events = events[:n]; len(events) > 0; {
+		mask, size := binary.NativeEndian.Uint32(events[4:]), binary.NativeEndian.Uint32(events[12:])
+		if name := string(bytes.TrimRight(events[16:16+size], "\x00")); name == "file" {
+			happened = append(happened, fmt.Sprintf("%#x", mask))
+		}
+		events = events[16+size:]
 	}
-	m.write("tmp/stop", "")
-	expect(t, m.ask(reader), finished(0, "a100000\na200000\nb100000\nb200000\n", ""))
+	same(t, strings.Join(happened, " "), fmt.Sprintf("%#x", syscall.IN_MOVED_TO))
 }
