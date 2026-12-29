@@ -1,5 +1,5 @@
 import type { Account, Created } from "./account.ts";
-import { base, commandOf, type Ended, endedOf, pull, start } from "./machine.ts";
+import { base, commandOf, type Ended, endedOf, start, tailOf } from "./machine.ts";
 
 export interface Tools {
   readonly account: Account;
@@ -36,12 +36,19 @@ ENTRYPOINT []
 CMD ["/factory/program", "idle"]
 `;
 
+/** How the script ends when the base does not come: it does not refute what the proofs ask. */
+const withoutBase = 90;
+
 /**
+ * One command does everything: the `docker` of Lizard starts the daemon on the first use, and the daemon ends with
+ * the group of that command. Another command may not manage to start it again: what the dead `containerd` left in
+ * `/run/docker` has the number of a process, which may be of another one now.
  * The program needs its mode before the construction: `COPY` keeps it, and `COPY --chmod` only exists in BuildKit.
  * `docker export` goes to a file: in a pipe, its failure would be lost.
  */
 const script = `
 set -eu
+timeout 600 docker pull ${base} >/dev/null || exit ${withoutBase}
 chmod 755 /build/context/.factory-sandbox/program
 docker build -t factory /build/context
 container=$(docker create factory)
@@ -69,9 +76,10 @@ export async function construct<Result>(
     await fs.write("/build/context/.factory-sandbox/program", program);
     await fs.write("/build/context/Dockerfile", Buffer.from(dockerfile + addition));
     const machine = await start(auxiliary, signal);
-    await pull(machine);
-    const built = await machine.ask(commandOf(["sh", "-c", script], 1800));
-    return await use(endedOf(built), auxiliary);
+    const built = endedOf(await machine.ask(commandOf(["sh", "-c", script], 1800)));
+    if (built.exitCode === withoutBase)
+      throw new Error(`não consegui baixar ${base}: ${tailOf(built)}`);
+    return await use(built, auxiliary);
   } finally {
     await account.remove(auxiliary);
   }
