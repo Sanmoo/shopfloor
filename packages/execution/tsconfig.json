@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // The types of Pi import `gaxios`, which uses `undici-types` without declaring it. npm links only
+  // what is declared, so they do not compile. What this package writes is still checked.
+  "compilerOptions": { "skipLibCheck": true },
+  "include": ["."]
+}
