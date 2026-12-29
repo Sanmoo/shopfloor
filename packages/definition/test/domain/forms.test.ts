@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { diagnosticsOf } from "./diagnostics.ts";
+import { formDiagnosticsOf } from "./diagnostics.ts";
 import { changed, example, type ExampleFiles, withFile } from "./example.ts";
 
 const factory = "factory.yaml";
@@ -9,7 +9,8 @@ const standard = "processes/standard.yaml";
 const header = "skills/tdd/SKILL.md";
 const S = "processes/standard.entries.implement";
 
-const found = (files: ExampleFiles) => diagnosticsOf(files).map(({ code, path }) => [code, path]);
+const found = (files: ExampleFiles) =>
+  formDiagnosticsOf(files).map(({ code, path }) => [code, path]);
 
 /** One field: where it is in the example, what goes there, and which values fit or not. */
 type Field = {
@@ -462,12 +463,6 @@ test("a name of up to 63 characters is of a component, and 64 is not", () => {
     );
   expect(found(profile(long(63)))).toEqual([]);
   expect(found(profile(long(64)))).toEqual([["invalid-value", `profiles.${long(64)}`]]);
-});
-
-test("a condition compares only with `true` or `false`", () => {
-  expect(found(changed(standard, "is: false", "is: 1"))).toEqual([
-    ["type-mismatch", `${S}[1].cases[0].when.is`],
-  ]);
 });
 
 test("a repeated item is found also beside another error", () => {

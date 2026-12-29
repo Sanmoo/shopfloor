@@ -23,6 +23,8 @@ export const futureCapabilities: Capabilities = {
   "field.type: choice": "0.3",
   "field.type: list": "0.3",
   "field.type: object": "0.3",
+  // Not a place of the text: an activity that runs after another one.
+  "path.activity[1]": "0.3",
   "step.command": "0.3",
   "step.parallel": "0.3",
   "step.repeat": "0.3",
