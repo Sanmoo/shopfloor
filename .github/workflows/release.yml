@@ -1,0 +1,79 @@
+name: release
+
+# A rehearsal: it builds the Release and tries it, and publishes nothing.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+# One at a time. The others wait, and none is cancelled.
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Only on the main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::A Release só sai da main, e o pedido foi em $GITHUB_REF_NAME."
+          exit 1
+
+      # The version comes from all the commits and tags.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-machine
+
+      # From the root: in another folder, git-cliff only counts the commits that change it.
+      - name: Version
+        id: version
+        run: |
+          tag=$(scripts/release/node_modules/.bin/git-cliff --config scripts/release/cliff.toml --bumped-version)
+          echo "version=${tag#v}" | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-machine
+
+      - run: npm run test:full
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-machine
+
+      - run: npm run release:build -- --version="$VERSION"
+
+      - run: node scripts/release/compare.ts --version="$VERSION"
+
+      - run: node scripts/release/smoke-test.ts --version="$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: factory-${{ needs.prepare.outputs.version }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
