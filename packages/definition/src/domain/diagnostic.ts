@@ -19,6 +19,12 @@ export function errorIn(
   return { severity: "error", code, path, message, fix, affected: [] };
 }
 
+/** The same, for what does not refuse the Definition. */
+export const warningIn = (...given: Parameters<typeof errorIn>): Finding => ({
+  ...errorIn(...given),
+  severity: "warning",
+});
+
 const compare = (a: string | number, b: string | number) => Number(a > b) - Number(a < b);
 
 /** By file, line and code. The ones without a file come last, and a whole file comes before its lines. */

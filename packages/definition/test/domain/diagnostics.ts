@@ -1,28 +1,43 @@
 import { readDefinition } from "../../src/adapters/definition.ts";
 import type { Diagnostic, DiagnosticCode } from "../../src/api/types.ts";
 import type { Capabilities } from "../../src/domain/capabilities.ts";
+import { inOrder } from "../../src/domain/diagnostic.ts";
 import { checkFiles } from "../../src/domain/files.ts";
+import { checkRules } from "../../src/domain/rules.ts";
 import type { ExampleFiles } from "./example.ts";
-
-/** What a conference of the text says: the list and, only if it is right, the contents. */
-export function diagnosticsOf(
-  files: ExampleFiles,
-  capabilities?: Capabilities,
-): readonly Diagnostic[] {
-  const list = Object.entries(files).map(([path, { content, kind = "file", size }]) => ({
-    path,
-    kind,
-    size: size ?? Buffer.byteLength(content),
-  }));
-  const ofTheList = checkFiles(list);
-  return ofTheList.length > 0 ? ofTheList : read(files, capabilities).diagnostics;
-}
 
 export const read = (files: ExampleFiles, capabilities?: Capabilities) =>
   readDefinition(
     new Map(Object.entries(files).map(([path, { content }]) => [path, Buffer.from(content)])),
     capabilities,
   );
+
+/** The list and, only if it is right, the contents. */
+function conference(files: ExampleFiles, capabilities?: Capabilities) {
+  const list = Object.entries(files).map(([path, { content, kind = "file", size }]) => ({
+    path,
+    kind,
+    size: size ?? Buffer.byteLength(content),
+  }));
+  const diagnostics = checkFiles(list);
+  return diagnostics.length > 0 ? { content: null, diagnostics } : read(files, capabilities);
+}
+
+/** What is wrong in the list or in the form of each file, without the rules between them. */
+export const formDiagnosticsOf = (files: ExampleFiles, capabilities?: Capabilities) =>
+  conference(files, capabilities).diagnostics;
+
+/** Everything that a conference of the text says. */
+export function diagnosticsOf(
+  files: ExampleFiles,
+  capabilities?: Capabilities,
+  reserved: readonly string[] = [],
+): readonly Diagnostic[] {
+  const reading = conference(files, capabilities);
+  if (!reading.content) return reading.diagnostics;
+  const found = checkRules(reading.content, reserved, capabilities).map(reading.locate);
+  return inOrder([...reading.diagnostics, ...found]);
+}
 
 /** `at`: a part of the file, with `▮` at the place. Without it, the diagnostic is of the whole file. */
 export type Expected = {

@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Agent, Definition, Finding } from "../../src/api/types.ts";
-import { diagnosticsOf, read } from "./diagnostics.ts";
+import { formDiagnosticsOf, read } from "./diagnostics.ts";
 import { changed, example, type ExampleFiles, withFile, without } from "./example.ts";
 
 const factory = "factory.yaml";
@@ -8,7 +8,8 @@ const reviewer = "agents/spec-reviewer.yaml";
 const standard = "processes/standard.yaml";
 const header = "skills/tdd/SKILL.md";
 
-const found = (files: ExampleFiles) => diagnosticsOf(files).map(({ code, path }) => [code, path]);
+const found = (files: ExampleFiles) =>
+  formDiagnosticsOf(files).map(({ code, path }) => [code, path]);
 
 // A version that was bound never shows the queue it declared.
 type Lacks<Type, Key extends string> = Key extends keyof Type ? never : true;
@@ -263,7 +264,7 @@ test.each<{ name: string; files: ExampleFiles; broken: string[] }>([
   const { content } = read(files);
 
   expect(brokenIn(files).toSorted()).toEqual(broken.toSorted());
-  expect(diagnosticsOf(files)).toHaveLength(1);
+  expect(formDiagnosticsOf(files)).toHaveLength(1);
   const { broken: _broken, prompts: _prompts, environments: _environments, ...lists } = content!;
   const sound = Object.entries(lists).flatMap(([list, items]) =>
     (Array.isArray(items) ? items : Object.keys(items)).flatMap((name) => [
@@ -312,7 +313,7 @@ test.each([
   { name: "a tool", files: changed(reviewer, "bash", mark) },
   { name: "a reference", files: changed(standard, "build.result.title", `${mark}.result`) },
 ])("a value that was refused is shown nowhere: $name", ({ files }) => {
-  const diagnostics = diagnosticsOf(files);
+  const diagnostics = formDiagnosticsOf(files);
 
   expect(diagnostics).toHaveLength(1);
   expect(JSON.stringify(diagnostics)).not.toContain(mark);
