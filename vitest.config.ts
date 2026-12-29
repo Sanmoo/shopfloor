@@ -13,7 +13,11 @@ export default defineConfig({
     coverage: {
       enabled: isCovered,
       include: ["src/**/*.ts"],
-      exclude: ["src/{contract-tests,controlled-clock,github-fake}/**"],
+      exclude: [
+        "src/{contract-tests,controlled-clock,github-fake}/**",
+        // Only another process runs it, and the coverage does not see it there. It has one statement.
+        "src/adapters/agent/main.ts",
+      ],
       reporter: ["text"],
       thresholds: { 100: true },
     },
