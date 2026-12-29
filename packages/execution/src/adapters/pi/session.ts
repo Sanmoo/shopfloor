@@ -58,6 +58,18 @@ export function readSession(content: string): Awaited<ReturnType<AgentSessions["
     : { kind: "unreadable" };
 }
 
+/** The same, of entries that Pi has just written with `model` in use. */
+export const countEntries = (
+  id: string,
+  { provider, model }: { readonly provider: string; readonly model: string },
+  entries: unknown,
+): CountedMessage[] =>
+  countedMessages([
+    { type: "session", id },
+    { type: "model_change", provider, model },
+    ...z.array(entry).parse(entries),
+  ]);
+
 function linesOf(content: string): unknown {
   try {
     return content
