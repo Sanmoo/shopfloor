@@ -91,7 +91,6 @@ function measure(
       let page: number | undefined;
       if (isRoot && field.name.value === "nodes") {
         page = [valueOf(field, "ids")].flat().length;
-        requests += page;
         if (page > 100) refuse(field, `"nodes" asks for ${page} ids: it must be at most 100.`);
       } else {
         page = pageOf(field);
