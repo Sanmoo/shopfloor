@@ -723,7 +723,7 @@ A CLI usa os contratos sem saber onde eles rodam. Quem decide é o ponto de entr
 - parte nova sem os scripts `types`, `test` e `duplication`: o Turborepo a pularia e aprovaria;
 - parte fora da tabela, dependência de posição igual ou maior que não forma ciclo, e `dashboard` que depende de contexto;
 - código fora das pastas da estrutura, ou que não é `.ts`, salvo as duas exceções;
-- regra de fronteira desligada, comentário de linter sem motivo, `jscpd:ignore`, exceção de cobertura fora da forma `/* v8 ignore next */`, `declare module` e `declare global`;
+- regra de fronteira desligada, comentário de linter sem motivo, `jscpd:ignore`, `/* v8 ignore */`, `declare module` e `declare global`;
 - em `src/`, uma biblioteca de `devDependencies` ou um import por dentro de `node_modules`; e, em `packages/`, `import()` com o caminho entre crases, que o linter não lê;
 - um assunto com o nome de outro, e casos que importam outro assunto;
 - assunto com função sem o arquivo em `api-test/`; e casos que ninguém roda com `'stand-in'` em quem declara, ou com `'real'` em quem implementa: tudo ficaria verde com a implementação real nunca testada.
