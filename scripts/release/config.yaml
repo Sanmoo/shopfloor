@@ -1,0 +1,15 @@
+# Only to start a Release that was just built. Nothing here exists, and it reaches no service.
+version: 1
+definition:
+  repository: example/factory-definition
+  branch: main
+  apply: explicit
+githubApp:
+  id: 1
+  privateKey: github-app.pem
+sandboxProviders:
+  - name: lizard
+    type: lizard
+    capacity: 1
+    key: lizard
+    project: example
