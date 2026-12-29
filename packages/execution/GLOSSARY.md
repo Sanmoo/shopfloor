@@ -12,3 +12,8 @@ _Avoid_: ativação
 _Avoid_: worker
 
 **Sessão**: A conversa que o Harness mantém com o modelo. Pertence a uma Ocorrência ou a uma delegação e é guardada pela Factory fora do processo de agente.
+
+**Chamada de ferramenta** (`call`): Um pedido do agente a qualquer ferramenta, com identidade criada por Execução. São cinco tipos: comando ou arquivo na Sandbox, Ferramenta da Factory, servidor MCP, delegação e script de `codemode`.
+
+**Prazo de comando**: O tempo máximo que Execução dá a um comando na Sandbox.
+_Avoid_: timeout, sozinho
