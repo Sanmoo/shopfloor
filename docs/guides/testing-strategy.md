@@ -132,7 +132,7 @@ Todo `*.test.ts` de um pacote roda. Por isso, scripts de aceite e provas contra 
 
 **O que falta na máquina é falha.** Um teste não se pula porque um programa não está instalado: ele quebra, e a validação reprova. O `AGENTS.md` diz o que a máquina precisa ter.
 
-**Saída.** A do Turborepo, com o texto só das tarefas que falharam, e as falhas por último. Numa execução verde, os casos dispensados e as exceções de cobertura não aparecem: quem revisa os vê no diff, com o motivo.
+**Saída.** A do Turborepo, com o texto só das tarefas que falharam, e as falhas por último. Numa execução verde, os casos dispensados não aparecem: quem revisa os vê no diff, com o motivo.
 
 ## Cobertura
 
@@ -141,14 +141,8 @@ Todo `*.test.ts` de um pacote roda. Por isso, scripts de aceite e provas contra 
 - Conta todo `.ts` de `src/` da parte, também de `src/api/`, onde só há tipos. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum, salvo se ele só tem tipos.
 - O E2E da solução não soma. Quem mede é o Vitest, na tarefa `test` de cada parte.
 
-**Exceção,** na linha de cima da instrução, com o motivo num comentário antes:
+**Não há exceção dentro do código:** nenhum `/* v8 ignore */`. Para uma linha que nenhum teste roda, há três saídas, nesta ordem:
 
-```ts
-// The schema already refuses an empty list.
-/* v8 ignore next */
-if (profiles.length === 0) throw new Error("no profile");
-```
-
-1. Vale para a instrução seguinte, com tudo o que está dentro dela. A revisão do PR recusa qualquer outra forma.
-2. Só há dois motivos: o compilador exige o código, mas o tipo ou uma conferência anterior torna o caminho impossível; ou o caminho só acontece por uma falha da máquina que nem um dublê provoca.
-3. Não precisa do ticket. A revisão do PR julga cada uma, pelo diff.
+1. **Tirar a linha.** Se o caminho é impossível, o código não precisa dele. Se só o compilador o exige, mude o tipo.
+2. **Escrever o teste que passa por ela,** com um dublê se for uma falha da máquina.
+3. **Pôr o código num arquivo só dele, fora da medição.** Serve para o que a cobertura não consegue ver, como o arquivo por onde outro processo começa. Ele só chama o que os testes já cobrem, e um teste o inicia. Entra em `coverage.exclude`, no `vitest.config.ts`, com o motivo num comentário. Essa lista é um controle: só muda se o ticket pede.
