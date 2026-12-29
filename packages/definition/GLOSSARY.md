@@ -6,11 +6,21 @@
 
 **Conteúdo efetivo**: todo o conteúdo do commit da Definição. Não há dependência externa. Nenhuma credencial deve estar ali, e a Factory não a procura.
 
+**Definição da Instalação**: autoridade que mantém a versão aplicada, o histórico das aplicações e as observações da fonte.
+
+**Definição aplicada** (`applied`): versão que a Definição da Instalação oferece para novos vínculos e para as filas vigentes. Pode não existir durante a configuração inicial ou a recuperação.
+
+**Definição aplicada utilizável**: aplicada cujo conteúdo efetivo está íntegro e pode ser lido com o significado original pela Release instalada.
+
 **Alvo** (`Target`): repositório do GitHub em que a Factory trabalha, declarado na Definição com a branch de integração, os processos e as regras dele.
 
 **Restrição de transmissão** (`allowedDestinations`): para onde os dados do alvo podem sair: nomes de provider, `mcp:<servidor>` e `public-web`.
 
 **Perfil de modelo** (`Profile`): Harness, provider, modelo, raciocínio e referência à credencial com que um agente roda.
+
+**Fila vigente** (`ModelQueue`): preferência ordenada e não vazia de perfis que a Definição aplicada oferece para um agente.
+
+**Identidade efetiva da fila** (`id`): identidade derivada do conteúdo semântico ordenado da fila e de todos os campos dos perfis. Não é o commit da Definição.
 
 **Agente** (`Agent`): componente nomeado da Definição, com descrição, fila de perfis, skills, ferramentas, servidores MCP e agentes a quem delega.
 _Avoid_: papel
