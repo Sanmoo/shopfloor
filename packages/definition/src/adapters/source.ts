@@ -4,7 +4,8 @@ import type { Clock } from "@factory/shared/clock";
 import type { Outcome, runGit } from "@factory/shared/command";
 import { showInstant } from "@factory/shared/display-time";
 import type { GitHub, NotDone } from "@factory/shared/github";
-import type { DefinitionSource, NotRead, Search } from "../application/ports.ts";
+import type { DefinitionSource, Search } from "../application/ports.ts";
+import { type NotRead, notRead } from "../domain/diagnostic.ts";
 import type { ListedFile } from "../domain/files.ts";
 
 type Output = { readonly kind: "output"; readonly output: Uint8Array };
@@ -29,14 +30,6 @@ const kinds: Readonly<Record<string, ListedFile["kind"]>> = {
 
 /** A name that is not UTF-8 gets `\uFFFD`, and whoever judges the list refuses it. */
 const textIn = (output: Uint8Array) => new TextDecoder().decode(output);
-
-function notRead(message: string, fix: string): NotRead {
-  const nowhere = { path: null, file: null, line: null, column: null, affected: [] };
-  return {
-    kind: "not-read",
-    problem: { severity: "inconclusive", code: "not-read", message, fix, ...nowhere },
-  };
-}
 
 function noAccess(answer: NotDone): NotRead {
   if (answer.reason !== "limited")
