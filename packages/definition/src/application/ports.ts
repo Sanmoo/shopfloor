@@ -1,8 +1,5 @@
-import type { Diagnostic } from "../api/types.ts";
+import type { NotRead } from "../domain/diagnostic.ts";
 import type { ListedFile } from "../domain/files.ts";
-
-/** It may exist: `git` does not tell what is not there from what the Factory may not see. */
-export type NotRead = { readonly kind: "not-read"; readonly problem: Diagnostic };
 
 /** `source`: as in the Configuration. `startedAt`: by the `elapsed` of the clock, when the act went to the source. `git` has
  *  60 s from then on, in all the calls of the act together. */

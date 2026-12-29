@@ -35,3 +35,15 @@ export function inOrder(diagnostics: readonly Diagnostic[]): Diagnostic[] {
     return compare(a[0], b[0]) || compare(a[1], b[1]) || compare(a[2], b[2]);
   });
 }
+
+/** It may exist: `git` does not tell what is not there from what the Factory may not see. */
+export type NotRead = { readonly kind: "not-read"; readonly problem: Diagnostic };
+
+/** What could not be read from the source, or is not what was kept. */
+export function notRead(message: string, fix: string): NotRead {
+  const nowhere = { path: null, file: null, line: null, column: null, affected: [] };
+  return {
+    kind: "not-read",
+    problem: { severity: "inconclusive", code: "not-read", message, fix, ...nowhere },
+  };
+}
