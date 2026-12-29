@@ -92,7 +92,7 @@ O repositório é um monorepo de npm workspaces. Cada parte é um pacote privado
 ```text
 packages/resources/
 ├── package.json       # o que é público e de que depende
-├── tsconfig.json      # só `extends` e `"include": ["."]`
+├── tsconfig.json      # só `extends` e `"include": ["."]`; em Execução, também `skipLibCheck`, pelos tipos do Pi
 ├── GLOSSARY.md
 ├── src/
 │   ├── api/
