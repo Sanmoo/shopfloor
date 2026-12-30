@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@factory/administration": "*",
+    "@factory/definition": "*",
     "@factory/shared": "*"
   },
   "devDependencies": {

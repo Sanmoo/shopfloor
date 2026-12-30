@@ -16,7 +16,7 @@ export function configuration(
   answer: Answer<"view">,
   { installation, show }: Common,
 ): readonly Part[] {
-  if (!answer) return [null];
+  if (!answer) return ["Administração"];
   const { revision, items, declared } = answer;
   // The line that tells what is wrong with the file. Closed records refuse it.
   const next =
@@ -57,7 +57,7 @@ export function configurationHistory(
   answer: Answer<"revisions">,
   { show }: Common,
 ): readonly Part[] {
-  if (!answer) return [null];
+  if (!answer) return ["Administração"];
   if (answer.revisions.length === 0) return [note("Nenhuma Configuração foi aplicada.")];
   return answer.revisions.flatMap(({ number, at, author, changes }) => [
     facts(`Revisão ${number}`, [

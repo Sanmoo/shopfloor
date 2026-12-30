@@ -6,7 +6,7 @@ export function quota(
   usage: Awaited<ReturnType<ProviderUsage["view"]>> | null,
   { show }: Common,
 ): readonly Part[] {
-  if (!usage) return [null];
+  if (!usage) return ["Administração"];
   const windows = table(
     "Janelas fechadas",
     ["Credencial", "Balde", "Abre em"],

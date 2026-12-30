@@ -11,16 +11,16 @@ export type ViewsSetup = {
 };
 
 /** The same of every view: what does not answer is told, and never left out in silence. */
-const casesOf = (name: keyof Views) => ({
+const casesOf = (ask: (views: Views) => Promise<Listed>) => ({
   read: {
     whole: async ({ whole }: ViewsSetup): Promise<Listed> => {
-      const answer = await whole()[name]();
+      const answer = await ask(whole());
       assert.isTrue(answer.view.complete);
       assert.isNotEmpty(answer.view.blocks);
       return answer;
     },
     "a context that does not answer": async ({ broken }: ViewsSetup): Promise<Listed> => {
-      const answer = await broken()[name]();
+      const answer = await ask(broken());
       assert.isFalse(answer.view.complete);
       const warnings = answer.view.blocks.filter(
         (block) => block.kind === "note" && block.tone === "warn",
@@ -32,10 +32,12 @@ const casesOf = (name: keyof Views) => ({
 });
 
 export const viewsContractTests = contractTests<Views, ViewsSetup>("views", "provided", {
-  status: casesOf("status"),
-  configuration: casesOf("configuration"),
-  configurationHistory: casesOf("configurationHistory"),
-  quota: casesOf("quota"),
+  status: casesOf((views) => views.status()),
+  definition: casesOf((views) => views.definition()),
+  definitionHistory: casesOf((views) => views.definitionHistory({ limit: 50 })),
+  configuration: casesOf((views) => views.configuration()),
+  configurationHistory: casesOf((views) => views.configurationHistory()),
+  quota: casesOf((views) => views.quota()),
 });
 
 /** `shown`: what each view answers from now on. One that the test did not give throws. */
@@ -49,6 +51,8 @@ export function viewsStandIn(): Views & { shown: Partial<Record<keyof Views, Vie
   return {
     shown,
     status: read("status"),
+    definition: read("definition"),
+    definitionHistory: read("definitionHistory"),
     configuration: read("configuration"),
     configurationHistory: read("configurationHistory"),
     quota: read("quota"),
