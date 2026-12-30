@@ -1,11 +1,12 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { describe, expect, test } from "vitest";
-import { createRunOrders } from "../../src/application/run-orders.ts";
 import { firstProgress, newRun, type Run, unreadableProcess } from "../../src/domain/run.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
 import { nothing, recordsInMemory, type Kept } from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
+import { working } from "../invocation.ts";
+import { ordersOver, orderedAt } from "../orders.ts";
 import { requestOf } from "../request.ts";
 
 const run = "r1";
@@ -18,7 +19,7 @@ const started: Run = newRun(
 );
 const runs = (change: Partial<Run> = {}) => new Map([[run, { ...started, ...change }]]);
 
-type Orders = ReturnType<typeof createRunOrders>;
+type Orders = ReturnType<typeof ordersOver>;
 
 const interrupted = { version: 1, level: "interrupted" } as const;
 const reserve = { version: 2, minutes: 60, costMicroUsd: 5_000_000 };
@@ -52,6 +53,23 @@ describe.each<{
     again: ["set", "not-newer"],
   },
   {
+    name: "the level of a run with an agent, and the end of the agent,",
+    before: () => ({ runs: new Map([[run, working(started)]]) }),
+    act: ({ runControl }) => runControl.setLevel({ run, ...interrupted }),
+    after: {
+      runs: new Map([
+        [
+          run,
+          {
+            ...working(started, { end: { at: orderedAt, cause: "level" } }),
+            level: interrupted,
+          },
+        ],
+      ]),
+    },
+    again: ["set", "not-newer"],
+  },
+  {
     name: "the reserve of a run that started",
     before: () => ({ runs: runs() }),
     act: ({ runReserve }) => runReserve.set({ run, ...reserve }),
@@ -69,7 +87,7 @@ describe.each<{
     const first = () => ({ ...nothing(), ...before?.() });
     const kept = first();
     const create = (writes: { done: number; last: number }) =>
-      createRunOrders({ ...recordsInMemory(kept, writes), operatingCondition });
+      ordersOver({ ...recordsInMemory(kept, writes), operatingCondition });
 
     const falls = { done: 0, last };
     await act(create(falls)).catch(() => undefined);
@@ -83,7 +101,7 @@ describe.each<{
 });
 
 test("a stricter level is recorded even if nobody can answer for the Installation", async () => {
-  const { runControl } = createRunOrders({
+  const { runControl } = ordersOver({
     ...recordsInMemory(nothing(), endless()),
     operatingCondition: { check: () => Promise.reject(new Error("no records")) },
   });
@@ -108,7 +126,7 @@ test.each<{
   },
 ])("$what reaches the run that started while the Installation answered", async ({ act, after }) => {
   const kept = nothing();
-  const orders = createRunOrders({
+  const orders = ordersOver({
     ...recordsInMemory(kept, endless()),
     operatingCondition: {
       async check() {
@@ -126,7 +144,7 @@ test.each(["free", "suspended", "interrupted", "ended"] as const)(
   async (level) => {
     const stops = [unreadableProcess("s1", endedAt)];
     const kept = { ...nothing(), runs: runs({ stops }) };
-    const { runControl } = createRunOrders({
+    const { runControl } = ordersOver({
       ...recordsInMemory(kept, endless()),
       operatingCondition,
     });

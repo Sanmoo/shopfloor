@@ -94,6 +94,9 @@ export async function executionFor(
     accessGrants,
     module: () => module,
     stop: async () => void (operatingCondition.isStopping = true),
+    /** As a disk may leave it. */
+    damage: (run: string) =>
+      database.transaction((db) => db.run("UPDATE runs SET document = '{' WHERE id = ?", run)),
     /** Over the same records, as a new Controller. */
     restart: async () => {
       await module.stop();
@@ -107,8 +110,11 @@ export async function executionFor(
 }
 
 /** `r1` and `r2`, the runs of the cases, already started. */
-export async function startedExecutionFor(t: TestContext) {
-  const execution = await executionFor(t);
+export async function startedExecutionFor(
+  t: TestContext,
+  agentsIn?: Parameters<typeof executionFor>[1],
+) {
+  const execution = await executionFor(t, agentsIn);
   execution.definitionContent.keep(sampleDefinition());
   const { workRuns } = execution.module();
   for (const [run, unit] of [

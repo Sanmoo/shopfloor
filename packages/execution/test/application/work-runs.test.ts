@@ -4,7 +4,7 @@ import {
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
 import { describe, expect, test } from "vitest";
-import { createRunOrders } from "../../src/application/run-orders.ts";
+import { ordersOver } from "../orders.ts";
 import { createWorkRuns } from "../../src/application/work-runs.ts";
 import { nothing, recordsInMemory, type Kept } from "../doubles/records.ts";
 import { endless, type Writes } from "../doubles/writes.ts";
@@ -43,7 +43,7 @@ function factory(
     newId: () => "s1",
     now: () => "2026-12-30T10:00:00.000Z",
   });
-  return { workRuns, definitionContent, ...createRunOrders({ ...stores, operatingCondition }) };
+  return { workRuns, definitionContent, ...ordersOver({ ...stores, operatingCondition }) };
 }
 type Call = "the operating condition" | "the Definition";
 type Event = (kept: Kept) => Promise<unknown>;

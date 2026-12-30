@@ -12,6 +12,13 @@ export type RunControlSetup = {
   stop: () => Promise<void>;
   /** The level that holds for the run. `free`, in version 0, when nobody set one. */
   levelOf: (run: string) => Promise<LevelOrder>;
+  /** null: here no run has an agent. */
+  agents: {
+    /** An agent begins to work in the run. */
+    begin: (run: string) => Promise<void>;
+    /** Whether it is recorded that the agent has to end. */
+    hasToEnd: (run: string) => Promise<boolean>;
+  } | null;
 };
 
 const run = "r1";
@@ -34,6 +41,24 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
           assert.deepEqual(await setup.levelOf("r2"), { version: 0, level: "free" });
           return { kind: "set" };
         },
+        "when it answers, an agent that may not go on already has to end, also after a restart":
+          async ({ open, agents }) => {
+            let control = await open();
+            for (const [each, stopping] of [
+              [run, "interrupted"],
+              ["r2", "ended"],
+            ] as const) {
+              await agents?.begin(each);
+              for (const [index, level] of (["suspended", "free", stopping] as const).entries()) {
+                await control.setLevel({ run: each, version: index + 1, level });
+                const hasToEnd = await agents?.hasToEnd(each);
+                if (agents) assert.equal(hasToEnd, level === stopping, level);
+              }
+              control = await open();
+              if (agents) assert.isTrue(await agents.hasToEnd(each));
+            }
+            return await control.setLevel({ run, version: 4, level: "free" });
+          },
         "a stricter one, in a stop": async ({ open, stop, levelOf }) => {
           const control = await open();
           await stop();

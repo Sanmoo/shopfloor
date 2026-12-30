@@ -17,6 +17,8 @@ export type RunRepository = {
   ): void;
   /** The ones that are not final. Never throws because of a damaged record. */
   open(): readonly FoundRun[];
+  /** The same, of the ones with an invocation whose end is not recorded. Also a damaged one: its document does not have to say it. */
+  acting(): readonly FoundRun[];
   /** The same, of every run. */
   all(): readonly FoundRun[];
   /** Whether the record of some run has this text, also a damaged one. */
@@ -107,6 +109,8 @@ export type TechnicalRecords = {
   earlyReserve(run: string): ReserveOrder | undefined;
   /** Takes the place of the last one. */
   keepEarlyReserve(run: string, order: ReserveOrder): void;
+  /** What the Installation withholds now. Takes the place of the last one. */
+  restrict(restriction: Restriction): void;
   /** The first instant stays. */
   endUnit(unit: string, endedAt: string): void;
 };

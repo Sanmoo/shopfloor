@@ -2,6 +2,7 @@ import type { OperatingCondition } from "@factory/administration/api/operating-c
 import type { RunControl } from "../api/run-control.ts";
 import type { RunReserve } from "../api/run-reserve.ts";
 import type { RunUnits } from "../api/run-units.ts";
+import { requireEndByOrder } from "../domain/cessation.ts";
 import {
   isNewerLevel,
   isNewerReserve,
@@ -10,16 +11,24 @@ import {
   type LevelOrder,
   type ReserveOrder,
 } from "../domain/orders.ts";
-import type { RunRepository, TechnicalRecords } from "./ports.ts";
+import { changeAndHalt } from "./halt.ts";
+import type { RunRepository, Supervisors, TechnicalRecords } from "./ports.ts";
 
 export function createRunOrders({
   runs,
   records,
+  supervisors,
   operatingCondition,
+  now,
+  wake,
 }: {
   readonly runs: RunRepository;
   readonly records: TechnicalRecords;
+  readonly supervisors: Supervisors;
   readonly operatingCondition: OperatingCondition;
+  readonly now: () => string;
+  /** The loop has something new to do. */
+  readonly wake: () => void;
 }): {
   readonly runControl: RunControl;
   readonly runReserve: RunReserve;
@@ -31,8 +40,12 @@ export function createRunOrders({
   // The order of a run that did not start yet waits for its start.
   const levelOf = (run: string) => runs.find(run)?.level ?? records.earlyLevel(run);
   function keepLevel(run: string, level: LevelOrder) {
-    if (runs.find(run)) runs.update(run, (current) => ({ ...current, level }));
-    else records.keepEarlyLevel(run, level);
+    if (!runs.find(run)) return records.keepEarlyLevel(run, level);
+    const end = { at: now(), cause: "level" } as const;
+    changeAndHalt({ runs, supervisors }, run, (current, restriction) =>
+      requireEndByOrder({ ...current, level }, restriction, end),
+    );
+    wake();
   }
   const reserveOf = (run: string) => runs.find(run)?.reserve ?? records.earlyReserve(run);
   function keepReserve(run: string, reserve: ReserveOrder) {

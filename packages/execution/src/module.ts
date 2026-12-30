@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
+import type { SafeStop } from "@factory/administration/api/safe-stop";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { AccessGrants } from "@factory/resources/api/access-grants";
+import type { ResourceChanges } from "@factory/resources/api/resource-changes";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import { textOf, type Clock } from "@factory/shared/clock";
@@ -35,6 +38,7 @@ import type { AgentProcesses, AgentSessions, ModelCatalog } from "./application/
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createCease } from "./application/cease.ts";
 import type { Supervisors } from "./application/ports.ts";
+import { createParticipation } from "./application/participation.ts";
 import { recover } from "./application/recover.ts";
 import { createRunOrders } from "./application/run-orders.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
@@ -89,6 +93,11 @@ export type Execution = {
   runReserve: RunReserve;
   runUnits: RunUnits;
   candidateValidation: CandidateValidation;
+  // What Administration asks.
+  installationChanges: InstallationChanges;
+  safeStop: SafeStop;
+  // What Resources tells.
+  resourceChanges: ResourceChanges;
 };
 
 export async function createExecution(
@@ -122,8 +131,10 @@ export async function createExecution(
     sleep: (ms, signal) => clock.sleep(ms, signal),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
+  const wake = () => loop?.wake();
   return {
-    ...createRunOrders({ ...deps, runs, records }),
+    ...createRunOrders({ ...deps, runs, records, supervisors, now, wake }),
+    ...createParticipation({ ...deps, runs, records, supervisors, newId, now, wake }),
     workRuns: createWorkRuns({
       ...deps,
       runs,
