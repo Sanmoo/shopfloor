@@ -1,0 +1,4 @@
+# Não tem ferramenta de edição: relata, e quem corrige é o Builder.
+description: Reports where the change differs from what the Ticket and its spec ask for.
+models: [sonnet]
+tools: [read, bash, readTracker]

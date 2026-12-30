@@ -3,10 +3,14 @@
   "tasks": {
     // It creates the modules, from what each one has inside, and its tests may use their doubles.
     "types": { "dependsOn": ["$TURBO_EXTENDS$", "^source", "^doubles"] },
-    // They run the code of every part, and one of them reads the guide.
+    // They run the code of every part, one of them reads the guide, and another one, the model Definition.
     "test": {
       "cache": false,
-      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/docs/guides/installation.md"]
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/docs/guides/installation.md",
+        "$TURBO_ROOT$/model-definition/**"
+      ]
     }
   }
 }

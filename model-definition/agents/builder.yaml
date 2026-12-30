@@ -1,0 +1,6 @@
+# Implementa o Ticket e conduz a própria revisão, com dois subagentes.
+description: Implements one Ticket and runs its own internal review.
+models: [sonnet]
+skills: [implement, tdd, code-review, pr, codebase-design, diagnosing-bugs]
+tools: [read, bash, edit, write, readTracker, requestPreservation]
+delegates: [spec-reviewer, standards-reviewer]

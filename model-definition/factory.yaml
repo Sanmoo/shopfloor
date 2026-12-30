@@ -1,0 +1,26 @@
+# A raiz da Definição: os modelos, os alvos e as fontes.
+version: 1
+
+# Os modelos. Cada agente escolhe o seu em agents/<nome>.yaml, no campo «models».
+profiles:
+  sonnet:
+    harness: pi
+    provider: claude-bridge # a assinatura da Anthropic
+    model: claude-sonnet-5-6
+    reasoning: high
+    credential: claude-login # a pasta do login, em credentials/, na Instalação
+
+# Onde o código mora. Troque o alvo de exemplo pelo seu.
+targets:
+  app:
+    repository: acme/app
+    base: main
+    implementation: standard # processes/standard.yaml
+    environment: { from: target } # lê .factory/ no próprio repositório
+
+# De onde os Tickets chegam. Troque a fonte de exemplo pela sua.
+sources:
+  app-issues:
+    tracker: github
+    target: app # as issues de acme/app
+    admissionLabel: ready-for-agent # quem põe esta label manda implementar

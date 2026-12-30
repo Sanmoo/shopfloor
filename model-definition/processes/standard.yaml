@@ -1,0 +1,43 @@
+# Uma atividade só: o Builder implementa, testa e chama os revisores. Depois a Factory abre o PR.
+description: Implementação com revisão interna feita pelo próprio Builder.
+
+limits:
+  total: { minutes: 480, costUsd: 40 } # o Trabalho inteiro
+  activity: { attempts: 3, minutes: 240, costUsd: 25 } # cada atividade, somando as Tentativas
+
+entries:
+  implement:
+    - activity: build
+      agent: builder
+      prompt: prompts/build.md
+      sandbox: heavy
+      modifiesChange: true
+      result:
+        title: { type: text, maxLength: 256, requiredWhen: noPullRequest }
+        body: { type: text, maxLength: 20000, requiredWhen: noPullRequest }
+        justification: { type: text, maxLength: 4000, requiredWhen: noNewVersion }
+        deviations: { type: text, maxLength: 10000 }
+        review: { type: text, maxLength: 40000, optional: true }
+        alerts: { type: alerts }
+
+    - choose: next
+      cases:
+        # Nada foi alterado: o Ticket recebe um Aviso com o motivo.
+        - when: { value: build.change.exists, is: false }
+          steps:
+            - end: nothing-to-change
+              outcome: needsIntervention
+              show:
+                - { title: Por que nada mudou, value: build.result.justification }
+      otherwise:
+        steps:
+          - publish: pull-request
+            title: build.result.title
+            body: build.result.body
+            show:
+              - { value: build.result.alerts }
+              - { title: Diferenças em relação à spec, value: build.result.deviations }
+              - title: "Revisão interna (relato do Builder, antes das correções)"
+                value: build.result.review
+          - end: published
+            outcome: complete
