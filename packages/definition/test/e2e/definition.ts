@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlledClock } from "@factory/shared/controlled-clock";
@@ -82,7 +83,10 @@ export async function definitionFor(t: TestContext) {
       await check(version);
     },
     apply: (version: DefinitionVersion) =>
-      module.internal.promote({ version, configurationRevision: 1, author: "ops" }),
+      module.definitionApplication.apply({
+        command: { id: `1-${randomUUID()}`, author: "ops" },
+        commit: commitOf(version),
+      }),
     damage: (version: DefinitionVersion, path: string) =>
       damageContent(directory, commits[commitOf(version)]![path]!.content),
   };

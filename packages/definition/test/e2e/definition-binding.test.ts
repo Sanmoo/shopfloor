@@ -28,14 +28,35 @@ definitionBindingContractTests("stand-in", async () => {
 });
 
 definitionBindingContractTests("real", async (t) => {
-  const { module, restart, keep, apply, damage } = await definitionFor(t);
+  const { module, restart, keep, apply, damage, neighbors } = await definitionFor(t);
+  const { configurationHold } = neighbors;
+  const hold = { ...configurationHold };
+  /** Once the last version that was asked for only has to wait for who holds the applied one. */
+  let arrived = Promise.resolve();
   await keep(versions[0].version, example);
   await keep(versions[1].version, changed("prompts/build.md", "Implemente", "Faça"));
   return {
-    open: async () => (await restart()).definitionBinding,
+    async open() {
+      const { definitionBinding } = await restart();
+      return {
+        async whileApplied(work) {
+          await arrived;
+          return await definitionBinding.whileApplied(work);
+        },
+      };
+    },
     versions,
-    apply: ({ version }) => apply(version),
+    async apply({ version }) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      arrived = promise;
+      configurationHold.whileUnchanged = async (work) => {
+        resolve();
+        return await hold.whileUnchanged(work);
+      };
+      return await apply(version);
+    },
     async current() {
+      await arrived;
       const answer = await module().definitionContent.applied();
       return answer.kind === "applied" ? answer.version : null;
     },

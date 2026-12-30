@@ -1,7 +1,6 @@
 import type { DefinitionBinding } from "../api/definition-binding.ts";
 import type { DefinitionContent } from "../api/definition-content.ts";
 import type { ModelQueue } from "../api/model-queue.ts";
-import { type Application, applicationAfter } from "../domain/installation.ts";
 import { queueId } from "../domain/model-queue.ts";
 import { declared } from "../domain/names.ts";
 import type { KeptVersions } from "./kept-versions.ts";
@@ -13,7 +12,6 @@ export function createAppliedVersion(deps: {
   readonly sha256: (content: string) => string;
   /** The mutex of the applied version. */
   readonly whileUnchanged: <T>(work: () => Promise<T>) => Promise<T>;
-  readonly now: () => string;
 }) {
   const { installation, load, whileUnchanged } = deps;
 
@@ -51,14 +49,5 @@ export function createAppliedVersion(deps: {
     },
   };
 
-  return {
-    applied,
-    modelQueue,
-    definitionBinding,
-    /** Makes a kept version the applied one, after who is writing a binding. */
-    promote: (act: Pick<Application, "version" | "configurationRevision" | "author">) =>
-      whileUnchanged(async () =>
-        installation.update((current) => applicationAfter(current, { ...act, at: deps.now() })),
-      ),
-  };
+  return { applied, modelQueue, definitionBinding };
 }

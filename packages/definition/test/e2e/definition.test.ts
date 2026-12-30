@@ -94,7 +94,9 @@ test("the records in a file open again, and the `git` of the machine repairs wha
   const before = await open();
   const checked = await before.definitionApplication.check({ commit });
   expect(checked).toMatchObject({ kind: "valid", commit, changes: null });
-  await before.internal.promote({ version, configurationRevision: 1, author: "ops" });
+  const command = { id: "1-aa", author: "ops" };
+  const applied = await before.definitionApplication.apply({ command, commit });
+  expect(applied).toMatchObject({ kind: "applied", version });
   await before.stop();
   before.close();
   await expect(before.definitionContent.applied()).rejects.toThrow("database is not open");
@@ -110,6 +112,30 @@ test("the records in a file open again, and the `git` of the machine repairs wha
     kind: "read",
     definition: sampleDefinition({ version }),
   });
+});
+
+test("a token in the place of a name is not in an answer, in the log nor in the records", async (t) => {
+  const { directory, memory, logged, commits, module } = await definitionFor(t);
+  const token = "a1".repeat(100);
+  const commit = "3".repeat(40);
+  commits[commit] = changed("factory.yaml", "credential: claude-login", `credential: ${token}`);
+  const { definitionApplication } = module();
+
+  const checked = await definitionApplication.check({ commit });
+  const command = { id: "1-aa", author: "ops" };
+  const applied = await definitionApplication.apply({ command, commit });
+  const place = { code: "invalid-value", file: "factory.yaml", line: 3 };
+  for (const answer of [checked, applied]) {
+    expect(answer).toMatchObject({ kind: "refused", diagnostics: [place] });
+  }
+
+  const database = memory.open();
+  t.onTestFinished(() => database.close());
+  const tables = database.read.all("SELECT name FROM sqlite_schema WHERE type = 'table'");
+  const rows = tables.map(({ name }) => database.read.all(`SELECT * FROM ${String(name)}`));
+  expect(JSON.stringify(rows)).toContain("invalid-value");
+  expect(await readdir(directory, { recursive: true })).toEqual(["contents"]);
+  expect(JSON.stringify([checked, applied, logged, rows])).not.toContain(token);
 });
 
 test("the applied version is held after what is below it, and before what is above", async (t) => {
