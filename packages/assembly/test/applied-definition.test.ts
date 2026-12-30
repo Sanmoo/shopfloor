@@ -5,7 +5,7 @@ import { runGit } from "@factory/shared/command";
 import { scenarios } from "@factory/shared/scenarios";
 import { assert, expect, type TestContext } from "vitest";
 import { example } from "./installation.ts";
-import { installedFor } from "./installed.ts";
+import { fasterBy, installedFor } from "./installed.ts";
 
 /** A Definition that the Release accepts, without any warning. */
 const files = {
@@ -45,7 +45,7 @@ entries:
 };
 
 /** The team's repository, in the place that `config.yaml` says. */
-async function repositoryIn(root: string) {
+async function repositoryIn(root: string, content: Record<string, string> = files) {
   const repository = join(root, "definition");
   const git = async (...args: string[]) => {
     const person = { GIT_AUTHOR_NAME: "Ana", GIT_AUTHOR_EMAIL: "ana@example.invalid" };
@@ -59,9 +59,9 @@ async function repositoryIn(root: string) {
     assert(outcome.kind === "exited" && outcome.code === 0, JSON.stringify(outcome));
     return Buffer.from(outcome.stdout).toString().trim();
   };
-  for (const [path, content] of Object.entries(files)) {
+  for (const [path, text] of Object.entries(content)) {
     await mkdir(dirname(join(repository, path)), { recursive: true });
-    await writeFile(join(repository, path), content);
+    await writeFile(join(repository, path), text);
   }
   await git("init", "--quiet", "--initial-branch=main");
   await git("add", ".");
@@ -114,8 +114,15 @@ scenarios(import.meta.filename, begin, {
   ) => {
     world.source = await repositoryIn(world.root);
   },
+  "que o `config.yaml` aponta para o repositório da Definição, em que o alvo só permite mandar dados para {code}":
+    async (world, destination) => {
+      const target = "environment: { from: target }";
+      const forbidding = `${target}, allowedDestinations: [${destination}]`;
+      const factory = files["factory.yaml"].replace(target, forbidding);
+      world.source = await repositoryIn(world.root, { ...files, "factory.yaml": factory });
+    },
   "que o Controlador partiu": async (world) => {
-    world.controller = world.run("factory run");
+    world.controller = world.run("factory run", { before: fasterBy(10) });
     await world.controller.hasSaid("controller-started");
   },
   "que a Configuração e a Definição, que cita a credencial {code}, estão aplicadas": async (
@@ -154,6 +161,7 @@ scenarios(import.meta.filename, begin, {
   },
   "a resposta traz:": (world, rows) => expectParts(world, 0, rows),
   "a Configuração é recusada, e a resposta traz:": (world, rows) => expectParts(world, 2, rows),
+  "a Definição é recusada, e a resposta traz:": (world, rows) => expectParts(world, 2, rows),
   "o histórico mostra c1, aplicado por quem digitou a linha": (world) => {
     const author = world.controller ? "ops" : userInfo().username;
     const last = world.answers.at(-1)!;

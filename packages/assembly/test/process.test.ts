@@ -5,7 +5,7 @@ import { openInstallation } from "@factory/administration/module";
 import { systemClock } from "@factory/shared/clock";
 import { assert, expect, test, vi } from "vitest";
 import { isAttending } from "../src/client.ts";
-import { installedFor, programs } from "./installed.ts";
+import { fasterBy, installedFor, programs } from "./installed.ts";
 
 test.for(["20.19.0", "26.5.1", "26.15.0", "27.15.1"])(
   "Node %s is refused, without loading any `.ts`",
@@ -51,7 +51,7 @@ test("one process attends the CLI, another is refused, and a fall does not keep 
   await fallen.ended();
   expect(existsSync(socket)).toBe(true);
 
-  const first = run("factory run");
+  const first = run("factory run", { before: fasterBy(10) });
   await first.hasSaid("controller-started");
   const second = await run("factory run").ended();
   expect(second.code).toBe(2);
@@ -63,19 +63,19 @@ test("one process attends the CLI, another is refused, and a fall does not keep 
   expect(await readdir(join(root, "records"))).toEqual([
     "administration",
     "definition",
+    "resources",
     "state.json",
   ]);
 });
 
 test("nobody reads what it says any more: it goes on, and the signal leads to the stop", async (t) => {
   const { run } = await installedFor(t);
-  const { hasSaid, stopReading, ended } = run("factory run", {
-    before: onceListening(`
-      const say = () => process.stderr.write("more\\n", (failure) =>
-        failure ? process.kill(process.pid, "SIGTERM") : setTimeout(say, 5));
-      say();
-    `),
-  });
+  const saying = onceListening(`
+    const say = () => process.stderr.write("more\\n", (failure) =>
+      failure ? process.kill(process.pid, "SIGTERM") : setTimeout(say, 5));
+    say();
+  `);
+  const { hasSaid, stopReading, ended } = run("factory run", { before: saying + fasterBy(10) });
   await hasSaid("more");
   stopReading();
   expect(await ended()).toMatchObject({ code: 0, signal: null });

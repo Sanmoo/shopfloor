@@ -1,15 +1,34 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { copyFile, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { vi, type TestContext } from "vitest";
+import { afterAll, vi, type TestContext } from "vitest";
 import { installationFor } from "./installation.ts";
 
 const parts = join(import.meta.dirname, "../..");
 export const programs = [dirname(process.execPath), process.env["PATH"]].join(delimiter);
 
-/** An installed Release, where each line runs in a process of its own. Without `packages`, it breaks if it looks for any `.ts`. */
-export async function installedFor(t: TestContext, { hasPackages = true } = {}) {
+/** What a process compiled serves to the next ones, also of another test of the same file: it is most of the life of the first one. */
+const compiled = mkdtempSync(join(tmpdir(), "assembly-compiled-"));
+afterAll(() => rm(compiled, { recursive: true }));
+
+/** What makes the clock of a process that many times faster. A stop takes at least one round of 2 s, and to
+ *  wait for it in one test is enough. */
+export const fasterBy = (times: number) => `
+  import timers from "node:timers/promises";
+  import { syncBuiltinESMExports } from "node:module";
+  const { setTimeout: wait } = timers;
+  const now = performance.now.bind(performance);
+  timers.setTimeout = (ms, ...others) => wait(ms / ${times}, ...others);
+  performance.now = () => now() * ${times};
+  syncBuiltinESMExports();
+`;
+
+/** An installed Release, where each line runs in a process of its own. Without `packages`, it breaks if it looks for any `.ts`. `isNew`: no
+ *  process of it ran before. */
+export async function installedFor(t: TestContext, { hasPackages = true, isNew = false } = {}) {
   const installation = await installationFor(t);
   const { root } = installation;
   const release = join(root, "releases", "0.1.0");
@@ -17,6 +36,7 @@ export async function installedFor(t: TestContext, { hasPackages = true } = {}) 
   await copyFile(join(parts, "assembly/src/factory.mjs"), join(release, "factory.mjs"));
   await writeFile(join(release, "release.json"), '{ "version": "0.1.0" }');
   if (hasPackages) await symlink(parts, join(release, "packages"));
+  if (!isNew) await symlink(compiled, join(release, ".compile-cache"));
   await symlink("releases/0.1.0/factory.mjs", join(root, "factory"));
 
   /** `line`: as it is typed, without quotes. `before`: what runs in the process before the Factory. */

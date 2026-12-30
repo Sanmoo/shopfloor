@@ -40,9 +40,10 @@ const fallingIn = (module: ModuleRecords) => ({
   createRecords: (directory: string) =>
     disk.step(`create ${directory}`, () => module.createRecords(directory)),
 });
-const { administration, definition } = modules.records;
 const falling = {
-  records: { administration: fallingIn(administration), definition: fallingIn(definition) },
+  records: Object.fromEntries(
+    Object.entries(modules.records).map(([name, module]) => [name, fallingIn(module)]),
+  ),
 };
 
 type Installation = Awaited<ReturnType<typeof installationFor>>;
@@ -59,7 +60,12 @@ async function startAndFall(
   return { code, steps: disk.steps };
 }
 
-const newRecords = ["administration/records.db", "definition/records.db", "state.json"];
+const newRecords = [
+  "administration/records.db",
+  "definition/records.db",
+  "resources/records.db",
+  "state.json",
+];
 
 test("new records, with a fall at every step, and the start that comes after it", async (t) => {
   const { code, steps } = await startAndFall(await installationFor(t), "0.1.0");
@@ -182,6 +188,8 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "sync records.new/administration",
     "create records.new/definition",
     "sync records.new/definition",
+    "create records.new/resources",
+    "sync records.new/resources",
     "write records.new/a copy",
     "move records.new/a copy records.new/state.json",
     "sync records.new",
@@ -190,6 +198,8 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "create records/definition/contents",
     "sync records/definition",
     "remove records/definition/incoming",
+    "remove records/resources/transfers",
+    "create records/resources/transfers",
     "remove run/controller.sock",
   ]);
 });

@@ -16,7 +16,8 @@ function partsOf(name: string): { subject: string; operation: string } {
   };
 }
 
-/** The function with the name '<subject>.<function>'. No two modules have the same subject. undefined: `names` does not have it, it
+/** The function with the name '<subject>.<function>'. Only what several modules answer to another one has the same subject in two of
+ *  them, and `names` never has it. undefined: `names` does not have it, it
  *  holds a mutex, or no module has it. */
 export function exposedIn(
   modules: Readonly<Record<string, object>>,
