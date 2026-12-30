@@ -8,19 +8,26 @@ import { declared } from "./names.ts";
 import { followPaths, type Paths, type Visit } from "./paths.ts";
 import { checkReferences } from "./references.ts";
 
+/** Every credential that is cited, with its place. */
+export const credentialsIn = (content: Content) =>
+  (["profiles", "mcpServers"] as const).flatMap((group) =>
+    Object.entries(content[group]).flatMap(([name, { credential }]) =>
+      credential === null ? [] : { credential, path: `${group}.${name}.credential` },
+    ),
+  );
+
 /** The credentials that are of the Factory itself. */
 const checkCredentials = (content: Content, reserved: readonly string[]): Finding[] =>
-  (["profiles", "mcpServers"] as const).flatMap((group) =>
-    Object.entries(content[group]).flatMap(([name, { credential }]) => {
-      if (credential === null || !reserved.includes(credential)) return [];
-      return errorIn(
+  credentialsIn(content)
+    .filter(({ credential }) => reserved.includes(credential))
+    .map(({ credential, path }) =>
+      errorIn(
         "reserved-credential",
-        `${group}.${name}.credential`,
+        path,
         `\`${credential}\` é da própria Factory, e nenhum agente pode usá-la.`,
         "Use outro nome, com outro arquivo em `credentials/`.",
-      );
-    }),
-  );
+      ),
+    );
 
 type NamedItem = { readonly name: string; readonly key: string; readonly path: string };
 

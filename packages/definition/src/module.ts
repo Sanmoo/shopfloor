@@ -2,8 +2,11 @@ import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
+import type { ConfigurationValidation } from "@factory/administration/api/configuration-validation";
 import type { Epoch } from "@factory/administration/api/epoch";
+import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { RecordsClosure } from "@factory/administration/api/records-closure";
 import type { ReservedReferences } from "@factory/administration/api/reserved-references";
 import type { TrustSource } from "@factory/administration/api/trust-source";
 import { textOf, type Clock } from "@factory/shared/clock";
@@ -32,6 +35,7 @@ import type { LiveBindings } from "./api/live-bindings.ts";
 import type { ModelQueue } from "./api/model-queue.ts";
 import { createAppliedVersion } from "./application/applied-version.ts";
 import { createCandidates } from "./application/candidate.ts";
+import { createConfigurationValidation } from "./application/configuration-validation.ts";
 import { createDefinitionApplication } from "./application/definition-application.ts";
 import { createDefinitionStatus } from "./application/definition-status.ts";
 import { createKeptVersions } from "./application/kept-versions.ts";
@@ -88,6 +92,9 @@ export type DefinitionModule = {
   definitionContent: DefinitionContent;
   definitionStatus: DefinitionStatus;
   modelQueue: ModelQueue;
+  configurationValidation: ConfigurationValidation;
+  installationChanges: InstallationChanges;
+  recordsClosure: RecordsClosure;
 };
 
 export async function createDefinition(
@@ -157,6 +164,14 @@ export async function createDefinition(
     },
     definitionStatus: createDefinitionStatus({ installation, reload }),
     modelQueue,
+    configurationValidation: createConfigurationValidation({ ...deps, installation, load }),
+    installationChanges: {
+      // Every act reads the Configuration when it needs it.
+      changed: async () => ({ kind: "noted" }),
+    },
+    recordsClosure: {
+      check: async () => ({ kind: "nothing-pending", unpublished: [] }),
+    },
     async recover() {
       await rm(incoming, { recursive: true, force: true });
       await keptVersions.recover();

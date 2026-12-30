@@ -5,6 +5,7 @@ import { sha256 } from "../../src/adapters/contents.ts";
 import { type Files, readDefinition } from "../../src/adapters/definition.ts";
 import type { DefinitionVersion, Finding } from "../../src/api/types.ts";
 import { createCandidates } from "../../src/application/candidate.ts";
+import { createConfigurationValidation } from "../../src/application/configuration-validation.ts";
 import { createDefinitionApplication } from "../../src/application/definition-application.ts";
 import { createKeptVersions } from "../../src/application/kept-versions.ts";
 import type { Reading } from "../../src/domain/content.ts";
@@ -112,7 +113,12 @@ export function newInstallation() {
       now,
       elapsed: () => clock.elapsed(),
     });
-    return { application, keptVersions };
+    const validation = createConfigurationValidation({
+      ...ports,
+      ...others,
+      load: keptVersions.load,
+    });
+    return { application, keptVersions, validation };
   };
   return {
     writes,
@@ -136,7 +142,7 @@ export const commandOf = (number: number) => ({ id: `1-${number}`, author: "ops"
 
 /** Steering looks at its live uses: `agents` has the agent that each one still needs. */
 export function judgeLiveUses(
-  { neighbors }: Installation,
+  { neighbors }: Pick<Installation, "neighbors">,
   agents: Readonly<Record<string, string>>,
 ) {
   neighbors.candidateValidation.steering.answerTo = async ({ offer }) => {
