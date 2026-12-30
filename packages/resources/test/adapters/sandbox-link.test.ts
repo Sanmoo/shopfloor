@@ -346,6 +346,23 @@ test("a sandbox that says forever that the command goes on is unreachable", asyn
   expect(await link({ exchange }).hello()).toEqual({ kind: "running" });
 });
 
+test.each(["run", "verify"] as const)(
+  "`%s` stops asking when nobody waits for the answer any more, up to 50 seconds after",
+  async (work) => {
+    const { link, calls, clock } = await sandbox();
+    const exchange = async () => '{"kind":"running"}';
+    // At 21 seconds, just after a call.
+    const goesOn = async () => clock.elapsed() < 21_000;
+    const asked = link({ exchange });
+    const answer =
+      work === "run" ? asked.run(shell("c1", ""), goesOn) : asked.verify({ seconds: 900 }, goesOn);
+    const detail = "nobody waits for the answer any more";
+    expect(await answer).toEqual({ kind: "unreachable", detail });
+    expect(calls.map(({ at }) => at)).toEqual([0, 20]);
+    expect(clock.elapsed()).toBe(70_000);
+  },
+);
+
 const reads = { kind: "read", content: "YWJj" };
 const split = { kind: "split", pieces: 1, bytes: 3, sha256: "" };
 const ran = { ...finished(""), stdout: "", stderr: "" };
