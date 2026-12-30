@@ -19,6 +19,8 @@ export type ReasonCode =
   | "key-refused"
   | "provider-failure"
   | "not-operable"
+  | "recovered"
+  | "vanished"
   | "invalid-request";
 /** One preparation of one image: `preparation` is its number, from 1. */
 export type ImagePreparation = { readonly image: string; readonly preparation: number };

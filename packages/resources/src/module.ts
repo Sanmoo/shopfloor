@@ -19,6 +19,7 @@ import { createLizard } from "./adapters/lizard/provider.ts";
 import { executionCapacityIn, imagesIn, markIn, resourcesIn, steps } from "./adapters/records.ts";
 import { createWithin } from "./adapters/within.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
+import type { SandboxSituation } from "./api/sandbox-situation.ts";
 import type { Sandboxes } from "./api/sandboxes.ts";
 import type { SlotChanges } from "./api/slot-changes.ts";
 import type { Slots } from "./api/slots.ts";
@@ -26,6 +27,7 @@ import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
+import { createSandboxSituation } from "./application/sandbox-situation.ts";
 import { createSandboxes } from "./application/sandboxes.ts";
 import { createSlotEnd } from "./application/slot-end.ts";
 import { createSlots } from "./application/slots.ts";
@@ -77,6 +79,7 @@ export type Adapters = {
 export type ResourcesModule = {
   declarationCheck: DeclarationCheck;
   sandboxes: Sandboxes;
+  sandboxSituation: SandboxSituation;
   slots: Slots;
 };
 
@@ -126,9 +129,11 @@ export async function createResources(
   return {
     declarationCheck,
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, wake }),
+    sandboxSituation: createSandboxSituation({ ...records, look: work.look, wake }),
     slots: createSlots({ ...deps, ...records, slotEnd, wake }),
     async recover() {
       // What a fall left is in the records, and the loop goes on from there.
+      work.beginReadings();
     },
     start() {
       loop = startWorkLoop({ ...work, database, clock, log });

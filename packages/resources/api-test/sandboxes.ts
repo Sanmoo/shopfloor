@@ -31,6 +31,10 @@ export type SandboxesSetup = {
   pass: (seconds: number) => Promise<void>;
   /** The program inside the sandboxes that are created from now on never answers. */
   silenceProgram: () => void;
+  /** The sandbox that is created next exists, and the answer of the provider is lost. */
+  loseCreation: () => void;
+  /** The sandboxes disappear from the provider, and the Factory did not ask for it. */
+  removeSandboxes: () => void;
   /** From now on, this is wrong. */
   trouble: (trouble: Trouble) => void;
   /** The Installation begins to stop. */
@@ -62,6 +66,8 @@ const texts = {
   "key-refused": "O Provedor main recusou a chave.",
   "provider-failure": "O provedor falhou.",
   "not-operable": "A Sandbox nasceu e não respondeu no prazo.",
+  recovered: "A criação ficou sem resposta. A Sandbox foi encontrada e encerrada.",
+  vanished: "A Sandbox não existe mais.",
   "invalid-request": "O provedor recusou o pedido como inválido.",
 } as const satisfies Partial<Record<ReasonCode, string>>;
 
@@ -186,6 +192,28 @@ export const sandboxesContractTests = contractTests<Sandboxes, SandboxesSetup>(
           const answer = await sandboxes.request(r1);
           assert.deepEqual(answer, { kind: "failed", reason: sandboxReason("not-operable") });
           assert.deepEqual(await sandboxes.request({ ...r1, id: "r2" }), wait("creating"));
+          return answer;
+        },
+        "a creation without an answer, found after 10 seconds, and only after its end": async (
+          setup,
+        ) => {
+          setup.loseCreation();
+          assert.deepEqual(await askTwice(setup), wait("creating"));
+          await setup.pass(10);
+          assert.deepEqual(await (await setup.open()).request(r1), wait("creating"));
+          await setup.pass(60);
+          const answer = await (await setup.open()).request(r1);
+          assert.deepEqual(answer, { kind: "failed", reason: sandboxReason("recovered") });
+          assert.equal(setup.created(), 1);
+          return answer;
+        },
+        "it was ready, and is gone": async (setup) => {
+          assert.equal((await askTwice(setup)).kind, "ready");
+          setup.removeSandboxes();
+          const sandboxes = await setup.open();
+          await setup.settle();
+          const answer = await sandboxes.request(r1);
+          assert.deepEqual(answer, { kind: "failed", reason: sandboxReason("vanished") });
           return answer;
         },
       },

@@ -13,6 +13,8 @@ type Received = CreationRequest & {
 };
 type Instance = {
   readonly resource: string;
+  /** Of `elapsed`. */
+  readonly bornAt: number;
   readonly program: Program;
   state: "running" | "stopped" | "deleted";
 };
@@ -54,6 +56,9 @@ export function providerWorld(clock: Clock) {
     accounts: [] as string[],
     ends: [] as string[],
     readings: [] as string[],
+    /** When an instance was looked for by its label, and how long a new one takes to appear there. */
+    searches: [] as string[],
+    listedAfterSeconds: 0,
     /** Every creation that the module sent, with the instant. */
     received: [] as Received[],
     instances: new Map<string, Instance>(),
@@ -91,7 +96,8 @@ export function providerWorld(clock: Clock) {
       if (seenBy(access) !== "reached") breaks("the key of another account created a sandbox");
       const instance = `i-${world.instances.size + 1}`;
       const program = programInMemory(clock, resource, world.bootSeconds);
-      world.instances.set(instance, { resource, program, state: "running" });
+      const bornAt = clock.elapsed();
+      world.instances.set(instance, { resource, bornAt, program, state: "running" });
       return creation === "works" ? { kind: "created", instance } : { kind: "unanswered" };
     },
     link(_access, instance, resource, from) {
@@ -120,7 +126,20 @@ export function providerWorld(clock: Clock) {
       found.state = world.end === "only stops" ? "stopped" : "deleted";
       return world.end === "its answer is lost" ? "unanswered" : "accepted";
     },
-    find: unasked,
+    async find(access, resource, known) {
+      world.searches.push(textOf(clock.now()));
+      const seen = seenBy(access);
+      if (seen === "failed" || seen === "refused") return { kind: "failed" };
+      // To another account, nothing is there.
+      if (seen === "other") return { kind: "found", instance: null };
+      const isListed = ([instance, { state, bornAt }]: [string, Instance]) =>
+        state !== "deleted" &&
+        clock.elapsed() - bornAt >= world.listedAfterSeconds * 1000 &&
+        !known.includes(instance);
+      const listed = [...world.instances].filter(isListed);
+      const [instance = null] = listed.find(([, other]) => other.resource === resource) ?? [];
+      return { kind: "found", instance };
+    },
     save: unasked,
     readObject: unasked,
     async close() {},

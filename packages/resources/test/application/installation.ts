@@ -4,6 +4,7 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, onTestFinished, vi } from "vitest";
 import { createWithin } from "../../src/adapters/within.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
+import { createSandboxSituation } from "../../src/application/sandbox-situation.ts";
 import { createSandboxes } from "../../src/application/sandboxes.ts";
 import { createSlotEnd } from "../../src/application/slot-end.ts";
 import { createSlots } from "../../src/application/slots.ts";
@@ -78,6 +79,8 @@ export function installation() {
     const due = () => work.objects().flatMap((object) => work.plan(object).due);
     return {
       sandboxes,
+      situation: createSandboxSituation({ ...deps, look: work.look, wake }),
+      recover: work.beginReadings,
       slots: createSlots({ ...deps, slotEnd, wake }),
       due,
       /** Runs what is due, once. */

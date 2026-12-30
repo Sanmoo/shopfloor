@@ -2,7 +2,7 @@ import type { Sandboxes } from "../api/sandboxes.ts";
 import type { ReasonCode } from "../api/types.ts";
 import { type ExecutionCapacity, known } from "./execution-capacity.ts";
 import { type Image, snapshotOf } from "./image.ts";
-import type { Looks } from "./looks.ts";
+import { beginLooksLater, type Looks } from "./looks.ts";
 import { reasonOf } from "./reason.ts";
 
 export type SandboxRequest = Parameters<Sandboxes["request"]>[0];
@@ -24,7 +24,9 @@ export type Outcome =
   | "image-changed"
   | "provider-failure"
   | "invalid-request"
-  | "not-operable";
+  | "not-operable"
+  | "recovered"
+  | "vanished";
 
 /** It goes on until a reading proves that the instance stopped. Nothing takes it back. */
 export type Ending = {
@@ -62,6 +64,8 @@ export type Resource = {
   /** Its owner was told that it is ready. */
   readonly isOffered: boolean;
   readonly waiting: Waiting | null;
+  /** To find out what became of a creation without an answer, or whether the instance still runs. Null: nobody has to. */
+  readonly looks: Looks | null;
   /** Since both protections are gone. */
   readonly ending: Ending | null;
   /** The proof that the instance cannot act any more. `ended`: the provider still showed it, stopped. `absent`: it did not. */
@@ -75,8 +79,16 @@ export const isOpen = ({ outcome }: Resource): boolean => outcome === null;
 export const awaitsCreation = (resource: Resource): boolean =>
   isOpen(resource) && resource.creation === null;
 
+/** Something was sent, and nobody knows whether there is an instance. */
+export const isUncertain = (resource: Resource): boolean =>
+  isOpen(resource) && resource.creation !== null && resource.instance === null;
+
 export const isOpening = (resource: Resource): boolean =>
   isOpen(resource) && resource.instance !== null && !resource.isReady && resource.ending === null;
+
+/** Commands may run there. */
+export const isOperable = (resource: Resource): boolean =>
+  isOpen(resource) && resource.isReady && resource.ending === null;
 
 export const isInForce = (capacity: ExecutionCapacity, { slot, owner }: SandboxRequest) =>
   known(capacity, { id: slot, owner })?.kind === "granted";
@@ -97,6 +109,8 @@ function endOf(outcome: Outcome): SandboxAnswer {
       return { kind: outcome };
     case "provider-failure":
     case "not-operable":
+    case "recovered":
+    case "vanished":
       return { kind: "failed", reason: reasonOf(outcome) };
     case "invalid-request":
       return { kind: "rejected", reason: reasonOf(outcome) };
@@ -159,6 +173,7 @@ export function register(
     isReady: false,
     isOffered: false,
     waiting: null,
+    looks: null,
     ending: null,
     cessation: null,
     isCleaned: false,
@@ -186,7 +201,7 @@ export function sendCreation(
   const snapshot = snapshotOf(image, current.request.image, current.provider);
   if (snapshot === null) return { aggregate: { ...current, outcome: "image-changed" }, answer };
   return {
-    aggregate: { ...current, creation, waiting: null },
+    aggregate: { ...current, creation, waiting: null, looks: beginLooksLater(creation.at) },
     answer: { kind: "sent", snapshot },
   };
 }
@@ -198,8 +213,8 @@ export function concludeCreation(
     | { readonly kind: "created"; readonly instance: string }
     | { readonly kind: "refused"; readonly cause: "limit" | "failure" | "invalid" },
 ): Resource {
-  if (answer.kind === "created") return { ...current, instance: answer.instance };
-  const refused = { ...current, creation: null };
+  if (answer.kind === "created") return { ...current, instance: answer.instance, looks: null };
+  const refused = { ...current, creation: null, looks: null };
   switch (answer.cause) {
     case "limit":
       return { ...refused, waiting: "provider-limit" };
