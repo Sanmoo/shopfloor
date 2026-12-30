@@ -70,7 +70,7 @@ export function agentProcesses(
       const { name, provider } = order.profile.profile;
       if (provider === "claude-bridge" && !hasClaudeCode(bridge)) {
         return neverStarted(
-          `O Claude Code não está instalado nesta Release, e o perfil \`${name}\` usa ele. Rode \`npm ci --omit=dev\` em \`${release}\`.`,
+          `O Claude Code não está instalado nesta Release, e o perfil \`${name}\` usa ele. Pare a Factory e rode \`npm ci --omit=dev\` em \`${release}\`.`,
         );
       }
       const mark = markOf(order.invocation);
