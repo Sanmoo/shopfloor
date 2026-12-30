@@ -27,11 +27,13 @@ import type { CandidateValidation } from "./api/candidate-validation.ts";
 import type { DefinitionApplication } from "./api/definition-application.ts";
 import type { DefinitionBinding } from "./api/definition-binding.ts";
 import type { DefinitionContent } from "./api/definition-content.ts";
+import type { DefinitionStatus } from "./api/definition-status.ts";
 import type { LiveBindings } from "./api/live-bindings.ts";
 import type { ModelQueue } from "./api/model-queue.ts";
 import { createAppliedVersion } from "./application/applied-version.ts";
 import { createCandidates } from "./application/candidate.ts";
 import { createDefinitionApplication } from "./application/definition-application.ts";
+import { createDefinitionStatus } from "./application/definition-status.ts";
 import { createKeptVersions } from "./application/kept-versions.ts";
 import type { Contents, DefinitionSource } from "./application/ports.ts";
 
@@ -84,6 +86,7 @@ export type DefinitionModule = {
   definitionApplication: DefinitionApplication;
   definitionBinding: DefinitionBinding;
   definitionContent: DefinitionContent;
+  definitionStatus: DefinitionStatus;
   modelQueue: ModelQueue;
 };
 
@@ -110,7 +113,7 @@ export async function createDefinition(
     sha256,
     reportDamage: (damage) => log({ code: "content-damaged", ...damage }),
   });
-  const { load, copyFolder } = keptVersions;
+  const { load, reload, copyFolder } = keptVersions;
   const now = () => textOf(clock.now());
   // The position of the module, which is the order in which who needs more than one takes them.
   const whileUnchanged = createMutex(2);
@@ -152,6 +155,7 @@ export async function createDefinition(
       },
       copyFolder,
     },
+    definitionStatus: createDefinitionStatus({ installation, reload }),
     modelQueue,
     async recover() {
       await rm(incoming, { recursive: true, force: true });

@@ -73,6 +73,10 @@ export function installationInMemory(
         reach(writes);
         return current();
       },
+      history(limit) {
+        reach(writes);
+        return state.applications.toReversed().slice(0, limit);
+      },
       update: (decide, receipt) =>
         commit(receipt, () => {
           const { application, answer } = decide(current());
