@@ -3,6 +3,14 @@
 /** Where the occurrence is in the text of the process: `0`, `1/c0/0`, `1/otherwise/0`. The name of a step never identifies it. */
 export type Position = string;
 
+/** One attempt of an activity. */
+export type ActivityRef = {
+  readonly unit: string;
+  readonly run: string;
+  readonly position: Position;
+  readonly attempt: number;
+};
+
 /** `text` is ready to be shown. `code` is for a program. */
 export type Fact = { readonly code: string; readonly text: string };
 
@@ -48,16 +56,32 @@ export type StopCause = {
   } | null;
   /** The profiles tried. */
   readonly profiles: readonly { readonly model: string; readonly reason: Fact }[];
-  /** No cause has them yet. */
-  readonly details: null;
+  readonly details: StopDetails | null;
 };
 export type StopCode =
   | "attempts-exhausted"
+  | "failed"
+  | "preparation-blocked"
   | "process-unreadable"
+  | "queue-exhausted"
   | "time-exhausted"
   | "cost-exhausted"
   | "reserve-exhausted";
-export type StopAct = "grantAttempt" | "checkAgain" | "proceed" | "setLimit";
+export type StopAct = "grantAttempt" | "checkAgain" | "proceed" | "setLimit" | "restartQueue";
+/** Both come with the code `preparation-blocked`, and the fact `image-refused`. */
+export type StopDetails =
+  /** The construction failed. `minutes`: it did not finish in them. */
+  | { readonly kind: "build"; readonly output: string | null; readonly minutes: number | null }
+  /** The image was built, and lacks what the Factory needs. */
+  | {
+      readonly kind: "contract";
+      readonly items: readonly {
+        readonly id: string;
+        readonly state: "missing" | "outdated" | "failed";
+        readonly found: string | null;
+        readonly required: string;
+      }[];
+    };
 
 /** Why an invocation had to end. */
 export type EndCause =
