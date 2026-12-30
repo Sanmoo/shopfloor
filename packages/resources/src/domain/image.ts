@@ -1,4 +1,4 @@
-import type { ImagePreparation, Owner } from "../api/types.ts";
+import type { ImagePreparation, Owner, ReasonCode, Refusal } from "../api/types.ts";
 import type { Informed } from "./informed.ts";
 import type { Waiting } from "./reason.ts";
 
@@ -8,12 +8,15 @@ export type Step = "construct" | "verify";
 export type Sponsor = { readonly owner: Owner; readonly slot: string };
 export type Account = { readonly project: string; readonly region: string };
 
+/** Why a step stopped, when it is not for what is in the files. */
+export type FailureCode = Extract<ReasonCode, "provider-failure" | "not-operable" | "step-lost">;
+
 export type Preparation = {
   readonly number: number;
   /** Where what it produces is. */
   readonly account: Account;
   /** `absent`: a direct reading did not find what it had produced. */
-  readonly state: "under-way" | "ready" | "absent";
+  readonly state: "under-way" | "ready" | "refused" | "absent";
   /** The last one, when it is not under way. */
   readonly step: Step;
   readonly sponsor: Sponsor;
@@ -23,13 +26,25 @@ export type Preparation = {
   readonly before: string | null;
   /** When the script was sent. From then on the files of the Declaration are inside, and are not needed again. */
   readonly constructingSince: string | null;
-  /** The name of what the construction was saved as, from before it was sent. */
+  /** When the report was first asked for. */
+  readonly verifyingSince: string | null;
+  /** The name of what the construction was saved as, and when, from before it was sent. */
   readonly object: string | null;
+  readonly objectSince: string | null;
   /** Every name that was sent and that nobody refused. */
   readonly objects: readonly string[];
   /** What an instance is created from, once the object is usable. */
   readonly snapshot: string | null;
   readonly waiting: Waiting | null;
+  /** What is wrong in the files. */
+  readonly refusal: Refusal | null;
+  /** The last one that nobody took over. While its slot is the one of the sponsor, the step is stopped. */
+  readonly failure: {
+    readonly slot: string;
+    readonly code: FailureCode;
+    /** The owner of that slot was told. */
+    readonly isTold: boolean;
+  } | null;
 };
 
 /** What the Factory keeps prepared of one recipe, in one provider. */

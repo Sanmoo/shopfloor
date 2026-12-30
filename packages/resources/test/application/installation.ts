@@ -6,9 +6,10 @@ import type { ResourceChanges } from "../../src/api/resource-changes.ts";
 import { transfersIn } from "../../src/adapters/transfers.ts";
 import { createWithin } from "../../src/adapters/within.ts";
 import { createPreservationDiscard } from "../../src/application/preservation-discard.ts";
+import { endOfText } from "../../src/adapters/end-of-text.ts";
 import { sha256 } from "../../src/adapters/construction-files.ts";
 import { createReadObject } from "../../src/application/image-object.ts";
-import { createCarried, createImageWork } from "../../src/application/image-work.ts";
+import { createCarried, createImageWork, createSettled } from "../../src/application/image-work.ts";
 import { createImages } from "../../src/application/images.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
 import { createSandboxOperation } from "../../src/application/sandbox-operation.ts";
@@ -128,11 +129,14 @@ export function installation() {
       },
       declarations: new Map(),
       carried: createCarried(deps),
+      settled: createSettled(deps),
       readObject: createReadObject(work.reachAccount),
     };
     const imageWork = createImageWork({
       ...shared,
       linkOf: work.linkOf,
+      readInstance: work.readInstance,
+      endOfText,
       reachAccount: work.reachAccount,
       // The clock does not wait for the disk.
       transfers: { ...transfers, using: (use) => use("/nowhere/context") },

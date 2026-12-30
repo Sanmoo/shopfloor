@@ -1,12 +1,16 @@
 import {
   constructionSeconds,
+  type Defect,
+  failureReason,
   imageReason,
   imagesContractTests,
   imagesStandIn,
+  printed,
   type Trouble,
   verificationSeconds,
 } from "../../api-test/images.ts";
 import type { Images } from "../../src/api/images.ts";
+import type { ContractItem, Refusal } from "../../src/api/types.ts";
 import { markedKey } from "../doubles/provider-world.ts";
 import { begun, type resourcesFor, s1, withSlot } from "./resources.ts";
 
@@ -31,6 +35,44 @@ imagesContractTests("stand-in", async () => {
   let readings = 0;
   let passed = Number.NaN;
   let hindrance: Trouble | "withheld" | "previous-not-ceased" | undefined;
+  let defect: Defect | undefined;
+  const lastOfPrinted = printed.slice(-16 * 1024);
+  const itemOf = (id: string): ContractItem => {
+    const isBroken = id === "docker";
+    const detail = isBroken ? lastOfPrinted : null;
+    return { id, state: isBroken ? "failed" : "met", found: null, required: "", detail };
+  };
+  const items = ["tmp", "docker", "workspace", "shell", "bash", "git"].map(itemOf);
+  const refusals: Partial<Record<Defect, Refusal>> = {
+    "script fails": { type: "construction-failed", output: lastOfPrinted, minutes: null },
+    "script never ends": { type: "construction-failed", output: "", minutes: 30 },
+    "docker fails": { type: "contract-unmet", items },
+  };
+  const failures = {
+    "no machine is created": "provider-failure",
+    "no machine answers": "not-operable",
+    "machine disappears": "step-lost",
+  } as const;
+  /** What the test broke, once there was time for it. */
+  async function ending({ supersedes, ...request }: Request): Promise<Answer | undefined> {
+    if (defect === undefined || Number.isNaN(passed) || passed < constructionSeconds)
+      return undefined;
+    if (defect in failures) {
+      const reason = failureReason(failures[defect as keyof typeof failures]);
+      [passed, defect] = [Number.NaN, undefined];
+      return { kind: "failed", reason };
+    }
+    const { image } = (await ready({ ...request, supersedes })) as Extract<
+      Answer,
+      { kind: "ready" }
+    >;
+    const current = { ...image, preparation: constructions };
+    if (supersedes?.image === current.image && supersedes.preparation === constructions) {
+      [passed, defect] = [Number.NaN, undefined];
+      return undefined;
+    }
+    return { kind: "refused", image: current, refusal: refusals[defect]! };
+  }
   /** The test puts these words in its mouth: the stand-in decides nothing by itself. */
   function refusal({ files: all, slot: asked, owner: { unit } }: Request): Answer | undefined {
     if (all.some(({ content }) => content === null)) return { kind: "invalid", problems };
@@ -52,11 +94,13 @@ imagesContractTests("stand-in", async () => {
     if (answer.kind !== "ready") throw new Error(answer.kind);
     return { kind: "ready", image: { ...answer.image, preparation: constructions } };
   }
-  images.respond = async (request) => refusal(request) ?? (await progress(request));
+  images.respond = async (request) =>
+    refusal(request) ?? (await ending(request)) ?? (await progress(request));
   return {
     open: async () => images,
     pass: async (seconds) => void (passed += seconds),
     trouble: (trouble) => void (hindrance = trouble),
+    breaks: (broken) => void (defect = broken),
     stop: () => void (hindrance = "withheld"),
     passSlot: async () => void (slot = { id: "s2", unit: "W2" }),
     openSandbox: async () => void (hindrance = "previous-not-ceased"),
@@ -76,6 +120,20 @@ const troubles: Record<Trouble, (resources: ReturnType<typeof resourcesFor>) => 
   "key-refused": ({ world }) => world.projects.clear(),
 };
 
+const defects: Record<Defect, (resources: ReturnType<typeof resourcesFor>) => void> = {
+  "script fails": ({ world }) => void Object.assign(world.work, { exitCode: 1, errors: printed }),
+  "script never ends": ({ world }) => void (world.work.scriptSeconds = Number.POSITIVE_INFINITY),
+  "docker fails"({ world }) {
+    world.work.states["docker"] = "failed";
+    world.work.details["docker"] = printed;
+  },
+  "no machine is created": ({ world }) => void (world.creation = "failure"),
+  "no machine answers": ({ world }) => void (world.bootSeconds = Number.POSITIVE_INFINITY),
+  "machine disappears"({ world }) {
+    for (const instance of world.instances.values()) instance.state = "deleted";
+  },
+};
+
 imagesContractTests("real", async (t) => {
   const resources = await withSlot(t);
   const { clock, world, neighbors, open } = resources;
@@ -84,10 +142,12 @@ imagesContractTests("real", async (t) => {
   return {
     open: async () => (module = await open()).images,
     async pass(seconds) {
-      await begun(resources);
+      // Without a program that answers, no script begins.
+      if (world.bootSeconds === 0) await begun(resources);
       await clock.advance(seconds * 1000);
     },
     trouble: (trouble) => troubles[trouble](resources),
+    breaks: (defect) => defects[defect](resources),
     stop: () => void (neighbors.operatingCondition.isStopping = true),
     async passSlot() {
       await module.slots.end(s1);

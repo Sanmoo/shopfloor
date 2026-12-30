@@ -80,7 +80,11 @@ test("the slot ends with the script under way: in 50 seconds its auxiliary is ov
   expect(world.instances.get("i-1")!.state).toBe("deleted");
   expect(await module.slots.read(s1)).toEqual({ kind: "ended" });
   expect(logged).toEqual([
-    { code: "image-step-stopped", image: expect.any(String), detail: "the script: unreachable" },
+    {
+      code: "image-step-stopped",
+      image: expect.any(String),
+      detail: "nobody waits for it any more",
+    },
   ]);
   await clock.advance(3600_000);
   expect(world.instances.size).toBe(1);
