@@ -4,6 +4,7 @@ import { advance, type AdvanceFunction } from "../../src/domain/advance.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
 import type { AcceptedResult, Process, Step } from "../../src/domain/process.ts";
 import { newRun, type Occurrence, type Run, unreadableProcess } from "../../src/domain/run.ts";
+import { occurrence } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 import { verify } from "./verify.ts";
 
@@ -54,11 +55,8 @@ const standard: Process = {
 const changed = { change: { exists: true } };
 const notChanged = { change: { exists: false } };
 const noChange = { change: null };
-const at = (position: string, result: AcceptedResult | null = null): Occurrence => ({
-  position,
-  attempt: 1,
-  result,
-});
+const at = (position: string, result: AcceptedResult | null = null): Occurrence =>
+  occurrence({ position, result });
 const otherwise = { position: "1", case: "otherwise" } as const;
 const nothingToChange = { position: "1", case: 0 } as const;
 

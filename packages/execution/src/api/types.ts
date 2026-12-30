@@ -51,5 +51,25 @@ export type StopCause = {
   /** No cause has them yet. */
   readonly details: null;
 };
-export type StopCode = "process-unreadable";
-export type StopAct = "checkAgain";
+export type StopCode =
+  | "attempts-exhausted"
+  | "process-unreadable"
+  | "time-exhausted"
+  | "cost-exhausted"
+  | "reserve-exhausted";
+export type StopAct = "grantAttempt" | "checkAgain" | "proceed" | "setLimit";
+
+/** Why an invocation had to end. */
+export type EndCause =
+  | "level"
+  | "installation"
+  | "occurrence-time"
+  | "occurrence-cost"
+  | "reserve-time"
+  | "reserve-cost"
+  | "sandbox-lost"
+  | "sandbox-silent"
+  | "agent-ended"
+  | "not-started"
+  | "internal-failure"
+  | "controller-gone";

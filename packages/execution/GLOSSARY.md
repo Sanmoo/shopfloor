@@ -39,9 +39,15 @@ _Avoid_: worker
 
 **Delegação**: Uma chamada da atividade a um agente delegável, atendida por uma sessão de subagente no mesmo processo de agente.
 
+**Cessação comprovada**: Os três fatos que provam que uma invocação não age mais: o processo de agente e tudo o que ele iniciou terminaram; nenhuma chamada a Ferramenta da Factory está em aberto; nenhum comando dela roda na Sandbox. Não é Parada.
+
 **Ferramenta da Factory**: Ferramenta oferecida a uma atividade e atendida pela Factory.
 
 **Chamada de ferramenta** (`call`): Um pedido do agente a qualquer ferramenta, com identidade criada por Execução. São cinco tipos: comando ou arquivo na Sandbox, Ferramenta da Factory, servidor MCP, delegação e script de `codemode`.
 
 **Prazo de comando**: O tempo máximo que Execução dá a um comando na Sandbox.
 _Avoid_: timeout, sozinho
+
+**Limite individual** (`limits`): O máximo de Tentativas, de tempo ou de consumo de uma Ocorrência.
+
+**Consumo** (`spent`): O custo, em dólares, das mensagens de modelo de uma Ocorrência, estimado a preço de catálogo. Nunca é fatura.

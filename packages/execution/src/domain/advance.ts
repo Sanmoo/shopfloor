@@ -1,6 +1,7 @@
 import type { Position } from "../api/types.ts";
 import type {
   AcceptedResult,
+  Activity,
   ChooseStep,
   Condition,
   Decision,
@@ -16,7 +17,7 @@ export type Recorded = {
 };
 export type Advance = {
   /** In the order of the text. */
-  readonly due: readonly { readonly position: Position; readonly step: Step }[];
+  readonly due: readonly { readonly position: Position; readonly step: Activity }[];
   /** Only the new ones. */
   readonly decisions: readonly Decision[];
   readonly end: { readonly step: EndStep; readonly position: Position } | null;

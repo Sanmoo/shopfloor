@@ -1,0 +1,71 @@
+import type { Invocation } from "../src/domain/invocation.ts";
+import type { Profile } from "../src/domain/process.ts";
+import type { Occurrence, Run, Sandbox } from "../src/domain/run.ts";
+
+/** An activity in its second attempt, of three. */
+export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
+  position: "0",
+  step: "build",
+  attempt: 2,
+  isAttemptOpen: true,
+  limits: { attempts: 3, minutes: 90, costMicroUsd: 12_500_000 },
+  spent: { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
+  queue: { id: "q1", index: 0 },
+  session: null,
+  result: null,
+  ...change,
+});
+
+export const sandbox = (change: Partial<Sandbox> = {}): Sandbox => ({
+  request: "request-1",
+  resource: "sb1",
+  isLost: false,
+  hasRefused: false,
+  isSilent: false,
+  ...change,
+});
+
+export const profile: Profile = {
+  name: "best",
+  harness: "pi",
+  provider: "claude-bridge",
+  model: "claude-opus-5-5",
+  reasoning: "high",
+  credential: "claude",
+};
+
+/** It works since 10:00, in a turn that nobody marked yet. */
+export const invocation = (change: Partial<Invocation> = {}): Invocation => ({
+  id: "i1",
+  position: "0",
+  attempt: 2,
+  sandbox: "sb1",
+  profile,
+  beganAt: "2026-12-30T10:00:00.000Z",
+  process: null,
+  grants: ["g1", "g2"],
+  turns: [
+    {
+      from: "2026-12-30T10:00:00.000Z",
+      to: null,
+      markedAt: "2026-12-30T10:00:00.000Z",
+    },
+  ],
+  end: null,
+  goneAt: null,
+  endedAt: null,
+  commands: "unproven",
+  session: null,
+  delegationSessions: [],
+  calls: [],
+  ...change,
+});
+
+/** The run with an agent at work. */
+export const working = (run: Run, change: Partial<Invocation> = {}): Run => ({
+  ...run,
+  allocation: "a1",
+  sandbox: sandbox(),
+  occurrences: [occurrence()],
+  invocations: [invocation(change)],
+});
