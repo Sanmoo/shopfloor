@@ -1,5 +1,6 @@
 import { safeStopContractTests } from "@factory/administration/api-test/safe-stop";
-import { requested } from "./resources.ts";
+import { expect, test } from "vitest";
+import { obtaining, requested, withSlot } from "./resources.ts";
 
 const reason = "it only reads its own records, and a database that cannot be read is a defect";
 
@@ -29,3 +30,17 @@ safeStopContractTests(
   },
   { check: { inconclusive: reason } },
 );
+
+test("a machine whose files a fall lost, and that nobody asks for again, does not hold the stop", async (t) => {
+  const { module, open, clock, world, neighbors } = await withSlot(t);
+  world.bootSeconds = 5;
+  await module.images.obtain(obtaining);
+  await clock.advance(4000);
+  const { safeStop } = await open();
+  await clock.advance(2000);
+  neighbors.operatingCondition.isStopping = true;
+  expect((await safeStop.check()).kind).toBe("pending");
+  await clock.advance(70_000);
+  expect(await safeStop.check()).toEqual({ kind: "confirmed" });
+  expect(world.instances.get("i-1")!.state).toBe("deleted");
+});
