@@ -70,7 +70,7 @@ test("a damaged copy only matters when a reference becomes reserved", async () =
 
   expect(await validation.validate({ candidate: configured("another-key"), current })).toEqual({
     kind: "inconclusive",
-    reason: `A cópia da Definição \`${d1}\` está estragada. Rode \`factory definition check ${c1}\` e tente de novo.`,
+    reason: `A cópia da Definição \`${d1}\` está estragada. Rode \`factory definition check ${c1}\` e tente de novo`,
   });
   // What the other version cites is already enough to refuse it.
   expect(
@@ -79,7 +79,7 @@ test("a damaged copy only matters when a reference becomes reserved", async () =
   damage(place, c2, "factory.yaml");
   expect(
     await place.create().validation.validate({ candidate: configured("another-key"), current }),
-  ).toMatchObject({ kind: "inconclusive", reason: expect.stringMatching(`${c2}.*${c1}`) });
+  ).toMatchObject({ reason: expect.stringMatching(`${c2}.*de novo\\. A cópia.*${c1}.*de novo$`) });
   // As a change of only `pollingSeconds`, or of a reference that is no longer reserved. From now on, every read throws.
   place.writes.last = place.writes.done;
   for (const candidate of [current, configured()]) {
