@@ -18,7 +18,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Dublê**                           | Implementação em memória de uma porta do próprio módulo, só para testes                                                                                                                                |
 | **E2E do módulo**                   | Teste do módulo inteiro, com os adaptadores reais dele. Os vizinhos são substitutos                                                                                                                    |
 | **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê em tudo o que sai do processo                                                                                                               |
-| **Cenário principal**               | Cenário do E2E da solução com a marca `@principal`: um por fluxo de ponta a ponta, no caminho que dá certo                                                                                             |
+| **Cenário principal**               | Cenário do E2E da solução que fica em `packages/assembly/test/main/`: um por fluxo de ponta a ponta, no caminho que dá certo                                                                           |
 | **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                                                       |
 | **Validação integral**              | `npm run test:full`: tudo, sem seleção e sem cache. Verde é condição para publicar                                                                                                                     |
 | **Tarefa**                          | O que o Turborepo roda de uma vez num pacote, como os tipos ou os testes. O `turbo.json` diz de que arquivos cada uma depende                                                                          |
@@ -26,13 +26,13 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 ## Como todo módulo é testado
 
-| Nível              | O que testa                                                      | O que é real                                                                                  | Onde                      |
-| ------------------ | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------- |
-| Unidade, domínio   | Funções puras                                                    | Não há dependência                                                                            | `test/domain/`            |
-| Unidade, aplicação | Casos de uso                                                     | Nada: dublês e substitutos                                                                    | `test/application/`       |
-| E2E do módulo      | Os testes de contrato no real e os cenários principais do módulo | SQLite em memória, pasta temporária e `git` local                                             | `test/e2e/`               |
-| Adaptador          | Só os caminhos que o E2E do módulo não alcança                   | Nada, salvo quando o que se prova é o comportamento da dependência; um comentário diz por quê | `test/adapters/`          |
-| E2E da solução     | A cooperação entre os módulos                                    | Os módulos e o SQLite em memória                                                              | `packages/assembly/test/` |
+| Nível              | O que testa                                                                       | O que é real                                                                                  | Onde                      |
+| ------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------- |
+| Unidade, domínio   | Funções puras                                                                     | Não há dependência                                                                            | `test/domain/`            |
+| Unidade, aplicação | Casos de uso                                                                      | Nada: dublês e substitutos                                                                    | `test/application/`       |
+| E2E do módulo      | Os testes de contrato no real, em TypeScript, e os cenários do módulo, em Gherkin | SQLite em memória, pasta temporária e `git` local                                             | `test/e2e/`               |
+| Adaptador          | Só os caminhos que o E2E do módulo não alcança                                    | Nada, salvo quando o que se prova é o comportamento da dependência; um comentário diz por quê | `test/adapters/`          |
+| E2E da solução     | A cooperação entre os módulos                                                     | Os módulos e o SQLite em memória                                                              | `packages/assembly/test/` |
 
 1. **Ordem de escrita:** domínio, aplicação e E2E do módulo; medir a cobertura; só o que faltou nos adaptadores ganha teste próprio.
 2. **Todo teste confere o resultado ou o estado que ficou,** e não quais funções foram chamadas. A exceção é provar que algo não foi chamado, ou em que ordem, quando essa é a regra.
@@ -42,7 +42,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 6. Um teste não deixa estado global, só lê a própria parte, os pacotes que ela declara e pastas temporárias, salvo o que o `turbo.json` declara em `inputs`, e não deixa nada aberto. Quem precisa encerrar um processo inicia um processo filho.
 7. Todo teste de uma parte roda quando ela é alcançada.
 
-**Dublês.** Um por porta, em `test/doubles/`, com estado, como um banco pequeno. O do repositório guarda um valor imutável, sem copiar na leitura. Um dublê não tem teste próprio: quem o prova são os testes que o usam. Vale também para `memoryDatabase` e para os mecanismos `controlled-clock` e `github-fake`, de `shared/`. `contract-tests` tem teste: não é um dublê, e um erro nele aprovaria tudo em silêncio.
+**Dublês.** Um por porta, em `test/doubles/`, com estado, como um banco pequeno. O do repositório guarda um valor imutável, sem copiar na leitura. Um dublê não tem teste próprio: quem o prova são os testes que o usam. Vale também para `memoryDatabase` e para os mecanismos `controlled-clock` e `github-fake`, de `shared/`. `contract-tests` e `scenarios` têm teste: não são dublês, e um erro neles aprovaria tudo em silêncio.
 
 **Queda.** Toda gravação durável é uma chamada de porta própria, que acontece inteira ou não acontece. Os dublês de um teste dividem um contador de gravações. O teste roda o ato uma vez e conta N; depois o repete N + 1 vezes, e na repetição k só as k primeiras gravações acontecem, e daí em diante toda chamada lança. Ele descarta os casos de uso, cria outros sobre os mesmos dublês, recupera como a partida faria e confere. Cada escrita num provedor externo é mais um ponto de parada: o pedido foi feito, e a resposta se perdeu. O módulo que aceita atos com o Controlador parado prova também a queda seguida de um ato do time antes da partida.
 
@@ -60,9 +60,17 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 2. Cada módulo que fala com o GitHub tem o próprio mundo, e o provedor falso responde com o de quem chamou. O que uma pessoa faz e dois módulos veem é uma função de `packages/assembly/test/` que age nos dois: integrar um PR com `Closes` fecha também a issue.
 3. Reiniciar é fechar os módulos e criá-los de novo sobre os mesmos bancos e dublês.
 4. Um cenário entra aqui só se o que ele prova depende de dois módulos reais.
-5. Os `.feature` são em português, com os termos dos glossários. Os principais já vêm escritos na spec. O usuário revisa o texto no PR, junto do código; o ticket não para por isso.
+5. Os `.feature` usam os termos dos glossários. Os principais já vêm escritos na spec. O usuário revisa o texto no PR, junto do código; o ticket não para por isso.
 6. **Um agente chamado sem roteiro no cenário derruba o cenário.** Não há resposta padrão para o agente.
-7. Há um cenário principal por fluxo de ponta a ponta. Só o ticket que o nomeia põe ou tira a marca. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo.
+7. Há um cenário principal por fluxo de ponta a ponta, em `packages/assembly/test/main/`. Só o ticket que o nomeia o põe ali ou o tira. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo.
+
+**Cenários em Gherkin.** Cada cenário numerado em «E2E do módulo», na spec, e cada cenário da solução é escrito em português, num `.feature`. Quem o lê é o parser do Cucumber, e quem o roda é o Vitest, como um teste comum, que conta para a cobertura da parte. O motivo está na [ADR 0015](../adr/0015-the-scenarios-are-in-gherkin-and-run-in-vitest.md).
+
+- **Dois arquivos com o mesmo nome:** `stop.feature`, com o texto, e `stop.test.ts`, com os passos, que chama `scenarios`, de `shared/scenarios/`. Um arquivo por funcionalidade.
+- **O texto diz o que uma pessoa do time vê ou faz.** Nome de função, tabela do banco e contagem de chamada ficam no passo.
+- **Toda linha é lida ou reprova.** Um texto livre, como a introdução da funcionalidade, é um comentário: cada linha dele começa com `#`. Sem isso, uma palavra-chave errada faria o passo, ou o cenário inteiro, sumir como descrição. Marca, como `@skip`, e bloco de texto também reprovam.
+- **Reprova ainda:** `.feature` cujo `.test.ts` falta ou não chama `scenarios`; arquivo ou `Regra` sem cenário; cenário sem passo ou sem «Então»; esquema com uma tabela de exemplos vazia ou sem nenhuma; passo sem código, com dois códigos ou código que nenhum passo usa; código que não recebe todos os valores do passo; `*`, ou um «E» que não vem depois de nada, porque não dizem se o passo é uma conferência; «Então» que não confere nada; e cenário que roda junto de outro, num `describe.concurrent`.
+- **Ficam em TypeScript:** os casos de contrato; a abertura; os tetos de consulta; e a prova técnica, que é a de um adaptador sozinho, a queda em cada gravação, a tabela de entradas e a corrida.
 
 **Colunas calculadas de um documento:** o módulo que as tem confere, no E2E dele, que elas são iguais às do documento.
 
@@ -118,13 +126,15 @@ Os testes em Go rodam com `go test -race`.
 
 **Um teste só conta como aprovado se passou de verdade**
 
-| Situação                                                                             | Quem reprova                                                                  |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Teste que falha, não termina ou chama `process.exit`; arquivo que quebra ao carregar | Vitest                                                                        |
-| Arquivo ou parte sem nenhum teste; `.only`                                           | Vitest                                                                        |
-| `test.skip`, `describe.skip`, `test.todo`; teste sem nenhuma conferência             | Linter                                                                        |
-| `t.skip()`, `test.skipIf` e `test.fails`                                             | A revisão do PR                                                               |
-| Temporizador ou conexão que o teste deixou aberta                                    | Ninguém. Quem precisa provar que um processo encerra inicia um processo filho |
+| Situação                                                                                                                   | Quem reprova                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Teste que falha, não termina ou chama `process.exit`; arquivo que quebra ao carregar                                       | Vitest                                                                        |
+| Arquivo ou parte sem nenhum teste; `.only`                                                                                 | Vitest                                                                        |
+| `test.skip`, `describe.skip`, `test.todo`; teste sem nenhuma conferência                                                   | Linter                                                                        |
+| `.feature` cujo `.test.ts` falta ou não chama `scenarios`                                                                  | `vitest.config.ts`                                                            |
+| Linha de um `.feature` que ninguém leu; cenário ou «Então» que não confere nada; o resto da lista em «Cenários em Gherkin» | `shared/scenarios`                                                            |
+| `t.skip()`, `test.skipIf` e `test.fails`                                                                                   | A revisão do PR                                                               |
+| Temporizador ou conexão que o teste deixou aberta                                                                          | Ninguém. Quem precisa provar que um processo encerra inicia um processo filho |
 
 O único `skip` aceito é o dos testes de contrato, com o motivo `contract: …`.
 
@@ -136,7 +146,7 @@ Todo `*.test.ts` de um pacote roda. Por isso, scripts de aceite e provas contra 
 
 ## Cobertura
 
-**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os três mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual.
+**100% das linhas, dos ramos e das funções,** por parte, contando só os `*.test.ts` dela. Vale para os contextos, `shared/` (menos os quatro mecanismos de teste, os últimos da tabela em «Mecanismos comuns», de [Arquitetura](architecture.md)), `queries/`, `cli/` e, na 0.6, `dashboard/`. A montagem fica fora. O programa em Go não tem percentual.
 
 - Conta todo `.ts` de `src/` da parte, também de `src/api/`, onde só há tipos. Um arquivo que nenhum teste carrega conta como zero, também numa parte sem teste nenhum, salvo se ele só tem tipos.
 - O E2E da solução não soma. Quem mede é o Vitest, na tarefa `test` de cada parte.
