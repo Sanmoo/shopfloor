@@ -1,6 +1,6 @@
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
-import type { Comment } from "../domain/ticket/publication.ts";
+import type { WrittenComment } from "../domain/ticket/request.ts";
 import type { Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
 
@@ -71,7 +71,7 @@ export type Batch = {
 /** An issue. `name`: `owner/name`, as it is now. */
 export type Place = { readonly name: string; readonly number: number };
 /** What the reading is for. */
-export type Purpose = "periodic" | "verification" | "reconciliation";
+export type Purpose = "periodic" | "on-demand" | "verification" | "reconciliation";
 /** `close`: as completed. */
 export type Write =
   | { readonly kind: "comment"; readonly body: string }
@@ -96,6 +96,17 @@ export type Tracker = {
     readonly nodes: readonly string[];
     readonly signal: AbortSignal;
   }): Promise<Batch>;
+  /** An issue with what was written in it. `comments`: how many. `lastComment`: the identity of the newest one, or 0 without any. */
+  readIssue(request: { readonly node: string; readonly signal: AbortSignal }): Promise<
+    | {
+        readonly kind: "read";
+        readonly item: Extract<ReadItem, { kind: "found" }>;
+        readonly body: string;
+        readonly comments: number;
+        readonly lastComment: number;
+      }
+    | Refusal
+  >;
   /** What became of an item that the batch did not bring. `name`: `owner/name`, as it is now. */
   readMissing(request: {
     readonly name: string;
@@ -110,7 +121,11 @@ export type Tracker = {
       readonly signal: AbortSignal;
     },
   ): Promise<
-    | { readonly kind: "read"; readonly comments: readonly Comment[]; readonly hasMore: boolean }
+    | {
+        readonly kind: "read";
+        readonly comments: readonly WrittenComment[];
+        readonly hasMore: boolean;
+      }
     | Refusal
   >;
   /** `confirm` is called at the last moment, and only if everything else is ready. */

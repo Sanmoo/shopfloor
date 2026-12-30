@@ -15,3 +15,8 @@
 **Publicação**: Comentário da Factory no Ticket, reconhecido pela conta e pelo marcador.
 
 **Reivindicação** (`claim`): Publicação que a Factory põe no Ticket ao admitir um Trabalho, com o `wN` dele. O estado do Trabalho nunca é lido dela. Uma sem registro na Instalação prova que o Ticket já teve Trabalho em outra Release ou Instalação.
+
+**Pedido** (`request`): O conteúdo do Ticket que o Trabalho implementa, capturado pela Factory na admissão.
+_Avoid_: spec, que é do método do processo
+
+**Captura**: A leitura completa do Ticket que vira uma versão do Pedido, R1.

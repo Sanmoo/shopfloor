@@ -4,6 +4,8 @@ import { quoted } from "../texts/parts.ts";
 /** `text` is ready to be shown to the team. */
 export type Fact = { readonly code: string; readonly text: string };
 
+export type ForeignPullRequest = { readonly url: string; readonly isMerged: boolean };
+
 /** The item of a ticket, as the tracker showed it. */
 export type Item =
   | {

@@ -1,5 +1,12 @@
 import type { Effect } from "./effect.ts";
-import { authorizationOf, type Fact, hasLabel, latest, type Observation } from "./observation.ts";
+import {
+  authorizationOf,
+  type Fact,
+  type ForeignPullRequest,
+  hasLabel,
+  latest,
+  type Observation,
+} from "./observation.ts";
 
 /** What the team sees of it. `reference`: `owner/name#41`, with the name that the repository has now. */
 export type Page = {
@@ -7,8 +14,8 @@ export type Page = {
   readonly title: string;
   readonly url: string;
   readonly editedAt: string | null;
-  /** A pull request of somebody else, open or merged, says that it closes the ticket. */
-  readonly hasForeignPullRequest: boolean;
+  /** One of somebody else, open or merged, that says that it closes the ticket. */
+  readonly foreignPullRequest: ForeignPullRequest | null;
 };
 
 /** One reading that proved something. `page`: null when the item is gone. */

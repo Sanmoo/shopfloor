@@ -4,7 +4,12 @@ import type { Batch, ReadItem, Sent, Tracker, Write } from "../../src/applicatio
 import type { Refusal } from "../../src/domain/trouble.ts";
 import { reach, type Writes } from "./writes.ts";
 
-type Author = { readonly __typename: string; readonly login: string };
+/** `association`: what GitHub says that it is in the repository. Without it, nothing. */
+type Author = {
+  readonly __typename: string;
+  readonly login: string;
+  readonly association?: string;
+};
 type Repository = {
   readonly number: number;
   readonly node: string;
@@ -34,11 +39,12 @@ export type Issue = {
   readonly repository: Repository;
   readonly createdAt: string;
   title: string;
+  body: string;
   isOpen: boolean;
   labels: string[];
   editedAt: string | null;
   subIssues: number;
-  pullRequests: { state: "OPEN" | "CLOSED" | "MERGED"; author: Author | null }[];
+  pullRequests: { state: "OPEN" | "CLOSED" | "MERGED"; author: Author | null; number?: number }[];
   fate: "here" | "transferred" | "deleted";
   /** `lost`: nothing comes in its place, although it is there. `strange`: it comes in a form that nobody expects. */
   answer: "whole" | "lost" | "strange";
@@ -89,6 +95,7 @@ export function newWorld() {
         repository,
         createdAt: new Date(Date.UTC(2026, 11, 1) + number * 60_000).toISOString(),
         title: `Ticket ${number}`,
+        body: `Text of ${number}`,
         isOpen: true,
         labels,
         editedAt: null,
@@ -114,6 +121,9 @@ export function newWorld() {
       repositories.find(({ formerNames }) => formerNames.some((former) => same(former, name))),
   };
 }
+
+const pullRequestUrl = ({ repository }: Issue, { number = 57 }: Issue["pullRequests"][number]) =>
+  `https://github.com/${repository.name}/pull/${number}`;
 
 const isThere = ({ repository, fate, answer }: Issue) =>
   repository.isVisible && repository.hasIssues && fate === "here" && answer !== "lost";
@@ -196,9 +206,13 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
         title,
         url: `https://github.com/${reference}`,
         editedAt,
-        hasForeignPullRequest: issue.pullRequests.some(
-          ({ state, author }) => state !== "CLOSED" && author !== factory,
-        ),
+        foreignPullRequest:
+          issue.pullRequests
+            .filter(({ state, author }) => state !== "CLOSED" && author !== factory)
+            .map((pullRequest) => ({
+              url: pullRequestUrl(issue, pullRequest),
+              isMerged: pullRequest.state === "MERGED",
+            }))[0] ?? null,
       },
       isOpen,
       hasSubIssues: subIssues > 0,
@@ -257,6 +271,21 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
       return { refusal, sources: came, items, isQuotaLow };
     },
 
+    async readIssue({ node }) {
+      const sentAt = now();
+      tracker.asked.push({ at: sentAt, what: `whole ${node}` });
+      const refusal = tracker.refuse([node]);
+      const item = itemOf(node, sentAt);
+      const { body, comments } = world.issues.find((one) => one.node === node)!;
+      const lastComment = comments.at(-1)?.id ?? 0;
+      const content = { body, comments: comments.length, lastComment };
+      await tracker.wait();
+      if (refusal) return refusal;
+      return item.kind === "found"
+        ? { kind: "read", item, ...content }
+        : { kind: "failed", notBefore: null };
+    },
+
     async readMissing({ name, number }) {
       const sentAt = now();
       tracker.asked.push({ at: sentAt, what: `${name}#${number}` });
@@ -276,12 +305,17 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
       const shown = refusal ? [] : shownComments(issue, from);
       await tracker.wait();
       if (refusal) return refusal;
-      const comments = shown.slice(0, pageSize).map(({ id, createdAt, author, body }) => ({
-        id,
-        createdAt,
-        isOwn: author === factory,
-        body,
-      }));
+      const comments = shown
+        .slice(0, pageSize)
+        .map(({ id, createdAt, updatedAt, author, body }) => ({
+          id,
+          createdAt,
+          updatedAt,
+          body,
+          author: author?.login ?? "ghost",
+          isOwn: author === factory,
+          isOfTeam: author?.association === "MEMBER",
+        }));
       return { kind: "read", comments, hasMore: shown.length > pageSize };
     },
 
@@ -342,22 +376,29 @@ export function worldOf(world: Tracked, clock: Clock): World {
       : null;
 
   const ticketOf = (issue: Issue) => {
-    const { node, id, number, title, isOpen, labels, editedAt, subIssues, repository } = issue;
+    const { node, id, number, title, body, isOpen, labels, editedAt, subIssues, repository } =
+      issue;
     return {
       __typename: "Issue",
       id: node,
       fullDatabaseId: issue.answer === "strange" ? "nobody knows" : id,
       number,
       title,
+      body,
       url: `https://github.com/${repository.name}/issues/${number}`,
       state: isOpen ? "OPEN" : "CLOSED",
       lastEditedAt: editedAt,
       repository: repositoryOf(repository),
       labels: { nodes: labels.map((name) => ({ name })) },
       subIssuesSummary: { total: subIssues },
+      comments: ({ last }: { last: number }) => ({
+        totalCount: issue.comments.length,
+        nodes: issue.comments.slice(-last).map((comment) => ({ fullDatabaseId: comment.id })),
+      }),
       closedByPullRequestsReferences: {
         nodes: issue.pullRequests.map((pullRequest) => ({
           ...pullRequest,
+          url: pullRequestUrl(issue, pullRequest),
           repository: repositoryOf(repository),
         })),
       },
@@ -381,6 +422,7 @@ export function worldOf(world: Tracked, clock: Clock): World {
       updated_at: comment.updatedAt,
       user: authorOf(comment.author),
       performed_via_github_app: comment.author === factory ? { id: appId } : null,
+      author_association: comment.author?.association ?? "NONE",
       body: comment.body,
     }));
     const next = shown.length > page * size ? { next: `${pathname}?${searchParams}` } : {};

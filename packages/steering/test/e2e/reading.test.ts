@@ -48,13 +48,13 @@ test.for<[string, (issue: Issue) => void, page: object, item: object]>([
   [
     "a pull request of a person with the name of the App",
     (issue) => issue.pullRequests.push({ state: "OPEN", author: human }),
-    { hasForeignPullRequest: true },
+    { foreignPullRequest: { url: "https://github.com/acme/a/pull/57", isMerged: false } },
     {},
   ],
   [
     "a merged pull request of an account that was deleted",
     (issue) => issue.pullRequests.push({ state: "MERGED", author: null }),
-    { hasForeignPullRequest: true },
+    { foreignPullRequest: { url: "https://github.com/acme/a/pull/57", isMerged: true } },
     {},
   ],
   [
@@ -64,7 +64,7 @@ test.for<[string, (issue: Issue) => void, page: object, item: object]>([
         { state: "OPEN", author: factory },
         { state: "CLOSED", author: human },
       ),
-    { hasForeignPullRequest: false },
+    { foreignPullRequest: null },
     {},
   ],
   ["another label", (issue) => issue.labels.push("bug"), {}, { labels: [label, "bug"] }],

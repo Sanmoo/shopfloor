@@ -349,7 +349,10 @@ test("real: a page of comments, with one of the App", async (t) => {
       {
         id: 8_200_624_493,
         createdAt: "2026-12-29T21:35:22Z",
+        updatedAt: "2026-12-29T21:35:22Z",
+        author: "shopfloor-acceptance-sanmoo[bot]",
         isOwn: true,
+        isOfTeam: false,
         body: "Comentário do App",
       },
     ],
@@ -383,6 +386,104 @@ test("a comment is of the Factory by the number of the App, whatever it says and
   const page = await tracker.readComments({ ...place, from: null, ...how });
   const comments = page.kind === "read" ? page.comments : [];
   expect(comments.map(({ isOwn }) => isOwn)).toEqual([true, true, false, false, false]);
+});
+
+test("a comment is of the team when a person of the repository wrote it", async (t) => {
+  const { body } = sample("comments-page");
+  const [written] = body as [object];
+  const from = (type: string, association: string) => ({
+    ...written,
+    user: { login: "ana", type },
+    author_association: association,
+  });
+  const { tracker } = await trackerFor(t, [
+    {
+      body: [
+        ...["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "NONE"].map((association) =>
+          from("User", association),
+        ),
+        from("Bot", "MEMBER"),
+        { ...written, user: null, body: null, updated_at: "2026-12-30T08:00:00Z" },
+      ],
+    },
+  ]);
+  const page = await tracker.readComments({ ...place, from: null, ...how });
+  expect(page).toMatchObject({ kind: "read", hasMore: false });
+  const { comments } = page as Extract<typeof page, { kind: "read" }>;
+  expect(comments.map(({ isOfTeam }) => isOfTeam)).toEqual([
+    true,
+    true,
+    true,
+    ...Array(4).fill(false),
+  ]);
+  expect(comments.at(-1)).toMatchObject({
+    author: "ghost",
+    body: "",
+    updatedAt: "2026-12-30T08:00:00Z",
+  });
+});
+
+const content = { body: "Text", comments: { totalCount: 1, nodes: [{ fullDatabaseId: "82" }] } };
+test("an issue is read whole, in one request", async (t) => {
+  const pullRequest = (number: number, state = "OPEN") => ({
+    state,
+    url: `https://github.com/acme/a/pull/${number}`,
+    author: null,
+  });
+  // GitHub promises no order.
+  const closedByPullRequestsReferences = { nodes: [pullRequest(8), pullRequest(7)] };
+  const row = { ...issue, ...content, closedByPullRequestsReferences };
+  const nobody = {
+    ...issue,
+    ...content,
+    comments: { totalCount: 0, nodes: [] },
+    closedByPullRequestsReferences: { nodes: [pullRequest(7), pullRequest(8, "MERGED")] },
+  };
+  const { tracker, asked } = await trackerFor(t, [
+    { body: { data: { tickets: [row] } } },
+    { body: { data: { tickets: [nobody] } } },
+  ]);
+  const read = { node: "I_1", signal };
+  expect(await tracker.readIssue(read)).toMatchObject({
+    kind: "read",
+    item: {
+      sentAt,
+      page: { foreignPullRequest: { url: "https://github.com/acme/a/pull/7", isMerged: false } },
+    },
+    body: "Text",
+    comments: 1,
+    lastComment: 82,
+  });
+  expect(asked).toMatchObject([{ body: { variables: { tickets: ["I_1"] } } }]);
+  expect(await tracker.readIssue(read)).toMatchObject({
+    // Nobody can close this one.
+    item: {
+      page: { foreignPullRequest: { url: "https://github.com/acme/a/pull/8", isMerged: true } },
+    },
+    comments: 0,
+    lastComment: 0,
+  });
+});
+
+test.for<[string, unknown]>([
+  ["it does not come", null],
+  ["it comes in a strange form", { ...issue, ...content, labels: null }],
+  ["the text does not come", { ...issue, ...content, body: null }],
+  [
+    "the newest comment does not come",
+    { ...issue, ...content, comments: { totalCount: 1, nodes: [] } },
+  ],
+])("nobody knows what an issue says when %s", async ([, row], t) => {
+  const { tracker } = await trackerFor(t, [{ body: { data: { tickets: [row] } } }]);
+  expect(await tracker.readIssue({ node: "I_1", signal })).toEqual(nobodyKnows);
+});
+
+test("nobody knows what an issue says without the account of the Factory, or without an answer", async (t) => {
+  const { tracker, identity } = await trackerFor(t, [{ status: 502, body: null }]);
+  identity.slug = null;
+  expect(await tracker.readIssue({ node: "I_1", signal })).toEqual(nobodyKnows);
+  identity.slug = "factory";
+  expect(await tracker.readIssue({ node: "I_1", signal })).toEqual(nobodyKnows);
 });
 
 const label = "github-proofs";
@@ -479,16 +580,6 @@ test.for<[string, Partial<Sample>]>([
 ])("a page of comments that %s proves nothing", async ([, answer], t) => {
   const { tracker } = await trackerFor(t, [answer]);
   expect(await tracker.readComments({ ...place, from: null, ...how })).toEqual(nobodyKnows);
-});
-
-test("a comment without a text or an author is of nobody", async (t) => {
-  const written = { id: 1, created_at: "2026-12-26T09:00:00Z", body: null, user: null };
-  const { tracker } = await trackerFor(t, [{ body: [written] }]);
-  expect(await tracker.readComments({ ...place, from: null, ...how })).toEqual({
-    kind: "read",
-    comments: [{ id: 1, createdAt: written.created_at, isOwn: false, body: "" }],
-    hasMore: false,
-  });
 });
 
 test("without the account of the Factory, nobody knows whose the comments are", async (t) => {
