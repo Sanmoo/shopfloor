@@ -1,21 +1,22 @@
 import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
-import type { SlotChanges } from "../api/slot-changes.ts";
 import type { Slots } from "../api/slots.ts";
 import { end, grant, known } from "../domain/execution-capacity.ts";
 import { reasonOf } from "../domain/reason.ts";
 import type { ExecutionCapacityRepository } from "./repositories.ts";
+import type { SlotEnd } from "./slot-end.ts";
 
 export function createSlots(deps: {
   readonly capacity: ExecutionCapacityRepository;
   readonly configurationHold: ConfigurationHold;
   readonly operatingCondition: OperatingCondition;
   readonly sandboxProviders: SandboxProviders;
-  readonly slotChanges: SlotChanges;
-  readonly reportLostHint: (error: unknown) => void;
+  readonly slotEnd: SlotEnd;
+  /** There is something to do with this resource. */
+  readonly wake: (id: string) => void;
 }): Slots {
-  const { capacity, configurationHold, operatingCondition, sandboxProviders, slotChanges } = deps;
+  const { capacity, configurationHold, operatingCondition, sandboxProviders, slotEnd } = deps;
 
   return {
     async request(need) {
@@ -40,17 +41,10 @@ export function createSlots(deps: {
       return { kind: allocation?.state ?? "unknown" };
     },
     async end(need) {
-      const before = known(capacity.find(need.id), need);
-      const answer = capacity.update(need.id, (current) => end(current, need));
-      if (before?.kind === "granted") {
-        try {
-          await slotChanges.changed();
-        } catch (error) {
-          // The slot is already free: to lose the hint only costs time to who waits for one.
-          deps.reportLostHint(error);
-        }
-      }
-      return answer;
+      const { kind } = capacity.update(need.id, (current) => end(current, need));
+      if (kind !== "ending") return { kind };
+      for (const id of slotEnd.dismiss(need.id)) deps.wake(id);
+      return { kind: (await slotEnd.conclude(need.id)) ? "ended" : "ending" };
     },
   };
 }

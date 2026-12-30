@@ -6,6 +6,10 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   "no-slot": "Todas as Vagas estão ocupadas.",
   withheld: "A Instalação está parando.",
   "not-configured": "A Instalação não tem Configuração vigente.",
+  "use-open": "Execução ainda usa a Sandbox.",
+  "preservation-open": "O progresso ainda não está salvo.",
+  "creation-uncertain": "O provedor não confirmou se a Sandbox foi criada.",
+  "cessation-unconfirmed": "O provedor não confirmou o fim da Sandbox.",
   creating: "A Sandbox está sendo criada.",
   "previous-not-ceased": "A Sandbox anterior deste Dono ainda não teve o fim confirmado.",
   "provider-silent": "O provedor não respondeu.",
@@ -14,6 +18,7 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   "other-account": "A chave do Provedor {provider} é de outra conta.",
   "key-refused": "O Provedor {provider} recusou a chave.",
   "provider-failure": "O provedor falhou.",
+  "not-operable": "A Sandbox nasceu e não respondeu no prazo.",
   "invalid-request": "O provedor recusou o pedido como inválido.",
 };
 

@@ -2,12 +2,13 @@ import type { Sandboxes } from "../api/sandboxes.ts";
 import type { ReasonCode } from "../api/types.ts";
 import { type ExecutionCapacity, known } from "./execution-capacity.ts";
 import { type Image, snapshotOf } from "./image.ts";
+import type { Looks } from "./looks.ts";
 import { reasonOf } from "./reason.ts";
 
 export type SandboxRequest = Parameters<Sandboxes["request"]>[0];
 export type SandboxAnswer = Awaited<ReturnType<Sandboxes["request"]>>;
 
-/** Why a creation does not go on now. */
+/** Why the creation, or the end, does not go on now. */
 export type Waiting = Extract<
   ReasonCode,
   | "withheld"
@@ -17,8 +18,22 @@ export type Waiting = Extract<
   | "other-account"
   | "key-refused"
 >;
-/** The end of one that was never created. */
-type Outcome = "slot-unusable" | "image-changed" | "provider-failure" | "invalid-request";
+/** Why it does not serve its request, once nothing of it can act any more. */
+export type Outcome =
+  | "slot-unusable"
+  | "image-changed"
+  | "provider-failure"
+  | "invalid-request"
+  | "not-operable";
+
+/** It goes on until a reading proves that the instance stopped. Nothing takes it back. */
+export type Ending = {
+  readonly reason: Outcome;
+  /** `since`: when the end became due. */
+  readonly looks: Looks;
+  /** The instant of each one, recorded before it leaves. */
+  readonly sendings: readonly string[];
+};
 
 /** The record of one sandbox. It exists before anything is asked of the provider. */
 export type Resource = {
@@ -38,11 +53,21 @@ export type Resource = {
   } | null;
   /** The identity that the provider gave. */
   readonly instance: string | null;
+  /** An operation may have reached it: there may be progress inside. */
+  readonly isUsed: boolean;
+  /** When the program inside was first called. */
+  readonly openingSince: string | null;
   /** The program inside answered: commands may run there. */
   readonly isReady: boolean;
   /** Its owner was told that it is ready. */
   readonly isOffered: boolean;
   readonly waiting: Waiting | null;
+  /** Since both protections are gone. */
+  readonly ending: Ending | null;
+  /** The proof that the instance cannot act any more. `ended`: the provider still showed it, stopped. `absent`: it did not. */
+  readonly cessation: "ended" | "absent" | null;
+  /** The provider was asked to erase what stopped, or never will be. */
+  readonly isCleaned: boolean;
   readonly outcome: Outcome | null;
 };
 
@@ -50,8 +75,20 @@ export const isOpen = ({ outcome }: Resource): boolean => outcome === null;
 export const awaitsCreation = (resource: Resource): boolean =>
   isOpen(resource) && resource.creation === null;
 
-const isInForce = (capacity: ExecutionCapacity, { slot, owner }: SandboxRequest) =>
+export const isOpening = (resource: Resource): boolean =>
+  isOpen(resource) && resource.instance !== null && !resource.isReady && resource.ending === null;
+
+export const isInForce = (capacity: ExecutionCapacity, { slot, owner }: SandboxRequest) =>
   known(capacity, { id: slot, owner })?.kind === "granted";
+
+/** The program inside is called now. The time it has counts from the first call. */
+export function begunOpening(resource: Resource, now: string): Resource {
+  const { openingSince, waiting } = resource;
+  // It is after now only if the clock went back.
+  const isKnown = openingSince !== null && openingSince <= now;
+  if (!isOpening(resource) || (isKnown && waiting === null)) return resource;
+  return { ...resource, waiting: null, openingSince: isKnown ? openingSince : now };
+}
 
 function endOf(outcome: Outcome): SandboxAnswer {
   switch (outcome) {
@@ -59,6 +96,7 @@ function endOf(outcome: Outcome): SandboxAnswer {
     case "image-changed":
       return { kind: outcome };
     case "provider-failure":
+    case "not-operable":
       return { kind: "failed", reason: reasonOf(outcome) };
     case "invalid-request":
       return { kind: "rejected", reason: reasonOf(outcome) };
@@ -116,9 +154,14 @@ export function register(
     openProtections: ["use", "preservation"],
     creation: null,
     instance: null,
+    isUsed: false,
+    openingSince: null,
     isReady: false,
     isOffered: false,
     waiting: null,
+    ending: null,
+    cessation: null,
+    isCleaned: false,
     outcome: null,
   };
   return { resource, answer: { kind: "wait", reason: reasonOf("creating") } };

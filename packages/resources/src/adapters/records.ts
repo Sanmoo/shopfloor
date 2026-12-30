@@ -8,6 +8,7 @@ import type {
   Repository,
   ResourceRepository,
 } from "../application/repositories.ts";
+import { awaitsCleaning } from "../domain/ending.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
 import type { Image } from "../domain/image.ts";
 import { isOpen, type Resource } from "../domain/resource.ts";
@@ -25,7 +26,7 @@ export const steps: readonly Step[] = [
      owner_type TEXT NOT NULL,
      owner_unit TEXT NOT NULL,
      provider TEXT,
-     state TEXT NOT NULL CHECK (state IN ('granted', 'ended')),
+     state TEXT NOT NULL CHECK (state IN ('granted', 'ending', 'ended')),
      CHECK (state = 'ended' OR provider IS NOT NULL)
    ) STRICT;
    CREATE UNIQUE INDEX one_allocation_in_force ON allocations (owner_type, owner_unit)
@@ -40,7 +41,9 @@ export const steps: readonly Step[] = [
      request TEXT NOT NULL UNIQUE,
      owner_type TEXT NOT NULL,
      owner_unit TEXT NOT NULL,
-     is_open INTEGER NOT NULL
+     slot TEXT NOT NULL,
+     is_open INTEGER NOT NULL,
+     is_pending INTEGER NOT NULL
    ) STRICT;
    CREATE UNIQUE INDEX one_open_resource ON resources (owner_type, owner_unit)
      WHERE is_open = 1;`,
@@ -59,6 +62,10 @@ function capacityIn(db: Reader, id: string): ExecutionCapacity {
 export function executionCapacityIn(database: Database): ExecutionCapacityRepository {
   return {
     find: (id) => capacityIn(database.read, id),
+    ending: () =>
+      database.read
+        .all("SELECT id FROM allocations WHERE state = 'ending'")
+        .map(({ id }) => String(id)),
     update: <A extends Answer>(id: string, decide: (current: ExecutionCapacity) => Decision<A>) =>
       database.transaction<Answer>((db) => {
         const { allocation, answer } = decide(capacityIn(db, id));
@@ -100,7 +107,9 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
     request: resource.request.id,
     owner_type: resource.request.owner.type,
     owner_unit: resource.request.owner.unit,
+    slot: resource.request.slot,
     is_open: Number(isOpen(resource)),
+    is_pending: Number(isOpen(resource) || awaitsCleaning(resource)),
   }));
   return {
     ...resources,
@@ -108,7 +117,12 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
       const found = read.one("SELECT id FROM resources WHERE request = ?", request);
       return found && resources.find(String(found["id"]));
     },
-    open: () => read.all("SELECT id FROM resources WHERE is_open = 1").map(({ id }) => String(id)),
+    ofSlot: (slot) =>
+      read
+        .all("SELECT id FROM resources WHERE slot = ?", slot)
+        .map(({ id }) => resources.find(String(id))!),
+    pending: () =>
+      read.all("SELECT id FROM resources WHERE is_pending = 1").map(({ id }) => String(id)),
     hasOpen: ({ type, unit }) =>
       read.one(
         "SELECT id FROM resources WHERE is_open = 1 AND owner_type = ? AND owner_unit = ?",

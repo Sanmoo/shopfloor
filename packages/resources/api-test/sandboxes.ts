@@ -18,12 +18,19 @@ export type Trouble = Extract<
   | "invalid-request"
 >;
 
+/** Longer than a sandbox has to open, and to end after that. */
+const tooLong = 4 * 60;
+
 /** W1 has the slot `s1` in the provider `main`, which has the preparation 1 of the image `m1` ready. */
 export type SandboxesSetup = {
   /** Again over the same records, as after a restart. */
   open: () => Promise<Sandboxes>;
   /** Everything that is due now is done, and the clock does not move. */
   settle: () => Promise<void>;
+  /** The clock moves, and everything that becomes due meanwhile is done. */
+  pass: (seconds: number) => Promise<void>;
+  /** The program inside the sandboxes that are created from now on never answers. */
+  silenceProgram: () => void;
   /** From now on, this is wrong. */
   trouble: (trouble: Trouble) => void;
   /** The Installation begins to stop. */
@@ -54,6 +61,7 @@ const texts = {
   "other-account": "A chave do Provedor main é de outra conta.",
   "key-refused": "O Provedor main recusou a chave.",
   "provider-failure": "O provedor falhou.",
+  "not-operable": "A Sandbox nasceu e não respondeu no prazo.",
   "invalid-request": "O provedor recusou o pedido como inválido.",
 } as const satisfies Partial<Record<ReasonCode, string>>;
 
@@ -166,6 +174,18 @@ export const sandboxesContractTests = contractTests<Sandboxes, SandboxesSetup>(
           setup.trouble("provider-failure");
           const answer = await askTwice(setup);
           assert.deepEqual(answer, { kind: "failed", reason: sandboxReason("provider-failure") });
+          return answer;
+        },
+        "the sandbox does not open in its time, and another request may have one": async (
+          setup,
+        ) => {
+          setup.silenceProgram();
+          assert.deepEqual(await askTwice(setup), wait("creating"));
+          await setup.pass(tooLong);
+          const sandboxes = await setup.open();
+          const answer = await sandboxes.request(r1);
+          assert.deepEqual(answer, { kind: "failed", reason: sandboxReason("not-operable") });
+          assert.deepEqual(await sandboxes.request({ ...r1, id: "r2" }), wait("creating"));
           return answer;
         },
       },

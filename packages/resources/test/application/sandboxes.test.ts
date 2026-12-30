@@ -1,105 +1,19 @@
-import { inspect } from "node:util";
-import { controlledClock } from "@factory/shared/controlled-clock";
-import { textOf } from "@factory/shared/clock";
-import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { createResourceWork } from "../../src/application/resource-work.ts";
-import { createSandboxes } from "../../src/application/sandboxes.ts";
-import type { Allocation } from "../../src/domain/execution-capacity.ts";
-import type { Image } from "../../src/domain/image.ts";
-import { isOpen, type Resource } from "../../src/domain/resource.ts";
-import { documentsInMemory, resourcesInMemory } from "../doubles/documents.ts";
-import { executionCapacityInMemory } from "../doubles/execution-capacity.ts";
-import { markedKey, providerWorld } from "../doubles/provider-world.ts";
+import { describe, expect, test, vi } from "vitest";
+import { isOpen } from "../../src/domain/resource.ts";
+import { markedKey } from "../doubles/provider-world.ts";
 import { endless } from "../doubles/writes.ts";
-import { lizard, neighborsOf } from "../neighbors.ts";
-
-const owner = { type: "work", unit: "W1" } as const;
-const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
-const waits = (code: string) => ({ kind: "wait", reason: { code } });
-
-/** W1 has the slot `s1`, and the preparation 1 of the image `m1` is ready. */
-function installation() {
-  const slots = new Map<string, Allocation>([
-    ["s1", { id: "s1", owner, provider: "main", state: "granted" }],
-  ]);
-  const images = new Map<string, Image>([
-    ["m1", { provider: "main", preparation: { number: 1, snapshot: "snap-1" } }],
-  ]);
-  const kept = new Map<string, Resource>();
-  const writes = endless();
-  const neighbors = neighborsOf();
-  const clock = controlledClock("2026-12-28T10:00:00.000Z");
-  const world = providerWorld(clock);
-  const keys = new Map([["lizard-key", markedKey]]);
-  let ids = 0;
-  onTestFinished(() => {
-    expect(inspect([kept, world.received], { depth: Infinity })).not.toContain(markedKey);
-  });
-  /** Again over the same records, as another process. */
-  function create() {
-    const deps = {
-      ...neighbors,
-      capacity: executionCapacityInMemory(slots, writes),
-      images: documentsInMemory(images, writes),
-      resources: resourcesInMemory(kept, writes),
-    };
-    const sandboxes = createSandboxes({
-      ...deps,
-      newId: () => `S${(ids += 1)}`,
-      wake: () => {},
-    });
-    const work = createResourceWork({
-      ...deps,
-      credentialFiles: { key: async (reference) => keys.get(reference) ?? null },
-      providers: { lizard: world.provider },
-      mark: () => "0123456789ab",
-      now: () => textOf(clock.now()),
-      reportSilence: () => {},
-    });
-    const due = () => work.objects().flatMap((object) => work.plan(object).due);
-    return {
-      sandboxes,
-      due,
-      /** Runs what is due, once. */
-      round: async () => {
-        const answers = [];
-        for (const operation of due()) answers.push(await operation.run());
-        return answers;
-      },
-    };
-  }
-  return { slots, images, kept, writes, neighbors, clock, world, keys, create };
-}
-
-type Place = ReturnType<typeof installation>;
-
-/** `r1` was asked for, and nothing was sent yet. */
-async function requested() {
-  const place = installation();
-  const process = place.create();
-  expect(await process.sandboxes.request(r1)).toMatchObject(waits("creating"));
-  return { ...place, ...process };
-}
-
-const endSlot = ({ slots }: Place) => {
-  slots.set("s1", { ...slots.get("s1")!, state: "ended" });
-};
-const changeImage = ({ images }: Place) => {
-  images.set("m1", { provider: "main", preparation: { number: 2, snapshot: "snap-2" } });
-};
-const stopInstallation = ({ neighbors }: Place) => {
-  neighbors.operatingCondition.isStopping = true;
-};
-
-/** Calls `event` when the question arrives, before its answer. */
-function during<Port extends object>(port: Port, name: keyof Port, event: () => unknown) {
-  const original = Reflect.get(port, name) as (...input: unknown[]) => unknown;
-  const spy = vi.spyOn(port as Record<string, (...input: unknown[]) => unknown>, String(name));
-  spy.mockImplementationOnce(async (...input) => {
-    await event();
-    return await original.apply(port, input);
-  });
-}
+import { lizard } from "../neighbors.ts";
+import {
+  changeImage,
+  during,
+  endSlot,
+  installation,
+  type Place,
+  r1,
+  requested,
+  stopInstallation,
+  waits,
+} from "./installation.ts";
 
 describe("while the last question of a request is answered", () => {
   test.each([
@@ -185,9 +99,9 @@ describe("while the account answers, before the creation", () => {
   });
 
   test.each([
-    { event: "the slot ends", happens: endSlot, kind: "slot-unusable" },
-    { event: "the image changes", happens: changeImage, kind: "image-changed" },
-  ])("$event: it is never created", async ({ happens, kind }) => {
+    { event: "the slot ends", happens: endSlot, kind: "slot-unusable", left: ["conclude"] },
+    { event: "the image changes", happens: changeImage, kind: "image-changed", left: [] },
+  ])("$event: it is never created", async ({ happens, kind, left }) => {
     const place = await requested();
     const { world, kept, sandboxes, round, due } = place;
     during(world.provider, "account", () => happens(place));
@@ -195,7 +109,7 @@ describe("while the account answers, before the creation", () => {
     await round();
     expect(world.received).toEqual([]);
     expect(kept.get("S1")).toMatchObject({ creation: null, outcome: kind });
-    expect(due()).toEqual([]);
+    expect(due().map(({ name }) => name)).toEqual(left);
     expect(await sandboxes.request(r1)).toEqual({ kind });
   });
 });

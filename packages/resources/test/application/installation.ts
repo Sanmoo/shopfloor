@@ -1,0 +1,122 @@
+import { inspect } from "node:util";
+import { textOf } from "@factory/shared/clock";
+import { controlledClock } from "@factory/shared/controlled-clock";
+import { expect, onTestFinished, vi } from "vitest";
+import { createWithin } from "../../src/adapters/within.ts";
+import { createResourceWork } from "../../src/application/resource-work.ts";
+import { createSandboxes } from "../../src/application/sandboxes.ts";
+import { createSlotEnd } from "../../src/application/slot-end.ts";
+import { createSlots } from "../../src/application/slots.ts";
+import type { Allocation } from "../../src/domain/execution-capacity.ts";
+import type { Image } from "../../src/domain/image.ts";
+import type { Resource } from "../../src/domain/resource.ts";
+import { documentsInMemory, resourcesInMemory } from "../doubles/documents.ts";
+import { executionCapacityInMemory } from "../doubles/execution-capacity.ts";
+import { markedKey, providerWorld } from "../doubles/provider-world.ts";
+import { endless } from "../doubles/writes.ts";
+import { neighborsOf } from "../neighbors.ts";
+
+export const owner = { type: "work", unit: "W1" } as const;
+export const s1 = { id: "s1", owner };
+export const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
+export const waits = (code: string) => ({ kind: "wait", reason: { code } });
+
+/** W1 has the slot `s1`, and the preparation 1 of the image `m1` is ready. */
+export function installation() {
+  const allocations = new Map<string, Allocation>([
+    ["s1", { id: "s1", owner, provider: "main", state: "granted" }],
+  ]);
+  const images = new Map<string, Image>([
+    ["m1", { provider: "main", preparation: { number: 1, snapshot: "snap-1" } }],
+  ]);
+  const kept = new Map<string, Resource>();
+  const writes = endless();
+  const neighbors = neighborsOf();
+  const clock = controlledClock("2026-12-28T10:00:00.000Z");
+  const world = providerWorld(clock);
+  const keys = new Map([["lizard-key", markedKey]]);
+  const silences: string[] = [];
+  let ids = 0;
+  onTestFinished(() => {
+    expect(inspect([kept, world.received], { depth: Infinity })).not.toContain(markedKey);
+    // Every machine that still runs has its record, which is open, and holds its slot.
+    for (const { resource, state } of world.instances.values()) {
+      const { request, outcome } = kept.get(resource)!;
+      const isHeld = outcome === null && allocations.get(request.slot)!.state !== "ended";
+      expect({ resource, isHeld: isHeld || state !== "running" }).toEqual({
+        resource,
+        isHeld: true,
+      });
+    }
+  });
+  /** Again over the same records, as another process. */
+  function create() {
+    const deps = {
+      ...neighbors,
+      capacity: executionCapacityInMemory(allocations, writes),
+      images: documentsInMemory(images, writes),
+      resources: resourcesInMemory(kept, writes),
+    };
+    const now = () => textOf(clock.now());
+    const wake = () => {};
+    const slotEnd = createSlotEnd({ ...deps, now, reportLostHint: () => {} });
+    const sandboxes = createSandboxes({
+      ...deps,
+      newId: () => `S${(ids += 1)}`,
+      wake,
+    });
+    const work = createResourceWork({
+      ...deps,
+      slotEnd,
+      credentialFiles: { key: async (reference) => keys.get(reference) ?? null },
+      providers: { lizard: world.provider },
+      mark: () => "0123456789ab",
+      now,
+      within: createWithin(clock),
+      reportSilence: (_resource, detail) => void silences.push(detail),
+    });
+    const due = () => work.objects().flatMap((object) => work.plan(object).due);
+    return {
+      sandboxes,
+      slots: createSlots({ ...deps, slotEnd, wake }),
+      due,
+      /** Runs what is due, once. */
+      round: async () => {
+        const answers = [];
+        for (const operation of due()) answers.push(await operation.run());
+        return answers;
+      },
+    };
+  }
+  return { silences, allocations, images, kept, writes, neighbors, clock, world, keys, create };
+}
+
+export type Place = ReturnType<typeof installation>;
+
+/** `r1` was asked for, and nothing was sent yet. */
+export async function requested() {
+  const place = installation();
+  const process = place.create();
+  expect(await process.sandboxes.request(r1)).toMatchObject(waits("creating"));
+  return { ...place, ...process };
+}
+
+export const endSlot = ({ allocations }: Place) => {
+  allocations.set("s1", { ...allocations.get("s1")!, state: "ending" });
+};
+export const changeImage = ({ images }: Place) => {
+  images.set("m1", { provider: "main", preparation: { number: 2, snapshot: "snap-2" } });
+};
+export const stopInstallation = ({ neighbors }: Place) => {
+  neighbors.operatingCondition.isStopping = true;
+};
+
+/** Calls `event` when the question arrives, before its answer. */
+export function during<Port extends object>(port: Port, name: keyof Port, event: () => unknown) {
+  const original = Reflect.get(port, name) as (...input: unknown[]) => unknown;
+  const spy = vi.spyOn(port as Record<string, (...input: unknown[]) => unknown>, String(name));
+  spy.mockImplementationOnce(async (...input) => {
+    await event();
+    return await original.apply(port, input);
+  });
+}

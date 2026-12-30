@@ -13,6 +13,10 @@ export function executionCapacityInMemory(
   };
   return {
     find,
+    ending: () =>
+      find("")
+        .filter(({ state }) => state === "ending")
+        .map(({ id }) => id),
     update(id, decide) {
       const { allocation, answer } = decide(find(id));
       if (allocation) {

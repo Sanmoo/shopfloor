@@ -11,7 +11,11 @@ type Received = CreationRequest & {
   readonly region: string;
   readonly size: string;
 };
-type Instance = { readonly resource: string; readonly program: Program };
+type Instance = {
+  readonly resource: string;
+  readonly program: Program;
+  state: "running" | "stopped" | "deleted";
+};
 
 /** The content of the key file. No record, answer, line or request may have it. */
 export const markedKey = "marked-key-of-lizard";
@@ -38,6 +42,18 @@ export function providerWorld(clock: Clock) {
       | "does not arrive"
       | "its answer is lost"
       | Extract<Creation, { kind: "refused" }>["cause"],
+    /** What happens to an end that arrives, or to its answer. */
+    end: "works" as
+      | "works"
+      | "only stops"
+      | "has no effect"
+      | "refused"
+      | "does not arrive"
+      | "its answer is lost",
+    /** When the account was asked about, each end arrived, and an instance was read. */
+    accounts: [] as string[],
+    ends: [] as string[],
+    readings: [] as string[],
     /** Every creation that the module sent, with the instant. */
     received: [] as Received[],
     instances: new Map<string, Instance>(),
@@ -57,7 +73,10 @@ export function providerWorld(clock: Clock) {
 
   const provider: SandboxProvider = {
     propagationMinutes: 5,
-    account: async (access) => seenBy(access),
+    async account(access) {
+      world.accounts.push(textOf(clock.now()));
+      return seenBy(access);
+    },
     async create(access, request) {
       const { project, region, size } = access;
       world.received.push({ at: textOf(clock.now()), project, region, size, ...request });
@@ -72,7 +91,7 @@ export function providerWorld(clock: Clock) {
       if (seenBy(access) !== "reached") breaks("the key of another account created a sandbox");
       const instance = `i-${world.instances.size + 1}`;
       const program = programInMemory(clock, resource, world.bootSeconds);
-      world.instances.set(instance, { resource, program });
+      world.instances.set(instance, { resource, program, state: "running" });
       return creation === "works" ? { kind: "created", instance } : { kind: "unanswered" };
     },
     link(_access, instance, resource, from) {
@@ -82,9 +101,26 @@ export function providerWorld(clock: Clock) {
       if (found?.resource !== resource) return breaks(`${instance} is not of ${resource}`);
       return found.program.link;
     },
-    read: unasked,
+    async read(access, instance) {
+      world.readings.push(textOf(clock.now()));
+      const seen = seenBy(access);
+      if (seen === "failed" || seen === "refused") return "failed";
+      const state = world.instances.get(instance)?.state;
+      // To another account, everything is absent.
+      if (seen === "other" || state === "deleted") return "absent";
+      return state === "running" ? "alive" : "terminal";
+    },
+    async end(access, instance) {
+      world.ends.push(textOf(clock.now()));
+      const found = world.instances.get(instance) ?? breaks(`nobody created ${instance}`);
+      if (world.isDown || world.end === "does not arrive") return "unanswered";
+      if (seenBy(access) !== "reached") breaks("an end left with the key of another account");
+      if (world.end === "refused") return "refused";
+      if (world.end === "has no effect") return "accepted";
+      found.state = world.end === "only stops" ? "stopped" : "deleted";
+      return world.end === "its answer is lost" ? "unanswered" : "accepted";
+    },
     find: unasked,
-    end: unasked,
     save: unasked,
     readObject: unasked,
     async close() {},

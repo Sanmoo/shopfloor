@@ -3,8 +3,10 @@ import type { SandboxProvider } from "@factory/administration/api/sandbox-provid
 import { describe, expect, test } from "vitest";
 import type { Slots } from "../../src/api/slots.ts";
 import type { Owner } from "../../src/api/types.ts";
+import { createSlotEnd } from "../../src/application/slot-end.ts";
 import { createSlots } from "../../src/application/slots.ts";
 import type { Allocation } from "../../src/domain/execution-capacity.ts";
+import { resourcesInMemory } from "../doubles/documents.ts";
 import { executionCapacityInMemory } from "../doubles/execution-capacity.ts";
 import { endless } from "../doubles/writes.ts";
 import { lizard, neighborsOf } from "../neighbors.ts";
@@ -25,15 +27,24 @@ function installation() {
     writes,
     neighbors,
     /** Again over the same records, as another process. */
-    create: (watch: Watch = (port) => port) =>
-      createSlots({
-        capacity: watch(executionCapacityInMemory(kept, writes), "capacity"),
+    create: (watch: Watch = (port) => port) => {
+      const capacity = watch(executionCapacityInMemory(kept, writes), "capacity");
+      const slotEnd = createSlotEnd({
+        capacity,
+        resources: resourcesInMemory(new Map(), writes),
+        slotChanges: neighbors.slotChanges,
+        now: () => "2026-12-28T10:00:00.000Z",
+        reportLostHint: () => {},
+      });
+      return createSlots({
+        capacity,
         configurationHold: watch(neighbors.configurationHold, "configurationHold"),
         operatingCondition: watch(neighbors.operatingCondition, "operatingCondition"),
         sandboxProviders: watch(neighbors.sandboxProviders, "sandboxProviders"),
-        slotChanges: neighbors.slotChanges,
-        reportLostHint: () => {},
-      }),
+        slotEnd,
+        wake: () => {},
+      });
+    },
   };
 }
 
@@ -74,45 +85,45 @@ describe.each<{
   what: string;
   isGranted: boolean;
   act: (slots: Slots) => Promise<{ kind: string }>;
-  before: string;
-  after: string;
+  /** What is recorded after each write, from none. */
+  states: readonly string[];
 }>([
   {
     what: "granting",
     isGranted: false,
     act: (slots) => slots.request(s1),
-    before: "unknown",
-    after: "granted",
+    states: ["unknown", "granted"],
   },
   {
     what: "ending",
     isGranted: true,
     act: (slots) => slots.end(s1),
-    before: "granted",
-    after: "ended",
+    states: ["granted", "ending", "ended"],
   },
   {
     what: "ending what nobody asked for",
     isGranted: false,
     act: (slots) => slots.end(s1),
-    before: "unknown",
-    after: "ended",
+    states: ["unknown", "ended"],
   },
-])("$what", ({ isGranted, act, before, after }) => {
-  test.each([0, 1])("a fall after %i writes, and once more", async (last) => {
-    const place = installation();
-    if (isGranted) await place.create().request(s1);
-    Object.assign(place.writes, { done: 0, last });
-    await act(place.create()).catch(() => undefined);
-    expect(place.writes.done).toBe(last);
+])("$what", ({ isGranted, act, states }) => {
+  test.each(states.map((_, last) => last))(
+    "a fall after %i writes, and once more",
+    async (last) => {
+      const place = installation();
+      if (isGranted) await place.create().request(s1);
+      Object.assign(place.writes, { done: 0, last });
+      await act(place.create()).catch(() => undefined);
+      expect(place.writes.done).toBe(last);
 
-    Object.assign(place.writes, endless());
-    const restarted = place.create();
-    expect(await restarted.read(s1)).toEqual({ kind: last === 0 ? before : after });
-    expect(await act(restarted)).toEqual({ kind: after });
-    expect([...place.kept.keys()]).toEqual(["s1"]);
-    expect(place.writes.done).toBe(1 - last);
-  });
+      Object.assign(place.writes, endless());
+      const restarted = place.create();
+      expect(await restarted.read(s1)).toEqual({ kind: states[last] });
+      expect(await act(restarted)).toEqual({ kind: states.at(-1) });
+      expect([...place.kept.keys()]).toEqual(["s1"]);
+      expect(place.writes.done).toBe(states.length - 1 - last);
+    },
+  );
 });
 
 test("what frees no slot gives no hint", async () => {
