@@ -225,10 +225,11 @@ timeZone: UTC # o fuso das telas, como America/Sao_Paulo ou -03:00
 
    ```text
    {"code":"controller-starting","at":"2026-12-29T22:27:56.717Z","module":"assembly"}
+   {"code":"slot-changes-failed","at":"2026-12-29T22:27:56.759Z","module":"resources","error":"Error: this Release does not have Steering…"}
    {"code":"controller-started","at":"2026-12-29T22:27:56.763Z","module":"assembly"}
    ```
 
-   Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai.
+   Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai. A linha `slot-changes-failed`, aqui encurtada, é esperada nesta Release e não pede nada: ela sai a cada partida, parada e Configuração aplicada.
 
 4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada: aplique-a com os comandos de `definition`, em [Os comandos](usage.md#os-comandos).
 
@@ -489,7 +490,7 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
    | `region`   | Onde as Sandboxes rodam. Sem ele, `us-east-1`                                          |
    | `size`     | O tamanho de cada Sandbox: `small`, `medium`, `large` ou `big`. Sem ele, `small`       |
 
-O resto deste capítulo vale a partir da Release que cria Sandboxes.
+O resto deste capítulo vale a partir da Release que cria Sandboxes. Os comandos `factory problem`, `factory resource` e `factory image` já estão nesta, mas ainda não têm o que mostrar da Lizard.
 
 ### Trocar ou tirar um Provedor
 
@@ -524,7 +525,7 @@ Sem isso, a Factory perderia o caminho até a Sandbox, e ela continuaria rodando
 Não é preciso reiniciar nada. Corrigida a chave ou a cota, a Factory percebe em cerca de um minuto. Se a Lizard ficou fora do ar, a consulta seguinte pode levar até 30 minutos: pedir nova verificação a adianta.
 
 - **Para achar a Sandbox no painel,** procure a que tem, na etiqueta `resource`, a identidade que `factory problem` mostra. Não encerre outra.
-- **Para pedir nova verificação,** copie a linha `factory resource … verify`, que `factory problem` mostra junto da mensagem. Ela só lê a Lizard, na hora, sem esperar a próxima consulta.
+- **Para pedir nova verificação,** copie a linha `factory resource … verify`, que `factory problem` mostra junto da mensagem. Ela só lê a Lizard, na hora, sem esperar a próxima consulta. Com o Controlador parado, a leitura só acontece depois de `factory run`.
 
 ### Se a parada demora
 
@@ -653,7 +654,7 @@ Esta Release ainda não cria Sandboxes. Mas você já pode escrever o `Dockerfil
 | ------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `falta`                                                | O programa não está no `PATH`, ou a pasta não existe                          | Instale-o ou crie-a                                                                                                                                       |
 | `versão antiga`                                        | Ele funciona, mas é anterior ao exigido                                       | Instale um mais novo                                                                                                                                      |
-| `falhou`                                               | Ele existe, mas não fez o que devia                                           | Leia o que vem embaixo da linha                                                                                                                           |
+| `falhou`                                               | Ele existe, mas não fez o que devia                                           | Leia o que vem embaixo da linha ou, em `factory image`, depois da tabela                                                                                  |
 | `não há o usuário … na Imagem`                         | O nome depois de `--user` não existe na imagem                                | Use o do `USER` do `Dockerfile`, ou `root`                                                                                                                |
 | `o usuário da Imagem pode alterar …`                   | Quem roda os comandos poderia trocar um programa que roda como root           | Deixe esse caminho e as pastas acima dele só para o root                                                                                                  |
 | `stat /factory/program: no such file or directory`     | O `Dockerfile` termina com `\`                                                | Tire a `\`                                                                                                                                                |
@@ -693,6 +694,8 @@ Os passos 2 a 5 e o 9 são sobre o trabalho com Tickets, que ainda não está ne
    ```
 
    Se a resposta é outra, veja se `factory status` diz «O Controlador está parado.»: basta para seguir.
+
+   Se o registro estragado é o de uma Sandbox ou o de uma Concessão, a parada começa e nunca termina. Force a saída: com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s; sem ele, feche o terminal em que a Factory roda.
 
 2. Exporte os commits que interessam. Ainda não está nesta Release.
 3. Copie, pela Lizard, o que só existe numa Sandbox, ou aceite perdê-lo.

@@ -12,7 +12,7 @@ Tudo se faz pelo comando `factory`, em qualquer pasta. Quase todos servem com o 
 
 ### Ver a situação
 
-`factory status` é por onde começar. Diz se o Controlador está rodando, o que espera uma pessoa e que Configuração e que Definição valem.
+`factory status` é por onde começar. Diz se o Controlador está rodando, quantas Vagas estão ocupadas, o que espera uma pessoa e que Configuração e que Definição valem.
 
 ```sh
 factory status
@@ -21,6 +21,7 @@ factory status
 ```text
 Release      0.1.0
 Controlador  rodando desde 2026-12-30 01:06 UTC
+Vagas        0 de 1
 
 ESPERA UMA PESSOA
 Nada espera uma pessoa.
@@ -39,6 +40,7 @@ factory status
 ```text
 Release      0.1.0
 Controlador  rodando desde 2026-12-30 01:06 UTC
+Vagas        0 de 1
 
 ESPERA UMA PESSOA
 O quê         Situação                          Desde
@@ -49,6 +51,10 @@ INSTALAÇÃO
 Configuração  revisão 1
 Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
+
+Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Com alguma ocupada, uma tabela diz por quem, desde quando e o que falta para soltá-la.
+
+Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3.
 
 As horas saem no fuso de `timeZone`, do `config.yaml`.
 
@@ -65,10 +71,13 @@ factory setup       Cria o que falta na pasta da Instalação
 factory run         Inicia o Controlador
 factory stop        Manda o Controlador parar, guardando o progresso
 factory status      Mostra o que espera uma pessoa, o que anda e o que está na fila
+factory problem     Mostra o que parou na Factory e como resolver
 factory config      Mostra a Configuração vigente; as revisões dela; confere o `config.yaml`, sem aplicar; aplica o `config.yaml`
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
+factory image       Lista as Imagens
+factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 
 Para ver as linhas de um: `factory help config`.
 ```
@@ -184,7 +193,41 @@ A Factory guarda uma cópia do que aplicou. Se ela se estraga, «Cópia íntegra
 
 `factory definition --history` lista as 50 últimas aplicações. `--limit` muda esse número, de 1 a 1.000.
 
-Os comandos para Tickets e Sandboxes ainda não estão nesta Release.
+**`problem`** mostra o que parou e a Factory não resolveu sozinha, com o que fazer. É para onde `factory status` manda quando diz que há problemas.
+
+```sh
+factory problem
+```
+
+```text
+Nada parou.
+```
+
+Há três tabelas possíveis: «Recursos», com o que depende da Lizard; «Registros estragados»; e «Defeitos da Factory». O que fazer com cada mensagem da Lizard está em [Se a Factory pede ajuda com a Lizard](installation.md#se-a-factory-pede-ajuda-com-a-lizard).
+
+**`resource`** só tem um comando, que lê de novo a situação de uma Sandbox na Lizard. Não digite a identidade: `factory problem` mostra a linha inteira, pronta para copiar. Com o Controlador parado, a leitura só acontece depois de `factory run`.
+
+```sh
+factory help resource
+```
+
+```text
+factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox
+```
+
+**`image`** lista as Imagens, de que nascem as Sandboxes: a situação de cada uma, quando foi usada e o nome dela na Lizard. Se uma foi recusada, mostra por quê, com a saída da construção ou a de cada item que falhou.
+
+```sh
+factory image
+```
+
+```text
+Nenhuma Imagem.
+```
+
+Nesta Release, a Factory ainda não cria Sandboxes nem Imagens. Por isso, as respostas de `problem` e `image` são, quase sempre, as daqui.
+
+Os comandos para Tickets ainda não estão nesta Release.
 
 ### Quando a linha está errada
 
