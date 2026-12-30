@@ -1,16 +1,18 @@
 import { describe, expect, test } from "vitest";
 import type { Resource } from "../../src/domain/resource.ts";
 import { endless } from "../doubles/writes.ts";
-import { installation, type Place, r1, s1 } from "./installation.ts";
+import { c1, installation, type Place, r1, s1 } from "./installation.ts";
 
 const S1 = { resource: "S1" };
+type Process = ReturnType<Place["create"]>;
+type Meanwhile = (place: Place, process: Process) => unknown;
 const lookSeconds = 10;
 
 /**
  * What Execution, Steering and the loop do with one request, from any point where it may be: until it has an answer,
  * the life of a sandbox that is ready is read, the slot ends, and nothing is left to do.
  */
-async function live(place: Place, meanwhile: (place: Place) => void) {
+async function live(place: Place, meanwhile: Meanwhile) {
   const process = place.create();
   process.recover();
   async function until(isDone: () => Promise<boolean>) {
@@ -21,7 +23,7 @@ async function live(place: Place, meanwhile: (place: Place) => void) {
     }
   }
   await until(async () => (await process.sandboxes.request(r1)).kind !== "wait");
-  meanwhile(place);
+  await meanwhile(place, process);
   if (place.kept.get("S1")?.isOffered) {
     await process.situation.verify(S1);
     await until(async () => (await process.situation.read(S1)).kind !== "verifying");
@@ -66,19 +68,14 @@ const stop = ({ world }: Place) => {
   for (const instance of world.instances.values()) instance.state = "stopped";
 };
 const nothing = () => {};
-/** An operation reached it: there is progress inside. */
-const use = ({ kept }: Place) => {
-  const resource = kept.get("S1")!;
-  if (resource.isOffered && resource.ending === null && resource.outcome === null) {
-    kept.set("S1", { ...resource, isUsed: true });
-  }
-};
+/** A command runs there: there is progress inside. */
+const use: Meanwhile = (_place, { operation }) => operation.run(c1);
 
 // After the record of what is sent, the request leaves, and a fall there loses its answer.
 describe.each<{
   history: string;
   begins: (place: Place) => void;
-  meanwhile: (place: Place) => void;
+  meanwhile: Meanwhile;
   outcome: string;
 }>([
   {
@@ -126,8 +123,8 @@ describe.each<{
   {
     history: "it stopped by itself in use, and both protections go away",
     begins: nothing,
-    meanwhile: (place) => {
-      use(place);
+    meanwhile: async (place, process) => {
+      await use(place, process);
       stop(place);
     },
     outcome: "vanished",

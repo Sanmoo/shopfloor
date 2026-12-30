@@ -22,6 +22,7 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   recovered: "A criação ficou sem resposta. A Sandbox foi encontrada e encerrada.",
   vanished: "A Sandbox não existe mais.",
   "invalid-request": "O provedor recusou o pedido como inválido.",
+  "not-usable": "A Sandbox não aceita mais operações.",
 };
 
 export function reasonOf(code: Exclude<ReasonCode, OfProvider>): Reason;

@@ -19,6 +19,8 @@ const graceSeconds = 300;
 /** Null: the work goes on. */
 const orRunning = <Reply>(form: z.ZodType<Reply>) => z.union([running.transform(() => null), form]);
 
+const tooMuch = "the sandbox answered more than was asked";
+
 class NoContact extends Error {}
 class Changed extends NoContact {}
 
@@ -157,14 +159,16 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
       answered(async () => {
         const group = { group: invocation ?? id, single: invocation === null };
         const request = { op: "run", id, ...group, argv, cwd, seconds, maxOutputBytes };
-        return await wait(replies.run, request, after(seconds + graceSeconds));
+        const reply = await wait(replies.run, request, after(seconds + graceSeconds));
+        const longest = "stdout" in reply ? Math.max(reply.stdout.length, reply.stderr.length) : 0;
+        if (longest > maxOutputBytes) throw new Error(tooMuch);
+        return reply;
       }),
     interrupt: (id) => answered(() => ask(replies.interrupt, { op: "interrupt", id })),
     read: ({ path, maxBytes }) =>
       answered(async () => {
         const reply = await ask(replies.read, { op: "read", path, maxBytes });
-        if (reply.kind === "read" && reply.content.length > maxBytes)
-          throw new Error("the sandbox answered more than was asked");
+        if (reply.kind === "read" && reply.content.length > maxBytes) throw new Error(tooMuch);
         return reply;
       }),
     write: ({ path, content }) =>
@@ -180,7 +184,7 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
           if (reply.kind !== "split") return reply;
           const { bytes, pieces } = reply;
           if (bytes > maxBytes || pieces !== Math.ceil(bytes / takenPieceBytes))
-            throw new Error("the sandbox answered more than was asked");
+            throw new Error(tooMuch);
           await join({ transfer, ...reply }, into, end);
           return { kind: "taken", bytes };
         }),

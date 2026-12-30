@@ -8,7 +8,14 @@ const bytes = z.base64().transform((text) => Uint8Array.fromBase64(text));
 const outputs = { stdout: bytes, stderr: bytes, omittedStdout: count, omittedStderr: count };
 const text = z.string().nullable();
 const is = <Kind extends string>(...kinds: Kind[]) => z.object({ kind: z.enum(kinds) });
-const denied = z.object({ kind: z.literal("denied"), detail: z.string() });
+/** Text of the sandbox, that people and agents read. */
+export const oneLine = (text: string): string =>
+  text
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
+    .trim()
+    .slice(0, 500);
+const detail = z.string().transform(oneLine);
+const denied = z.object({ kind: z.literal("denied"), detail });
 const tooLarge = z.object({ kind: z.literal("too-large"), bytes: count });
 
 export const running = is("running");
@@ -23,7 +30,7 @@ export const replies = {
   run: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("finished"), exitCode: count, ...outputs }),
     z.object({ kind: z.enum(["timed-out", "interrupted"]), ...outputs }),
-    z.object({ kind: z.literal("not-started"), detail: z.string() }),
+    z.object({ kind: z.literal("not-started"), detail }),
     is("lost"),
   ]),
   interrupt: is("stopped"),

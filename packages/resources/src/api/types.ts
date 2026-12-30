@@ -21,7 +21,12 @@ export type ReasonCode =
   | "not-operable"
   | "recovered"
   | "vanished"
-  | "invalid-request";
+  | "invalid-request"
+  | "not-usable";
+/** The sandbox did not answer. It may or may not have done what was asked. */
+export type Unreachable = { readonly kind: "unreachable" };
+/** Nothing was done, and asking again gives the same until the situation changes. */
+export type Refused = { readonly kind: "refused"; readonly reason: Reason };
 /** One preparation of one image: `preparation` is its number, from 1. */
 export type ImagePreparation = { readonly image: string; readonly preparation: number };
 /** `content` null: the entry is not a regular file (link, submodule). */

@@ -17,9 +17,11 @@ import { startWorkLoop } from "@factory/shared/work-loop";
 import { credentialFilesIn } from "./adapters/credential-files.ts";
 import { createLizard } from "./adapters/lizard/provider.ts";
 import { executionCapacityIn, imagesIn, markIn, resourcesIn, steps } from "./adapters/records.ts";
+import { transfersIn } from "./adapters/transfers.ts";
 import { createWithin } from "./adapters/within.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
 import type { ResourceChanges } from "./api/resource-changes.ts";
+import type { SandboxOperation } from "./api/sandbox-operation.ts";
 import type { SandboxPreservation } from "./api/sandbox-preservation.ts";
 import type { SandboxSituation } from "./api/sandbox-situation.ts";
 import type { Sandboxes } from "./api/sandboxes.ts";
@@ -28,6 +30,7 @@ import type { Slots } from "./api/slots.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
+import { createSandboxOperation } from "./application/sandbox-operation.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
 import { createSandboxPreservation } from "./application/sandbox-preservation.ts";
 import { createSandboxSituation } from "./application/sandbox-situation.ts";
@@ -83,6 +86,7 @@ export type Adapters = {
 export type ResourcesModule = {
   declarationCheck: DeclarationCheck;
   sandboxes: Sandboxes;
+  sandboxOperation: SandboxOperation;
   sandboxPreservation: SandboxPreservation;
   sandboxSituation: SandboxSituation;
   slots: Slots;
@@ -111,7 +115,10 @@ export async function createResources(
     images: imagesIn(database, clock),
     resources: resourcesIn(database, clock),
   };
+  const transfers = transfersIn(join(directory, "transfers"));
   const now = () => textOf(clock.now());
+  const reportSilence = (resource: string, detail: string) =>
+    log({ code: "sandbox-silent", resource, detail });
   const slotEnd = createSlotEnd({
     ...deps,
     ...records,
@@ -127,17 +134,24 @@ export async function createResources(
     providers: { lizard },
     mark: () => markIn(database),
     now,
-    reportSilence: (resource, detail) => log({ code: "sandbox-silent", resource, detail }),
+    reportSilence,
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const wake = (id: string) => loop?.wake(objectOf(id));
   return {
     declarationCheck,
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
+    sandboxOperation: createSandboxOperation({
+      ...records,
+      link: work.link,
+      transfers,
+      reportSilence,
+    }),
     sandboxPreservation: createSandboxPreservation({ ...records, now, wake }),
     sandboxSituation: createSandboxSituation({ ...records, look: work.look, wake }),
     slots: createSlots({ ...deps, ...records, slotEnd, wake }),
     async recover() {
+      await transfers.empty();
       // What a fall left is in the records, and the loop goes on from there.
       work.beginReadings();
     },

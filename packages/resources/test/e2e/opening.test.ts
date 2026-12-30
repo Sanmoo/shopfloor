@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { systemClock } from "@factory/shared/clock";
 import { openDatabase } from "@factory/shared/sqlite";
@@ -41,9 +41,15 @@ test("the records in a file open again, with what was granted", async (t) => {
   await before.stop();
   before.close();
   await expect(before.slots.read(need)).rejects.toThrow("database is not open");
+  // What was on the way when it fell.
+  const transfers = join(directory, "transfers");
+  expect((await stat(transfers)).mode & 0o777).toBe(0o700);
+  await writeFile(join(transfers, "one"), "half");
+  await mkdir(join(transfers, "folder"));
 
   const after = await open();
   t.onTestFinished(() => after.close());
+  expect(await readdir(transfers)).toEqual([]);
   expect(await after.slots.read(need)).toEqual({ kind: "granted" });
 });
 

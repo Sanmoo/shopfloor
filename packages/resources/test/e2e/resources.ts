@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { inspect } from "node:util";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Log } from "@factory/shared/log";
@@ -12,6 +15,8 @@ const tables = ["installation", "allocations", "images", "resources", "failures"
 
 /** The real module, over a database in memory and an account of a provider. */
 export function resourcesFor(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "resources-"));
+  t.onTestFinished(() => rmSync(directory, { recursive: true }));
   const memory = memoryDatabase(steps);
   /** What a test puts in the records, or looks for there. */
   const records = memory.open();
@@ -40,11 +45,15 @@ export function resourcesFor(t: TestContext) {
     const written = inspect([kept, logged, answers, world.received], { depth: Infinity });
     expect(written).not.toContain(markedKey);
     expect(logged.filter(({ code }) => code === "operation-failed")).toEqual([]);
+    // What passes from a sandbox to this machine, or back, leaves nothing here.
+    expect(readdirSync(directory)).toEqual(["transfers"]);
+    expect(readdirSync(join(directory, "transfers"))).toEqual([]);
     // No slot is free with a machine that still runs under it.
     const under = [...world.instances.values()].filter(({ state }) => state === "running");
     for (const { resource } of under) expect(states.get(resource)).toMatch(/^(granted|ending)$/);
   });
   return {
+    directory,
     neighbors,
     clock,
     world,
@@ -57,7 +66,7 @@ export function resourcesFor(t: TestContext) {
       await close();
       module = await createResources(
         {
-          directory: "/nowhere",
+          directory,
           credentials: "/nowhere",
           sandboxPrograms: "/nowhere",
           clock,

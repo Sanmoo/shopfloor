@@ -40,6 +40,7 @@ const requested: Resource = {
   creation: null,
   instance: null,
   isUsed: false,
+  contents: [],
   openingSince: null,
   isReady: false,
   isOffered: false,

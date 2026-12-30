@@ -43,6 +43,7 @@ import type {
   Repository,
   ResourceRepository,
 } from "./repositories.ts";
+import type { SandboxLink } from "./sandbox-link.ts";
 import type { Access, SandboxProvider } from "./sandbox-provider.ts";
 import type { SlotEnd } from "./slot-end.ts";
 
@@ -95,6 +96,8 @@ export function createResourceWork(deps: {
   readonly beginReadings: () => void;
   /** Looks now, for up to 30 s, whether this sandbox still runs. */
   readonly look: (id: string) => Promise<void>;
+  /** The program inside, reached with the key of now. Null: the file of the key is missing or not private. */
+  readonly link: (id: string) => Promise<SandboxLink | null>;
 } {
   const { capacity, images, resources, credentialFiles, operatingCondition, slotEnd, now } = deps;
 
@@ -179,6 +182,10 @@ export function createResourceWork(deps: {
     return answer.kind === "refused" && answer.cause === "limit" ? { waitSeconds: 60 } : undefined;
   }
 
+  /** The program of the image, inside the instance. */
+  const linkOf = ({ provider, access }: Reached, id: string, instance: string) =>
+    provider.link(access, instance, id, "installed");
+
   async function open(id: string, instance: string) {
     const again = { waitSeconds: 2 };
     const reached = await reach(resources.find(id)!);
@@ -187,7 +194,7 @@ export function createResourceWork(deps: {
     const { openingSince } = resources.find(id)!;
     // Its slot ended while the key was read.
     if (openingSince === null) return undefined;
-    const link = reached.provider.link(reached.access, instance, id, "installed");
+    const link = linkOf(reached, id, instance);
     // A call that nobody answers may take minutes.
     const answer = await deps.within(secondsToTry(openingSince, now()), async () => {
       // If it already runs, nothing changes: this holds also after a fall.
@@ -266,8 +273,7 @@ export function createResourceWork(deps: {
   async function startAgain(id: string, instance: string) {
     const reached = await reach(resources.find(id)!);
     if (typeof reached === "string") return;
-    const link = reached.provider.link(reached.access, instance, id, "installed");
-    const started = await link.start();
+    const started = await linkOf(reached, id, instance).start();
     if (started.kind === "unreachable") deps.reportSilence(id, started.detail);
   }
 
@@ -390,6 +396,11 @@ export function createResourceWork(deps: {
           if ((error as Error).name !== "DamagedDocument") throw error;
         }
       }
+    },
+    async link(id) {
+      const resource = resources.find(id)!;
+      const reached = await reach(resource);
+      return typeof reached === "string" ? null : linkOf(reached, id, resource.instance!);
     },
     async look(id) {
       const resource = resources.find(id)!;

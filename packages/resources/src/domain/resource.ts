@@ -65,6 +65,8 @@ export type Resource = {
   readonly instance: string | null;
   /** An operation may have reached it: there may be progress inside. */
   readonly isUsed: boolean;
+  /** What was put inside by its name, from before it was sent. */
+  readonly contents: readonly { readonly name: string; readonly identity: string }[];
   /** When the program inside was first called. */
   readonly openingSince: string | null;
   /** The program inside answered: commands may run there. */
@@ -99,6 +101,31 @@ export const isOpening = (resource: Resource): boolean =>
 /** Commands may run there. */
 export const isOperable = (resource: Resource): boolean =>
   isOpen(resource) && resource.isReady && resource.ending === null;
+
+/** Its owner may use it: it was offered, and nothing began to end it. While that holds, a protection is open. */
+export const isUsable = (resource: Resource): boolean => resource.isOffered && isOperable(resource);
+
+/** Recorded before anything is sent inside. From then on only its protections let it end. */
+export const use = (resource: Resource): Resource =>
+  resource.isUsed ? resource : { ...resource, isUsed: true };
+
+/** A name belongs to the first identity that came with it, also when nobody knows whether the content arrived. */
+export function nameContent(
+  resource: Resource,
+  name: string,
+  identity: string,
+): { readonly aggregate: Resource; readonly answer: { readonly kind: "named" | "conflict" } } {
+  const { contents } = resource;
+  const known = contents.find((content) => content.name === name);
+  if (known !== undefined) {
+    const kind = known.identity === identity ? "named" : "conflict";
+    return { aggregate: resource, answer: { kind } };
+  }
+  return {
+    aggregate: { ...resource, contents: [...contents, { name, identity }] },
+    answer: { kind: "named" },
+  };
+}
 
 export function factOf({ outcome, isReady }: Resource): Fact | null {
   if (outcome !== null) return "over";
@@ -195,6 +222,7 @@ export function register(
     creation: null,
     instance: null,
     isUsed: false,
+    contents: [],
     openingSince: null,
     isReady: false,
     isOffered: false,

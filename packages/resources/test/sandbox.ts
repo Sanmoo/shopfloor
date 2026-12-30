@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync } from "node:fs";
-import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
-import { afterAll, onTestFinished } from "vitest";
+import { afterAll, expect, onTestFinished } from "vitest";
 import { createSandboxLink } from "../src/adapters/sandbox-link.ts";
 import type { SandboxTransport } from "../src/adapters/sandbox-transport.ts";
 
@@ -49,7 +49,10 @@ const namespaces = [
   "--kill-child",
 ];
 
-/** The root of the sandbox, and then a server for each line that comes. With `restart`, everything that runs ends first, as in a machine that starts again with its disk. */
+/**
+ * The root of the sandbox, and then a server for each line that comes. With `restart`, everything that runs ends first, as in a
+ * machine that starts again with its disk. With `fall`, only the server ends, and who watches it starts another one.
+ */
 const machine = `
 set -e
 cd "$1"
@@ -64,6 +67,10 @@ done
 echo '{"uid":1000,"gid":1000,"groups":[1000],"env":["PATH=/usr/bin:/bin","COLOR=blue"]}' > factory/image.json
 chown 1000:1000 workspace
 while read -r line; do if test "$line" = restart; then kill -9 -1; echo restarted; continue; fi
+  if test "$line" = fall; then
+    server=$(pgrep -f '^/proc/self/exe server '); kill -9 $server
+    while kill -0 $server 2> /dev/null; do sleep 0.01; done
+  fi
   "$2" serve --socket "$3" --root "$1" --resource r1 --detach; echo started; done`;
 
 /** A sandbox with the real program, and a link to it by a small transport, like the one of a provider. */
@@ -87,6 +94,13 @@ export async function sandbox() {
     // Everything in the machine ends with the shell. What belongs to the user 1000 has another owner outside.
     shell.stdin.end();
     await ended;
+    const processes = await Promise.all(
+      (await readdir("/proc"))
+        .filter((name) => /^\d+$/.test(name))
+        // One that ended meanwhile is not there any more.
+        .map((pid) => readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")),
+    );
+    expect(processes.filter((line) => line.includes(place))).toEqual([]);
     await once(spawn("unshare", [...isolated, "rm", "-r", place]), "exit");
   });
 
@@ -129,6 +143,12 @@ export async function sandbox() {
     if ((await lines.next()).value !== "restarted") throw new Error("the machine ended");
   }
 
+  /** Answers when another server accepts. */
+  async function fall() {
+    shell.stdin.write("fall\n");
+    if ((await lines.next()).value !== "started") throw new Error("the machine ended");
+  }
+
   // Who sleeps moves the clock: nothing else in a test waits for it.
   const controlled = controlledClock("2026-12-28T10:00:00.000Z");
   const clock = { ...controlled, sleep: (ms: number) => controlled.advance(ms) };
@@ -150,6 +170,7 @@ export async function sandbox() {
     place,
     transport,
     restart,
+    fall,
     clock,
     failures,
     calls,
