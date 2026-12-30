@@ -12,6 +12,15 @@
 
 **Definição aplicada utilizável**: aplicada cujo conteúdo efetivo está íntegro e pode ser lido com o significado original pela Release instalada.
 
+**Definição candidata** (`candidate`): versão oferecida à validação, identificada pelo repositório e pelo commit exatos. A branch serve para descoberta, não é a identidade da versão.
+
+**Participante da validação** (`CandidateValidation`): contexto que responde somente pelas regras da candidata sob sua competência e pelos usos vivos que governa. Não é o Validador da Configuração de Administração, embora alguns contextos implementem os dois contratos.
+
+**Versão vinculada** (`LiveBindings`): versão da Definição que uma Unidade não encerrada ainda usa. Quem a fixa e a solta é o dono da Unidade.
+_Avoid_: vínculo, que é de Condução
+
+**Uso operacional vivo**: Trabalho, Pedido de Triagem ou Retro não encerrado, inclusive na fila, em espera ou interrompido.
+
 **Alvo** (`Target`): repositório do GitHub em que a Factory trabalha, declarado na Definição com a branch de integração, os processos e as regras dele.
 
 **Restrição de transmissão** (`allowedDestinations`): para onde os dados do alvo podem sair: nomes de provider, `mcp:<servidor>` e `public-web`.
