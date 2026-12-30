@@ -14,6 +14,7 @@ import type { ExampleFiles } from "../domain/example.ts";
 import { sourceInMemory, type SourceState } from "../doubles/source.ts";
 import { temporaryFolder } from "../folder.ts";
 import { neighborsOf } from "../neighbors.ts";
+import { commitFiles, git } from "./repository.ts";
 
 const commitOf = (version: DefinitionVersion) => version.slice(-40);
 
@@ -92,5 +93,19 @@ export async function definitionFor(t: TestContext, repository?: string) {
       }),
     damage: (version: DefinitionVersion, path: string) =>
       damageContent(directory, commits[commitOf(version)]![path]!.content),
+  };
+}
+
+/** The same, with its source in a local repository, which the `git` of the machine reads. */
+export async function definitionOverGit(t: TestContext) {
+  const repository = join(await temporaryFolder(t), "source");
+  await mkdir(repository);
+  await git(repository, ["init", "--quiet", "--bare"]);
+  const place = await definitionFor(t, repository);
+  return {
+    ...place,
+    repository,
+    commit: async (files: ExampleFiles): Promise<DefinitionVersion> =>
+      `${repository}@${await commitFiles(repository, files)}`,
   };
 }
