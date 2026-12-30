@@ -72,11 +72,14 @@ async function repositoryIn(root: string) {
   return { commit, version: `${repository}@${commit}` };
 }
 
-type Run = Awaited<ReturnType<typeof installedFor>>["run"];
-const saidBy = (run: Run) => async (line: string) => {
-  const { code, out } = await run(line).ended();
-  return { code, out };
-};
+type Installed = Awaited<ReturnType<typeof installedFor>>;
+/** From the process of the test: to open one of its own for each line is most of the time of a test. */
+const saidIn =
+  ({ line }: Installed) =>
+  async (typed: string) => {
+    const { code, out } = (await line(typed)) as { code: number; out: string };
+    return { code, out };
+  };
 
 const { username } = userInfo();
 const first = "É a primeira Definição desta Instalação.\n";
@@ -85,26 +88,28 @@ const canApply = (commit: string) =>
 const applied = (version: string) => `Aplicada a Definição ${version}. Antes: nenhuma.\n\n${first}`;
 
 test("without a Controller, from the first Configuration to the applied Definition", async (t) => {
-  const { root, run } = await installedFor(t);
+  const installed = await installedFor(t);
+  const { root, run } = installed;
   const { commit, version } = await repositoryIn(root);
-  const said = saidBy(run);
+  const said = saidIn(installed);
   expect(await said("factory config apply")).toMatchObject({ code: 0 });
   expect(await said("factory definition check")).toEqual({ code: 0, out: canApply(commit) });
   const apply = `factory definition apply ${commit}`;
-  expect(await said(apply)).toEqual({ code: 0, out: applied(version) });
+  expect(await run(apply).ended()).toMatchObject({ code: 0, out: applied(version) });
   const shown = await said("factory definition");
   expect(shown).toMatchObject({ code: 0, out: expect.stringMatching(/parado/) as string });
   expect(shown.out).toContain(`${version}\n`);
-  const history = await said("factory definition --history --limit 1");
+  const history = await run("factory definition --history --limit 1").ended();
   expect(history).toMatchObject({ code: 0, out: expect.stringContaining(username) as string });
 });
 
 test("with a Controller, and the next one has the same Definition", async (t) => {
-  const { root, run } = await installedFor(t);
+  const installed = await installedFor(t);
+  const { root, run } = installed;
   const { commit, version } = await repositoryIn(root);
   const controller = run("factory run");
   await controller.hasSaid("controller-started");
-  const said = saidBy(run);
+  const said = saidIn(installed);
   expect(await said("factory config apply")).toMatchObject({ code: 0 });
   expect(await said("factory definition check")).toEqual({ code: 0, out: canApply(commit) });
   const apply = `factory definition apply ${commit}`;
