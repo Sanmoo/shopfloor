@@ -51,6 +51,21 @@ test("does not start with a tool of Pi, which would act in this machine", async 
   expect(closed).toBe(true);
 });
 
+test("a bridge that does not load only matters to who needs its models", async () => {
+  const folders = await piFolders();
+  const bridge = join(folders.pi, "bridge");
+  await put(bridge, { "src/index.ts": 'import "claude-code";' });
+  const { turn } = await readyPi({}, { folders, bridge });
+  expect(await turn()).toEqual({ kind: "nothing-delivered" });
+
+  const change = { profile: profileOf({ model: "claude-sonnet-5-6" }) };
+  const { opened } = await openPi(change, { folders, bridge });
+  expect(opened).toEqual({
+    kind: "not-started",
+    reason: expect.stringMatching(/"model":"unknown\/unknown".*\n.*Cannot find .*claude-code/),
+  });
+});
+
 test("reads the AGENTS.md of the repository, and runs nothing of it", async () => {
   const folders = await piFolders();
   const proof = join(folders.copy, "it-ran");

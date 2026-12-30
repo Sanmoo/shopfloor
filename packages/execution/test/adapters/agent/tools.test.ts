@@ -68,7 +68,7 @@ test("tells an image from its first bytes, and leaves no file behind", async () 
     { type: "text", text: "Read image file logo [image/png]" },
     { type: "image", data: image, mimeType: "image/png" },
   ]);
-  expect(await readdir(folders.pi)).toEqual(["no-login.json"]);
+  expect(await readdir(folders.pi)).toEqual(["claude-bridge.json", "no-login.json"]);
 });
 
 test("a missing file gives the text of Pi", async () => {

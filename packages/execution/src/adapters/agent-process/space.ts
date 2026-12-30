@@ -5,7 +5,8 @@ import { markVariable } from "./machine.ts";
 
 export const bubblewrap = "/usr/bin/bwrap";
 
-const packages = join(import.meta.dirname, "../../../..");
+/** The folder of the Release in use. */
+export const release = join(import.meta.dirname, "../../../../..");
 export const factoryNode = "/factory/node";
 /** What runs inside, unless a test changes it. */
 export const agentProgram = [factoryNode, "/factory/packages/execution/src/adapters/agent/main.ts"];
@@ -115,14 +116,19 @@ export function spaceFor(
     CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
     // Without it, Claude Code repeats each request up to 10 times, below the retries of Pi.
     CLAUDE_CODE_MAX_RETRIES: "0",
+    // Without it, Claude Code asks again for an answer that breaks as it begins, and only the second one is counted.
+    CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1",
+    // Claude Code continues by itself an answer that reaches the limit, and only the last part is counted.
+    // It lowers this one to the most that the model accepts.
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000",
     [markVariable]: mark,
     // Node opens the channel in the third file, and takes both away from what the program sees.
     NODE_CHANNEL_FD: "3",
     NODE_CHANNEL_SERIALIZATION_MODE: "json",
   };
   const folders = [
-    ...readOnly(packages, "/factory/packages"),
-    ...readOnly(join(packages, "../node_modules"), "/factory/node_modules"),
+    ...readOnly(join(release, "packages"), "/factory/packages"),
+    ...readOnly(join(release, "node_modules"), "/factory/node_modules"),
     ...writable(pi, "/pi"),
     ...writable(sessions, "/sessions"),
     ...order.views.flatMap(({ from, at }) => readOnly(from, at)),
