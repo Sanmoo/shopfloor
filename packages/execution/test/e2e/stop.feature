@@ -27,3 +27,11 @@ Funcionalidade: Parar os agentes quando alguém manda
     Quando Recursos avisa que a Sandbox de E1 sumiu
     Então o agente termina na mesma hora
     E a Tentativa falhou, e a próxima não usa aquela Sandbox
+
+  Cenário: Retomar antes de o último comando parar
+    Dado que um comando do agente demora a parar na Sandbox
+    Quando o time interrompe E1
+    E o time retoma E1, com o processo do agente já encerrado
+    Então nada começa na Sandbox
+    Quando o comando enfim para
+    Então a mesma Tentativa volta a andar na mesma hora

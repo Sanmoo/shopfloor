@@ -1,7 +1,7 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ModelQueue } from "@factory/definition/api/model-queue";
-import type { Definition, DefinitionVersion } from "@factory/definition/api/types";
+import type { DefinitionVersion } from "@factory/definition/api/types";
 import { internalFailure } from "@factory/shared/retry";
 import type { AdvanceAuthorization } from "../api/advance-authorization.ts";
 import type { Position } from "../api/types.ts";
@@ -10,6 +10,7 @@ import { delayOf, delays } from "../domain/delays.ts";
 import {
   beginPreparation,
   followQueue,
+  goOn,
   isWaitingForAgent,
   needEnvironment,
   servingAttempt,
@@ -18,8 +19,9 @@ import type { AgentStep } from "../domain/process.ts";
 import type { Run } from "../domain/run.ts";
 import { stopForMissingAgent, stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
+import { createEquipment, type EquipmentNeighbors } from "./equip-sandbox.ts";
 import { createSandboxRequests, type SandboxNeighbors } from "./obtain-sandbox.ts";
-import { Held, isOver, type Over, type Pass, passOf } from "./pass.ts";
+import { type BoundActivity, Held, isOver, type Over, type Pass, passOf } from "./pass.ts";
 import type { RunRepository } from "./ports.ts";
 
 export const objectOfOccurrence = (run: string, position: Position): string =>
@@ -31,9 +33,6 @@ const waitingIn = (run: Run) => run.occurrences.filter((each) => isWaitingForAge
 export const objectsOf = (id: string, run: Run): readonly string[] =>
   waitingIn(run).map(({ position }) => objectOfOccurrence(id, position));
 
-/** The activity, as the bound version of the run describes it. */
-export type BoundActivity = { readonly step: AgentStep; readonly definition: Definition };
-
 /** Takes each activity that is due to the point where its agent can begin. */
 export function createWork(
   deps: {
@@ -44,7 +43,8 @@ export function createWork(
     readonly modelQueue: ModelQueue;
     readonly newId: () => string;
     readonly now: () => string;
-  } & SandboxNeighbors,
+  } & SandboxNeighbors &
+    EquipmentNeighbors,
 ): {
   readonly objects: () => readonly string[];
   readonly plan: (object: string) => { readonly due: readonly Operation[] };
@@ -52,6 +52,7 @@ export function createWork(
   const { runs } = deps;
   const moment = () => ({ now: deps.now(), newId: deps.newId });
   const obtainSandbox = createSandboxRequests(deps);
+  const { checkSandbox, equipSandbox } = createEquipment(deps);
 
   /** Whether it may go on, from what is recorded and from who answers for the Work and for the Installation. */
   async function authorize({ id, run, ask, wait }: Pass): Promise<Over | null> {
@@ -75,7 +76,7 @@ export function createWork(
     const version = request.definition as DefinitionVersion;
     const content = await pass.ask(() => deps.definitionContent.read({ version }));
     if (content.kind === "unreadable") {
-      runs.update(pass.id, (current) => stopForUnreadableProcess(current, moment()));
+      pass.record(stopForUnreadableProcess);
       return { again: undefined };
     }
     const { definition } = content;
@@ -99,9 +100,7 @@ export function createWork(
         case "nothing-applied":
           return pass.wait(delays.definition);
         case "agent-missing":
-          runs.update(pass.id, (current) =>
-            stopForMissingAgent(current, pass.position, agent, moment()),
-          );
+          pass.record((run, now) => stopForMissingAgent(run, pass.position, agent, now));
           return { again: undefined };
         case "offered":
           ids.push(queue.id);
@@ -109,7 +108,7 @@ export function createWork(
     }
     const [id] = ids as [string];
     if (pass.occurrence().queue?.id !== id)
-      runs.update(pass.id, (current) => followQueue(current, pass.position, id));
+      pass.record((run) => followQueue(run, pass.position, id));
     return null;
   }
 
@@ -129,10 +128,14 @@ export function createWork(
     if (isOver(activity)) return activity;
     const withoutModel = await readQueues(pass, activity);
     if (withoutModel) return withoutModel;
-    const notBegun = begin(pass);
+    // Before an attempt opens: what is known only now would spend it.
+    const notBegun = (await checkSandbox(pass)) ?? begin(pass);
     if (notBegun) return notBegun;
     const sandbox = await obtainSandbox(pass);
     if (isOver(sandbox)) return sandbox;
+    const unequipped = await equipSandbox(pass, activity, sandbox.resource);
+    if (unequipped) return unequipped;
+    if (pass.occurrence().delay) pass.settle((run) => goOn(run, pass.position));
     return { again: { waitSeconds: 60 } };
   }
 

@@ -1,7 +1,14 @@
 import type { Position, Spent, Stop, StopCause } from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
 import { advance } from "./advance.ts";
-import type { Delay, EnvironmentEvent, ImagePreparation, Provided } from "./environment.ts";
+import type {
+  Delay,
+  EnvironmentEvent,
+  ImagePreparation,
+  PlacedInputs,
+  PreparedCode,
+  Provided,
+} from "./environment.ts";
 import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
 import type { AcceptedResult, Activity, Decision, Process } from "./process.ts";
@@ -20,6 +27,10 @@ export type Occurrence = {
   readonly declarations: number;
   /** The last one that was refused: the next request asks for another in its place. */
   readonly refusedImage: ImagePreparation | null;
+  /** Of the last attempt and sandbox that had it. */
+  readonly code: PreparedCode | null;
+  /** In the last sandbox that got them. */
+  readonly inputs: PlacedInputs | null;
   /** The ones that hold now. null: the activity has none, because no agent does it. */
   readonly limits: {
     readonly attempts: number;
@@ -92,6 +103,8 @@ const newOccurrence = (position: Position, step: Activity): Occurrence => ({
   delay: null,
   declarations: 0,
   refusedImage: null,
+  code: null,
+  inputs: null,
   limits: { minutes: null, costMicroUsd: null, ...step.limits },
   spent: nothingSpent,
   queue: null,

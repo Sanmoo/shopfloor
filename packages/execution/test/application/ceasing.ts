@@ -98,6 +98,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
       newId: () => `stop-${++ids}`,
       now: () => textOf(clock.now()),
       sleep: (ms, signal) => clock.sleep(ms, signal),
+      wake: () => undefined,
     });
     const orders = {
       runs,

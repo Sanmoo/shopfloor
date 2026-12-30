@@ -22,6 +22,7 @@ export type SandboxNeighbors = {
   readonly changeAroundActivity: { readonly engineering: ChangeAroundActivity };
   readonly images: Images;
   readonly sandboxes: Sandboxes;
+  /** What the team does not read, because the reason of the stop is shorter. */
   readonly log: (entry: { code: string } & Record<string, unknown>) => void;
 };
 

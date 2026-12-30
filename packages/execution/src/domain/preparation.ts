@@ -1,6 +1,6 @@
 import type { Fact, Position } from "../api/types.ts";
 import { at, changeOccurrence, failAttempt } from "./cessation.ts";
-import type { ImagePreparation, Provided } from "./environment.ts";
+import type { ImagePreparation, PlacedInputs, PreparedCode, Provided } from "./environment.ts";
 import type { Occurrence, Run } from "./run.ts";
 import { type Moment, stopForFailure } from "./stops.ts";
 
@@ -126,3 +126,25 @@ export function failForGood(run: Run, position: Position, fact: Fact, moment: Mo
 /** No sandbox came out of the request, and the attempt ends with it. */
 export const failWithoutSandbox = (run: Run, position: Position, fact: Fact, moment: Moment): Run =>
   failAttempt(forgetSandbox(run), position, fact, moment);
+
+/** The sandbox answers, and does not do what the activity needs: it has to be left. */
+export const refuseWork = (run: Run, position: Position, fact: Fact, moment: Moment): Run =>
+  failAttempt(
+    { ...run, sandbox: run.sandbox && { ...run.sandbox, hasRefused: true } },
+    position,
+    fact,
+    moment,
+  );
+
+export const receiveCode = (run: Run, position: Position, code: PreparedCode): Run =>
+  changeOccurrence(run, position, (each) => ({ ...each, code }));
+
+export const receiveInputs = (run: Run, position: Position, inputs: PlacedInputs): Run =>
+  changeOccurrence(run, position, (each) => ({ ...each, inputs }));
+
+/** Nothing delays it any more. */
+export const goOn = (run: Run, position: Position): Run =>
+  changeOccurrence(run, position, (each) => ({ ...each, delay: null }));
+
+/** The name of a folder for the occurrence, in this machine and in the sandbox. */
+export const folderOf = (position: Position): string => position.replaceAll("/", "_");

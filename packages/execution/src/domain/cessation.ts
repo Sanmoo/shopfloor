@@ -248,3 +248,7 @@ export const isSandboxFree = ({ sandbox, invocations }: Run): boolean =>
     (each) =>
       each.sandbox !== sandbox.resource || (each.endedAt !== null && each.commands === "stopped"),
   );
+
+/** Whether it lets nothing be put in it for longer than anyone waits. It may be alive for Resources, and another one is needed. */
+export const isSilentForLong = ({ delay }: Occurrence, now: string): boolean =>
+  delay?.reason.code === "sandbox-silent" && secondsBetween(delay.since, now) >= secondsToAbandon;

@@ -87,6 +87,8 @@ test("the first activity is due in the same record, and nothing began", async (t
         delay: null,
         declarations: 0,
         refusedImage: null,
+        code: null,
+        inputs: null,
         limits: { attempts: 3, minutes: 90, costMicroUsd: 12_500_000 },
         spent: { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
         queue: null,
