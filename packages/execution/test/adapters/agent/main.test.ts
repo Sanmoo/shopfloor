@@ -18,8 +18,10 @@ beforeEach(async () => {
 
 test("ends as soon as the channel closes", async () => {
   const program = join(import.meta.dirname, "../../../src/adapters/agent/main.ts");
-  const child = fork(program, { execArgv: [], env: { HOME: root } });
+  const idleAgent = join(import.meta.dirname, "../../doubles/idle-agent.ts");
+  const child = fork(program, { execArgv: ["--import", idleAgent], env: { HOME: root } });
   const ended = once(child, "exit");
+  await once(child, "message");
   child.disconnect();
   expect(await ended).toEqual([0, null]);
 });
