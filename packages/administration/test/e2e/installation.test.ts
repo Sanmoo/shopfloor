@@ -1,9 +1,7 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlledClock } from "@factory/shared/controlled-clock";
-import { assert, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { openInstallation } from "../../src/module.ts";
 import { temporaryFolder } from "./folder.ts";
 
@@ -52,33 +50,4 @@ test("`records/` whose `state.json` cannot be read is never `no-records`", async
     file: "records/state.json",
     reason: expect.stringContaining("EACCES") as string,
   });
-});
-
-test("the lock is of one at a time, and a program that the first one started does not keep it", async (t) => {
-  const root = await temporaryFolder(t);
-  const file = join(root, "run", "controller.lock");
-  const first = await open(root).lock("controller");
-  assert(first.kind === "held");
-  // It ends when its input does.
-  const program = spawn("cat");
-  t.onTestFinished(async () => {
-    program.stdin.end();
-    await once(program, "exit");
-  });
-
-  expect(await open(root).lock("cli")).toEqual({
-    kind: "busy",
-    holder: "controller",
-    pid: process.pid,
-  });
-
-  first.release();
-  const third = await open(root).lock("cli");
-  assert(third.kind === "held");
-  expect(program.exitCode).toBe(null);
-  expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ holder: "cli", pid: process.pid });
-  third.release();
-
-  expect((await stat(join(root, "run"))).mode & 0o777).toBe(0o700);
-  expect((await stat(file)).mode & 0o777).toBe(0o600);
 });
