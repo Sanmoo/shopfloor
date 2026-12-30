@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Clock } from "@factory/shared/clock";
 import type { Outcome, runGit } from "@factory/shared/command";
 import { showInstant } from "@factory/shared/display-time";
-import type { GitHub, NotDone } from "@factory/shared/github";
+import { retries, type GitHub, type NotDone } from "@factory/shared/github";
 import type { DefinitionSource, Search } from "../application/ports.ts";
 import { type NotRead, notRead } from "../domain/diagnostic.ts";
 import type { ListedFile } from "../domain/files.ts";
@@ -34,7 +34,8 @@ const textIn = (output: Uint8Array) => new TextDecoder().decode(output);
 function noAccess(answer: NotDone): NotRead {
   if (answer.reason !== "limited")
     return notRead(
-      answer.detail,
+      // Who reads it is the one who tries again.
+      answer.detail.replace(retries, "."),
       "Corrija o que a mensagem aponta, se for o caso, e tente de novo.",
     );
   const until = showInstant(answer.retryAt, "UTC");

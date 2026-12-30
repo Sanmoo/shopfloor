@@ -167,6 +167,15 @@ const refusals: { answer: NotDone; message: string; fix: string }[] = [
     message: "Instale o App.",
     fix: "Corrija o que a mensagem aponta, se for o caso, e tente de novo.",
   },
+  {
+    answer: {
+      kind: "not-done",
+      reason: "token-unavailable",
+      detail: "O GitHub não emitiu o token de acesso: a conexão caiu. A Factory tenta de novo.",
+    },
+    message: "O GitHub não emitiu o token de acesso: a conexão caiu.",
+    fix: "Corrija o que a mensagem aponta, se for o caso, e tente de novo.",
+  },
 ];
 test.for(refusals)(
   "GitHub without access, $answer.reason: `git` does not run",
