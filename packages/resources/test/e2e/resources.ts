@@ -75,6 +75,7 @@ export function resourcesFor(t: TestContext) {
       const { sandboxes } = module;
       return Object.assign(module, {
         sandboxes: {
+          ...sandboxes,
           async request(request: Parameters<typeof sandboxes.request>[0]) {
             const answer = await sandboxes.request(request);
             answers.push(answer);
@@ -84,4 +85,30 @@ export function resourcesFor(t: TestContext) {
       });
     },
   };
+}
+
+export const owner = { type: "work", unit: "W1" } as const;
+export const s1 = { id: "s1", owner };
+export const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
+
+/** `r1` was asked for at 10:00:00, and the loop did nothing yet. */
+export async function requested(t: TestContext) {
+  const place = resourcesFor(t);
+  place.images.create("m1", {
+    aggregate: { provider: "main", preparation: { number: 1, snapshot: "snap-1" } },
+    answer: { kind: "ready" },
+  });
+  const module = await place.open();
+  await module.slots.request(s1);
+  await module.sandboxes.request(r1);
+  return { ...place, module };
+}
+
+/** `r1` answered `ready`, at 10:00:00. */
+export async function offered(t: TestContext) {
+  const place = await requested(t);
+  await place.clock.advance(0);
+  const answer = await place.module.sandboxes.request(r1);
+  if (answer.kind !== "ready") throw new Error(`the sandbox is ${answer.kind}`);
+  return { ...place, resource: answer.resource };
 }

@@ -25,10 +25,18 @@ async function live(place: Place, meanwhile: (place: Place) => void) {
   if (place.kept.get("S1")?.isOffered) {
     await process.situation.verify(S1);
     await until(async () => (await process.situation.read(S1)).kind !== "verifying");
+    // Who used it repeats this until there is an answer.
+    if (place.kept.get("S1")!.isUsed) {
+      await process.sandboxes.releaseUse(S1);
+      await process.preservation.release(S1);
+    }
   }
   await process.slots.end(s1);
   await until(
-    async () => process.due().length === 0 && place.allocations.get("s1")!.state === "ended",
+    async () =>
+      process.due().length === 0 &&
+      process.notices().length === 0 &&
+      place.allocations.get("s1")!.state === "ended",
   );
 }
 
@@ -44,12 +52,13 @@ function isKept(before: Resource, after: Resource) {
   expect(sentOf(after).slice(0, sentOf(before).length)).toEqual(sentOf(before));
 }
 
-/** Nobody pays for a machine that was forgotten, and the owner may have another one. */
+/** Nobody pays for a machine that was forgotten, the owner may have another one, and who used this one knows its end. */
 function isEmpty(place: Place) {
   const { world, allocations, kept } = place;
   expect([...world.instances.values()].filter(({ state }) => state === "running")).toEqual([]);
   expect([...allocations.values()].map(({ state }) => state)).toEqual(["ended"]);
   for (const { outcome } of kept.values()) expect(outcome).not.toBeNull();
+  for (const facts of Object.values(place.heard)) expect(facts.at(-1)).toBe("over");
   expect(new Set(creationsOf(place)).size).toBe(creationsOf(place).length);
 }
 
@@ -57,6 +66,13 @@ const stop = ({ world }: Place) => {
   for (const instance of world.instances.values()) instance.state = "stopped";
 };
 const nothing = () => {};
+/** An operation reached it: there is progress inside. */
+const use = ({ kept }: Place) => {
+  const resource = kept.get("S1")!;
+  if (resource.isOffered && resource.ending === null && resource.outcome === null) {
+    kept.set("S1", { ...resource, isUsed: true });
+  }
+};
 
 // After the record of what is sent, the request leaves, and a fall there loses its answer.
 describe.each<{
@@ -99,6 +115,21 @@ describe.each<{
     history: "it stopped by itself, and is erased",
     begins: nothing,
     meanwhile: stop,
+    outcome: "vanished",
+  },
+  {
+    history: "used, and both protections go away",
+    begins: nothing,
+    meanwhile: use,
+    outcome: "vanished",
+  },
+  {
+    history: "it stopped by itself in use, and both protections go away",
+    begins: nothing,
+    meanwhile: (place) => {
+      use(place);
+      stop(place);
+    },
     outcome: "vanished",
   },
 ])("a fall, and the account ends empty: $history", ({ begins, meanwhile, outcome }) => {

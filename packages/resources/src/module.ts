@@ -19,6 +19,8 @@ import { createLizard } from "./adapters/lizard/provider.ts";
 import { executionCapacityIn, imagesIn, markIn, resourcesIn, steps } from "./adapters/records.ts";
 import { createWithin } from "./adapters/within.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
+import type { ResourceChanges } from "./api/resource-changes.ts";
+import type { SandboxPreservation } from "./api/sandbox-preservation.ts";
 import type { SandboxSituation } from "./api/sandbox-situation.ts";
 import type { Sandboxes } from "./api/sandboxes.ts";
 import type { SlotChanges } from "./api/slot-changes.ts";
@@ -27,6 +29,7 @@ import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
+import { createSandboxPreservation } from "./application/sandbox-preservation.ts";
 import { createSandboxSituation } from "./application/sandbox-situation.ts";
 import { createSandboxes } from "./application/sandboxes.ts";
 import { createSlotEnd } from "./application/slot-end.ts";
@@ -68,6 +71,7 @@ export type Deps = {
   sandboxProviders: SandboxProviders;
   /** Of Steering. */
   slotChanges: SlotChanges;
+  resourceChanges: { execution: ResourceChanges; engineering: ResourceChanges };
 };
 
 export type Adapters = {
@@ -79,6 +83,7 @@ export type Adapters = {
 export type ResourcesModule = {
   declarationCheck: DeclarationCheck;
   sandboxes: Sandboxes;
+  sandboxPreservation: SandboxPreservation;
   sandboxSituation: SandboxSituation;
   slots: Slots;
 };
@@ -128,7 +133,8 @@ export async function createResources(
   const wake = (id: string) => loop?.wake(objectOf(id));
   return {
     declarationCheck,
-    sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, wake }),
+    sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
+    sandboxPreservation: createSandboxPreservation({ ...records, now, wake }),
     sandboxSituation: createSandboxSituation({ ...records, look: work.look, wake }),
     slots: createSlots({ ...deps, ...records, slotEnd, wake }),
     async recover() {

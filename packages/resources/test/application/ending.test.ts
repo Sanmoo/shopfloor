@@ -21,9 +21,10 @@ const otherAccount = ({ world }: Pick<Place, "world">) =>
 const slotOf = ({ allocations }: Pick<Place, "allocations">) => allocations.get("s1")!.state;
 const names = ({ due }: Pick<Process, "due">) => due().map(({ name }) => name);
 
-/** `r1` was offered at 10:00:00, and nobody used it. */
+/** `r1` was offered at 10:00:00, everybody knows it, and nobody used it. */
 async function offered() {
   const place = await requested();
+  await place.round();
   await place.round();
   await place.round();
   expect((await place.sandboxes.request(r1)).kind).toBe("ready");
@@ -503,8 +504,8 @@ describe("a fall, from the end of the slot until nothing is left", () => {
   }
   const sendingsOf = ({ ending: end }: Resource) => end?.sendings ?? [];
 
-  // The slot ends, the sandbox is dismissed, the end is sent, it is proved, to erase it, and the slot is free.
-  test.each([0, 1, 2, 3, 4, 5, 6])("after %i of the 6 writes", async (last) => {
+  // The slot ends, the sandbox is dismissed, the end is sent, it is proved, each of the two modules knows it, to erase it, and the slot is free.
+  test.each([0, 1, 2, 3, 4, 5, 6, 7, 8])("after %i of the 8 writes", async (last) => {
     const place = await offered();
     const { world, writes, kept, create } = place;
     world.end = "only stops";
@@ -515,10 +516,11 @@ describe("a fall, from the end of the slot until nothing is left", () => {
 
     Object.assign(writes, endless());
     await whole(create(), place);
-    expect(writes.done).toBe(6 - last);
+    expect(writes.done).toBe(8 - last);
     expect(slotOf(place)).toBe("ended");
     const after = kept.get("S1")!;
     expect(after).toMatchObject({ cessation: "ended", isCleaned: true, outcome: "slot-unusable" });
+    expect(after.told).toEqual({ execution: "over", engineering: "over" });
     // What was sent goes on counted.
     expect(sendingsOf(after).slice(0, before.length)).toEqual(before);
     expect(world.ends.length).toBeLessThanOrEqual(2);

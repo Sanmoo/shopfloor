@@ -48,6 +48,7 @@ test("a request with nothing in the way: the resource, with both protections and
       request: r1,
       provider: "a",
       openProtections: ["use", "preservation"],
+      episodes: { open: null, closed: [] },
       creation: null,
       instance: null,
       isUsed: false,
@@ -60,6 +61,7 @@ test("a request with nothing in the way: the resource, with both protections and
       cessation: null,
       isCleaned: false,
       outcome: null,
+      told: { execution: null, engineering: null },
     },
     answer: { kind: "wait", reason: { code: "creating", text: "A Sandbox está sendo criada." } },
   });

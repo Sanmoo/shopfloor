@@ -45,6 +45,10 @@ export type SandboxesSetup = {
   changeImage: () => void;
   /** How many sandboxes were created in the provider. */
   created: () => number;
+  /** Engineering lets go of the progress in the sandbox. */
+  releasePreservation: (resource: string) => Promise<void>;
+  /** Whether a sandbox runs in the provider. */
+  isRunning: () => boolean;
 };
 
 const ownerOf = (unit: string): Owner => ({ type: "work", unit });
@@ -81,6 +85,14 @@ async function askTwice({ open, settle }: SandboxesSetup): Promise<Answer> {
   assert.deepEqual(await sandboxes.request(r1), wait("creating"));
   await settle();
   return await sandboxes.request(r1);
+}
+
+/** `r1` was offered. */
+async function offered(setup: SandboxesSetup) {
+  const answer = await askTwice(setup);
+  assert(answer.kind === "ready");
+  const { resource } = answer;
+  return { sandboxes: await setup.open(), resource };
 }
 
 const waitsWith = (code: Trouble) => async (setup: SandboxesSetup) => {
@@ -241,22 +253,61 @@ export const sandboxesContractTests = contractTests<Sandboxes, SandboxesSetup>(
         },
       },
     },
+    releaseUse: {
+      released: {
+        "with the preservation open, the sandbox goes on, also when it is repeated": async (
+          setup,
+        ) => {
+          const { sandboxes, resource } = await offered(setup);
+          await sandboxes.releaseUse({ resource });
+          await setup.settle();
+          assert.isTrue(setup.isRunning());
+          const answer = await (await setup.open()).releaseUse({ resource });
+          await setup.settle();
+          assert.isTrue(setup.isRunning());
+          return answer;
+        },
+        "it was the last protection, and the sandbox ends": async (setup) => {
+          const { sandboxes, resource } = await offered(setup);
+          await setup.releasePreservation(resource);
+          await setup.settle();
+          assert.isTrue(setup.isRunning());
+          const answer = await sandboxes.releaseUse({ resource });
+          await setup.settle();
+          assert.isFalse(setup.isRunning());
+          return answer;
+        },
+      },
+    },
   },
 );
 
-/** `answers`: what a request gets, by its `id`. Without one it is `ready`. A promise makes it late. */
-export type SandboxesControls = { readonly answers: Map<string, Answer | Promise<Answer>> };
+/** `answers`: what a request gets, by its `id`. Without one it is `ready`. A promise makes it late. `released`: the sandboxes whose use was released. */
+export type SandboxesControls = {
+  readonly answers: Map<string, Answer | Promise<Answer>>;
+  readonly released: Set<string>;
+};
 
 export function sandboxesStandIn(): Sandboxes & SandboxesControls {
   const answers: SandboxesControls["answers"] = new Map();
   const kept = new Map<string, string>();
+  const offered = new Set<string>();
+  const released: SandboxesControls["released"] = new Set();
   return {
     answers,
+    released,
     async request({ id, owner, slot, image: { image, preparation } }) {
       const content = JSON.stringify([owner.unit, slot, image, preparation]);
       if ((kept.get(id) ?? content) !== content) return { kind: "conflict" };
       kept.set(id, content);
-      return (await answers.get(id)) ?? { kind: "ready", resource: `sandbox-of-${id}` };
+      const answer = (await answers.get(id)) ?? { kind: "ready", resource: `sandbox-of-${id}` };
+      if (answer.kind === "ready") offered.add(answer.resource);
+      return answer;
+    },
+    async releaseUse({ resource }) {
+      if (!offered.has(resource)) throw new Error(`there was never a sandbox ${resource}`);
+      released.add(resource);
+      return { kind: "released" };
     },
   };
 }

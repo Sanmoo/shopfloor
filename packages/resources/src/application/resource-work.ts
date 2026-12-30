@@ -3,6 +3,7 @@ import type {
   LizardProvider,
   SandboxProviders,
 } from "@factory/administration/api/sandbox-providers";
+import type { ResourceChanges } from "../api/resource-changes.ts";
 import {
   awaitsCleaning,
   cease,
@@ -23,15 +24,19 @@ import {
   awaitsCreation,
   begunOpening,
   concludeCreation,
+  factOf,
+  type Informed,
   isInForce,
   isOpen,
   isOpening,
   isOperable,
   type Resource,
   sendCreation,
+  untoldOf,
   type Waiting,
 } from "../domain/resource.ts";
 import { settleCreation } from "../domain/uncertain-creation.ts";
+import { change as changeIn } from "./change.ts";
 import type { CredentialFiles } from "./credential-files.ts";
 import type {
   ExecutionCapacityRepository,
@@ -58,6 +63,7 @@ type Reached = { readonly provider: SandboxProvider; readonly access: Access };
 const ofResource = "resource/";
 const ofSlot = "slot/";
 export const objectOf = (id: string): string => `${ofResource}${id}`;
+export const objectOfSlot = (id: string): string => `${ofSlot}${id}`;
 
 const accountProblems = {
   other: "other-account",
@@ -73,6 +79,7 @@ export function createResourceWork(deps: {
   readonly credentialFiles: CredentialFiles;
   readonly operatingCondition: OperatingCondition;
   readonly slotEnd: SlotEnd;
+  readonly resourceChanges: Readonly<Record<Informed, ResourceChanges>>;
   readonly sandboxProviders: SandboxProviders;
   /** By the type that the Configuration gives. */
   readonly providers: Readonly<Record<LizardProvider["type"], SandboxProvider>>;
@@ -91,15 +98,8 @@ export function createResourceWork(deps: {
 } {
   const { capacity, images, resources, credentialFiles, operatingCondition, slotEnd, now } = deps;
 
-  /** Writes only what changes. */
-  function change(id: string, decide: (current: Resource) => Resource): void {
-    const current = resources.find(id)!;
-    const aggregate = decide(current);
-    // Nothing waits in between: it is still the same one.
-    if (aggregate !== current) {
-      resources.update(id, () => ({ aggregate, answer: { kind: "changed" } }));
-    }
-  }
+  const change = (id: string, decide: (current: Resource) => Resource) =>
+    changeIn(resources, id, decide);
 
   /** Why it waits, for who asks. */
   const note = (id: string, waiting: Waiting) =>
@@ -316,20 +316,45 @@ export function createResourceWork(deps: {
       : { due: [], next: Temporal.Instant.from(looks.nextAt) };
   }
 
+  /** Each one is told alone: the failure of one does not make the other hear again. */
+  function noticesOf(resource: Resource): readonly Operation[] {
+    const { id, request } = resource;
+    const fact = factOf(resource);
+    return untoldOf(resource).map((name) => ({
+      name: `tell-${name}`,
+      mark: String(fact),
+      async run() {
+        await deps.resourceChanges[name].changed({ owner: request.owner });
+        // Meanwhile there may be another fact, and that one is still due.
+        change(id, (current) => ({ ...current, told: { ...current.told, [name]: fact } }));
+      },
+    }));
+  }
+
   function planOf(resource: Resource): Plan {
-    const { id, request, instance, looks, ending } = resource;
+    const work = planOfWork(resource);
+    return { ...work, due: [...noticesOf(resource), ...work.due] };
+  }
+
+  function planOfWork(resource: Resource): Plan {
+    const { id, request, instance } = resource;
     const slot = capacity.find(request.slot);
     if (!isInForce(slot, request) && isDismissable(resource)) {
       const run = async () => change(id, (current) => dismiss(current, now()));
       return { due: [{ name: "dismiss", mark: id, run }] };
     }
+    if (isOpen(resource)) return planOfLife(resource);
+    if (instance === null || !awaitsCleaning(resource)) return { due: [] };
+    return { due: [{ name: "delete", mark: instance, run: () => erase(id, instance) }] };
+  }
+
+  /** Of one that has no outcome yet. */
+  function planOfLife(resource: Resource): Plan {
+    const { id, request, instance, looks, ending } = resource;
     if (awaitsCreation(resource)) {
       return { due: [{ name: "create", mark: request.id, run: () => create(id) }] };
     }
     if (instance === null) return planOfLooks(looks!, "settle", () => settle(id));
-    if (awaitsCleaning(resource)) {
-      return { due: [{ name: "delete", mark: instance, run: () => erase(id, instance) }] };
-    }
     if (isOpening(resource)) {
       return { due: [{ name: "open", mark: instance, run: () => open(id, instance) }] };
     }
@@ -351,10 +376,7 @@ export function createResourceWork(deps: {
   }
 
   return {
-    objects: () => [
-      ...resources.pending().map(objectOf),
-      ...capacity.ending().map((slot) => `${ofSlot}${slot}`),
-    ],
+    objects: () => [...resources.pending().map(objectOf), ...capacity.ending().map(objectOfSlot)],
     plan: (object) =>
       object.startsWith(ofSlot)
         ? planOfSlot(object.slice(ofSlot.length))

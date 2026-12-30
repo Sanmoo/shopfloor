@@ -30,6 +30,7 @@ sandboxesContractTests("stand-in", async () => {
   let settled: Answer | undefined;
   let passed: "not-operable" | "recovered" = "not-operable";
   let created = 0;
+  let isPreserved = true;
   return {
     open: async () => sandboxes,
     async settle() {
@@ -62,6 +63,8 @@ sandboxesContractTests("stand-in", async () => {
       answers.set("r1", settled);
     },
     created: () => created,
+    releasePreservation: async () => void (isPreserved = false),
+    isRunning: () => isPreserved || sandboxes.released.size === 0,
   };
 });
 
@@ -116,6 +119,10 @@ sandboxesContractTests("real", async (t) => {
         answer: { kind: "ready" },
       })),
     created: () => world.instances.size,
+    async releasePreservation(resource) {
+      await module.sandboxPreservation.release({ resource });
+    },
+    isRunning: () => [...world.instances.values()].some(({ state }) => state === "running"),
   };
 });
 

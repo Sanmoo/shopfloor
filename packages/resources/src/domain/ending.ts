@@ -8,6 +8,7 @@ import {
   isUncertain,
   type Outcome,
   type Resource,
+  untoldOf,
 } from "./resource.ts";
 
 const openingSeconds = 3 * 60;
@@ -25,6 +26,21 @@ export const beginEnding = (resource: Resource, reason: Outcome, now: string): R
   looks: null,
   ending: { reason, looks: beginLooks(now), sendings: [] },
 });
+
+/** One protection goes away, and does not come back. When it is the last one of a sandbox that nobody saw stop, the end begins. */
+export function release(
+  resource: Resource,
+  protection: Resource["openProtections"][number],
+  now: string,
+): Resource {
+  if (!resource.isOffered) throw new Error(`the sandbox ${resource.id} was never offered`);
+  if (!resource.openProtections.includes(protection)) return resource;
+  const openProtections = resource.openProtections.filter((name) => name !== protection);
+  const isLast = openProtections.length === 0;
+  return isLast && isOpen(resource)
+    ? beginEnding(resource, "vanished", now)
+    : { ...resource, openProtections };
+}
 
 const isEnding = (resource: Resource): resource is Resource & { readonly ending: Ending } =>
   isOpen(resource) && resource.ending !== null;
@@ -117,7 +133,10 @@ export const awaitsCleaning = ({ cessation, openProtections, isCleaned }: Resour
 
 /** There is, or there may be, something to do. */
 export const isPending = (resource: Resource): boolean =>
-  isOpen(resource) || awaitsCleaning(resource) || isDismissable(resource);
+  isOpen(resource) ||
+  untoldOf(resource).length > 0 ||
+  awaitsCleaning(resource) ||
+  isDismissable(resource);
 
 /** It is asked for once, and never again, whatever becomes of it. */
 export const clean = (
