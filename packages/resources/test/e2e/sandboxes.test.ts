@@ -6,11 +6,11 @@ import {
   type Trouble,
 } from "../../api-test/sandboxes.ts";
 import type { Sandboxes } from "../../src/api/sandboxes.ts";
-import { isPending } from "../../src/domain/ending.ts";
-import { isOpen, type Resource } from "../../src/domain/resource.ts";
+import type { Resource } from "../../src/domain/resource.ts";
 import { markedKey } from "../doubles/provider-world.ts";
 import { readyImage } from "../image.ts";
 import { lizard } from "../neighbors.ts";
+import { checkColumns } from "./columns.ts";
 import { resourcesFor } from "./resources.ts";
 
 type Answer = Awaited<ReturnType<Sandboxes["request"]>>;
@@ -171,33 +171,16 @@ test("a refusal by quota sends again after 60 seconds, and not before, until the
 
 test("the columns are the ones of the document, and a damaged one still holds its owner", async (t) => {
   const { clock, world, records, logged, module, open } = await withSlot(t);
-  const rows = () =>
-    records.read.all("SELECT * FROM resources").map(({ document, ...columns }) => {
-      const resource = JSON.parse(String(document)) as Resource;
-      const { request } = resource;
-      expect(columns).toEqual({
-        id: resource.id,
-        request: request.id,
-        owner_type: request.owner.type,
-        owner_unit: request.owner.unit,
-        slot: request.slot,
-        image: request.image.image,
-        preparation: request.image.preparation,
-        instance: resource.instance,
-        used_at: resource.instance && resource.creation!.at,
-        is_open: Number(isOpen(resource)),
-        is_pending: Number(isPending(resource)),
-      });
-      return resource;
-    });
   world.creation = "failure";
   await module.sandboxes.request(r1);
-  expect(rows()).toMatchObject([{ openProtections: ["use", "preservation"], outcome: null }]);
+  expect(checkColumns(records)).toMatchObject([
+    { openProtections: ["use", "preservation"], outcome: null },
+  ]);
   await clock.advance(0);
   world.creation = "works";
   await module.sandboxes.request({ ...r1, id: "r2" });
   await clock.advance(0);
-  expect(rows()).toMatchObject([
+  expect(checkColumns(records)).toMatchObject([
     { outcome: "provider-failure", instance: null },
     { outcome: null, instance: "i-1", creation: { project: "prj_123", region: "us-east-1" } },
   ]);
@@ -207,7 +190,7 @@ test("the columns are the ones of the document, and a damaged one still holds it
       FROM resources WHERE request = 'r2'`;
   expect(() => records.transaction((db) => db.run(another))).toThrow("UNIQUE");
 
-  const [, { id }] = rows() as [Resource, Resource];
+  const [, { id }] = checkColumns(records) as [Resource, Resource];
   records.transaction((db) => db.run("UPDATE resources SET document = '{'"));
   const { sandboxes, slots } = await open();
   await expect(sandboxes.request({ ...r1, id: "r2" })).rejects.toThrow("cannot be read");
