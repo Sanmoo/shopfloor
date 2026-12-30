@@ -87,6 +87,10 @@ export function resourcesFor(t: TestContext) {
     logged,
     records,
     images: imagesIn(records, clock),
+    /** Moves the clock to that time of the same day. */
+    until: (time: string) => clock.advance(clock.now().until(at(time)).total("milliseconds")),
+    /** The only sandbox there is. */
+    resourceOfW1: () => String(records.read.one("SELECT id FROM resources")!["id"]),
     /** Again over the same records, as a new Controller. `cli`: as a command of the team, without one. */
     open: async (mode: "controller" | "cli" = "controller") => {
       await close();
@@ -135,9 +139,14 @@ export function resourcesFor(t: TestContext) {
   };
 }
 
+export const at = (time: string) => `2026-12-28T${time}.000Z`;
 export const owner = { type: "work", unit: "W1" } as const;
 export const s1 = { id: "s1", owner };
 export const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
+
+const files = [{ path: "Dockerfile", content: Buffer.from("FROM ubuntu"), executable: false }];
+/** W1 asks for the image of its `Dockerfile`. */
+export const obtaining = { owner, slot: "s1", files, supersedes: null };
 
 /** W1 has the slot `s1`, and there is no image. */
 export async function withSlot(t: TestContext) {
@@ -190,8 +199,17 @@ export async function requested(t: TestContext) {
 /** `r1` answered `ready`, at 10:00:00. */
 export async function offered(t: TestContext) {
   const place = await requested(t);
-  await place.clock.advance(0);
-  const answer = await place.module.sandboxes.request(r1);
+  return { ...place, resource: await offer(place) };
+}
+
+/** W1 asks for `r1` until it answers `ready`. The clock does not move. */
+export async function offer({
+  clock,
+  module,
+}: Pick<Awaited<ReturnType<typeof requested>>, "clock" | "module">) {
+  await module.sandboxes.request(r1);
+  await clock.advance(0);
+  const answer = await module.sandboxes.request(r1);
   if (answer.kind !== "ready") throw new Error(`the sandbox is ${answer.kind}`);
-  return { ...place, resource: answer.resource };
+  return answer.resource;
 }

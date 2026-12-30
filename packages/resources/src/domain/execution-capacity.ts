@@ -28,11 +28,22 @@ export function known(capacity: ExecutionCapacity, { id, owner }: Need) {
   return allocation && { kind: isOf(owner, allocation) ? allocation.state : ("conflict" as const) };
 }
 
-/** `providers`: in the order of the Configuration. */
+type Configured = readonly { readonly name: string; readonly capacity: number }[];
+
+/** Where the next slot is. `capacity`: only what is in force. `providers`: in the order of the Configuration. */
+export function freeProvider(capacity: ExecutionCapacity, providers: Configured) {
+  const limit = providers.reduce((sum, provider) => sum + provider.capacity, 0);
+  if (capacity.length >= limit) return undefined;
+  return providers.find(
+    ({ name, capacity: most }) =>
+      capacity.filter(({ provider }) => provider === name).length < most,
+  );
+}
+
 export function grant(
   capacity: ExecutionCapacity,
   { id, owner }: Need,
-  providers: readonly { readonly name: string; readonly capacity: number }[],
+  providers: Configured,
   now: string,
 ): Decision<Answer<"request">> {
   const answer = known(capacity, { id, owner });
@@ -44,12 +55,8 @@ export function grant(
     return { answer: { kind, id: active.id } };
   }
 
-  const limit = providers.reduce((sum, provider) => sum + provider.capacity, 0);
-  const free = providers.find(
-    ({ name, capacity: most }) =>
-      capacity.filter(({ provider }) => provider === name).length < most,
-  );
-  if (free === undefined || capacity.length >= limit) {
+  const free = freeProvider(capacity, providers);
+  if (free === undefined) {
     return { answer: { kind: "unavailable", reason: reasonOf("no-slot") } };
   }
   return {

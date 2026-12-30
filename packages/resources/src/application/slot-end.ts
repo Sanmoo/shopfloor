@@ -17,8 +17,19 @@ export function createSlotEnd(deps: {
   const isFree = (slot: string) =>
     resources.ofSlot(slot).every((resource) => holding(resource).length === 0);
 
+  /** There is a free slot. */
+  async function hint(): Promise<void> {
+    try {
+      await deps.slotChanges.changed();
+    } catch (error) {
+      // The slot is free anyway: to lose the hint only costs time to who waits for one.
+      deps.reportLostHint(error);
+    }
+  }
+
   return {
     isFree,
+    hint,
     /** Answers the sandboxes of the slot that changed. */
     dismiss(slot: string): readonly string[] {
       const dismissed = resources.ofSlot(slot).filter(isDismissable);
@@ -34,14 +45,7 @@ export function createSlotEnd(deps: {
     async conclude(slot: string): Promise<boolean> {
       if (!isFree(slot)) return false;
       const { kind } = capacity.update(slot, (current) => conclude(current, slot, deps.now()));
-      if (kind === "concluded") {
-        try {
-          await deps.slotChanges.changed();
-        } catch (error) {
-          // The slot is already free: to lose the hint only costs time to who waits for one.
-          deps.reportLostHint(error);
-        }
-      }
+      if (kind === "concluded") await hint();
       return true;
     },
   };

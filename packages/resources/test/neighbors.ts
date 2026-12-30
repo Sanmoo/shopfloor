@@ -4,6 +4,7 @@ import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { reservedReferencesStandIn } from "@factory/administration/api-test/reserved-references";
 import { sandboxProvidersStandIn } from "@factory/administration/api-test/sandbox-providers";
+import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
 import { resourceChangesStandIn } from "../api-test/resource-changes.ts";
 import { slotChangesStandIn } from "../api-test/slot-changes.ts";
 
@@ -29,6 +30,7 @@ export function neighborsOf() {
     sandboxProviders,
     reservedReferences,
     epoch: epochStandIn(),
+    definitionContent: definitionContentStandIn(),
     slotChanges: slotChangesStandIn(),
     resourceChanges: { execution: resourceChangesStandIn(), engineering: resourceChangesStandIn() },
   };

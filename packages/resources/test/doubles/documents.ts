@@ -99,6 +99,9 @@ export function resourcesInMemory(
   });
   return {
     ...documents,
+    open() {
+      throw new Error("what may still act is asked over the real records");
+    },
     has: (id) => all().some((resource) => resource.id === id),
     inSlot: (slot) =>
       documents.all().filter((one) => "aggregate" in one && one.aggregate.request.slot === slot),
