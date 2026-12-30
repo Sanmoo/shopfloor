@@ -7,25 +7,26 @@ export type Log = (entry: { code: string; error?: unknown } & Record<string, unk
 const sqliteFailures = new Set([13, 10, 11, 26, 8, 14]);
 const fileFailures = new Set(["ENOSPC", "EDQUOT", "EIO", "EROFS"]);
 
-function isStorageFailure(error: unknown, seen = new Set<unknown>()): boolean {
-  if (!(error instanceof Error) || seen.has(error)) return false;
+/** The failure of the storage, which may be inside the error. */
+function storageFailureIn(error: unknown, seen = new Set<unknown>()): Error | undefined {
+  if (!(error instanceof Error) || seen.has(error)) return undefined;
   seen.add(error);
   const { code = "", errcode = 0 } = error as { code?: string; errcode?: number };
+  // The low byte of an extended code is the primary one.
+  const isOfSqlite = code === "ERR_SQLITE_ERROR" && sqliteFailures.has(errcode & 0xff);
+  if (fileFailures.has(code) || isOfSqlite) return error;
   // Of a `SuppressedError`: what failed while closing, and what had failed before.
   const { error: closing, suppressed } = error as Partial<SuppressedError>;
-  return (
-    fileFailures.has(code) ||
-    // The low byte of an extended code is the primary one.
-    (code === "ERR_SQLITE_ERROR" && sqliteFailures.has(errcode & 0xff)) ||
-    [error.cause, closing, suppressed].some((inner) => isStorageFailure(inner, seen))
-  );
+  return [error.cause, closing, suppressed]
+    .map((inner) => storageFailureIn(inner, seen))
+    .find((failure) => failure !== undefined);
 }
 
-/** One JSON line in stderr, with `at`, `module` and `code`. A failure of the storage calls `onStorageFailure`, once. */
+/** One JSON line in stderr, with `at`, `module` and `code`. A failure of the storage calls `onStorageFailure` with it, once. */
 export function createLog(
   module: string,
   clock: Clock,
-  onStorageFailure: () => void,
+  onStorageFailure: (failure: Error) => void,
   write: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
 ): Log {
   let isStorageLost = false;
@@ -42,9 +43,10 @@ export function createLog(
         typeof value === "bigint" ? String(value) : value,
       ),
     );
-    if (isStorageLost || !isStorageFailure(error)) return;
+    const failure = storageFailureIn(error);
+    if (isStorageLost || !failure) return;
     isStorageLost = true;
-    onStorageFailure();
+    onStorageFailure(failure);
   };
 }
 

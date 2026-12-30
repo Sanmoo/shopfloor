@@ -4,7 +4,7 @@ import { createLog, describe as describeError } from "../../src/log/index.ts";
 
 function memoryLog() {
   const lines: string[] = [];
-  const onStorageFailure = vi.fn<() => void>();
+  const onStorageFailure = vi.fn<(error: Error) => void>();
   const clock = controlledClock("2026-12-24T10:00:00.000Z");
   const log = createLog("steering", clock, onStorageFailure, (line) => lines.push(line));
   return { lines, onStorageFailure, log };
@@ -80,7 +80,9 @@ const sqliteError = (errcode: number) =>
   Object.assign(new Error("sqlite"), { code: "ERR_SQLITE_ERROR", errcode });
 const fileError = (code: string) => Object.assign(new Error(code), { code });
 
-test.each([
+const noSpace = fileError("ENOSPC");
+const ioError = fileError("EIO");
+test.each<[name: string, error: Error, failure?: Error]>([
   ["SQLITE_FULL", sqliteError(13)],
   ["SQLITE_IOERR", sqliteError(10)],
   ["SQLITE_IOERR_FSYNC", sqliteError(1034)],
@@ -88,20 +90,20 @@ test.each([
   ["SQLITE_NOTADB", sqliteError(26)],
   ["SQLITE_READONLY", sqliteError(8)],
   ["SQLITE_CANTOPEN", sqliteError(14)],
-  ["ENOSPC", fileError("ENOSPC")],
+  ["ENOSPC", noSpace],
   ["EDQUOT", fileError("EDQUOT")],
-  ["EIO", fileError("EIO")],
+  ["EIO", ioError],
   ["EROFS", fileError("EROFS")],
-  ["ENOSPC as the cause", new Error("could not keep it", { cause: fileError("ENOSPC") })],
-  ["ENOSPC, and then closing fails", new SuppressedError(new Error("close"), fileError("ENOSPC"))],
-  ["EIO while closing", new SuppressedError(fileError("EIO"), new Error("write"))],
-])("%s is a failure of the storage, told once", (_name, error) => {
+  ["ENOSPC as the cause", new Error("could not keep it", { cause: noSpace }), noSpace],
+  ["ENOSPC, and then closing fails", new SuppressedError(new Error("close"), noSpace), noSpace],
+  ["EIO while closing", new SuppressedError(ioError, new Error("write")), ioError],
+])("%s is a failure of the storage, told once", (_name, error, failure = error) => {
   const { lines, onStorageFailure, log } = memoryLog();
   log({ code: "failed", error });
   log({ code: "failed", error });
 
   expect(lines).toHaveLength(2);
-  expect(onStorageFailure).toHaveBeenCalledTimes(1);
+  expect(onStorageFailure).toHaveBeenCalledExactlyOnceWith(failure);
 });
 
 test.each([
