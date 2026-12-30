@@ -5,6 +5,7 @@ import {
 } from "@factory/definition/api-test/definition-content";
 import { modelQueueStandIn } from "@factory/definition/api-test/model-queue";
 import { imagesStandIn } from "@factory/resources/api-test/images";
+import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { sandboxesStandIn } from "@factory/resources/api-test/sandboxes";
 import { textOf } from "@factory/shared/clock";
@@ -16,6 +17,7 @@ import { createProvideEnvironment } from "../../src/application/provide-environm
 import { createRunOrders } from "../../src/application/run-orders.ts";
 import { createWork } from "../../src/application/work.ts";
 import type { Run } from "../../src/domain/run.ts";
+import { materialsInMemory } from "../doubles/materials.ts";
 import { nothing, recordsInMemory } from "../doubles/records.ts";
 import { endless, reach, type Writes } from "../doubles/writes.ts";
 import { profile } from "../invocation.ts";
@@ -42,13 +44,30 @@ export function preparing(change: Partial<Run> = {}) {
   engineering.target = "c1";
   const images = imagesStandIn();
   const sandboxes = sandboxesStandIn();
+  const operation = sandboxOperationStandIn(async () => ({ exitCode: 0 }));
   const situation = sandboxSituationStandIn();
+  const materials = materialsInMemory();
   /** What was asked of who prepares something outside, with the identity of each request. */
   const calls: string[] = [];
   /** Happens while the call with that text is answered, or while the `definition` or the `queue of` an agent is read. */
   const during = new Map<string, () => void | Promise<void>>();
   const log: object[] = [];
   let ids = 0;
+
+  /** The sandbox runs, and answers. */
+  function offer(resource: string) {
+    if (situation.situations.has(resource)) return;
+    operation.open(resource);
+    situation.situations.set(resource, { kind: "alive" });
+  }
+  if (change.sandbox?.resource) offer(change.sandbox.resource);
+
+  /** The first attempt got the code, in a sandbox that is not there any more. */
+  async function startUnit() {
+    const first = { unit: "u1", run: "r1", position: "0", attempt: 1 };
+    await engineering.effectiveDeclaration({ ...first, request: 1 });
+    await engineering.prepare({ ...first, sandbox: "sb0", mayModify: true });
+  }
 
   /** A Controller, over what the last one left. `writes`: falls after some. Each call is one: it was made, and the answer may be lost. */
   function controller(writes: Writes = endless()) {
@@ -104,6 +123,10 @@ export function preparing(change: Partial<Run> = {}) {
             asked(`declaration ${request.attempt}/${request.request}`, () =>
               engineering.effectiveDeclaration(request),
             ),
+          prepare: (request) =>
+            asked(`prepare ${request.attempt} ${request.sandbox}`, () =>
+              engineering.prepare(request),
+            ),
         },
       },
       images: {
@@ -113,7 +136,24 @@ export function preparing(change: Partial<Run> = {}) {
       sandboxes: {
         ...sandboxes,
         request: (request) =>
-          asked(`sandbox ${request.id}`, async () => await sandboxes.request(request)),
+          asked(`sandbox ${request.id}`, async () => {
+            const answer = await sandboxes.request(request);
+            if (answer.kind === "ready") offer(answer.resource);
+            return answer;
+          }),
+      },
+      sandboxOperation: {
+        ...operation,
+        putContent: (request) =>
+          asked(`put ${request.name} ${request.identity}`, () => operation.putContent(request)),
+      },
+      sandboxSituation: {
+        read: (request) => situation.read(request),
+        verify: (request) => asked("verify", () => situation.verify(request)),
+      },
+      materials: {
+        assemble: (request) =>
+          asked(`assemble ${request.run}/${request.folder}`, () => materials.assemble(request)),
       },
       log: (entry) => void log.push(entry),
     });
@@ -144,7 +184,10 @@ export function preparing(change: Partial<Run> = {}) {
     engineering,
     images,
     sandboxes,
+    operation,
     situation,
+    materials,
+    startUnit,
     calls,
     during,
     log,

@@ -116,3 +116,30 @@ export type TechnicalRecords = {
   /** The first instant stays. */
   endUnit(unit: string, endedAt: string): void;
 };
+
+/** What an agent needs, put together in this machine: one folder for each activity of each run. */
+export type AgentMaterials = {
+  /** Always begins from an empty folder: another answer, or a fall, leaves only a part of it. The paths are of this machine. */
+  assemble(request: {
+    readonly run: string;
+    readonly unit: string;
+    /** Of the activity, among the ones of the run. */
+    readonly folder: string;
+    readonly inputs: readonly { readonly path: string; readonly text: string }[];
+    /** Of the version of the Definition, by agent. */
+    readonly version: string;
+    readonly skills: readonly { readonly agent: string; readonly names: readonly string[] }[];
+    /** Each one gets a copy, as the agent process sees it. */
+    readonly code: readonly { readonly repository: string; readonly commit: string }[];
+  }): Promise<
+    | {
+        readonly kind: "assembled";
+        readonly inputs: string;
+        readonly skills: readonly { readonly agent: string; readonly path: string }[];
+      }
+    /** The kept copy of the version is damaged. */
+    | { readonly kind: "unreadable" }
+    /** The code cannot be read now. */
+    | { readonly kind: "inconclusive" }
+  >;
+};

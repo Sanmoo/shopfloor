@@ -56,6 +56,8 @@ export function createCease(deps: {
   readonly now: () => string;
   /** Ends early when the signal aborts. */
   readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** The loop has something new to do. */
+  readonly wake: () => void;
 }): { readonly objects: () => readonly string[]; readonly plan: (object: string) => Plan } {
   const { runs, supervisors, processes, now } = deps;
   const moment = () => ({ now: now(), newId: deps.newId });
@@ -194,6 +196,8 @@ export function createCease(deps: {
     if (isCeasing(invocationOf(close(runs.find(run) as Run), id) as Invocation))
       return { waitSeconds: 30 };
     runs.update(run, close, [{ kind: "forget", object: objectOfInvocation(id) }]);
+    // The next agent of the run may be waiting for the commands of this one.
+    deps.wake();
     return undefined;
   }
 

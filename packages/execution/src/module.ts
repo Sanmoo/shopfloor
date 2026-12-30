@@ -28,6 +28,7 @@ import { startWorkLoop } from "@factory/shared/work-loop";
 import { hasClaudeCode } from "./adapters/agent-process/bridge.ts";
 import { agentFolders } from "./adapters/agent-process/folders.ts";
 import { checkIsolation } from "./adapters/agent-process/machine-checks.ts";
+import { agentMaterials } from "./adapters/agent-process/materials.ts";
 import { agentProcesses } from "./adapters/agent-process/processes.ts";
 import { agentSessions } from "./adapters/agent-process/sessions.ts";
 import { release } from "./adapters/agent-process/space.ts";
@@ -130,6 +131,9 @@ export async function createExecution(
   const supervisors: Supervisors = new Map();
   const newId = () => randomUUID();
   const now = () => textOf(clock.now());
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
+  /** Without an object: something new to do with any of them. */
+  const wake = (object?: string) => loop?.wake(object);
   const cease = createCease({
     ...deps,
     runs,
@@ -141,11 +145,9 @@ export async function createExecution(
     newId,
     now,
     sleep: (ms, signal) => clock.sleep(ms, signal),
+    wake,
   });
-  const work = createWork({ ...deps, runs, newId, now });
-  let loop: ReturnType<typeof startWorkLoop> | undefined;
-  /** Without an object: something new to do with any of them. */
-  const wake = (object?: string) => loop?.wake(object);
+  const work = createWork({ ...deps, materials: agentMaterials(deps), runs, newId, now });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,

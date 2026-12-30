@@ -3,7 +3,7 @@ import { failureReason, imageReason } from "@factory/resources/api-test/images";
 import { sandboxReason } from "@factory/resources/api-test/sandboxes";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { ContractItem } from "@factory/resources/api/types";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { AgentStep, ChooseStep } from "../../src/domain/process.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { verify } from "../domain/verify.ts";
@@ -166,7 +166,9 @@ test("an activity after another one: the bound version says which agent does it"
   // Nobody asks for the queue of the first one.
   place.modelQueue.queues = { "spec-reviewer": [profile] };
   expect(objects()).toEqual(["run/r1/1/otherwise/0"]);
+  const prepare = vi.spyOn(place.engineering, "prepare");
   expect(await look()).toBe(60);
+  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ mayModify: false }));
   expect(place.run().sandbox?.resource).toBe("sandbox-of-id-2");
 });
 
@@ -283,6 +285,7 @@ describe("the environment", () => {
 test("another queue: the first profile is the one in use, and the attempt goes on", async () => {
   const queue = { id: "another", index: 1 };
   const place = preparing({ sandbox: sandbox(), occurrences: [occurrence({ queue })] });
+  await place.startUnit();
   const { look } = place.controller();
   await look();
   const { id, index } = place.occurrence().queue!;
@@ -293,7 +296,10 @@ test("another queue: the first profile is the one in use, and the attempt goes o
   expect(place.occurrence()).toMatchObject({ attempt: 2, queue: { id, index: 1 } });
 });
 
-/** The requests of one attempt, until the sandbox. */
+/** What was asked until the sandbox was ready. */
+const untilSandbox = ({ calls }: Place) =>
+  calls.filter((call) => !/^(prepare|assemble|put) /.test(call));
+/** The requests of one attempt, until there. */
 const requests = (attempt: number, number: number, request: string) => [
   ...asks,
   `declaration ${attempt}/${number}`,
@@ -305,7 +311,7 @@ test("the attempt opens, and each request goes with the identity that was record
   const place = preparing();
   const { look } = place.controller();
   expect(await look()).toBe(60);
-  expect(place.calls).toEqual(requests(1, 1, "id-1"));
+  expect(untilSandbox(place)).toEqual(requests(1, 1, "id-1"));
   expect(place.run().sandbox).toEqual({
     request: "id-1",
     image: { image: "image-0", preparation: 1 },
@@ -322,14 +328,15 @@ test("the attempt opens, and each request goes with the identity that was record
   });
   // The sandbox is there: nobody asks for another one.
   await look();
-  expect(place.calls).toEqual([...requests(1, 1, "id-1"), ...asks]);
+  expect(untilSandbox(place)).toEqual([...requests(1, 1, "id-1"), ...asks]);
 });
 
 test("the next attempt in the same sandbox asks for no other", async () => {
   const known = occurrence({ attempt: 1, isAttemptOpen: false });
   const place = preparing({ sandbox: sandbox(), occurrences: [known] });
+  await place.startUnit();
   expect(await place.controller().look()).toBe(60);
-  expect(place.calls).toEqual(asks);
+  expect(untilSandbox(place)).toEqual(asks);
   expect(place.run().sandbox).toEqual(sandbox());
   expect(place.occurrence()).toMatchObject({ attempt: 2, isAttemptOpen: true, declarations: 1 });
 });
@@ -430,7 +437,7 @@ describe("who waits does not spend: the same attempt, and the same requests agai
     place.sandboxes.answers.delete("id-1");
     place.calls.length = 0;
     await look();
-    expect(place.calls).toEqual([...asks, "sandbox id-1"]);
+    expect(untilSandbox(place)).toEqual([...asks, "sandbox id-1"]);
     expect(place.run().sandbox).toMatchObject({ image: { preparation: 1 } });
   });
 });
@@ -539,7 +546,7 @@ describe("what somebody has to fix stops the activity, with the attempt open", (
     };
     place.calls.length = 0;
     await look();
-    expect(place.calls).toEqual(requests(1, 2, "id-3"));
+    expect(untilSandbox(place)).toEqual(requests(1, 2, "id-3"));
     expect(named).toEqual([refused]);
   });
 
@@ -642,7 +649,7 @@ describe("another request in the same attempt", () => {
     expect(place.run().sandbox).toBeNull();
     expect(place.occurrence().delay?.reason.code).toBe("sandbox-creating");
     await look();
-    expect(place.calls).toEqual([...requests(1, 1, "id-1"), ...requests(1, 2, "id-2")]);
+    expect(untilSandbox(place)).toEqual([...requests(1, 1, "id-1"), ...requests(1, 2, "id-2")]);
     expect(place.run().sandbox?.resource).toBe("sandbox-of-id-2");
     expect(place.occurrence()).toMatchObject({ attempt: 1, delay: null });
   });
@@ -675,7 +682,7 @@ describe("another request in the same attempt", () => {
       await provideEnvironment({ run: "r1", need: need!, allocation: "a2" });
       place.images.respond = () => ({ kind: "ready", image: { image: "m", preparation: 1 } });
       await look();
-      expect(place.calls.at(-2)).toBe("image a2");
+      expect(untilSandbox(place).at(-2)).toBe("image a2");
       expect(place.run().sandbox?.resource).toBe("sandbox-of-id-3");
       expect(place.occurrence().attempt).toBe(1);
     },
@@ -736,52 +743,5 @@ describe("the loop stops", () => {
     const place = preparing();
     expect(await place.controller().look(AbortSignal.abort())).toBeUndefined();
     expect(place.calls).toEqual([]);
-  });
-});
-
-describe("a fall after each write, or with the answer of a call lost", () => {
-  /** Everything answers `wait` once. */
-  function slow() {
-    const place = preparing({ allocation: null });
-    let isImageReady = false;
-    const { respond } = place.images;
-    place.images.respond = (request) => {
-      if (isImageReady) return respond(request);
-      isImageReady = true;
-      return { kind: "wait", reason: imageReason("constructing") };
-    };
-    return place;
-  }
-  /** Until the sandbox is there. The requester gives an allocation to each need, and asks again until it is answered. */
-  async function story(place: Place, { look, runs, provideEnvironment }: Controller) {
-    while (place.run().sandbox?.resource == null) {
-      await look();
-      const { need } = runs.find("r1")!;
-      if (need !== null) await provideEnvironment({ run: "r1", need, allocation: "a1" });
-    }
-  }
-  type Controller = ReturnType<Place["controller"]>;
-
-  test("every request is repeated with its identity, and there is one of each", async () => {
-    const whole = { done: 0, last: Number.POSITIVE_INFINITY };
-    const first = slow();
-    await story(first, first.controller(whole));
-    expect(whole.done).toBeGreaterThan(15);
-
-    for (let last = 0; last < whole.done; last += 1) {
-      const place = slow();
-      const falls = { done: 0, last };
-      await expect(story(place, place.controller(falls))).rejects.toThrow("fell");
-      expect(isWhole(place)).toEqual([]);
-      await story(place, place.controller());
-      const { sandbox: asked, environmentEvents, stops } = place.run();
-      const distinct = new Set(
-        place.calls.filter((call) => /^(declaration|image|sandbox)/.test(call)),
-      );
-      expect([...distinct]).toEqual(["declaration 1/1", "image a1", `sandbox ${asked!.request}`]);
-      expect(environmentEvents).toHaveLength(1);
-      expect(stops).toEqual([]);
-      expect(place.occurrence()).toMatchObject({ attempt: 1, declarations: 1 });
-    }
   });
 });

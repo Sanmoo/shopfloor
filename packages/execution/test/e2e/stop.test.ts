@@ -6,7 +6,7 @@ import type { AgentHost } from "../../src/application/agent-port.ts";
 import { flush, orderOf } from "../application/ceasing.ts";
 import { agentMachine, diskFiles } from "../doubles/agent-machine.ts";
 import { working } from "../invocation.ts";
-import { startedExecutionFor } from "./execution.ts";
+import { instant, startedExecutionFor } from "./execution.ts";
 
 async function begin(t: TestContext) {
   const machines: ReturnType<typeof agentMachine>[] = [];
@@ -16,8 +16,10 @@ async function begin(t: TestContext) {
   });
   const { runs } = place;
   place.sandboxSituation.situations.set("sb1", { kind: "alive" });
+  const command = Promise.withResolvers<void>();
   return {
     ...place,
+    command,
     machine: machines[0]!,
     e1: () => runs.find("r1")!,
     restriction: () => {
@@ -112,5 +114,36 @@ scenarios(import.meta.filename, begin, {
       stops: [],
     });
     expect(isSandboxFree(e1())).toBe(false);
+  },
+  "que um comando do agente demora a parar na Sandbox": async ({
+    runs,
+    sandboxOperation,
+    command,
+    change,
+  }) => {
+    // Engineering knows the unit since the first attempt.
+    const first = { unit: "u1", run: "r1", position: "0", attempt: 1 };
+    await change.effectiveDeclaration({ ...first, request: 1 });
+    await change.prepare({ ...first, sandbox: "sb0", mayModify: true });
+    const call = { invocation: "i1", number: 1, delegation: null, tool: "bash", at: instant };
+    runs.update("r1", (run) => run, [{ kind: "call-started", ...call }]);
+    sandboxOperation.interrupt = async () => {
+      await command.promise;
+      return { kind: "stopped" };
+    };
+  },
+  "o time retoma E1, com o processo do agente já encerrado": async ({ e1, module }) => {
+    await vi.waitFor(() => expect(e1().invocations[0]!.endedAt).not.toBeNull());
+    const order = { run: "r1", version: 2, level: "free" } as const;
+    expect(await module().runControl.setLevel(order)).toEqual({ kind: "set" });
+  },
+  "nada começa na Sandbox": async ({ e1 }) => {
+    await vi.waitFor(() => expect(e1().occurrences[0]!.delay?.reason.code).toBe("sandbox-silent"));
+  },
+  "o comando enfim para": ({ command }) => command.resolve(),
+  // Without the clock: the end of the command woke the loop.
+  "a mesma Tentativa volta a andar na mesma hora": async ({ e1 }) => {
+    await vi.waitFor(() => expect(e1().occurrences[0]!.code).not.toBeNull());
+    expect(e1().occurrences[0]).toMatchObject({ attempt: 2, isAttemptOpen: true });
   },
 });
