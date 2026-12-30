@@ -90,17 +90,27 @@ export async function sandbox() {
   );
   const ended = once(shell, "exit");
   const lines = createInterface(shell.stdout)[Symbol.asyncIterator]();
-  onTestFinished(async () => {
-    // Everything in the machine ends with the shell. What belongs to the user 1000 has another owner outside.
+  let isOff = false;
+  /** Everything in the machine ends with the shell. */
+  function turnOff() {
+    isOff = true;
     shell.stdin.end();
-    await ended;
+  }
+  /** What still runs of this machine, inside or outside of it. */
+  async function running(): Promise<readonly string[]> {
+    if (isOff) await ended;
     const processes = await Promise.all(
       (await readdir("/proc"))
         .filter((name) => /^\d+$/.test(name))
         // One that ended meanwhile is not there any more.
         .map((pid) => readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")),
     );
-    expect(processes.filter((line) => line.includes(place))).toEqual([]);
+    return processes.filter((line) => line.includes(place));
+  }
+  onTestFinished(async () => {
+    turnOff();
+    expect(await running()).toEqual([]);
+    // What belongs to the user 1000 has another owner outside.
     await once(spawn("unshare", [...isolated, "rm", "-r", place]), "exit");
   });
 
@@ -171,6 +181,8 @@ export async function sandbox() {
     transport,
     restart,
     fall,
+    turnOff,
+    running,
     clock,
     failures,
     calls,

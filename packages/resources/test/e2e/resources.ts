@@ -12,6 +12,7 @@ import { createResources, type Lifecycle, type ResourcesModule } from "../../src
 import { markedKey, providerWorld } from "../doubles/provider-world.ts";
 import { readyImage } from "../image.ts";
 import { neighborsOf } from "../neighbors.ts";
+import { checkColumns } from "./columns.ts";
 
 const tables = [
   "installation",
@@ -61,10 +62,7 @@ export function resourcesFor(t: TestContext) {
         .all("SELECT r.id, a.state FROM resources r JOIN allocations a ON a.id = r.slot")
         .map(({ id, state }) => [String(id), String(state)]),
     );
-    for (const grant of records.read.all("SELECT * FROM grants")) {
-      const { isOpen } = JSON.parse(String(grant["document"])) as { isOpen: boolean };
-      expect(grant["is_open"]).toBe(Number(isOpen));
-    }
+    checkColumns(records);
     records.close();
     memory.discard();
     const written = inspect([kept, logged, answers, world.received], { depth: Infinity });
