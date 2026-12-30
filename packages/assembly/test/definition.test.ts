@@ -164,7 +164,10 @@ test("GitHub is asked with the App of the Configuration, and without its key not
   });
   await mkdir(join(root, "credentials"));
   await writeFile(join(root, "credentials/github-app.pem"), privateKey, { mode: 0o600 });
-  expect(await line("factory definition check")).toMatchObject({ code: 3 });
+  const { out, ...ended } = (await line("factory definition check")) as { out: string };
+  expect(ended).toMatchObject({ code: 3 });
+  expect(out).toContain("O GitHub não emitiu o token de acesso: a conexão caiu.");
+  expect(out).not.toContain("A Factory tenta de novo.");
   expect(fetch).toHaveBeenCalledOnce();
 });
 

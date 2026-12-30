@@ -15,6 +15,7 @@ import {
   type Reply,
 } from "./reply.ts";
 
+export { retries } from "./reply.ts";
 export type { Answered, Inconclusive, NotDone, Reply } from "./reply.ts";
 /** An effect is sent only if `confirm` says so, at the last moment. No other purpose has it. */
 type Why =
