@@ -147,7 +147,7 @@ export type AgentHost = {
   beginDelegation(request: {
     readonly agent: string;
   }): Promise<{ readonly kind: "begun"; readonly delegation: string } | Refused>;
-  /** `failure` null: the first profile. `index`: position in the queue of that agent. Without an answer when the invocation has to end because of the quota. */
+  /** `failure` null: the first profile. `index`: position in the queue of that agent. Without an answer when the invocation has to end because of the quota. `text`: why no profile could run. After a failure, the process gives the text of its category instead. */
   nextProfile(request: {
     readonly delegation: string;
     readonly failure: ProviderFailure | null;

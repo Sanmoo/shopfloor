@@ -18,6 +18,7 @@ export function counter(
   host: AgentHost,
   session: SessionManager,
   model: { readonly provider: string; readonly model: string },
+  delegation: string | null,
 ): Count {
   let told = session.getEntries().length;
   return async (delivery) => {
@@ -26,13 +27,15 @@ export function counter(
     const messages = countEntries(session.getSessionId(), model, entries, delivery);
     told += entries.length;
     if (messages.length > 0) {
-      await host.counted(messages.map((message) => ({ ...message, delegation: null })));
+      await host.counted(messages.map((message) => ({ ...message, delegation })));
     }
   };
 }
 
 type Door = {
   readonly host: AgentHost;
+  /** null: the agent of the activity. */
+  readonly delegation: string | null;
   readonly count: Count;
   /** Aborted when the agent was asked to stop. */
   readonly stopping: AbortSignal;
@@ -45,7 +48,7 @@ type Door = {
 
 /** Every tool call goes through here, whatever tool it is. */
 export const door =
-  ({ host, count, stopping, calls, toolOutputs, hide }: Door): ExtensionFactory =>
+  ({ host, delegation, count, stopping, calls, toolOutputs, hide }: Door): ExtensionFactory =>
   (pi) => {
     /** The calls of each script that did not end yet, by the id that Pi gives to them. */
     const inScripts = new Map<string, { script: string; ended: PromiseWithResolvers<void> }>();
@@ -65,7 +68,7 @@ export const door =
       }
       await count(delivers ? toolCallId : undefined);
       const inScript = script !== undefined;
-      const answer = await host.beginCall({ tool: toolName, delegation: null, inScript });
+      const answer = await host.beginCall({ tool: toolName, delegation, inScript });
       if (answer.kind === "refused") return { block: true, reason: answer.text };
       calls.set(toolCallId, answer.call);
       return undefined;

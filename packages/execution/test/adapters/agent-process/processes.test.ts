@@ -341,6 +341,7 @@ test("writes in the folders of the invocation and of the run, and reads the gran
         HOME: "/pi",
         LANG: "C.UTF-8",
         PATH: "/usr/bin:/bin",
+        PI_CODEMODE_MAX_WORKERS: "32",
         PI_CODING_AGENT_DIR: "/pi",
         // `bwrap` always sets it.
         PWD: join(root, "copy"),
