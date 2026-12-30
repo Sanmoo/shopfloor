@@ -12,8 +12,8 @@ export function ask(question: string): Promise<string> {
   return readLine(`${question}: `, process.stdout);
 }
 
-/** Shows nothing of what is typed or pasted. */
-export async function askSecret(question: string): Promise<string> {
+/** Shows nothing of what is typed or pasted. When the signal aborts, the question goes away, as if given up. */
+export async function askSecret(question: string, signal?: AbortSignal): Promise<string> {
   process.stdout.write(`${question} (não aparece na tela): `);
   const nowhere = new Writable({
     write: (_chunk, _encoding, written) => {
@@ -21,7 +21,7 @@ export async function askSecret(question: string): Promise<string> {
     },
   });
   try {
-    return await readLine("", nowhere);
+    return await readLine("", nowhere, signal);
   } finally {
     console.log();
   }
@@ -41,13 +41,18 @@ export function openPage(page: string): void {
     .unref();
 }
 
-function readLine(prompt: string, output: NodeJS.WritableStream): Promise<string> {
+function readLine(
+  prompt: string,
+  output: NodeJS.WritableStream,
+  signal?: AbortSignal,
+): Promise<string> {
   const reader = createInterface({
     input: process.stdin,
     output,
     prompt,
     terminal: true,
     historySize: 0,
+    ...(signal && { signal }),
   });
   return new Promise((resolve, reject) => {
     let lines = 0;
