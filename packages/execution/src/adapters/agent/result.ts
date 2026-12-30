@@ -2,6 +2,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { AgentHost } from "../../application/agent-port.ts";
+import type { Hide } from "./secrets.ts";
 
 type Content = readonly (TextContent | ImageContent)[];
 
@@ -17,7 +18,7 @@ const textOf = (content: Content) =>
 /** Pi writes a long output to a file of this machine, and tells the agent its path: there, the sandbox gets it. */
 export async function moveLongOutputs(
   host: AgentHost,
-  { call, content, folder }: { call: string; content: Content; folder: string },
+  { call, content, folder, hide }: { call: string; content: Content; folder: string; hide: Hide },
 ): Promise<void> {
   const text = textOf(content);
   for (const name of await readdir(folder)) {
@@ -25,10 +26,12 @@ export async function moveLongOutputs(
     // Only what this result mentions: another call may still be writing the others.
     if (!name.startsWith("pi-") || !text.includes(path)) continue;
     const output = await readFile(path);
-    if (output.length > maxKeptBytes) continue;
-    // If it fails, the agent does not find the file, and the result still says what matters.
-    await host.writeFile({ call, path, content: output });
     await rm(path);
+    if (output.length > maxKeptBytes) continue;
+    // Any byte is a character of `latin1`: what is not a token stays as it was.
+    const hidden = Buffer.from(hide(output.toString("latin1")), "latin1");
+    // If it fails, the agent does not find the file, and the result still says what matters.
+    await host.writeFile({ call, path, content: hidden });
   }
 }
 

@@ -73,10 +73,12 @@ test("the same for each call of a script, and for what the script says", async (
 });
 
 test("an output of more than 1 MiB does not go to the sandbox", async () => {
-  const { use, files } = await readyPi();
+  const { use, files, folders } = await readyPi();
   const { content } = await use("codemode", { code: `text("a".repeat(1_048_577));` });
   expect(content.at(-1)).toMatchObject({ text: expect.stringContaining("Full output: ") });
   expect(files.size).toBe(0);
+  // Nor does it stay in this machine, where nobody took a token out of it.
+  expect(await readdir(folders.toolOutputs)).toEqual([]);
 });
 
 test("a script shows its images, also when its text is cut", async () => {

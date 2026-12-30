@@ -13,6 +13,7 @@ import {
   type ToolCall,
 } from "@earendil-works/pi-ai";
 import { type ExtensionFactory, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { Clock } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { onTestFinished, vi } from "vitest";
 import { openAgent } from "../../../src/adapters/agent/open.ts";
@@ -104,7 +105,13 @@ export async function openPi(
     folders,
     bridge,
     extensions = [],
-  }: { folders?: Folders; bridge?: string; extensions?: readonly ExtensionFactory[] } = {},
+    clock = controlledClock("2026-12-29T12:00:00Z"),
+  }: {
+    folders?: Folders;
+    bridge?: string;
+    extensions?: readonly ExtensionFactory[];
+    clock?: Clock;
+  } = {},
 ) {
   const { pi, sessions, copy, skills, toolOutputs } = folders ?? (await piFolders());
   const faux = fauxProvider({
@@ -113,7 +120,6 @@ export async function openPi(
     models: [{ id: "claude-opus-5-5", reasoning: true, contextWindow: 10_000_000 }],
   });
   const double = agentHost();
-  const clock = controlledClock("2026-12-29T12:00:00Z");
   const open = openAgent({
     pi,
     sessions,
