@@ -6,17 +6,23 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Log } from "@factory/shared/log";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, type TestContext } from "vitest";
+import { credentialFilesIn } from "../../src/adapters/credential-files.ts";
 import { imagesIn, steps } from "../../src/adapters/records.ts";
 import { createResources, type Lifecycle, type ResourcesModule } from "../../src/module.ts";
 import { markedKey, providerWorld } from "../doubles/provider-world.ts";
 import { neighborsOf } from "../neighbors.ts";
 
-const tables = ["installation", "allocations", "images", "resources", "failures"];
+const tables = ["installation", "allocations", "images", "resources", "grants", "failures"];
+/** What is inside every credential file of an agent. No record, answer or line may have it. */
+export const markedCredential = "marked-credential-of-an-agent";
 
 /** The real module, over a database in memory and an account of a provider. */
 export function resourcesFor(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "resources-"));
-  t.onTestFinished(() => rmSync(directory, { recursive: true }));
+  const credentials = mkdtempSync(join(tmpdir(), "credentials-"));
+  t.onTestFinished(() => {
+    for (const folder of [directory, credentials]) rmSync(folder, { recursive: true });
+  });
   const memory = memoryDatabase(steps);
   /** What a test puts in the records, or looks for there. */
   const records = memory.open();
@@ -26,6 +32,7 @@ export function resourcesFor(t: TestContext) {
   /** The key files, by their names. */
   const keys = new Map([["lizard-key", markedKey]]);
   const logged: Parameters<Log>[0][] = [];
+  const log: Log = (entry) => void logged.push(entry);
   const answers: unknown[] = [];
   let module: (ResourcesModule & Lifecycle) | undefined;
   async function close() {
@@ -40,10 +47,14 @@ export function resourcesFor(t: TestContext) {
         .all("SELECT r.id, a.state FROM resources r JOIN allocations a ON a.id = r.slot")
         .map(({ id, state }) => [String(id), String(state)]),
     );
+    for (const grant of records.read.all("SELECT * FROM grants")) {
+      const { isOpen } = JSON.parse(String(grant["document"])) as { isOpen: boolean };
+      expect(grant["is_open"]).toBe(Number(isOpen));
+    }
     records.close();
     memory.discard();
     const written = inspect([kept, logged, answers, world.received], { depth: Infinity });
-    expect(written).not.toContain(markedKey);
+    for (const value of [markedKey, markedCredential]) expect(written).not.toContain(value);
     expect(logged.filter(({ code }) => code === "operation-failed")).toEqual([]);
     // What passes from a sandbox to this machine, or back, leaves nothing here.
     expect(readdirSync(directory)).toEqual(["transfers"]);
@@ -54,6 +65,7 @@ export function resourcesFor(t: TestContext) {
   });
   return {
     directory,
+    credentials,
     neighbors,
     clock,
     world,
@@ -67,22 +79,33 @@ export function resourcesFor(t: TestContext) {
       module = await createResources(
         {
           directory,
-          credentials: "/nowhere",
+          credentials,
           sandboxPrograms: "/nowhere",
           clock,
-          log: (entry) => void logged.push(entry),
+          log,
           ...neighbors,
         },
         {
           openDatabase: () => memory.open(),
           providers: { lizard: world.provider },
-          credentialFiles: { key: async (reference) => keys.get(reference) ?? null },
+          credentialFiles: {
+            ...credentialFilesIn(credentials, log),
+            key: async (reference) => keys.get(reference) ?? null,
+          },
         },
       );
       await module.recover();
       module.start();
-      const { sandboxes } = module;
+      const { accessGrants, sandboxes } = module;
       return Object.assign(module, {
+        accessGrants: {
+          ...accessGrants,
+          async grant(request: Parameters<typeof accessGrants.grant>[0]) {
+            const answer = await accessGrants.grant(request);
+            answers.push(answer);
+            return answer;
+          },
+        },
         sandboxes: {
           ...sandboxes,
           async request(request: Parameters<typeof sandboxes.request>[0]) {

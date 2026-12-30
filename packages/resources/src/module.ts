@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { ReservedReferences } from "@factory/administration/api/reserved-references";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
 import { type Clock, textOf } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
@@ -16,9 +17,17 @@ import {
 import { startWorkLoop } from "@factory/shared/work-loop";
 import { credentialFilesIn } from "./adapters/credential-files.ts";
 import { createLizard } from "./adapters/lizard/provider.ts";
-import { executionCapacityIn, imagesIn, markIn, resourcesIn, steps } from "./adapters/records.ts";
+import {
+  executionCapacityIn,
+  grantsIn,
+  imagesIn,
+  markIn,
+  resourcesIn,
+  steps,
+} from "./adapters/records.ts";
 import { transfersIn } from "./adapters/transfers.ts";
 import { createWithin } from "./adapters/within.ts";
+import type { AccessGrants } from "./api/access-grants.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
 import type { ResourceChanges } from "./api/resource-changes.ts";
 import type { SandboxOperation } from "./api/sandbox-operation.ts";
@@ -27,6 +36,7 @@ import type { SandboxSituation } from "./api/sandbox-situation.ts";
 import type { Sandboxes } from "./api/sandboxes.ts";
 import type { SlotChanges } from "./api/slot-changes.ts";
 import type { Slots } from "./api/slots.ts";
+import { createAccessGrants } from "./application/access-grants.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
@@ -72,6 +82,7 @@ export type Deps = {
   operatingCondition: OperatingCondition;
   configurationHold: ConfigurationHold;
   sandboxProviders: SandboxProviders;
+  reservedReferences: ReservedReferences;
   /** Of Steering. */
   slotChanges: SlotChanges;
   resourceChanges: { execution: ResourceChanges; engineering: ResourceChanges };
@@ -84,6 +95,7 @@ export type Adapters = {
 };
 
 export type ResourcesModule = {
+  accessGrants: AccessGrants;
   declarationCheck: DeclarationCheck;
   sandboxes: Sandboxes;
   sandboxOperation: SandboxOperation;
@@ -139,6 +151,11 @@ export async function createResources(
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const wake = (id: string) => loop?.wake(objectOf(id));
   return {
+    accessGrants: createAccessGrants({
+      ...deps,
+      grants: grantsIn(database, clock),
+      credentialFiles,
+    }),
     declarationCheck,
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
     sandboxOperation: createSandboxOperation({

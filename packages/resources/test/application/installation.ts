@@ -94,7 +94,12 @@ export function installation() {
     const work = createResourceWork({
       ...deps,
       slotEnd,
-      credentialFiles: { key: async (reference) => keys.get(reference) ?? null },
+      credentialFiles: {
+        key: async (reference) => keys.get(reference) ?? null,
+        async pathOf() {
+          throw new Error("nothing here gives an access to an agent");
+        },
+      },
       providers: { lizard: world.provider },
       mark: () => "0123456789ab",
       now,
