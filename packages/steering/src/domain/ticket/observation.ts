@@ -1,4 +1,5 @@
 import { showInstant } from "@factory/shared/display-time";
+import { quoted } from "../texts/parts.ts";
 
 /** `text` is ready to be shown to the team. */
 export type Fact = { readonly code: string; readonly text: string };
@@ -42,9 +43,6 @@ export type Authorization =
 export const latest = (kept: Observation, seen: Observation): Observation =>
   // The order of the text of an instant is the order of time.
   seen.sentAt > kept.sentAt ? seen : kept;
-
-/** A name that comes from outside, inside a sentence: it does not end the code around it. */
-const quoted = (name: string) => `\`${name.replaceAll("`", "").slice(0, 200)}\``;
 
 /** GitHub does not tell the case of a label apart. */
 export function hasLabel(labels: readonly string[], label: string): boolean {
