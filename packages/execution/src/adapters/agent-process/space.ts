@@ -121,6 +121,9 @@ export function spaceFor(
     // Claude Code continues by itself an answer that reaches the limit, and only the last part is counted.
     // It lowers this one to the most that the model accepts.
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000",
+    // Every script of the process takes a place, also the ones that wait for a delegation. With the 2 of Pi,
+    // these leave none for the agents that they called.
+    PI_CODEMODE_MAX_WORKERS: "32",
     [markVariable]: mark,
     // Node opens the channel in the third file, and takes both away from what the program sees.
     NODE_CHANNEL_FD: "3",

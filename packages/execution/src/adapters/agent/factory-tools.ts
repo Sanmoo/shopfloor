@@ -9,12 +9,11 @@ type Place = {
   readonly host: AgentHost;
   /** Each call that the host began, by the id that Pi gives to it. */
   readonly calls: ReadonlyMap<string, string>;
-  readonly order: Pick<AgentOrder, "result" | "hasPullRequest">;
-  readonly deliver: (output: Value) => void;
 };
+type Result = Pick<AgentOrder, "result" | "hasPullRequest">;
 
-/** The tools that Pi does not have. Pi checks what the model gives, and answers in the same turn when it is wrong. */
-export function factoryTools({ host, calls, order, deliver }: Place): ToolDefinition[] {
+/** The tools that the host attends. */
+export function factoryTools({ host, calls }: Place): ToolDefinition[] {
   const ask = (
     tool: "readTracker" | "requestPreservation",
     description: string,
@@ -46,24 +45,30 @@ export function factoryTools({ host, calls, order, deliver }: Place): ToolDefini
       "Saves the commits made so far, in case this task is interrupted.",
       parametersOf({}, []),
     ),
-    defineTool({
-      name: deliveryTool,
-      label: deliveryTool,
-      description:
-        "Hands over the result of this task and ends it. Call it alone, when nothing else is running.",
-      parameters: resultParameters(order),
-      prepareArguments: (given) => asWritten(given, order.result),
-      async execute(_, output) {
-        deliver(output as Value);
-        return { ...resultOf("Received."), terminate: true };
-      },
-    }),
   ];
 }
 
-const resultOf = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+/** Pi checks what the model gives, and answers in the same turn when it is wrong. */
+export const deliverResult = (order: Result, deliver: (output: Value) => void): ToolDefinition =>
+  defineTool({
+    name: deliveryTool,
+    label: deliveryTool,
+    description:
+      "Hands over the result of this task and ends it. Call it alone, when nothing else is running.",
+    parameters: resultParameters(order),
+    prepareArguments: (given) => asWritten(given, order.result),
+    async execute(_, output) {
+      deliver(output as Value);
+      return { ...resultOf("Received."), terminate: true };
+    },
+  });
 
-const parametersOf = (properties: object, required: readonly string[]) => ({
+export const resultOf = (text: string) => ({
+  content: [{ type: "text" as const, text }],
+  details: {},
+});
+
+export const parametersOf = (properties: object, required: readonly string[]) => ({
   type: "object",
   properties,
   required,
@@ -87,7 +92,7 @@ function asWritten(given: unknown, result: AgentOrder["result"]) {
 
 const withoutNulls = (json: string) => JSON.parse(json, (_, value) => value ?? undefined);
 
-function resultParameters({ result, hasPullRequest }: Place["order"]) {
+function resultParameters({ result, hasPullRequest }: Result) {
   const fields = Object.entries(result);
   return parametersOf(
     Object.fromEntries(

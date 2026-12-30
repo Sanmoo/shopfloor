@@ -43,7 +43,7 @@ const says = (text: string) =>
   streamed({ type: "text", text: "" }, { type: "text_delta", text }, "end_turn");
 const calls = (name: string, input: object) =>
   streamed(
-    { type: "tool_use", id: "toolu_1", name: `mcp__custom-tools__${name}`, input: {} },
+    { type: "tool_use", id: `toolu_${name}`, name: `mcp__custom-tools__${name}`, input: {} },
     { type: "input_json_delta", partial_json: JSON.stringify(input) },
     "tool_use",
   );
@@ -95,10 +95,14 @@ beforeAll(async () => {
     ".claude/settings.json": JSON.stringify(settings),
   });
   await copyOfCode(change, { unit: "u1", repository: "acme/shop", commit: "c1", into: copy });
+  const { agent: setup, ...rest } = orderFor("/workspace/shop");
+  const profile = { ...profileOf({ model }), credential: login };
+  const reviewer = { ...setup, name: "reviewer", description: "Reviews", queue: [profile] };
   const order = {
-    ...orderFor("/workspace/shop"),
-    agent: { ...orderFor("").agent, systemPrompt: "You build." },
-    profile: { ...profileOf({ model }), credential: login },
+    ...rest,
+    agent: { ...setup, systemPrompt: "You build." },
+    profile,
+    delegates: [{ ...reviewer, systemPrompt: "You review." }],
     views: [{ from: copy, at: "/workspace/shop" }],
   };
   processes = agentProcesses({ directory: join(root, "records"), log: vi.fn<Log>() });
@@ -130,7 +134,12 @@ async function asked(turn: () => Promise<unknown>) {
   const files = records.filter((entry) => entry.isFile());
   expect(files.map(({ name }) => name).filter((name) => name.endsWith(".jsonl"))).not.toEqual([]);
   for (const { parentPath, name } of files) {
-    expect(await readFile(join(parentPath, name), "utf8")).not.toContain(token);
+    // After a turn that failed, the bridge still deletes the conversation of Claude Code.
+    const text = await readFile(join(parentPath, name), "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return "";
+    });
+    expect(text).not.toContain(token);
   }
   expect(await readdir(join(root, "login/projects"))).toEqual([]);
   return requests.map(({ body }) => JSON.parse(body));
@@ -155,6 +164,25 @@ test("the model reads the texts as they are, and never the login that they menti
   expect(result.is_error).not.toBe(true);
   expect(result.content[0].text).toMatch(
     /^[^]{24000}\n\[\.\.\. \d+ characters left out here \.\.\.\]\n[^]{24500}$/,
+  );
+  expect(others).toEqual([]);
+});
+
+test("an agent that is called has a conversation of its own, and does not see the login either", async () => {
+  const prompt = "Check @/login/settings.json.";
+  answers.push(calls("delegate", { agent: "reviewer", prompt }), says("Checked."), says("Done."));
+  const [, called, back, ...others] = await asked(async () => {
+    const end = await agent.turn({ kind: "correct", text: "Ask for a review." });
+    expect(end).toEqual({ kind: "nothing-delivered" });
+  });
+  expect(called.system.at(-1).text).toMatch(/^You review\./);
+  expect(called.messages[0].content[0].text).toBe(
+    `Task from the agent that called you:\n\n${prompt}`,
+  );
+  const blocks = back.messages.flatMap(({ content }: { content: unknown }) => content);
+  const content = [{ type: "text", text: "Checked." }];
+  expect(blocks).toContainEqual(
+    expect.objectContaining({ tool_use_id: "toolu_delegate", content }),
   );
   expect(others).toEqual([]);
 });

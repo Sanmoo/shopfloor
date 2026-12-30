@@ -1,6 +1,6 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { AgentHost } from "../../application/agent-port.ts";
 import type { Hide } from "./secrets.ts";
 
@@ -12,7 +12,7 @@ const maxLength = 49_000;
 const startLength = 24_000;
 const endLength = 24_500;
 
-const textOf = (content: Content) =>
+export const textOf = (content: Content | AssistantMessage["content"]) =>
   content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 
 /** Pi writes a long output to a file of this machine, and tells the agent its path: there, the sandbox gets it. */

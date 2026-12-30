@@ -13,6 +13,8 @@ _Avoid_: worker
 
 **Sessão**: A conversa que o Harness mantém com o modelo. Pertence a uma Ocorrência ou a uma delegação e é guardada pela Factory fora do processo de agente.
 
+**Delegação**: Uma chamada da atividade a um agente delegável, atendida por uma sessão de subagente no mesmo processo de agente.
+
 **Ferramenta da Factory**: Ferramenta oferecida a uma atividade e atendida pela Factory.
 
 **Chamada de ferramenta** (`call`): Um pedido do agente a qualquer ferramenta, com identidade criada por Execução. São cinco tipos: comando ou arquivo na Sandbox, Ferramenta da Factory, servidor MCP, delegação e script de `codemode`.

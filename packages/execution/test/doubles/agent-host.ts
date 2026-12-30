@@ -8,13 +8,12 @@ export function agentHost() {
   const asked: string[] = [];
   const counted: (CountedMessage & { delegation: string | null })[] = [];
   let calls = 0;
-  const unused = async () => {
-    throw new Error("nobody asks it yet");
-  };
+  let delegations = 0;
   const host: AgentHost = {
-    async beginCall({ tool, inScript }) {
+    async beginCall({ tool, delegation, inScript }) {
       const call = `i1/${++calls}`;
-      asked.push(`begin ${call} ${tool}${inScript ? " in a script" : ""}`);
+      const from = delegation === null ? "" : ` from ${delegation}`;
+      asked.push(`begin ${call} ${tool}${inScript ? " in a script" : ""}${from}`);
       return { kind: "begun", call };
     },
     async endCall(call) {
@@ -45,9 +44,21 @@ export function agentHost() {
       asked.push(`${tool} ${call} ${JSON.stringify(input)}`);
       return { kind: "answered", text: "Done." };
     },
-    beginDelegation: unused,
-    nextProfile: unused,
-    endDelegation: unused,
+    async beginDelegation({ agent }) {
+      const delegation = `d${++delegations}`;
+      asked.push(`delegate ${delegation} ${agent}`);
+      return { kind: "begun", delegation };
+    },
+    // A queue of one profile.
+    async nextProfile({ delegation, failure }) {
+      asked.push(`profile ${delegation} ${failure?.category}`);
+      return failure === null
+        ? { kind: "use", index: 0 }
+        : { kind: "over", text: `it answered: ${failure.text}` };
+    },
+    async endDelegation({ delegation, outcome }) {
+      asked.push(`end ${delegation} ${outcome}`);
+    },
   };
   return { host, files, asked, counted };
 }
