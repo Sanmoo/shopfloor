@@ -21,10 +21,17 @@ fragment Ticket on Issue {
   closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
     nodes {
       state
+      url
       author { __typename login }
       repository { databaseId nameWithOwner }
     }
   }
+}`;
+
+const content = `
+fragment Content on Issue {
+  body
+  comments(last: 1) { totalCount nodes { fullDatabaseId } }
 }`;
 
 /** The variables of one source, with their types, and its alias: `s0`. */
@@ -52,6 +59,15 @@ function partOf({ repository, node, label, after }: SourcePage, index: number) {
     text: `s${index}: ${place.field} { ${place.selection} ... on Repository { ${issues} { ...Page } } }`,
   };
 }
+
+/** One ticket, with what was written in it. */
+export const issueQuery = (node: string) => ({
+  query: `query Issue($tickets: [ID!]!) {
+  rateLimit { cost }
+  tickets: nodes(ids: $tickets) { ...Ticket ...Content }
+}${ticket}${content}`,
+  variables: { tickets: [node] },
+});
 
 /** One query: an alias for each source, with the label of its own, and up to 100 tickets. */
 export function batchQuery(sources: readonly SourcePage[], nodes: readonly string[]) {

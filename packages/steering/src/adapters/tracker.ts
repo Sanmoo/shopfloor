@@ -2,9 +2,9 @@ import type { Answered, GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import type { Batch, Purpose, Tracker } from "../application/ports.ts";
 import { type Refusal, worst } from "../domain/trouble.ts";
-import { answerShape, isGone, readItems, readSource } from "./answers.ts";
+import { answerShape, isGone, readContent, readItems, readSource } from "./answers.ts";
 import { issueAccess } from "./issue.ts";
-import { batchQuery, type SourcePage } from "./queries.ts";
+import { batchQuery, issueQuery, type SourcePage } from "./queries.ts";
 import { refusalOf } from "./refusal.ts";
 
 const ticketsInOne = 100;
@@ -17,6 +17,8 @@ type Read = {
   readonly kind: "read";
   readonly sources: readonly ReturnType<typeof readSource>[];
   readonly items: Batch["items"];
+  /** What came in the place of each ticket. */
+  readonly rows: readonly unknown[];
   readonly isQuotaLow: boolean | null;
 };
 
@@ -34,8 +36,8 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
   async function ask(
     { sources, nodes }: Asked,
     { slug, purpose, signal }: How,
+    query = batchQuery(sources, nodes),
   ): Promise<Read | Refusal> {
-    const query = batchQuery(sources, nodes);
     const reply = await github.graphql({ purpose, ...query, signal });
     if (reply.kind !== "answered") return refusalOf(reply, log);
     const { status, body, sentAt } = reply;
@@ -54,6 +56,7 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
         return read;
       }),
       items: readItems(answer, rows, { nodes, sentAt, slug }, log),
+      rows,
       isQuotaLow: isLow(reply),
     };
   }
@@ -130,6 +133,20 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
       if (isGone(status, body)) return { kind: "gone", sentAt };
       log({ code: "ticket-not-found", ticket: `${name}#${number}`, status });
       return { kind: "failed", notBefore: null };
+    },
+
+    async readIssue({ node, signal }) {
+      const self = await github.self();
+      if (self.kind !== "known") return refusalOf(self, log);
+      const answer = await ask(
+        { sources: [], nodes: [node] },
+        { slug: self.slug, purpose: "on-demand", signal },
+        issueQuery(node),
+      );
+      if (answer.kind !== "read") return answer;
+      const [item] = answer.items;
+      const content = item?.kind === "found" && readContent(answer.rows[0], node, log);
+      return content ? { kind: "read", item, ...content } : { kind: "failed", notBefore: null };
     },
 
     ...issueAccess({ github, log }),

@@ -11,7 +11,7 @@ const page = {
   title: "Title",
   url: "https://github.com/acme/a/issues/41",
   editedAt: null,
-  hasForeignPullRequest: false,
+  foreignPullRequest: null,
 };
 const good = {
   kind: "found",

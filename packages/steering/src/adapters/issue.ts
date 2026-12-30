@@ -2,20 +2,24 @@ import type { Answered, GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { z } from "zod";
 import type { Sent, Tracker, Write } from "../application/ports.ts";
-import type { Comment } from "../domain/ticket/publication.ts";
+import type { WrittenComment } from "../domain/ticket/request.ts";
 import { refusalOf } from "./refusal.ts";
 
 const commentsShape = z.array(
   z.object({
     id: z.int().positive(),
     created_at: z.iso.datetime(),
+    updated_at: z.iso.datetime(),
     body: z.string().nullish(),
     // null: the account was deleted.
-    user: z.object({ type: z.string() }).nullish(),
+    user: z.object({ login: z.string(), type: z.string() }).nullish(),
     performed_via_github_app: z.object({ id: z.int() }).nullish(),
+    author_association: z.string(),
   }),
 );
 const longestMessage = 500;
+/** How GitHub relates to the repository the ones that are of it. */
+const team = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 /** One second before it: GitHub does not say whether what was written at that very second also comes. */
 const sinceOf = (from: string) =>
@@ -87,21 +91,16 @@ export function issueAccess({
         log({ code: "comments-not-read", ticket: `${name}#${number}`, status, error });
         return { kind: "failed", notBefore: null };
       }
-      const comments = data.map(
-        ({
-          id,
-          created_at: createdAt,
-          body: text,
-          user,
-          performed_via_github_app: app,
-        }): Comment => ({
-          id,
-          createdAt,
-          // By the number: the App may receive another name. A person may also write through it.
-          isOwn: user?.type === "Bot" && app?.id === self.appId,
-          body: text ?? "",
-        }),
-      );
+      const comments = data.map(({ id, body: text, user, ...comment }): WrittenComment => ({
+        id,
+        createdAt: comment.created_at,
+        updatedAt: comment.updated_at,
+        author: user?.login ?? "ghost",
+        // By the number: the App may receive another name. A person may also write through it.
+        isOwn: user?.type === "Bot" && comment.performed_via_github_app?.id === self.appId,
+        isOfTeam: user?.type === "User" && team.has(comment.author_association),
+        body: text ?? "",
+      }));
       return { kind: "read", comments, hasMore: next !== null };
     },
 

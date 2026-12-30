@@ -46,7 +46,7 @@ test("each source finds the tickets with its own label, whatever the case, and o
       title: "Ticket 1",
       url: "https://github.com/acme/b#1",
       editedAt: null,
-      hasForeignPullRequest: false,
+      foreignPullRequest: null,
     },
     observation: {
       kind: "observed",

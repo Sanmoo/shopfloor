@@ -23,9 +23,20 @@ const sourceShape = z.object({
     })
     .default({ nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }),
 });
+const digits = z.coerce.string().regex(/^\d+$/);
+const contentShape = z.object({
+  body: z.string(),
+  comments: z
+    .object({
+      totalCount: z.int().nonnegative(),
+      nodes: z.array(z.object({ fullDatabaseId: digits })),
+    })
+    // Without the newest one, nobody knows which comments were already there.
+    .refine(({ totalCount, nodes }) => totalCount === 0 || nodes.length > 0),
+});
 const ticketShape = z.object({
   // `databaseId` has 32 bits in the schema, and the issues of today no longer fit.
-  fullDatabaseId: z.coerce.string().regex(/^\d+$/),
+  fullDatabaseId: digits,
   number: z.int().positive(),
   title: z.string(),
   url: z.string().min(1),
@@ -38,6 +49,7 @@ const ticketShape = z.object({
     nodes: z.array(
       z.object({
         state: z.enum(["OPEN", "CLOSED", "MERGED"]),
+        url: z.string().min(1),
         author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
       }),
     ),
@@ -132,9 +144,15 @@ export function readItems(
         title: read.title,
         url: read.url,
         editedAt: read.lastEditedAt,
-        hasForeignPullRequest: read.closedByPullRequestsReferences.nodes.some(
-          ({ state, author }) => state !== "CLOSED" && !isOwn(author, slug),
-        ),
+        foreignPullRequest:
+          read.closedByPullRequestsReferences.nodes
+            .filter(({ state, author }) => state !== "CLOSED" && !isOwn(author, slug))
+            .map(({ state, url }) => ({ url, isMerged: state === "MERGED" }))
+            // A merged one comes first: nobody can close it, and what the others say no longer matters.
+            .toSorted(
+              (one, other) =>
+                Number(other.isMerged) - Number(one.isMerged) || one.url.localeCompare(other.url),
+            )[0] ?? null,
       },
       isOpen: read.state === "OPEN",
       hasSubIssues: read.subIssuesSummary.total > 0,
@@ -149,4 +167,16 @@ export function readItems(
       error: strange[0]!.error,
     });
   return items;
+}
+
+/** What was written in a ticket, except the comments. null: it came in a form that nobody expects. */
+export function readContent(row: unknown, node: string, log: Log) {
+  const { data, error } = contentShape.safeParse(row);
+  if (error) {
+    log({ code: "tickets-not-read", nodes: [node], error });
+    return null;
+  }
+  const { totalCount: comments, nodes } = data.comments;
+  // GitHub counts them up, and all of them fit in a number.
+  return { body: data.body, comments, lastComment: Number(nodes[0]?.fullDatabaseId ?? 0) };
 }
