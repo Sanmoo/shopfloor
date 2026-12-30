@@ -47,7 +47,7 @@ test("each scenario is a test, and a failure says the step, its line and the dif
     {
       name: "Contar > Não confere nada",
       state: "failed",
-      message: "alguém olha a conta (scenarios.feature:30)\nit checked nothing",
+      message: "alguém olha a conta (scenarios.feature:30)\nno `expect` ran in it",
     },
     {
       name: "Contar > É interrompido",
@@ -84,6 +84,21 @@ test.for<[name: string, body: string | null, problem: string]>([
     "a scenario without «Então»",
     `${scenario}\n  Cenário: b\n    Quando algo\n`,
     "b (x.feature:7): no «Então»",
+  ],
+  [
+    "a set-up without steps",
+    `  Contexto: Dado algo\n\n${scenario}`,
+    "x.feature:4: a set-up without",
+  ],
+  [
+    "a column that no step names",
+    `${outline}\n    Exemplos:\n      | x |\n      | 1 |\n`,
+    "b (x.feature:7): no step uses the column «x»",
+  ],
+  [
+    "a name that is not a column",
+    `${scenario}    E o <x>\n`,
+    "o <x> (x.feature:6): «<x>» is not a column",
   ],
   ["an outline without a table of examples", outline, "b (x.feature:7): no example"],
   [
@@ -151,8 +166,8 @@ test.for<[name: string, body: string | null, problem: string]>([
       algo: () => {},
       "o {int}": () => {},
       "o {word}": () => {},
-      "o dia:": (_, rows) => rows,
-      "ignora {int}": (world) => world,
+      "o dia:": (_world, _rows) => {},
+      "ignora {int}": () => {},
     });
   } catch (error) {
     refusal = String(error).replaceAll(/[^\s(]*\/x\.feature/g, "x.feature");

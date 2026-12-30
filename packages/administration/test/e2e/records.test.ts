@@ -7,7 +7,9 @@ const at = (time: string) => `2026-12-26T${time}.000Z`;
 const act = () => ({ command: { id: `1-${randomUUID()}`, author: "ops" } });
 
 scenarios(import.meta.filename, administrationFor, {
-  "que o Controlador está parado": ({ restart }) => restart("cli"),
+  "que o Controlador está parado": async ({ restart }) => {
+    await restart("cli");
+  },
   "que nenhum módulo tem algo pendente": ({ closures }) => {
     for (const closure of Object.values(closures))
       closure.answer = { kind: "nothing-pending", unpublished: [] };

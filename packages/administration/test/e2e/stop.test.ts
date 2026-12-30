@@ -52,7 +52,9 @@ scenarios(import.meta.filename, begin, {
   "a Sandbox S3 termina": ({ stops }) => {
     stops.resources.answer = { kind: "confirmed" };
   },
-  "o Controlador parte de novo": ({ restart }) => restart(),
+  "o Controlador parte de novo": async ({ restart }) => {
+    await restart();
+  },
 
   "Execução e Recursos são avisados na hora": ({ changes }) => {
     // Each one was already told of the revision 1.
