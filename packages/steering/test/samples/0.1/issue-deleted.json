@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor-proofs/issues/11"
+  },
+  "status": 410,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4992",
+    "x-ratelimit-reset": "1798583681",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "8"
+  },
+  "body": {
+    "message": "This issue was deleted",
+    "documentation_url": "https://docs.github.com/rest/issues/issues#get-an-issue",
+    "status": "410"
+  }
+}

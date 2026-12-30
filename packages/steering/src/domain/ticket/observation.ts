@@ -46,6 +46,12 @@ export const latest = (kept: Observation, seen: Observation): Observation =>
 /** A name that comes from outside, inside a sentence: it does not end the code around it. */
 const quoted = (name: string) => `\`${name.replaceAll("`", "").slice(0, 200)}\``;
 
+/** GitHub does not tell the case of a label apart. */
+export function hasLabel(labels: readonly string[], label: string): boolean {
+  const wanted = label.toLowerCase();
+  return labels.some((found) => found.toLowerCase() === wanted);
+}
+
 /** Why the item no longer authorizes. The order says which cause counts when there are more than one. */
 function withdrawalOf(item: Item, label: string): Fact | null {
   // A merge closes the ticket: who cancels has to look at the pull request first, whatever else changed.
@@ -57,8 +63,7 @@ function withdrawalOf(item: Item, label: string): Fact | null {
   }
   // Before the label: to put it back would not be enough.
   if (item.hasSubIssues) return { code: "has-sub-issues", text: "o Ticket ganhou sub-issues" };
-  const wanted = label.toLowerCase();
-  if (item.labels.some((found) => found.toLowerCase() === wanted)) return null;
+  if (hasLabel(item.labels, label)) return null;
   return { code: "label-removed", text: `a label ${quoted(label)} foi retirada` };
 }
 

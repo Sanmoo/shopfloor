@@ -1,0 +1,85 @@
+import type { Cycle } from "../domain/cycle.ts";
+import type { Repository, Source } from "../domain/source.ts";
+import type { Page, Ticket } from "../domain/ticket/ticket.ts";
+import type { Refusal } from "../domain/trouble.ts";
+
+/** By the identity. */
+export type TicketRepository = {
+  find(id: string): Ticket | "damaged" | undefined;
+  /** Throws if the ticket exists. */
+  create(id: string, ticket: Ticket): void;
+  /** Throws if the ticket does not exist, or if its record is damaged. */
+  update(id: string, decide: (current: Ticket) => Ticket): void;
+  /** Without the damaged ones. */
+  observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
+  /** The ones whose last observation is still to be followed, with its number. Also the damaged ones. */
+  owing(): readonly { readonly id: string; readonly observations: number }[];
+};
+
+/** What belongs to no ticket. */
+export type CycleRecords = {
+  cycle(): Cycle;
+  /** `sources`: take the place of all of them. Without it, they stay. */
+  saveCycle(cycle: Cycle, sources?: readonly Source[]): void;
+  sources(): readonly Source[];
+};
+
+/** `node`: null to look for the name. `label`: null to read only the repository, and not its issues. */
+export type SourceToRead = {
+  readonly repository: string;
+  readonly node: string | null;
+  readonly label: string | null;
+};
+/** An open issue with the label. */
+export type Discovered = { readonly node: string; readonly createdAt: string };
+/** `issue` is the identity: digits. */
+export type ReadItem = { readonly node: string } & (
+  | {
+      readonly kind: "found";
+      readonly sentAt: string;
+      readonly issue: string;
+      readonly number: number;
+      readonly repository: number;
+      readonly page: Page;
+      readonly isOpen: boolean;
+      readonly hasSubIssues: boolean;
+      readonly labels: readonly string[];
+    }
+  /** Nothing came in its place. */
+  | { readonly kind: "missing" }
+  /** It came with an error, or in a form that nobody expects. */
+  | { readonly kind: "unread" }
+);
+export type Batch = {
+  /** Why a part of it did not come. What came is here anyway. */
+  readonly refusal: Refusal | null;
+  /** One for each source that was asked for. null: it did not come. */
+  readonly sources: readonly ({
+    readonly repository: Repository;
+    readonly issues: readonly Discovered[];
+  } | null)[];
+  /** Without the ones of the part that did not come. */
+  readonly items: readonly ReadItem[];
+  /** Less than 20% is left. null: GitHub did not say. */
+  readonly isQuotaLow: boolean | null;
+};
+
+export type Tracker = {
+  /** Asks at least once, also without sources and tickets: only so the quota is known again. */
+  readBatch(request: {
+    readonly sources: readonly SourceToRead[];
+    readonly nodes: readonly string[];
+    readonly signal: AbortSignal;
+  }): Promise<Batch>;
+  /** What became of an item that the batch did not bring. `name`: `owner/name`, as it is now. */
+  readMissing(request: {
+    readonly name: string;
+    readonly number: number;
+    readonly signal: AbortSignal;
+  }): Promise<{ readonly kind: "gone"; readonly sentAt: string } | Refusal>;
+  cycleEnded(cycle: {
+    readonly startedAt: string;
+    readonly endedAt: string;
+    readonly hourlyCeiling: number | null;
+  }): void;
+};

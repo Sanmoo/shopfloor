@@ -1,0 +1,152 @@
+import type { Log } from "@factory/shared/log";
+import { z } from "zod";
+import type { Batch, ReadItem, SourceToRead } from "../application/ports.ts";
+
+// It becomes part of an address.
+const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
+const repositoryNumber = z.int().positive();
+const problem = z.looseObject({ path: z.array(z.union([z.string(), z.number()])).min(1) });
+/** Without a path, nobody knows what a problem is about, and nothing of the answer counts. */
+export const answerShape = z.object({
+  data: z.record(z.string(), z.unknown()),
+  errors: z.array(problem).default([]),
+});
+const sourceShape = z.object({
+  id: z.string().min(1),
+  databaseId: repositoryNumber,
+  nameWithOwner: repositoryName,
+  hasIssuesEnabled: z.boolean(),
+  issues: z
+    .object({
+      nodes: z.array(z.object({ id: z.string().min(1), createdAt: z.string().min(1) })),
+      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    })
+    .default({ nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }),
+});
+const ticketShape = z.object({
+  // `databaseId` has 32 bits in the schema, and the issues of today no longer fit.
+  fullDatabaseId: z.coerce.string().regex(/^\d+$/),
+  number: z.int().positive(),
+  title: z.string(),
+  url: z.string().min(1),
+  state: z.enum(["OPEN", "CLOSED"]),
+  lastEditedAt: z.string().nullable(),
+  repository: z.object({ databaseId: repositoryNumber, nameWithOwner: repositoryName }),
+  labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
+  subIssuesSummary: z.object({ total: z.int().nonnegative() }),
+  closedByPullRequestsReferences: z.object({
+    nodes: z.array(
+      z.object({
+        state: z.enum(["OPEN", "CLOSED", "MERGED"]),
+        author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
+      }),
+    ),
+  }),
+});
+
+export type Answer = z.infer<typeof answerShape>;
+type Source = {
+  readonly came: Batch["sources"][number];
+  /** Where the next page of its issues begins. */
+  readonly next: string | null;
+};
+
+/** What came in the place of one source. `node`: the identity it was asked by. null: by the name, and the answer says it. */
+export function readSource(
+  { data, errors }: Answer,
+  {
+    alias,
+    repository,
+    node,
+  }: Pick<SourceToRead, "repository" | "node"> & {
+    readonly alias: string;
+  },
+  log: Log,
+): Source {
+  const problems = errors.filter(({ path }) => path[0] === alias);
+  const { data: read, error } = sourceShape.safeParse({
+    id: node,
+    ...Object(data[alias]),
+  });
+  if (problems.length > 0 || error) {
+    log({ code: "source-not-read", repository, problems, error });
+    return { came: null, next: null };
+  }
+  const { databaseId: number, id, nameWithOwner: name, hasIssuesEnabled: hasIssues } = read;
+  const { nodes, pageInfo } = read.issues;
+  return {
+    came: {
+      repository: { number, node: id, name, hasIssues },
+      issues: nodes.map((issue) => ({ node: issue.id, createdAt: issue.createdAt })),
+    },
+    next: pageInfo.hasNextPage ? pageInfo.endCursor : null,
+  };
+}
+
+const transferred = z.object({ url: z.string().regex(/\/repos\/[^/]+\/[^/]+\/issues\/\d+$/) });
+const deleted = z.object({ message: z.literal("This issue was deleted") });
+/** A repository with another name also answers 301, with its number in the address; and one without Issues, 410. */
+export const isGone = (status: number, body: unknown): boolean =>
+  (status === 301 && transferred.safeParse(body).success) ||
+  (status === 410 && deleted.safeParse(body).success);
+
+/** `slug`: the account of the Factory. Its login has no `[bot]` here. */
+const isOwn = (author: { __typename: string; login: string } | null, slug: string) =>
+  author?.__typename === "Bot" && author.login === slug;
+
+/** What came in the place of each ticket. */
+export function readItems(
+  { errors }: Answer,
+  rows: readonly unknown[],
+  {
+    nodes,
+    sentAt,
+    slug,
+  }: {
+    readonly nodes: readonly string[];
+    readonly sentAt: string;
+    readonly slug: string;
+  },
+  log: Log,
+): ReadItem[] {
+  const strange: { readonly node: string; readonly error: unknown }[] = [];
+  const items = rows.map((row, index): ReadItem => {
+    const node = nodes[index]!;
+    if (row === null) return { node, kind: "missing" };
+    const problems = errors.filter(({ path }) => path[0] === "tickets" && path[1] === index);
+    const { data: read, error } = ticketShape.safeParse(row);
+    if (problems.length > 0 || error) {
+      strange.push({ node, error: error ?? problems });
+      return { node, kind: "unread" };
+    }
+    const { databaseId: repository, nameWithOwner } = read.repository;
+    return {
+      node,
+      kind: "found",
+      sentAt,
+      issue: read.fullDatabaseId,
+      number: read.number,
+      repository,
+      page: {
+        reference: `${nameWithOwner}#${read.number}`,
+        title: read.title,
+        url: read.url,
+        editedAt: read.lastEditedAt,
+        hasForeignPullRequest: read.closedByPullRequestsReferences.nodes.some(
+          ({ state, author }) => state !== "CLOSED" && !isOwn(author, slug),
+        ),
+      },
+      isOpen: read.state === "OPEN",
+      hasSubIssues: read.subIssuesSummary.total > 0,
+      labels: read.labels.nodes.map(({ name }) => name),
+    };
+  });
+  // Once for all of them: they may come so in every cycle.
+  if (strange.length > 0)
+    log({
+      code: "tickets-not-read",
+      nodes: strange.map(({ node }) => node),
+      error: strange[0]!.error,
+    });
+  return items;
+}

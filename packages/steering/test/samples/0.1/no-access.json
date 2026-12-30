@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor-no-access/issues/1"
+  },
+  "status": 404,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4991",
+    "x-ratelimit-reset": "1798583681",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "9"
+  },
+  "body": {
+    "message": "Not Found",
+    "documentation_url": "https://docs.github.com/rest/issues/issues#get-an-issue",
+    "status": "404"
+  }
+}

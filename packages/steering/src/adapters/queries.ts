@@ -1,0 +1,82 @@
+import type { SourceToRead } from "../application/ports.ts";
+
+/** `after`: where the page of issues begins. null: the first one. */
+export type SourcePage = SourceToRead & { readonly after: string | null };
+
+const source = `
+fragment Source on Repository {
+  databaseId nameWithOwner isArchived hasIssuesEnabled
+}`;
+const page = `
+fragment Page on IssueConnection {
+  nodes { id number createdAt }
+  pageInfo { hasNextPage endCursor }
+}`;
+const ticket = `
+fragment Ticket on Issue {
+  id fullDatabaseId number title url state lastEditedAt
+  repository { databaseId nameWithOwner }
+  labels(first: 100) { nodes { name } }
+  subIssuesSummary { total }
+  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
+    nodes {
+      state
+      author { __typename login }
+      repository { databaseId nameWithOwner }
+    }
+  }
+}`;
+
+/** The variables of one source, with their types, and its alias: `s0`. */
+function partOf({ repository, node, label, after }: SourcePage, index: number) {
+  const [owner, name] = repository.split("/");
+  const place =
+    node === null
+      ? {
+          variables: { [`o${index}`]: owner, [`n${index}`]: name },
+          types: [`$o${index}: String!`, `$n${index}: String!`],
+          field: `repository(owner: $o${index}, name: $n${index})`,
+          selection: "id ...Source",
+        }
+      : {
+          variables: { [`s${index}`]: node },
+          types: [`$s${index}: ID!`],
+          field: `node(id: $s${index})`,
+          selection: "...Source",
+        };
+  if (label === null) return { ...place, text: `s${index}: ${place.field} { ${place.selection} }` };
+  const issues = `issues(first: 100, states: OPEN, labels: $l${index}, after: $a${index})`;
+  return {
+    variables: { ...place.variables, [`l${index}`]: [label], [`a${index}`]: after },
+    types: [...place.types, `$l${index}: [String!]`, `$a${index}: String`],
+    text: `s${index}: ${place.field} { ${place.selection} ... on Repository { ${issues} { ...Page } } }`,
+  };
+}
+
+/** One query: an alias for each source, with the label of its own, and up to 100 tickets. */
+export function batchQuery(sources: readonly SourcePage[], nodes: readonly string[]) {
+  const parts = sources.map(partOf);
+  const types = [
+    ...(nodes.length > 0 ? ["$tickets: [ID!]!"] : []),
+    ...parts.flatMap((part) => part.types),
+  ];
+  const fields = [
+    "rateLimit { cost }",
+    ...parts.map(({ text }) => text),
+    ...(nodes.length > 0 ? ["tickets: nodes(ids: $tickets) { ...Ticket }"] : []),
+  ];
+  const fragments = [
+    ...(sources.length > 0 ? [source] : []),
+    ...(sources.some(({ label }) => label !== null) ? [page] : []),
+    ...(nodes.length > 0 ? [ticket] : []),
+  ];
+  return {
+    query: `query Batch${types.length > 0 ? `(${types.join(", ")})` : ""} {
+  ${fields.join("\n  ")}
+}${fragments.join("")}`,
+    variables: Object.assign(
+      nodes.length > 0 ? { tickets: nodes } : {},
+      ...parts.map(({ variables }) => variables),
+    ) as Record<string, unknown>,
+  };
+}
