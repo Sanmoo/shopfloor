@@ -1,0 +1,21 @@
+{
+  "name": "@factory/steering",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./module": "./src/module.ts"
+  },
+  "scripts": {
+    "types": "tsc -p . --pretty false",
+    "test": "vitest run --config ../../vitest.config.ts",
+    "duplication": "jscpd --threshold 3 src"
+  },
+  "dependencies": {
+    "@factory/administration": "*",
+    "@factory/shared": "*"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}
