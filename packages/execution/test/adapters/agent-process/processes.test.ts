@@ -437,7 +437,7 @@ test("without Claude Code, only an agent that uses it does not start, and says h
   const release = join(import.meta.dirname, "../../../../..");
   expect(await without.create(order(), nobody).ready).toEqual({
     kind: "not-started",
-    reason: `O Claude Code não está instalado nesta Release, e o perfil \`best\` usa ele. Rode \`npm ci --omit=dev\` em \`${release}\`.`,
+    reason: `O Claude Code não está instalado nesta Release, e o perfil \`best\` usa ele. Pare a Factory e rode \`npm ci --omit=dev\` em \`${release}\`.`,
   });
   const { profile, ...rest } = offered(null);
   const other = { ...rest, profile: { ...profile, provider: "other" } };
