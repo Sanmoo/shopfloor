@@ -1,48 +1,156 @@
-import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import {
+  definitionContentStandIn,
+  sampleDefinition,
+} from "@factory/definition/api-test/definition-content";
+import { runGit } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
+import { createGitHub } from "@factory/shared/github";
+import { gitHubFake } from "@factory/shared/github-fake";
+import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import type { TestContext } from "vitest";
+import { assert, expect, type TestContext, vi } from "vitest";
 import { steps } from "../../src/adapters/records.ts";
 import { createEngineering, type Lifecycle, type Module } from "../../src/module.ts";
+import { type GitHubState, worldOf } from "../doubles/github.ts";
+import { temporaryFolder } from "../folder.ts";
+import { commitTo, git, refsOf } from "../git.ts";
 
-export const clock = () => controlledClock("2026-12-26T10:00:00.000Z");
+const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+const pem = key.export({ type: "pkcs8", format: "pem" });
 
-/** The real module, over a database in memory. */
+/** The real module, with the real `git`, over a temporary folder, a database in memory and `github-fake`. */
 export async function engineeringFor(t: TestContext) {
+  const folder = await temporaryFolder(t);
+  const directory = join(folder, "engineering");
+  await mkdir(directory);
+  const clock = controlledClock("2026-12-26T10:00:00.000Z");
+  const logged: Record<string, unknown>[] = [];
+  const log = (entry: Record<string, unknown>) => void logged.push(entry);
+
+  const state: GitHubState = { repositories: [], isDown: false };
+  const provider = gitHubFake({ clock, worlds: { engineering: worldOf(state) } });
+  const privateKeyPath = join(folder, "app.pem");
+  await writeFile(privateKeyPath, pem, { mode: 0o600 });
+  const limiter = await openRateLimiter({ file: join(folder, "limits.json"), clock, log });
+  const github = provider.withGit(
+    createGitHub({
+      limiter,
+      clock,
+      account: async () => ({ kind: "known", appId: 1, privateKeyPath }),
+      send: provider.send,
+    }).of("engineering"),
+  );
+
   const memory = memoryDatabase(steps);
   /** Sees and changes the records from outside the module. */
   const database = memory.open();
   const definitionContent = definitionContentStandIn();
-  const create = () =>
-    createEngineering(
-      {
-        directory: "records/engineering",
-        off: [],
-        clock: clock(),
-        definition: { definitionContent },
-      },
-      { openDatabase: () => memory.open() },
-    );
+  const operatingCondition = operatingConditionStandIn();
+  const run = vi.fn<typeof runGit>(runGit);
+  const deps = {
+    directory,
+    off: [],
+    clock,
+    log,
+    github,
+    administration: { operatingCondition },
+    definition: { definitionContent },
+  };
+  const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
   let module: Module & Lifecycle = await create();
-  t.onTestFinished(() => {
+  await module.recover();
+  const leave = async () => {
+    await module.stop();
     module.close();
+  };
+  t.onTestFinished(async () => {
+    await leave();
     database.close();
     memory.discard();
   });
+
+  const folderOf = (number: number) => join(directory, "repositories", `${number}.git`);
   return {
+    deps,
+    directory,
+    clock,
+    logged,
+    provider,
+    github,
+    state,
     database,
     definitionContent,
+    operatingCondition,
+    /** Every `git` of the module. */
+    run,
     module: () => module,
     /** Over the same records, as a new Controller. */
     restart: async () => {
-      module.close();
+      await leave();
       module = await create();
+      await module.recover();
       return module;
+    },
+    folderOf,
+    /** A repository on GitHub, with one commit in `main`. Gives back where it is, and that commit. */
+    publish: async (name: string, number: number) => {
+      const path = await provider.repository(name);
+      t.onTestFinished(() => rm(path, { recursive: true }));
+      const a1 = await commitTo(path, "refs/heads/main", "a1");
+      // Nobody asks for it.
+      await git(path, ["update-ref", "refs/tags/v1", a1]);
+      state.repositories.push({ number, node: `R_${number}`, name, branches: { main: a1 } });
+      return { path, a1 };
+    },
+    /** Registers a Work in the target `shop`, which is `acme/shop`. */
+    register: async (unit: string, ticketSlug = "42") => {
+      const definition = sampleDefinition();
+      definitionContent.keep(definition);
+      const { version } = definition;
+      const what = { unit, definition: version, target: "shop", ticketSlug, footer: "Refs #42" };
+      await module.workUnits.register(what);
     },
     /** The record of the Change of the unit is no longer what was kept. */
     damageChange: (unit: string) =>
       database.transaction((db) =>
         db.run("UPDATE changes SET document = substr(document, 2) WHERE id = ?", unit),
       ),
+    /** What is true at the end of every case with `git`: nothing was lost, left behind or told. */
+    expectSound: async (number = 777) => {
+      const cwd = folderOf(number);
+      const refs = await refsOf(cwd);
+      expect(refs.join()).not.toContain("refs/incoming/");
+      // What no reference holds goes away, and then all that they need has to be there.
+      await git(cwd, ["gc", "--quiet", "--prune=now"]);
+      await git(cwd, ["fsck", "--strict"]);
+      expect(await refsOf(cwd)).toEqual(refs);
+      expect(await readdir(join(directory, "incoming"))).toEqual([]);
+      expect((await module.engineeringFailures.list()).failures).toEqual([]);
+      expect(logged).toEqual([]);
+
+      const access = await github.git();
+      assert(access.kind === "ready");
+      const header = access.env["GIT_CONFIG_VALUE_0"]!.replace("Authorization: Basic ", "");
+      const token = Buffer.from(header, "base64").toString().replace("x-access-token:", "");
+      const commands = run.mock.calls.map(([command]) => command);
+      const tables = ["changes", "repositories", "failures"];
+      const rows = tables.map((table) => database.read.all(`SELECT * FROM ${table}`));
+      const seen = JSON.stringify([rows, logged, commands.map(({ args }) => args)]);
+      expect(seen).not.toContain(token);
+      expect(seen).not.toContain(header);
+      const withToken = commands.filter(({ env }) => JSON.stringify(env).includes(header));
+      expect(new Set(withToken.map(programOf))).toEqual(new Set(["fetch"]));
+    },
   };
 }
+
+/** `fetch`, `update-ref`: the program that the arguments of `git` ask for. */
+export const programOf = ({ args }: { readonly args: readonly string[] }) =>
+  args.find((arg, index) => !arg.startsWith("-") && args[index - 1] !== "-c");
+
+export const w1 = "9f3a1c2e-5b7d-4c1e-8a90-1d2e3f4a5b6c";
+export const w2 = "0b1c2d3e-0000-4000-8000-000000000000";

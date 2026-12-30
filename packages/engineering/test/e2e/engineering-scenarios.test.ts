@@ -1,10 +1,7 @@
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  definitionContentStandIn,
-  sampleDefinition,
-} from "@factory/definition/api-test/definition-content";
+import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { openDatabase } from "@factory/shared/sqlite";
 import { expect, test } from "vitest";
 import { steps } from "../../src/adapters/records.ts";
@@ -14,7 +11,7 @@ import {
   migrateRecords,
   recordsVersion,
 } from "../../src/module.ts";
-import { clock } from "./engineering.ts";
+import { engineeringFor } from "./engineering.ts";
 
 test("the records in a file open again, and each column is what the document says", async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "engineering-"));
@@ -27,15 +24,10 @@ test("the records in a file open again, and each column is what the document say
 
   const { shop } = sampleDefinition().targets;
   const definition = sampleDefinition({ targets: { shop: { ...shop!, repository: "acme/Shop" } } });
-  const definitionContent = definitionContentStandIn();
+  const { deps, definitionContent } = await engineeringFor(t);
   definitionContent.keep(definition);
   const open = async () => {
-    const module = await createEngineering({
-      directory,
-      off: [],
-      clock: clock(),
-      definition: { definitionContent },
-    });
+    const module = await createEngineering({ ...deps, directory });
     await module.recover();
     module.start();
     return module;
@@ -50,6 +42,8 @@ test("the records in a file open again, and each column is what the document say
   const w2 = { ...w1, unit: "0b1c2d3e-0000-4000-8000-000000000000" };
 
   const before = await open();
+  for (const inside of ["repositories", "incoming"])
+    expect((await stat(join(directory, inside))).mode & 0o777).toBe(0o700);
   await before.workUnits.register(w1);
   await before.workUnits.register(w2);
   await before.workUnits.end({ unit: w2.unit, endedAt: "2026-12-26T11:00:00.000Z" });
@@ -73,6 +67,7 @@ test("the records in a file open again, and each column is what the document say
     branch: "factory/42-9f3a1c2e",
     openPullRequestAs: "draft",
     environment: { from: "target" },
+    identity: null,
     endedAt: null,
   };
   expect(documents.map(({ document }) => JSON.parse(String(document)) as unknown)).toEqual([

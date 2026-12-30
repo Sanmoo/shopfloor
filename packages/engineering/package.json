@@ -16,7 +16,8 @@
   "dependencies": {
     "@factory/administration": "*",
     "@factory/definition": "*",
-    "@factory/shared": "*"
+    "@factory/shared": "*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "vitest": "5.1.2"

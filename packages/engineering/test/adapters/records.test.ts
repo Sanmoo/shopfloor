@@ -18,6 +18,7 @@ test("the database itself refuses the same branch twice in a repository", (t) =>
     branch: "factory/42-9f3a1c2e",
     openPullRequestAs: "draft",
     environment: { from: "target" },
+    identity: null,
     endedAt: null,
   } as const;
   changes.create("9f3a1c2e-1", change);

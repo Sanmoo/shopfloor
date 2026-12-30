@@ -1,8 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
+import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
-import type { Clock } from "@factory/shared/clock";
+import { textOf, type Clock } from "@factory/shared/clock";
+import { runGit } from "@factory/shared/command";
+import type { GitHub } from "@factory/shared/github";
+import type { Log } from "@factory/shared/log";
 import {
   createDatabase,
   databaseVersion,
@@ -11,10 +15,15 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
-import { failures } from "@factory/shared/work-loop";
-import { changesIn, steps } from "./adapters/records.ts";
+import { failures, startWorkLoop } from "@factory/shared/work-loop";
+import { changesIn, repositoriesIn, steps } from "./adapters/records.ts";
+import { createLocalRepositories } from "./adapters/repositories.ts";
+import { createTargets } from "./adapters/targets.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { WorkUnits } from "./api/work-units.ts";
+import { createWaiting } from "./adapters/waiting.ts";
+import { type BringTarget, createBringTarget } from "./application/bring-target.ts";
+import { createCopies } from "./application/copies.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -47,27 +56,46 @@ export type Deps = {
   directory: string;
   off: readonly Off[];
   clock: Clock;
+  log: Log;
+  /** `of("engineering")`. */
+  github: GitHub;
+  administration: { operatingCondition: OperatingCondition };
   definition: { definitionContent: DefinitionContent };
 };
 
 export type Adapters = {
   readonly openDatabase: (path: string, steps: readonly Step[]) => Database;
+  readonly runGit: typeof runGit;
 };
 
 export type Module = {
   workUnits: WorkUnits;
   engineeringFailures: EngineeringFailures;
   installationChanges: InstallationChanges;
+  /** Not a contract: the ones that need the code of a target will call it. */
+  bringTarget: BringTarget;
 };
 
 export async function createEngineering(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
-  const { directory, clock, definition } = deps;
-  const { openDatabase: open = openDatabase } = adapters;
+  const { directory, clock, log, github, administration, definition } = deps;
+  const { openDatabase: open = openDatabase, runGit: run = runGit } = adapters;
   const database = open(databaseIn(directory), steps);
   const changes = changesIn(database, clock);
+  const records = repositoriesIn(database);
+  const repositories = createLocalRepositories({ directory, github, log, runGit: run });
+  const stopping = new AbortController();
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
+  const copies = createCopies({
+    ...administration,
+    records,
+    repositories,
+    now: () => textOf(clock.now()),
+    endsWithin: createWaiting(clock, stopping.signal),
+    wake: (object) => loop?.wake(object),
+  });
   return {
     workUnits: createWorkUnits({ ...definition, changes }),
     engineeringFailures: {
@@ -79,16 +107,26 @@ export async function createEngineering(
     },
     installationChanges: {
       // Every act reads what it needs when it runs.
-      changed: async () => ({ kind: "noted" }),
+      async changed() {
+        loop?.wake();
+        return { kind: "noted" };
+      },
     },
-    async recover() {
-      // A fall leaves nothing outside the database.
-    },
+    bringTarget: createBringTarget({
+      changes,
+      records,
+      targets: createTargets({ github, log }),
+      repositories,
+      copies,
+      stopping: stopping.signal,
+    }),
+    recover: () => repositories.recover(),
     start() {
-      // Every act ends in its own call: nothing stays pending for a loop.
+      loop = startWorkLoop({ ...copies, database, clock, log });
     },
     async stop() {
-      // The same.
+      stopping.abort();
+      await loop?.stop();
     },
     close: () => database.close(),
   };
