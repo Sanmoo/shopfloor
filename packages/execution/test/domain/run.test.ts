@@ -19,6 +19,15 @@ test("a process that only ends has its end in the first record", () => {
   });
 });
 
+test("a publication has the limit of its attempts, and none of an agent", () => {
+  const field = { from: "result", step: "build", field: "title" } as const;
+  const limits = { attempts: 3 };
+  const publish: Step = { kind: "publish", title: field, body: field, show: [], limits };
+  expect(firstProgress(processOf([publish])).occurrences).toMatchObject([
+    { step: "publish", limits: { attempts: 3, minutes: null, costMicroUsd: null } },
+  ]);
+});
+
 test("a process without activity nor end is a defect: the run would wait forever", () => {
   expect(() => firstProgress(processOf([]))).toThrow("before its first activity");
 });

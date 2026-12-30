@@ -10,6 +10,7 @@ import {
   type Restriction,
 } from "../../src/domain/recording.ts";
 import { firstProgress, newRun, type Run } from "../../src/domain/run.ts";
+import { invocation, occurrence } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
 const run: Run = {
@@ -18,10 +19,10 @@ const run: Run = {
     { level: firstLevel, reserve: undefined },
     firstProgress(sampleDefinition().processes["standard"]!),
   ),
-  occurrences: [{ position: "0", attempt: 2, result: null }],
+  occurrences: [occurrence()],
 };
 const at = (level: Level): Partial<Run> => ({ level: { version: 1, level } });
-const accepted = { position: "0", attempt: 2, result: { change: null } };
+const accepted = occurrence({ result: { change: null } });
 const none: Restriction = { start: false, finish: false };
 const asked = { position: "0", attempt: 2 };
 
@@ -47,6 +48,7 @@ describe("an attempt, an invocation or a native activity begins", () => {
     ["it is ended by the requester", { run: at("ended") }],
     ["the Installation withholds `start`", { restriction: { start: true, finish: false } }],
     ["the Installation withholds `finish`", { restriction: { start: false, finish: true } }],
+    ["an invocation did not end", { run: { invocations: [invocation()] } }],
     ["it has no balance", { asked: { hasBalance: false } }],
     ["the Sandbox has to be left", { asked: { mustLeaveSandbox: true } }],
   ])("not when %s", (_name, change) => {

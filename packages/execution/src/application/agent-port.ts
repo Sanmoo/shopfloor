@@ -1,5 +1,8 @@
 import type { Fact, Value } from "../api/types.ts";
+import type { ProcessIdentity } from "../domain/invocation.ts";
 import type { Field, Profile } from "../domain/process.ts";
+
+export type { ProcessIdentity };
 
 export type AgentProcesses = {
   /** Creates the process of an invocation already recorded. Synchronous until the process exists: nothing may run between the caller's last check and it. */
@@ -8,10 +11,6 @@ export type AgentProcesses = {
   read(invocation: string, identity: ProcessIdentity | null): Promise<"gone" | "alive" | "unknown">;
   /** Kills everything of that invocation. Says nothing about the result: read again. */
   kill(invocation: string, identity: ProcessIdentity | null): Promise<void>;
-};
-export type ProcessIdentity = {
-  readonly boot: string;
-  readonly processes: readonly { readonly pid: number; readonly startedAt: string }[];
 };
 export type AgentProcess = {
   /** Resolves when it can take a turn. */

@@ -1,14 +1,44 @@
-import type { Position, Stop } from "../api/types.ts";
+import type { Position, Spent, Stop } from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
 import { advance } from "./advance.ts";
+import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
-import type { AcceptedResult, Decision, Process } from "./process.ts";
+import type { AcceptedResult, Activity, Decision, Process } from "./process.ts";
 
 export type Occurrence = {
   readonly position: Position;
+  /** The name of the activity. */
+  readonly step: string;
   /** The last one that began. 0: none did. */
   readonly attempt: number;
+  /** false: the next beginning is of another attempt. */
+  readonly isAttemptOpen: boolean;
+  /** The ones that hold now. null: the activity has none, because no agent does it. */
+  readonly limits: {
+    readonly attempts: number;
+    readonly minutes: number | null;
+    readonly costMicroUsd: number | null;
+  };
+  readonly spent: Spent;
+  /** The profile in use, by its index in the queue of models with that identity. null: no queue was read yet. */
+  readonly queue: { readonly id: string; readonly index: number } | null;
+  /** The conversation that the next invocation continues. */
+  readonly session: KeptSession | null;
   readonly result: AcceptedResult | null;
+};
+
+/** The sandbox in use, or that was asked for. The three facts are independent: a later one does not erase another. */
+export type Sandbox = {
+  /** Made here, and recorded before it is asked for. */
+  readonly request: string;
+  /** null: it is not ready yet. */
+  readonly resource: string | null;
+  /** Its end is proved. */
+  readonly isLost: boolean;
+  /** It answered, and refused the work; or the inspection refused what is in it. */
+  readonly hasRefused: boolean;
+  /** Nothing proves that it runs, nor that it stopped. */
+  readonly isSilent: boolean;
 };
 
 /** Where a run is in its process. */
@@ -28,9 +58,28 @@ export type Run = Progress & {
   readonly level: LevelOrder;
   /** The one that holds now. */
   readonly reserve: ReserveOrder;
+  /** The one in use. */
+  readonly allocation: string | null;
+  readonly sandbox: Sandbox | null;
+  /** In the order in which they began. */
+  readonly invocations: readonly Invocation[];
   /** null: it is not final. */
   readonly outcome: "concluded" | "ended" | null;
 };
+
+const nothingSpent: Spent = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
+
+const newOccurrence = (position: Position, step: Activity): Occurrence => ({
+  position,
+  step: step.kind === "agent" ? step.name : "publish",
+  attempt: 0,
+  isAttemptOpen: false,
+  limits: { minutes: null, costMicroUsd: null, ...step.limits },
+  spent: nothingSpent,
+  queue: null,
+  session: null,
+  result: null,
+});
 
 /** Throws for a process that has nothing to do and does not end. The Definition refuses one. */
 export function firstProgress(process: Process): Progress {
@@ -40,7 +89,7 @@ export function firstProgress(process: Process): Progress {
   });
   if (due.length === 0 && !end) throw new Error("the process stops before its first activity");
   return {
-    occurrences: due.map(({ position }) => ({ position, attempt: 0, result: null })),
+    occurrences: due.map(({ position, step }) => newOccurrence(position, step)),
     decisions,
     end: end && { position: end.position },
     stops: [],
@@ -79,6 +128,9 @@ export function newRun(
     request,
     level,
     reserve: reserve ?? { version: 1, ...request.reserve },
+    allocation: request.allocation,
+    sandbox: null,
+    invocations: [],
     ...progress,
     outcome: null,
   };

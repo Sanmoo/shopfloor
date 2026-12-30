@@ -24,7 +24,7 @@ const isCurrent = ({ outcome, occurrences }: Run, { position, attempt }: Asked) 
 export const mustCease = (run: Run, restriction: Restriction): boolean =>
   ["interrupted", "ended"].includes(levelNow(run, restriction));
 
-/** Whether an attempt, an invocation or a native activity may begin. */
+/** Whether an attempt, an invocation or a native activity may begin. Never beside an invocation that did not end. */
 export const mayStart = (
   run: Run,
   restriction: Restriction,
@@ -32,6 +32,7 @@ export const mayStart = (
 ): boolean =>
   isCurrent(run, asked) &&
   levelNow(run, restriction) === "free" &&
+  run.invocations.every(({ endedAt }) => endedAt !== null) &&
   asked.hasBalance &&
   !asked.mustLeaveSandbox;
 

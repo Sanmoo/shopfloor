@@ -1,0 +1,394 @@
+import { describe, expect, test } from "vitest";
+import type { EndCause } from "../../src/api/types.ts";
+import {
+  abandonCommands,
+  endInvocation,
+  failAttempt,
+  isSandboxFree,
+  noteSituation,
+  proveCommands,
+  proveGone,
+  requireEnd,
+  requireEndOf,
+  spendMessages,
+  spendTime,
+  spendTimeUntil,
+  spendUnseenTime,
+} from "../../src/domain/cessation.ts";
+import { type Invocation, isCeasing, type RequiredEnd } from "../../src/domain/invocation.ts";
+import { firstLevel } from "../../src/domain/orders.ts";
+import { newRun, type Occurrence, type Run } from "../../src/domain/run.ts";
+import { invocation, occurrence, sandbox, working } from "../invocation.ts";
+import { requestOf } from "../request.ts";
+
+const at = "2026-12-30T10:05:00.000Z";
+const now = "2026-12-30T10:06:00.000Z";
+const moment = { now, newId: () => "s1" };
+const left = { sessions: [], messages: [], calls: [] };
+
+const runWith = (
+  change: Partial<Occurrence> = {},
+  invocations: readonly Invocation[] = [],
+): Run => ({
+  ...working(
+    newRun(
+      requestOf("r1", "u1"),
+      { level: firstLevel, reserve: undefined },
+      { occurrences: [], decisions: [], end: null, stops: [] },
+    ),
+  ),
+  occurrences: [occurrence(change)],
+  invocations,
+});
+const gone = (end: RequiredEnd) => invocation({ end, goneAt: at });
+const ended = (level: Run["level"]["level"]): Partial<Run> => ({ level: { version: 1, level } });
+
+const exhausted = (code: string, text: string) => ({
+  code: "attempts-exhausted",
+  fact: { code, text },
+  acts: ["grantAttempt"],
+  attempts: { used: 3, limit: 3 },
+  spent: null,
+  limits: null,
+  profiles: [],
+  details: null,
+});
+const spent = { seconds: 90, costMicroUsd: 7, unknownMessages: 1 };
+const reached = (code: string, text: string, isOfRun = false) => ({
+  code,
+  fact: { code, text },
+  acts: isOfRun ? ["proceed"] : ["setLimit", "proceed"],
+  attempts: null,
+  spent,
+  limits: isOfRun
+    ? { minutes: 180, costMicroUsd: 20_000_000 }
+    : { minutes: 90, costMicroUsd: 12_500_000 },
+  profiles: [],
+  details: null,
+});
+const time = reached("time-exhausted", "O tempo da atividade acabou.");
+const cost = reached("cost-exhausted", "O custo da atividade chegou ao limite.");
+const reserve = reached("reserve-exhausted", "O limite total desta execução acabou.", true);
+
+/** In the last attempt: whether it goes on, and what stops. `position` null: the whole run. */
+const causes: Record<EndCause, { isOpen: boolean; position: string | null; cause: object | null }> =
+  {
+    level: { isOpen: true, position: null, cause: null },
+    installation: { isOpen: true, position: null, cause: null },
+    "controller-gone": { isOpen: true, position: null, cause: null },
+    "internal-failure": { isOpen: true, position: null, cause: null },
+    "sandbox-silent": { isOpen: true, position: null, cause: null },
+    "sandbox-lost": {
+      isOpen: false,
+      position: "0",
+      cause: exhausted("sandbox-vanished", "O ambiente sumiu."),
+    },
+    "agent-ended": {
+      isOpen: false,
+      position: "0",
+      cause: exhausted("agent-ended", "O agente parou sem entregar o resultado."),
+    },
+    "not-started": {
+      isOpen: false,
+      position: "0",
+      cause: exhausted("agent-not-started", "O agente não chegou a começar."),
+    },
+    "occurrence-time": { isOpen: true, position: "0", cause: time },
+    "occurrence-cost": { isOpen: true, position: "0", cause: cost },
+    "reserve-time": { isOpen: true, position: null, cause: reserve },
+    "reserve-cost": { isOpen: true, position: null, cause: reserve },
+  };
+
+describe.each(Object.entries(causes) as [EndCause, (typeof causes)[EndCause]][])(
+  "the end by `%s`",
+  (cause, { isOpen, position, cause: stopped }) => {
+    const end = { at, cause, failsAttempt: true } as RequiredEnd;
+    const finish = (change: Partial<Occurrence>, run: Partial<Run> = {}) =>
+      endInvocation({ ...runWith({ spent, ...change }, [gone(end)]), ...run }, "i1", left, moment);
+
+    test("in the last attempt", () => {
+      const { occurrences, stops, invocations } = finish({ attempt: 3 });
+      expect(invocations).toEqual([{ ...gone(end), endedAt: now }]);
+      expect(occurrences).toEqual([occurrence({ spent, attempt: 3, isAttemptOpen: isOpen })]);
+      const step = position && "build";
+      expect(stops).toEqual(
+        stopped ? [{ stop: "s1", openedAt: now, position, step, causes: [stopped] }] : [],
+      );
+    });
+
+    test("with an attempt left: a failure begins it, without a stop", () => {
+      const { occurrences, stops } = finish({ attempt: 2 });
+      expect(occurrences[0]).toMatchObject({ attempt: 2, isAttemptOpen: isOpen });
+      expect(stops).toHaveLength(stopped && isOpen ? 1 : 0);
+    });
+
+    test("with the end of the run asked for, no stop", () => {
+      const { occurrences, stops } = finish({ attempt: 3 }, ended("ended"));
+      expect(occurrences[0]).toMatchObject({ isAttemptOpen: isOpen });
+      expect(stops).toEqual([]);
+    });
+
+    test.each(["interrupted", "suspended"] as const)("at the level `%s`, the same stop", (level) =>
+      expect(finish({ attempt: 3 }, ended(level)).stops).toHaveLength(stopped ? 1 : 0),
+    );
+  },
+);
+
+test("the Factory gave up starting it: the attempt goes on", () => {
+  const end = { at, cause: "not-started", failsAttempt: false } as const;
+  const run = runWith({ attempt: 3 }, [gone(end)]);
+  expect(endInvocation(run, "i1", left, moment)).toMatchObject({
+    occurrences: [{ isAttemptOpen: true }],
+    stops: [],
+  });
+});
+
+describe("who asks first", () => {
+  const level: RequiredEnd = { at, cause: "level" };
+  const lost: RequiredEnd = { at: now, cause: "sandbox-lost" };
+  test("the second one changes neither the cause nor the instant", () => {
+    const run = requireEnd(runWith({}, [invocation()]), level, () => true);
+    expect(run.invocations[0]!.end).toEqual(level);
+    expect(requireEnd(run, lost, () => true)).toEqual(run);
+    expect(requireEndOf(run, "i1", lost)).toEqual(run);
+  });
+  test("only the ones that are meant, and the others still can", () => {
+    const run = runWith({}, [invocation(), invocation({ id: "i2", sandbox: "sb2" })]);
+    const some = requireEnd(run, lost, ({ sandbox: resource }) => resource === "sb2");
+    expect(some.invocations.map(({ end }) => end)).toEqual([null, lost]);
+    const both = requireEndOf(some, "i1", level);
+    expect(both.invocations.map(({ end }) => end)).toEqual([level, lost]);
+  });
+  test("after the clock went back, what counts from the instant begins again", () => {
+    const run = runWith({}, [invocation({ end: lost })]);
+    const back = requireEndOf(run, "i1", level);
+    expect(back.invocations[0]!.end).toEqual({ ...lost, at });
+  });
+});
+
+describe("an invocation ends once, and only when proved", () => {
+  const messages = [{ costMicroUsd: 5 }];
+  test.each<[string, Partial<Invocation>]>([
+    ["nobody asked", { goneAt: at }],
+    ["the process may run", { end: { at, cause: "level" } }],
+    ["it had ended", { end: { at, cause: "agent-ended" }, goneAt: at, endedAt: at }],
+  ])("not when %s", (_name, change) => {
+    const run = runWith({}, [invocation(change)]);
+    expect(endInvocation(run, "i1", { ...left, messages }, moment)).toBe(run);
+  });
+  test("nor one that is not there", () => {
+    const run = runWith();
+    expect(endInvocation(run, "i1", left, moment)).toBe(run);
+  });
+});
+
+test("what it left: the conversations, the calls and the cost of what nobody had counted", () => {
+  const run = runWith({ spent }, [gone({ at, cause: "level" })]);
+  const after = endInvocation(
+    run,
+    "i1",
+    {
+      sessions: [
+        { delegation: "d1", session: "b", digest: "bb" },
+        { delegation: null, session: "a", digest: "aa" },
+      ],
+      messages: [{ costMicroUsd: 10 }, { costMicroUsd: null }],
+      calls: [{ tool: "bash" }, { tool: "read" }, { tool: "bash" }],
+    },
+    moment,
+  );
+  expect(after.invocations[0]).toMatchObject({
+    session: "a",
+    delegationSessions: [{ delegation: "d1", session: "b", digest: "bb" }],
+    calls: [
+      { tool: "bash", count: 2 },
+      { tool: "read", count: 1 },
+    ],
+  });
+  expect(after.occurrences[0]).toMatchObject({
+    session: { session: "a", digest: "aa" },
+    spent: { seconds: 90, costMicroUsd: 17, unknownMessages: 2 },
+  });
+});
+
+test("one that left no conversation keeps the one before it", () => {
+  const session = { session: "a", digest: "aa" };
+  const run = runWith({ session }, [gone({ at, cause: "level" })]);
+  expect(endInvocation(run, "i1", left, moment).occurrences[0]).toMatchObject({ session });
+});
+
+test("only its own occurrence and its open turn change", () => {
+  const other = occurrence({ position: "1/otherwise/0" });
+  const closed = { from: at, to: at, markedAt: at };
+  const open = { from: now, to: null, markedAt: now };
+  const run = {
+    ...runWith({}, [invocation({ turns: [closed, open] })]),
+    occurrences: [other, occurrence()],
+  };
+  const spentThere = spendTime(run, "i1", { seconds: 5, at: now, isOver: true });
+  expect(spentThere.occurrences).toEqual([
+    other,
+    occurrence({ spent: { seconds: 5, costMicroUsd: 0, unknownMessages: 0 } }),
+  ]);
+  expect(spentThere.invocations[0]!.turns).toEqual([closed, { ...open, to: now }]);
+});
+
+describe("the time of a turn", () => {
+  const start = "2026-12-30T10:00:00.000Z";
+  const run = runWith({}, [invocation()]);
+  const read = ({ occurrences, invocations }: Run) => ({
+    seconds: occurrences[0]!.spent.seconds,
+    ...invocations[0]!.turns[0],
+  });
+  test("a mark, and the end", () => {
+    const marked = spendTime(run, "i1", { seconds: 60, at, isOver: false });
+    expect(read(marked)).toEqual({ seconds: 60, from: start, to: null, markedAt: at });
+    const over = spendTime(marked, "i1", { seconds: 10.2, at: now, isOver: true });
+    expect(read(over)).toEqual({ seconds: 70.2, from: start, to: now, markedAt: now });
+    // The turn is over: nothing more counts, whoever asks.
+    expect(spendTime(over, "i1", { seconds: 60, at: now, isOver: true })).toBe(over);
+    expect(spendTimeUntil(over, "i1", now, true)).toBe(over);
+    expect(spendUnseenTime(over, "i1")).toBe(over);
+  });
+  test("cut by a fall: until 60 s after the last mark", () => {
+    const marked = spendTime(run, "i1", { seconds: 300, at, isOver: false });
+    expect(read(spendUnseenTime(marked, "i1"))).toEqual({
+      seconds: 360,
+      from: start,
+      to: now,
+      markedAt: now,
+    });
+  });
+  test("found alive: until it was seen, and a clock that went back takes nothing", () => {
+    expect(read(spendTimeUntil(run, "i1", at, false))).toMatchObject({ seconds: 300, to: null });
+    const before = "2026-12-30T09:00:00.000Z";
+    expect(read(spendTimeUntil(run, "i1", before, true))).toMatchObject({ seconds: 0, to: before });
+  });
+  test("of an invocation that is not there, nothing", () =>
+    expect(spendTime(run, "i9", { seconds: 60, at, isOver: false })).toBe(run));
+});
+
+test("the instant of the proof is the first one", () => {
+  const run = proveGone(runWith({}, [invocation()]), "i1", at);
+  expect(run.invocations[0]!.goneAt).toBe(at);
+  expect(proveGone(run, "i1", now)).toEqual(run);
+});
+
+describe("the sandbox of the run", () => {
+  const end = { at, cause: "level" } as const;
+  const served = runWith({}, [invocation({ end })]);
+  const idle = runWith({}, [invocation({ end, goneAt: at, endedAt: at })]);
+
+  test("silent, and then alive", () => {
+    const silent = noteSituation(served, "sb1", "verifying", moment);
+    expect(silent.sandbox).toEqual(sandbox({ isSilent: true }));
+    expect(silent.occurrences).toEqual(served.occurrences);
+    expect(noteSituation(silent, "sb1", "alive", moment).sandbox).toEqual(sandbox());
+  });
+  test("a refusal stays, whatever comes later", () => {
+    const refused = { ...served, sandbox: sandbox({ hasRefused: true }) };
+    const silent = noteSituation(refused, "sb1", "verifying", moment);
+    expect(silent.sandbox).toEqual(sandbox({ hasRefused: true, isSilent: true }));
+  });
+  test("lost: the attempt fails, with the one that serves it only at its end", () => {
+    const lost = noteSituation(served, "sb1", "ceased", moment);
+    expect(lost.sandbox).toEqual(sandbox({ isLost: true }));
+    expect(lost.occurrences[0]).toMatchObject({ isAttemptOpen: true });
+    const over = endInvocation(proveGone(lost, "i1", at), "i1", left, moment);
+    expect(over.occurrences[0]).toMatchObject({ isAttemptOpen: false });
+
+    expect(noteSituation(idle, "sb1", "ceased", moment).occurrences[0]).toMatchObject({
+      isAttemptOpen: false,
+    });
+  });
+  test("the end by its loss fails the attempt once", () => {
+    const end = { at, cause: "sandbox-lost" } as const;
+    const run = { ...runWith({ attempt: 3 }, [gone(end)]), sandbox: sandbox({ isLost: true }) };
+    expect(endInvocation(run, "i1", left, moment).stops).toMatchObject([
+      { causes: [{ code: "attempts-exhausted" }] },
+    ]);
+  });
+  test("a proved loss is not taken back, and does not reach the attempt after it", () => {
+    const lost = noteSituation(idle, "sb1", "ceased", moment);
+    const next = { ...lost, occurrences: [occurrence({ attempt: 3 })] };
+    expect(noteSituation(next, "sb1", "alive", moment)).toBe(next);
+    expect(noteSituation(next, "sb1", "ceased", moment)).toBe(next);
+  });
+  test("what no agent does goes on without it", () => {
+    const limits = { attempts: 3, minutes: null, costMicroUsd: null };
+    const publishing = runWith({ limits });
+    expect(noteSituation(publishing, "sb1", "ceased", moment).occurrences[0]).toMatchObject({
+      isAttemptOpen: true,
+    });
+  });
+  test("another one, or none, says nothing of it", () => {
+    expect(noteSituation(served, "sb2", "ceased", moment)).toBe(served);
+    const none = { ...served, sandbox: null };
+    expect(noteSituation(none, "sb1", "ceased", moment)).toBe(none);
+  });
+  test("a second cause goes to the same stop, and the same one is not there twice", () => {
+    const limit = { at, cause: "occurrence-time" } as const;
+    const run = runWith({ attempt: 3, spent }, [gone(limit)]);
+    const lost = noteSituation(run, "sb1", "ceased", moment);
+    const { stops } = endInvocation(lost, "i1", left, { ...moment, newId: () => "s2" });
+    const vanished = exhausted("sandbox-vanished", "O ambiente sumiu.");
+    expect(stops).toEqual([
+      { stop: "s2", openedAt: now, position: "0", step: "build", causes: [time, vanished] },
+    ]);
+    const again = { ...lost, stops, occurrences: [occurrence({ attempt: 3 })] };
+    const fact = { code: "agent-ended", text: "x" };
+    const [stop] = failAttempt(again, "0", fact, moment).stops;
+    expect(stop!.causes).toEqual([time, { ...vanished, fact }]);
+  });
+  test("the reserve stops the run, beside the stop of an occurrence", () => {
+    const before = failAttempt(runWith({ attempt: 3 }), "0", { code: "x", text: "x" }, moment);
+    const run = { ...before, invocations: [gone({ at, cause: "reserve-time" })] };
+    const { stops } = endInvocation(run, "i1", left, moment);
+    expect(stops.map(({ position }) => position)).toEqual(["0", null]);
+    // A second cause of one of them leaves the other as it was.
+    const twice = { ...run, stops, invocations: [gone({ at, cause: "occurrence-cost" })] };
+    expect(endInvocation(twice, "i1", left, moment).stops).toMatchObject([
+      { causes: [{ code: "attempts-exhausted" }, { code: "cost-exhausted" }] },
+      { causes: [{ code: "reserve-exhausted" }] },
+    ]);
+  });
+});
+
+describe("an agent may work in the sandbox", () => {
+  const over = invocation({ endedAt: at, commands: "stopped" });
+  const free = runWith({}, [over]);
+  test("when nothing is against it", () => expect(isSandboxFree(free)).toBe(true));
+  test("also with something left in another one", () =>
+    expect(
+      isSandboxFree(runWith({}, [invocation({ sandbox: "sb0", commands: "abandoned" })])),
+    ).toBe(true));
+  test.each<[string, Partial<Run>]>([
+    ["there is none", { sandbox: null }],
+    ["it is not ready", { sandbox: sandbox({ resource: null }) }],
+    ["it is lost", { sandbox: sandbox({ isLost: true }) }],
+    ["it refused", { sandbox: sandbox({ hasRefused: true }) }],
+    ["it is silent", { sandbox: sandbox({ isSilent: true }) }],
+    ["an invocation did not end", { invocations: [{ ...over, endedAt: null }] }],
+    ["a command may run", { invocations: [{ ...over, commands: "unproven" }] }],
+    ["a command was abandoned", { invocations: [{ ...over, commands: "abandoned" }] }],
+  ])("not when %s", (_name, change) => expect(isSandboxFree({ ...free, ...change })).toBe(false));
+});
+
+test("the commands: proved, or abandoned 10 minutes after the end was asked for", () => {
+  const run = runWith({}, [invocation({ end: { at, cause: "level" }, endedAt: at })]);
+  const [before] = run.invocations;
+  expect(isCeasing(before!)).toBe(true);
+  expect(abandonCommands(run, "i1", "2026-12-30T10:14:59.999Z")).toEqual(run);
+  for (const [after, commands] of [
+    [abandonCommands(run, "i1", "2026-12-30T10:15:00.000Z"), "abandoned"],
+    [proveCommands(run, "i1"), "stopped"],
+  ] as const) {
+    expect(after.invocations[0]!.commands).toBe(commands);
+    expect(isCeasing(after.invocations[0]!)).toBe(false);
+  }
+});
+
+test("a message that nobody can price is counted apart, and never as zero", () => {
+  const run = spendMessages(runWith(), "0", [{ costMicroUsd: null }, { costMicroUsd: 3 }]);
+  expect(run.occurrences[0]!.spent).toEqual({ seconds: 0, costMicroUsd: 3, unknownMessages: 1 });
+});

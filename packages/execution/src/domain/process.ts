@@ -21,7 +21,8 @@ export type Process = {
   readonly limits: { readonly minutes: number; readonly costMicroUsd: number };
   readonly entries: { readonly implement: readonly Step[] };
 };
-export type Step = AgentStep | PublishStep | ChooseStep | EndStep;
+export type Step = Activity | ChooseStep | EndStep;
+export type Activity = AgentStep | PublishStep;
 export type AgentStep = {
   readonly kind: "agent";
   readonly name: string;
