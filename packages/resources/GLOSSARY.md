@@ -38,6 +38,8 @@ _Avoid_: ambiente, sozinho; container; confinamento
 
 **Limpeza**: O pedido, da Factory, de apagar o que sobrou de uma Sandbox depois da cessação comprovada. É um só, e nada espera por ele. Não inclui branch remota nem Imagem.
 
+**Concessão de Acesso** (`grant`): Registro de que um processo de agente recebeu acesso a referências determinadas, até ele terminar. Guarda os nomes e os caminhos dos arquivos, e nunca um valor. As credenciais da própria Factory não têm Concessão.
+
 **Declaração de ambiente** (`declaration`): O conjunto de arquivos que descreve o ambiente das Sandboxes pesadas. Em Recursos é só conteúdo: arquivos e um digest. De onde veio, e em que revisão, é assunto de Engenharia.
 
 **Contrato de ambiente** (`contract`): A lista fechada do que toda Imagem precisa prover para servir de Sandbox pesada.

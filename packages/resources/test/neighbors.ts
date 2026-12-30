@@ -1,6 +1,7 @@
 import type { SandboxProvider } from "@factory/administration/api/sandbox-providers";
 import { configurationHoldStandIn } from "@factory/administration/api-test/configuration-hold";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { reservedReferencesStandIn } from "@factory/administration/api-test/reserved-references";
 import { sandboxProvidersStandIn } from "@factory/administration/api-test/sandbox-providers";
 import { resourceChangesStandIn } from "../api-test/resource-changes.ts";
 import { slotChangesStandIn } from "../api-test/slot-changes.ts";
@@ -19,10 +20,13 @@ export const lizard = (name: string, capacity: number): SandboxProvider => ({
 export function neighborsOf() {
   const sandboxProviders = sandboxProvidersStandIn();
   sandboxProviders.values = { providers: [lizard("main", 1)] };
+  const reservedReferences = reservedReferencesStandIn();
+  reservedReferences.values = { references: ["lizard-key"] };
   return {
     configurationHold: configurationHoldStandIn(),
     operatingCondition: operatingConditionStandIn(),
     sandboxProviders,
+    reservedReferences,
     slotChanges: slotChangesStandIn(),
     resourceChanges: { execution: resourceChangesStandIn(), engineering: resourceChangesStandIn() },
   };

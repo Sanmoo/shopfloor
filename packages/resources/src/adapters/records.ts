@@ -11,6 +11,7 @@ import type {
 import { objectOf, objectOfSlot } from "../application/resource-work.ts";
 import { isPending } from "../domain/ending.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
+import type { Grant } from "../domain/grant.ts";
 import type { Image } from "../domain/image.ts";
 import { isOpen, type Resource } from "../domain/resource.ts";
 
@@ -48,7 +49,12 @@ export const steps: readonly Step[] = [
      is_pending INTEGER NOT NULL
    ) STRICT;
    CREATE UNIQUE INDEX one_open_resource ON resources (owner_type, owner_unit)
-     WHERE is_open = 1;`,
+     WHERE is_open = 1;
+   CREATE TABLE grants (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     is_open INTEGER NOT NULL
+   ) STRICT;`,
 ];
 
 function capacityIn(db: Reader, id: string): ExecutionCapacity {
@@ -103,6 +109,9 @@ const documentsIn = <Aggregate>(
 
 export const imagesIn = (database: Database, clock: Clock): Repository<Image> =>
   documentsIn<Image>(database, clock, "images", () => ({}));
+
+export const grantsIn = (database: Database, clock: Clock): Repository<Grant> =>
+  documentsIn<Grant>(database, clock, "grants", ({ isOpen }) => ({ is_open: Number(isOpen) }));
 
 export function resourcesIn(database: Database, clock: Clock): ResourceRepository {
   const { read } = database;
