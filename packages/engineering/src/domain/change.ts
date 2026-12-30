@@ -1,3 +1,5 @@
+import type { RepositoryIdentity } from "./repository.ts";
+
 /** What the unit takes from its target. */
 export type Target = {
   /** `owner/name`, as the team wrote it. */
@@ -18,10 +20,13 @@ export type Registration = {
   readonly footer: string;
 };
 
-/** Only `endedAt` changes, once. null: the unit did not end. */
+/** Only the last two change, once each. */
 export type Change = Omit<Target, "branchPrefix"> & {
   readonly asked: Registration;
   readonly branch: string;
+  /** null: nobody read the repository on GitHub yet. */
+  readonly identity: RepositoryIdentity | null;
+  /** null: the unit did not end. */
   readonly endedAt: string | null;
 };
 
@@ -55,7 +60,16 @@ export function newChange(
   const branch = `${branchPrefix}${asked.ticketSlug}-${unit.slice(0, 8)}`;
   return {
     kind: "new",
-    change: { asked, repository, base, branch, openPullRequestAs, environment, endedAt: null },
+    change: {
+      asked,
+      repository,
+      base,
+      branch,
+      openPullRequestAs,
+      environment,
+      identity: null,
+      endedAt: null,
+    },
   };
 }
 
@@ -64,6 +78,11 @@ export const isRepeated = ({ asked }: Change, again: Registration): boolean =>
   asked.target === again.target &&
   asked.ticketSlug === again.ticketSlug &&
   asked.footer === again.footer;
+
+export const identified = (change: Change, identity: RepositoryIdentity): Change => ({
+  ...change,
+  identity,
+});
 
 export const ended = (change: Change, at: string): Change => ({
   ...change,

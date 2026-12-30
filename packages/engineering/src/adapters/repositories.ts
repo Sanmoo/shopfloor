@@ -1,0 +1,202 @@
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, globSync, rmSync } from "node:fs";
+import { glob, mkdir, mkdtempDisposable, open, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { Outcome, runGit } from "@factory/shared/command";
+import type { GitHub } from "@factory/shared/github";
+import type { Log } from "@factory/shared/log";
+import type { LocalRepositories, NotBrought } from "../application/ports.ts";
+import { endGitIn } from "./leftovers.ts";
+
+type Command = {
+  readonly env?: Record<string, string>;
+  readonly input?: string;
+  readonly timeoutSeconds?: number;
+  readonly signal?: AbortSignal;
+};
+/** `refused`: `git` itself said no. `failed`: it did not get to say anything. */
+type Ran =
+  | { readonly kind: "done"; readonly output: string }
+  | { readonly kind: "refused" | "failed" };
+
+const minute = 60;
+const copySeconds = 30 * minute;
+const otherSeconds = 4 * minute;
+/** No command here writes a list that grows with the repository. */
+const largestOutput = 1024 * 1024;
+const settings = [
+  "core.filesRefLockTimeout=30000",
+  "core.packedRefsTimeout=30000",
+  "gc.auto=0",
+].flatMap((setting) => ["-c", setting]);
+
+const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
+  `refs/units/${unit}/${commit}`;
+/** The last tip that came. It is never deleted: without it, all that it has would come again. */
+const targetRef = (branch: string) =>
+  `refs/targets/${createHash("sha256").update(branch).digest("hex").slice(0, 16)}`;
+
+function reasonOf(outcome: Exclude<Outcome, { kind: "aborted" }>): string {
+  switch (outcome.kind) {
+    case "exited": {
+      const lines = outcome.stderr.trim().split("\n");
+      // The first one is the cause. After it, `git` writes advice.
+      return lines.find((line) => /^(fatal|error): /.test(line)) ?? `code ${outcome.code}`;
+    }
+    case "killed":
+      return outcome.signal;
+    case "not-started":
+      return outcome.reason;
+    case "timed-out":
+    case "output-too-large":
+      return outcome.kind;
+  }
+}
+
+/** `directory`: of the module. */
+export function createLocalRepositories(deps: {
+  directory: string;
+  github: Pick<GitHub, "git">;
+  log: Log;
+  runGit: typeof runGit;
+}): LocalRepositories {
+  const { directory, github, log } = deps;
+  const repositories = join(directory, "repositories");
+  const incoming = join(directory, "incoming");
+  const folderOf = (number: number) => join(repositories, `${number}.git`);
+
+  async function run(cwd: string, args: readonly string[], command: Command = {}): Promise<Ran> {
+    const outcome = await deps.runGit({
+      env: {},
+      timeoutSeconds: otherSeconds,
+      ...command,
+      // Without the folder in the arguments, `git` would look around a damaged repository, and could write in one of the user.
+      args: ["--git-dir=.", ...settings, ...args],
+      cwd,
+      maxOutputBytes: largestOutput,
+    });
+    if (outcome.kind === "exited" && outcome.code === 0)
+      return { kind: "done", output: Buffer.from(outcome.stdout).toString().trim() };
+    // The stop cut it: it did not fail.
+    if (outcome.kind !== "aborted")
+      log({ code: "git-failed", command: args[0], folder: cwd, reason: reasonOf(outcome) });
+    return { kind: outcome.kind === "exited" ? "refused" : "failed" };
+  }
+
+  /** The token lives only in the environment of this command. */
+  async function bring(
+    cwd: string,
+    { name, branch }: { name: string; branch: string },
+    ref: string,
+    command: Command,
+  ): Promise<{ kind: "brought" } | NotBrought> {
+    const access = await github.git();
+    if (access.kind === "not-done") {
+      if (access.reason === "limited") return { kind: "limited", retryAt: access.retryAt };
+      log({ code: "github-access-failed", reason: access.detail });
+      return { kind: "failed" };
+    }
+    const from = [`https://github.com/${name}.git`, `+refs/heads/${branch}:${ref}`];
+    const fetch = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", ...from];
+    const { kind } = await run(cwd, fetch, { ...command, env: access.env });
+    return { kind: kind === "done" ? "brought" : "failed" };
+  }
+
+  /** How many commands bring objects to each folder. */
+  const transfers = new Map<string, number>();
+
+  /** One that fails leaves half a pack, and a few of them fill the disk. The last one to end deletes what they left. */
+  async function transfer<T>(cwd: string, work: () => Promise<T>): Promise<T> {
+    transfers.set(cwd, (transfers.get(cwd) ?? 0) + 1);
+    try {
+      return await work();
+    } finally {
+      const others = transfers.get(cwd)! - 1;
+      transfers.set(cwd, others);
+      // Nothing waits between the count and the end of this: a transfer that started meanwhile would lose its own half.
+      if (others === 0)
+        for (const path of globSync("objects/**/tmp_*", { cwd }))
+          rmSync(join(cwd, path), { recursive: true, force: true });
+    }
+  }
+
+  /** All of them, or none. */
+  const updateRefs = (cwd: string, updates: readonly string[]) =>
+    run(cwd, ["update-ref", "--stdin"], { input: updates.map((line) => `${line}\n`).join("") });
+
+  const has = (number: number) => existsSync(folderOf(number));
+
+  return {
+    has,
+
+    async copy({ number, signal, ...from }) {
+      // What a fall leaves there is not a repository yet, and `recover` deletes it.
+      await using folder = await mkdtempDisposable(join(incoming, "copy-"));
+      const created = await run(folder.path, ["init", "--quiet", "--bare"], { signal });
+      if (created.kind !== "done") return { kind: "failed" };
+      const command = { timeoutSeconds: copySeconds, signal };
+      const brought = await bring(folder.path, from, targetRef(from.branch), command);
+      if (brought.kind !== "brought") return brought;
+      // The system refuses to put it over a folder that has something.
+      await rename(folder.path, folderOf(number));
+      await using place = await open(repositories);
+      await place.sync();
+      return { kind: "copied" };
+    },
+
+    async fetch({ number, unit, signal, ...from }) {
+      const cwd = folderOf(number);
+      const provisional = `refs/incoming/${randomUUID()}`;
+      const brought = await transfer(cwd, () => bring(cwd, from, provisional, { signal }));
+      if (brought.kind !== "brought") return brought;
+      const read = await run(cwd, ["rev-parse", "--verify", provisional], { signal });
+      if (read.kind !== "done") return { kind: "failed" };
+      const commit = read.output;
+      const updated = await updateRefs(cwd, [
+        `update ${unitRef({ unit, commit })} ${commit}`,
+        `update ${targetRef(from.branch)} ${commit}`,
+        `delete ${provisional}`,
+      ]);
+      return updated.kind === "done" ? { kind: "kept", commit } : { kind: "failed" };
+    },
+
+    async keep({ number, unit, commit }) {
+      const { kind } = await updateRefs(folderOf(number), [
+        `update ${unitRef({ unit, commit })} ${commit}`,
+      ]);
+      return { kind: kind === "done" ? "kept" : "failed" };
+    },
+
+    async check({ number, unit, commit, startCommit }) {
+      const cwd = folderOf(number);
+      const kept = await run(cwd, ["rev-parse", "--verify", unitRef({ unit, commit })]);
+      if (kept.kind === "done" && kept.output !== commit) return { kind: "damaged" };
+      const walked =
+        kept.kind === "done"
+          ? await run(cwd, ["rev-list", "--objects", "--quiet", commit, "--not", startCommit])
+          : kept;
+      const verdicts = { done: "whole", refused: "damaged", failed: "failed" } as const;
+      return { kind: verdicts[walked.kind] };
+    },
+
+    async recover() {
+      await endGitIn(directory);
+      const left = ["*.git/**/*.lock", "*.git/objects/**/tmp_*"];
+      for (const path of await Array.fromAsync(glob(left, { cwd: repositories })))
+        await rm(join(repositories, path), { recursive: true, force: true });
+      await rm(incoming, { recursive: true, force: true });
+      for (const folder of [repositories, incoming])
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (const name of await Array.fromAsync(glob("*.git", { cwd: repositories }))) {
+        const cwd = join(repositories, name);
+        const listed = await run(cwd, [
+          "for-each-ref",
+          "--format=delete %(refname)",
+          "refs/incoming/",
+        ]);
+        // A damaged repository holds only the units it has, and not the start.
+        if (listed.kind === "done" && listed.output !== "") await updateRefs(cwd, [listed.output]);
+      }
+    },
+  };
+}

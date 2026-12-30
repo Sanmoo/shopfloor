@@ -1,4 +1,5 @@
 import type { Change } from "../domain/change.ts";
+import type { Repository } from "../domain/repository.ts";
 
 /** By the unit. */
 export type ChangeRepository = {
@@ -12,4 +13,62 @@ export type ChangeRepository = {
   update(unit: string, decide: (current: Change) => Change): void;
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
+};
+
+/** The local repositories that somebody asked for, by the number. */
+export type RepositoryRecords = {
+  find(number: number): Repository | undefined;
+  /** Creates it, or takes the place of what was there. */
+  save(repository: Repository): void;
+  /** The ones whose first copy is still to be done. */
+  pending(): readonly number[];
+};
+
+/** The branch of the target, on GitHub. `node`: null before the first reading, which looks for the name. */
+export type Targets = {
+  find(target: {
+    readonly repository: string;
+    readonly node: string | null;
+    readonly branch: string;
+  }): Promise<
+    | { readonly kind: "found"; readonly repository: Omit<Repository, "pending"> }
+    | { readonly kind: "no-access" }
+    | { readonly kind: "target-missing" }
+    | { readonly kind: "inconclusive" }
+  >;
+};
+
+/** The branch of a repository of GitHub. An abort is a failure. */
+type Remote = {
+  readonly number: number;
+  /** `owner/name`, as it is now. */
+  readonly name: string;
+  readonly branch: string;
+  readonly signal: AbortSignal;
+};
+/** A commit that a unit keeps. */
+type Kept = { readonly number: number; readonly unit: string; readonly commit: string };
+/** `limited`: nothing was tried, and GitHub answers again at `retryAt`. */
+export type NotBrought =
+  | { readonly kind: "failed" }
+  | { readonly kind: "limited"; readonly retryAt: string };
+
+/** One Git repository for each one of GitHub, by the number. What it keeps may exist nowhere else: nothing here deletes a repository. */
+export type LocalRepositories = {
+  /** Whether the first copy was done. */
+  has(number: number): boolean;
+  /** The first copy, whole or nothing. Throws, and changes nothing, if the repository is already there. */
+  copy(from: Remote): Promise<{ readonly kind: "copied" } | NotBrought>;
+  /** Brings the tip of the branch, and keeps it for the unit. */
+  fetch(
+    from: Remote & { readonly unit: string },
+  ): Promise<{ readonly kind: "kept"; readonly commit: string } | NotBrought>;
+  /** Keeps for the unit a commit that is already there. */
+  keep(kept: Kept): Promise<{ readonly kind: "kept" | "failed" }>;
+  /** Whether the unit keeps the commit, with all that it has and `startCommit` does not. `failed`: nobody knows. */
+  check(
+    kept: Kept & { readonly startCommit: string },
+  ): Promise<{ readonly kind: "whole" | "damaged" | "failed" }>;
+  /** Ends what a fall left running, and deletes what it left by halves. Once, before anything else. */
+  recover(): Promise<void>;
 };

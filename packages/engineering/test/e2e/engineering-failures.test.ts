@@ -1,5 +1,5 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
-import { expect, test } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 import {
   engineeringFailuresContractTests,
   engineeringFailuresStandIn,
@@ -17,8 +17,19 @@ const w1 = {
 
 engineeringFailuresContractTests("stand-in", async () => {
   const failures = engineeringFailuresStandIn();
+  const failure = {
+    object: "repository/777",
+    operation: "copy",
+    times: 1,
+    firstAt: "2026-12-26T10:00:00.000Z",
+    nextAt: "2026-12-26T10:00:01.000Z",
+    message: "Error: broken",
+    exhausted: false,
+  };
   return {
     failures,
+    fail: async () => void (failures.kept = { failures: [failure], unreadable: [] }),
+    advance: async () => void (failures.kept = { failures: [], unreadable: [] }),
     async damageChange() {
       failures.kept = { failures: [], unreadable: [{ what: "a Mudança", id: w1.unit }] };
       return w1.unit;
@@ -27,10 +38,26 @@ engineeringFailuresContractTests("stand-in", async () => {
 });
 
 engineeringFailuresContractTests("real", async (t) => {
-  const { definitionContent, module, damageChange } = await engineeringFor(t);
+  const place = await engineeringFor(t);
+  const { definitionContent, module, damageChange, clock, operatingCondition } = place;
   definitionContent.keep(definition);
+  let answer: Promise<unknown>;
   return {
     failures: module().engineeringFailures,
+    async fail() {
+      await place.publish("acme/shop", 777);
+      await module().workUnits.register(w1);
+      vi.spyOn(operatingCondition, "check").mockRejectedValueOnce(new Error("broken"));
+      module().start();
+      answer = module().bringTarget(w1.unit);
+      const { engineeringFailures } = module();
+      const isListed = async () => assert((await engineeringFailures.list()).failures.length > 0);
+      await vi.waitFor(isListed, { timeout: 9_000 });
+    },
+    async advance() {
+      await clock.advance(1000);
+      await answer;
+    },
     async damageChange() {
       await module().workUnits.register(w1);
       damageChange(w1.unit);
