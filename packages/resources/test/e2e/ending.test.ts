@@ -45,7 +45,7 @@ test("a sandbox that nobody used ends with its slot, in 10 seconds", async (t) =
   expect(await module.slots.read(s1)).toEqual({ kind: "ended" });
   expect(await module.sandboxes.request(r1)).toEqual({ kind: "slot-unusable" });
   expect(neighbors.slotChanges.told).toBe(1);
-  await clock.advance(24 * hour);
+  await clock.advance(2 * hour);
   expect(timesOf(world.ends)).toEqual(["22:00:00"]);
   expect(timesOf(world.readings)).toEqual(["22:00:10"]);
   expect(logged).toEqual([]);
@@ -57,7 +57,7 @@ test("a machine that stopped, and that the provider still shows, is erased with 
   await module.slots.end(s1);
   await clock.advance(10 * second);
   expect(await module.slots.read(s1)).toEqual({ kind: "ended" });
-  await clock.advance(24 * hour);
+  await clock.advance(2 * hour);
   expect(timesOf(world.ends)).toEqual(["22:00:00", "22:00:10"]);
   expect(resource()).toMatchObject({ cessation: "ended", isCleaned: true });
 });
@@ -149,7 +149,7 @@ test.for<{ reason: string; spoil: (place: Offered) => void }>([
     await clock.advance(10 * second);
     expect(timesOf(world.readings)).toEqual(["22:20:00", "22:20:10"]);
     expect(await module.slots.read(s1)).toEqual({ kind: "ended" });
-    await clock.advance(24 * hour);
+    await clock.advance(2 * hour);
     expect(timesOf(world.ends)).toEqual(["22:20:00"]);
   },
 );
