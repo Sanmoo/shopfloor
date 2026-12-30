@@ -159,7 +159,9 @@ test("a request goes in the variable up to 96 KiB, and above it in a file, which
   const content = new Uint8Array(Math.floor((96 * 1024 - empty) / 4) * 3).fill(7);
   expect(await link().write({ path, content })).toEqual({ kind: "written" });
   expect(calls.map(({ name }) => name)).toEqual(["exchange"]);
-  expect(calls.map(({ input }) => input)).toEqual([[{ text: expect.toSatisfy(isFull) }]]);
+  expect(calls.map(({ input: [request] }) => request)).toEqual([
+    { text: expect.toSatisfy(isFull) },
+  ]);
 
   calls.length = 0;
   // Each repetition of the exchange writes the file again.

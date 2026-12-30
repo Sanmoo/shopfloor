@@ -50,15 +50,20 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
     }
   }
 
-  async function ask<Reply>(form: z.ZodType<Reply>, request: object, end?: number): Promise<Reply> {
+  async function ask<Reply>(
+    form: z.ZodType<Reply>,
+    request: object,
+    end?: number,
+    waitSeconds?: number,
+  ): Promise<Reply> {
     const text = JSON.stringify(request);
     const isLarge = Buffer.byteLength(text) > maxVariableBytes;
     const answer = await call(async () => {
-      if (!isLarge) return await transport.exchange({ text });
+      if (!isLarge) return await transport.exchange({ text }, waitSeconds);
       // The program removes the file when it reads it, and a late call would take the one of the next.
       const name = `requests/${randomUUID()}`;
       await transport.write(name, Buffer.from(text));
-      return await transport.exchange({ name });
+      return await transport.exchange({ name }, waitSeconds);
     }, end);
     return parseReply(form, answer);
   }
@@ -66,7 +71,7 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
   async function wait<Reply>(form: z.ZodType<Reply>, request: object, end: number): Promise<Reply> {
     for (let waitSeconds = 20; ; waitSeconds = 50) {
       const next = after(waitSeconds);
-      const reply = await ask(orRunning(form), { ...request, waitSeconds }, end);
+      const reply = await ask(orRunning(form), { ...request, waitSeconds }, end, waitSeconds);
       if (reply !== null) return reply;
       // The server takes this long to say it. A forged one could say it at once, forever.
       await clock.sleep(Math.max(0, next - clock.elapsed()));
