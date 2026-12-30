@@ -102,6 +102,26 @@ test("a defect goes to the log, and the server goes on attending", async (t) => 
   await stopped(installation);
 });
 
+test("one that asks while another is attended does not wait for it", async (t) => {
+  const { promise: hasBegun, resolve: begin } = Promise.withResolvers<void>();
+  const { promise: canEnd, resolve: end } = Promise.withResolvers<void>();
+  const installation = await attending(t, {
+    async wait() {
+      begin();
+      await canEnd;
+      return { kind: "late" };
+    },
+    give: async () => ({ kind: "given" }),
+  });
+
+  const waiting = installation.call("test-acts.wait");
+  await hasBegun;
+  expect(await installation.call("test-acts.give")).toEqual({ kind: "given" });
+  end();
+  expect(await waiting).toEqual({ kind: "late" });
+  await stopped(installation);
+});
+
 const head = "POST /test-acts/give HTTP/1.1\r\nHost: a\r\nx-factory-release: 0.1.0\r\n";
 
 describe("a client that does not behave", () => {
