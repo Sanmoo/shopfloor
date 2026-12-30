@@ -333,6 +333,8 @@ test("writes in the folders of the invocation and of the run, and reads the gran
       },
       variables: {
         CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
+        CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000",
         CLAUDE_CODE_MAX_RETRIES: "0",
         CLAUDE_CONFIG_DIR: "/login",
         FACTORY_AGENT: expect.stringMatching(/^[0-9a-f]{16}\/i1$/),
@@ -427,6 +429,20 @@ test("does not start when the agent refuses, and says why", async () => {
   const refused = agents().create({ ...others, agent: { ...agent, name: "refused" } }, nobody);
   expect(await refused.ready).toEqual({ kind: "not-started", reason: "no such model" });
   await expect.poll(() => agents().read("i1", null)).not.toBe("alive");
+});
+
+test("without Claude Code, only an agent that uses it does not start, and says how to install it", async () => {
+  const without = agents({ bridge: join(root, "missing") });
+  const release = join(import.meta.dirname, "../../../../..");
+  expect(await without.create(order(), nobody).ready).toEqual({
+    kind: "not-started",
+    reason: `O Claude Code não está instalado nesta Release, e o perfil \`best\` usa ele. Rode \`npm ci --omit=dev\` em \`${release}\`.`,
+  });
+  const { profile, ...rest } = offered(null);
+  const other = { ...rest, profile: { ...profile, provider: "other" } };
+  expect(await without.create(order({ profile: other }), nobody).ready).toMatchObject({
+    kind: "ready",
+  });
 });
 
 test("does not start when the space cannot be mounted", async () => {

@@ -102,8 +102,9 @@ export async function openPi(
   change: Partial<AgentOrder> = {},
   {
     folders,
+    bridge,
     extensions = [],
-  }: { folders?: Folders; extensions?: readonly ExtensionFactory[] } = {},
+  }: { folders?: Folders; bridge?: string; extensions?: readonly ExtensionFactory[] } = {},
 ) {
   const { pi, sessions, copy, skills, toolOutputs } = folders ?? (await piFolders());
   const faux = fauxProvider({
@@ -117,6 +118,7 @@ export async function openPi(
     pi,
     sessions,
     clock,
+    ...(bridge && { bridge }),
     extensions: [(api) => api.registerProvider(faux.provider), ...extensions],
   });
   const order = { ...orderFor(copy, [skills]), toolOutputs, ...change };

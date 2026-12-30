@@ -13,6 +13,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { Clock } from "@factory/shared/clock";
+import { writeDurably } from "@factory/shared/files";
 import type { Value } from "../../api/types.ts";
 import type { AgentHost, AgentOrder, TurnEnd, TurnMessage } from "../../application/agent-port.ts";
 import { classifyFailure } from "../pi/failure.ts";
@@ -25,12 +26,22 @@ import { redirectedTools } from "./tools.ts";
 /** The tool of Pi that runs a script of the agent, without files, network or processes. */
 const scriptTool = "codemode";
 
+/** The conversation is the one of Pi: Claude Code adds no preset, hook, server or memory of its own. */
+const bridgeSettings = {
+  systemPromptPreset: false,
+  disableAllHooks: true,
+  strictMcpConfig: true,
+  autoMemoryEnabled: false,
+};
+
 type Base = {
   /** The folder of Pi. It is also the home folder of the process. */
   readonly pi: string;
   readonly sessions: string;
   readonly clock: Clock;
-  /** They bring the providers. */
+  /** The folder of the extension that brings the models. */
+  readonly bridge?: string;
+  /** Only a test has them, to bring other models. */
   readonly extensions?: readonly ExtensionFactory[];
 };
 type Opened =
@@ -39,7 +50,7 @@ type Opened =
 
 /** Opens Pi in the copy of the code, as a person would, with tools that act in the host. */
 export const openAgent =
-  ({ pi, sessions, clock, extensions = [] }: Base) =>
+  ({ pi, sessions, clock, bridge, extensions = [] }: Base) =>
   async (order: AgentOrder, host: AgentHost): Promise<Opened> => {
     const { agent, workingDirectory: cwd } = order;
     const { provider, model } = order.profile.profile;
@@ -62,6 +73,7 @@ export const openAgent =
       agentDir: pi,
       settingsManager,
       noExtensions: true,
+      additionalExtensionPaths: bridge === undefined ? [] : [join(bridge, "src/index.ts")],
       extensionFactories: [
         ...extensions,
         // With models, a script would spend without asking the host.
@@ -73,6 +85,11 @@ export const openAgent =
       // As `systemPrompt`, Pi would read the file of the repository that has this text as its name.
       systemPromptOverride: () => agent.systemPrompt ?? undefined,
     });
+    // The bridge reads it when Pi loads it.
+    await writeDurably(
+      join(pi, "claude-bridge.json"),
+      JSON.stringify({ provider: bridgeSettings }),
+    );
     await resourceLoader.reload({ resolveProjectTrust: async () => false });
     const modelRuntime = await ModelRuntime.create({
       // Without any login. Pi creates it, empty: its folder has to be one that it can write.
@@ -102,7 +119,9 @@ export const openAgent =
     const reason = differenceFrom(order, session, tools);
     if (reason !== null) {
       await close();
-      return { kind: "not-started", reason };
+      // Without the bridge, for example, there is no model.
+      const errors = resourceLoader.getExtensions().errors.map(({ error }) => error);
+      return { kind: "not-started", reason: [reason, ...errors].join("\n") };
     }
 
     async function take(message: TurnMessage): Promise<TurnEnd> {

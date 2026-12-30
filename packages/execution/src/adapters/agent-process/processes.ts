@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, type Log } from "@factory/shared/log";
 import type { AgentOrder, AgentProcesses } from "../../application/agent-port.ts";
+import { bridge as ownBridge, hasClaudeCode } from "./bridge.ts";
 import { converse, neverStarted } from "./channel.ts";
 import { machineProcesses, markVariable } from "./machine.ts";
 import {
@@ -11,6 +12,7 @@ import {
   argumentsOf,
   bubblewrap,
   continuedSession,
+  release,
   sessionsOf,
   spaceFor,
 } from "./space.ts";
@@ -27,11 +29,18 @@ type Changes = {
   readonly program: readonly string[];
   /** The folder in the place of `/proc`. */
   readonly proc: string;
+  /** The folder of the bridge. */
+  readonly bridge: string;
 };
 
 export function agentProcesses(
   { directory, log }: Deps,
-  { bwrap = bubblewrap, program = agentProgram, proc = "/proc" }: Partial<Changes> = {},
+  {
+    bwrap = bubblewrap,
+    program = agentProgram,
+    proc = "/proc",
+    bridge = ownBridge,
+  }: Partial<Changes> = {},
 ): AgentProcesses {
   const machine = machineProcesses(proc);
   const installation = createHash("sha256").update(directory).digest("hex").slice(0, 16);
@@ -58,6 +67,12 @@ export function agentProcesses(
 
   return {
     create(order, host) {
+      const { name, provider } = order.profile.profile;
+      if (provider === "claude-bridge" && !hasClaudeCode(bridge)) {
+        return neverStarted(
+          `O Claude Code não está instalado nesta Release, e o perfil \`${name}\` usa ele. Rode \`npm ci --omit=dev\` em \`${release}\`.`,
+        );
+      }
       const mark = markOf(order.invocation);
       const folders = prepareFolders(order);
       const { space, inside } = spaceFor(order, folders, program, mark);
