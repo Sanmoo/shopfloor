@@ -2,12 +2,13 @@ import type { ConfigurationHold } from "@factory/administration/api/configuratio
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
 import type { Images } from "../api/images.ts";
+import { blockedAfter } from "../domain/blocked.ts";
 import { problemsOf } from "../domain/declaration.ts";
-import type { Image } from "../domain/image.ts";
+import type { Image, Sponsor } from "../domain/image.ts";
 import { obtain, type ObtainAnswer, waitFor } from "../domain/preparation.ts";
 import type { Waiting } from "../domain/reason.ts";
 import { recipeOf, type SoundFile } from "../domain/recipe.ts";
-import { servedBy } from "../domain/resource.ts";
+import { isInForce, servedBy } from "../domain/resource.ts";
 import type { ConstructionFiles } from "./construction-files.ts";
 import type { ReadObject } from "./image-object.ts";
 import type {
@@ -17,6 +18,12 @@ import type {
 } from "./repositories.ts";
 
 type Request = Parameters<Images["obtain"]>[0];
+
+/** Null: the reading concluded. */
+function waitingOf(seen: Awaited<ReturnType<ReadObject>>): Waiting | null {
+  if (seen.kind === "unread") return seen.waiting;
+  return seen.kind === "not-yet" ? "provider-silent" : null;
+}
 
 export function createImages(deps: {
   readonly capacity: ExecutionCapacityRepository;
@@ -33,6 +40,7 @@ export function createImages(deps: {
   readonly carried: (image: Image) => { readonly waiting: Waiting | null } | null;
   /** With what the end of its auxiliary means, which may not be in the record yet. */
   readonly settled: (image: Image) => Image;
+  readonly now: () => string;
   readonly sha256: (content: string | Uint8Array) => string;
   /** There is something to do with this image. */
   readonly wake: (id: string) => void;
@@ -45,6 +53,19 @@ export function createImages(deps: {
     if (image.preparation.constructingSince !== null) return false;
     declarations.set(id, files);
     return true;
+  }
+
+  /** What the reading says to the team: nobody but who asks reads what is ready. */
+  function note(id: string, sponsor: Sponsor, waiting: Waiting | null) {
+    const { unread } = images.find(id)!;
+    const isKnown =
+      unread !== null && isInForce(capacity.find(unread.sponsor.slot), unread.sponsor);
+    const blocked = blockedAfter(isKnown ? unread.blocked : null, waiting, deps.now());
+    if (blocked === (unread?.blocked ?? null)) return;
+    images.update(id, (current) => ({
+      aggregate: { ...current, unread: blocked && { sponsor, blocked } },
+      answer: { kind: "noted" },
+    }));
   }
 
   function save(id: string, aggregate: Image, isNew: boolean) {
@@ -105,12 +126,12 @@ export function createImages(deps: {
         const { id, image } = decided;
         const { number, state } = image.preparation;
         const seen = await deps.readObject(image);
+        const waiting = waitingOf(seen);
+        note(id, { owner: request.owner, slot: request.slot }, waiting);
         if (seen.kind === "usable" && state === "ready") {
           return { kind: "ready", image: { image: id, preparation: number } };
         }
-        if (seen.kind === "unread" || seen.kind === "not-yet") {
-          return waitFor(image, seen.kind === "unread" ? seen.waiting : "provider-silent");
-        }
+        if (waiting) return waitFor(image, waiting);
         looked = { number, isThere: seen.kind === "usable" };
       }
     },

@@ -10,7 +10,9 @@ import { readyImage } from "../image.ts";
 
 const owner = { type: "work", unit: "W1" } as const;
 const facts = {
-  capacity: [{ id: "s1", owner, provider: "main", state: "granted" }],
+  capacity: [
+    { id: "s1", owner, provider: "main", state: "granted", since: "2026-12-28T09:00:00.000Z" },
+  ],
   image: readyImage(),
 } as const;
 const request = { id: "r2", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
@@ -35,11 +37,17 @@ test("the first search is due 10 seconds after the creation left", () => {
 
 test.each<{ answer: Parameters<typeof concludeCreation>[1]; becomes: Partial<Resource> }>([
   { answer: { kind: "created", instance: "i-7" }, becomes: { creation, instance: "i-7" } },
-  { answer: { kind: "refused", cause: "limit" }, becomes: { waiting: "provider-limit" } },
+  {
+    answer: { kind: "refused", cause: "limit" },
+    becomes: {
+      waiting: "provider-limit",
+      blocked: { cause: "provider-limit", since: at("09:00:03") },
+    },
+  },
   { answer: { kind: "refused", cause: "failure" }, becomes: { outcome: "provider-failure" } },
   { answer: { kind: "refused", cause: "invalid" }, becomes: { outcome: "invalid-request" } },
 ])("the provider answers $answer: there is nothing to look for", ({ answer, becomes }) => {
-  expect(concludeCreation(sent, answer)).toEqual({ ...requested, ...becomes });
+  expect(concludeCreation(sent, answer, at("09:00:03"))).toEqual({ ...requested, ...becomes });
 });
 
 const search = { windowMinutes: 5, isSlotInForce: true };

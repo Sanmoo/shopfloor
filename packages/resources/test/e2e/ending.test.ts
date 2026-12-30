@@ -101,6 +101,19 @@ test("three refusals, with a restart after each one, and no fourth sending", asy
   world.end = "works";
   await clock.advance(12 * hour + 10 * minute);
   expect(timesOf(world.ends)).toEqual(["22:00:00", "22:05:00", "22:40:00"]);
+  // Each one is read 10 seconds after it, also after a restart, and the others keep their turns.
+  expect(timesOf(world.readings).slice(0, 10)).toEqual([
+    "22:00:10",
+    "22:00:30",
+    "22:01:00",
+    "22:05:00",
+    "22:05:10",
+    "22:10:00",
+    "22:40:00",
+    "22:40:10",
+    "23:10:00",
+    "23:40:00",
+  ]);
 
   // The team ends it in the panel of the provider, at 11:00.
   world.instances.get("i-1")!.state = "deleted";
@@ -109,33 +122,13 @@ test("three refusals, with a restart after each one, and no fourth sending", asy
   expect(await slots.read(s1)).toEqual({ kind: "ended" });
 });
 
-test("with the key of another account nothing is sent, and the end goes on in the next look", async (t) => {
-  const { module, clock, world, keys, resource } = await offered(t);
-  // It sees another project: to it, the machine does not exist.
-  keys.set("lizard-key", "another-key");
-  world.projects.set("another-key", "prj_999");
-  await module.slots.end(s1);
-  await clock.advance(7 * minute);
-  expect(world.ends).toEqual([]);
-  expect(await module.slots.read(s1)).toEqual({ kind: "ending" });
-  expect(resource()).toMatchObject({
-    waiting: "other-account",
-    ending: { looks: { since: "2026-12-28T22:00:00.000Z" } },
-  });
-
-  keys.set("lizard-key", markedKey);
-  await clock.advance(3 * minute);
-  expect(timesOf(world.ends)).toEqual(["22:10:00"]);
-  expect(resource().waiting).toBeNull();
-  await clock.advance(30 * minute);
-  expect(await module.slots.read(s1)).toEqual({ kind: "ended" });
-});
-
 type Offered = Awaited<ReturnType<typeof offered>>;
 
 test.for<{ reason: string; spoil: (place: Offered) => void }>([
   { reason: "key-missing", spoil: ({ keys }) => keys.clear() },
   { reason: "key-refused", spoil: ({ world }) => world.projects.clear() },
+  // To it, the machine does not exist.
+  { reason: "other-account", spoil: ({ world }) => world.projects.set(markedKey, "prj_999") },
 ])(
   "$reason: nothing is read or sent, and it goes on in 60 seconds after it is back",
   async ({ reason, spoil }, t) => {
@@ -149,10 +142,14 @@ test.for<{ reason: string; spoil: (place: Offered) => void }>([
 
     keys.set("lizard-key", markedKey);
     world.projects.set(markedKey, "prj_123");
-    await clock.advance(minute);
+    await clock.advance(1);
     expect(timesOf(world.readings)).toEqual(["22:20:00"]);
     expect(timesOf(world.ends)).toEqual(["22:20:00"]);
-    await clock.advance(20 * minute);
+    // The look after this one is half an hour later.
+    await clock.advance(10 * second);
+    expect(timesOf(world.readings)).toEqual(["22:20:00", "22:20:10"]);
     expect(await module.slots.read(s1)).toEqual({ kind: "ended" });
+    await clock.advance(24 * hour);
+    expect(timesOf(world.ends)).toEqual(["22:20:00"]);
   },
 );

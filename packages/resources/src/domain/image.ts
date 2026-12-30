@@ -1,4 +1,5 @@
 import type { ImagePreparation, Owner, ReasonCode, Refusal } from "../api/types.ts";
+import type { Blocked } from "./blocked.ts";
 import type { Informed } from "./informed.ts";
 import type { Waiting } from "./reason.ts";
 
@@ -36,6 +37,8 @@ export type Preparation = {
   /** What an instance is created from, once the object is usable. */
   readonly snapshot: string | null;
   readonly waiting: Waiting | null;
+  /** What only the team can solve, while the step goes on. The limit of the provider stays until something is saved. */
+  readonly blocked: Blocked | null;
   /** What is wrong in the files. */
   readonly refusal: Refusal | null;
   /** The last one that nobody took over. While its slot is the one of the sponsor, the step is stopped. */
@@ -55,6 +58,8 @@ export type Image = {
   readonly preparation: Preparation;
   /** The ones before it, whose objects may still be in the provider. */
   readonly former: readonly Preparation[];
+  /** Who asked for what is ready, and why it could not be read. Null: the last reading concluded. */
+  readonly unread: { readonly sponsor: Sponsor; readonly blocked: Blocked } | null;
   /** The last fact that each one confirmed. */
   readonly told: Readonly<Record<Informed, string>>;
 };

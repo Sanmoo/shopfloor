@@ -20,7 +20,13 @@ const r1: SandboxRequest = {
   slot: "s1",
   image: { image: "m1", preparation: 2 },
 };
-const granted: Allocation = { id: "s1", owner, provider: "a", state: "granted" };
+const granted: Allocation = {
+  id: "s1",
+  owner,
+  provider: "a",
+  state: "granted",
+  since: "2026-12-28T09:00:00.000Z",
+};
 const ended: Allocation = { ...granted, state: "ended" };
 const ending: Allocation = { ...granted, state: "ending" };
 const image: Image = { ...readyImage(2), provider: "a" };
@@ -61,7 +67,9 @@ test("a request with nothing in the way: the resource, with both protections and
       isReady: false,
       isOffered: false,
       waiting: null,
+      blocked: null,
       looks: null,
+      check: null,
       ending: null,
       cessation: null,
       isCleaned: false,

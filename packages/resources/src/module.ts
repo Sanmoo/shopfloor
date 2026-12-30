@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
+import type { Epoch } from "@factory/administration/api/epoch";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { ReservedReferences } from "@factory/administration/api/reserved-references";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
@@ -14,7 +15,7 @@ import {
   openDatabase,
   type Database,
 } from "@factory/shared/sqlite";
-import { startWorkLoop } from "@factory/shared/work-loop";
+import { failures, startWorkLoop } from "@factory/shared/work-loop";
 import { constructionFilesFrom, sha256 } from "./adapters/construction-files.ts";
 import { credentialFilesIn } from "./adapters/credential-files.ts";
 import { endOfText } from "./adapters/end-of-text.ts";
@@ -24,6 +25,7 @@ import {
   grantsIn,
   imagesIn,
   markIn,
+  receiptsIn,
   resourcesIn,
   steps,
 } from "./adapters/records.ts";
@@ -32,13 +34,19 @@ import { createWithin } from "./adapters/within.ts";
 import type { AccessGrants } from "./api/access-grants.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
 import type { PreservationDiscard } from "./api/preservation-discard.ts";
+import type { ImageList } from "./api/image-list.ts";
 import type { Images } from "./api/images.ts";
+import type { OwnerResources } from "./api/owner-resources.ts";
+import type { ResourceActs } from "./api/resource-acts.ts";
+import type { ResourceAttention } from "./api/resource-attention.ts";
 import type { ResourceChanges } from "./api/resource-changes.ts";
+import type { ResourceFailures } from "./api/resource-failures.ts";
 import type { SandboxOperation } from "./api/sandbox-operation.ts";
 import type { SandboxPreservation } from "./api/sandbox-preservation.ts";
 import type { SandboxSituation } from "./api/sandbox-situation.ts";
 import type { Sandboxes } from "./api/sandboxes.ts";
 import type { SlotChanges } from "./api/slot-changes.ts";
+import type { SlotOccupation } from "./api/slot-occupation.ts";
 import type { Slots } from "./api/slots.ts";
 import { createAccessGrants } from "./application/access-grants.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
@@ -53,6 +61,9 @@ import {
   objectOfImage,
 } from "./application/image-work.ts";
 import { createImages } from "./application/images.ts";
+import { createReadings } from "./application/readings.ts";
+import type { Repository } from "./application/repositories.ts";
+import { createResourceActs } from "./application/resource-acts.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
 import { createSandboxOperation } from "./application/sandbox-operation.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
@@ -98,6 +109,7 @@ export type Deps = {
   configurationHold: ConfigurationHold;
   sandboxProviders: SandboxProviders;
   reservedReferences: ReservedReferences;
+  epoch: Epoch;
   /** Of Steering. */
   slotChanges: SlotChanges;
   resourceChanges: { execution: ResourceChanges; engineering: ResourceChanges };
@@ -113,13 +125,22 @@ export type ResourcesModule = {
   accessGrants: AccessGrants;
   declarationCheck: DeclarationCheck;
   preservationDiscard: PreservationDiscard;
+  imageList: ImageList;
   images: Images;
+  ownerResources: OwnerResources;
+  resourceActs: ResourceActs;
+  resourceAttention: ResourceAttention;
+  resourceFailures: ResourceFailures;
   sandboxes: Sandboxes;
   sandboxOperation: SandboxOperation;
   sandboxPreservation: SandboxPreservation;
   sandboxSituation: SandboxSituation;
+  slotOccupation: SlotOccupation;
   slots: Slots;
 };
+
+const damagedIn = (what: string, records: Pick<Repository<unknown>, "all">) =>
+  records.all().flatMap((found) => ("damaged" in found ? { what, id: found.id } : []));
 
 export async function createResources(
   deps: Deps,
@@ -141,6 +162,7 @@ export async function createResources(
     images: imagesIn(database, clock),
     resources: resourcesIn(database, clock),
   };
+  const grants = grantsIn(database, clock);
   const transfers = transfersIn(join(directory, "transfers"));
   const now = () => textOf(clock.now());
   const reportSilence = (resource: string, detail: string) =>
@@ -186,14 +208,29 @@ export async function createResources(
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const wake = (id: string) => loop?.wake(objectOf(id));
   return {
-    accessGrants: createAccessGrants({
+    accessGrants: createAccessGrants({ ...deps, grants, credentialFiles }),
+    ...createReadings({ ...deps, ...records, carried: shared.carried, now }),
+    resourceActs: createResourceActs({
       ...deps,
-      grants: grantsIn(database, clock),
-      credentialFiles,
+      ...records,
+      receipts: receiptsIn(database),
+      now,
+      wake,
     }),
+    resourceFailures: {
+      list: async () => ({
+        kind: "read",
+        failures: failures(database),
+        unreadable: [
+          ...damagedIn("a Sandbox", records.resources),
+          ...damagedIn("a Imagem", records.images),
+          ...damagedIn("a Concessão", grants),
+        ],
+      }),
+    },
     declarationCheck,
     preservationDiscard: createPreservationDiscard({ ...records, now, wake }),
-    images: createImages({ ...shared, sha256, wake: (id) => loop?.wake(objectOfImage(id)) }),
+    images: createImages({ ...shared, now, sha256, wake: (id) => loop?.wake(objectOfImage(id)) }),
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
     sandboxOperation: createSandboxOperation({
       ...records,
@@ -203,7 +240,7 @@ export async function createResources(
     }),
     sandboxPreservation: createSandboxPreservation({ ...records, now, wake }),
     sandboxSituation: createSandboxSituation({ ...records, look: work.look, wake }),
-    slots: createSlots({ ...deps, ...records, slotEnd, wake }),
+    slots: createSlots({ ...deps, ...records, slotEnd, now, wake }),
     async recover() {
       await transfers.empty();
       // What a fall left is in the records, and the loop goes on from there.

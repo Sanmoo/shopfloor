@@ -1,5 +1,6 @@
 import type { SandboxProvider } from "@factory/administration/api/sandbox-providers";
 import { configurationHoldStandIn } from "@factory/administration/api-test/configuration-hold";
+import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { reservedReferencesStandIn } from "@factory/administration/api-test/reserved-references";
 import { sandboxProvidersStandIn } from "@factory/administration/api-test/sandbox-providers";
@@ -27,6 +28,7 @@ export function neighborsOf() {
     operatingCondition: operatingConditionStandIn(),
     sandboxProviders,
     reservedReferences,
+    epoch: epochStandIn(),
     slotChanges: slotChangesStandIn(),
     resourceChanges: { execution: resourceChangesStandIn(), engineering: resourceChangesStandIn() },
   };

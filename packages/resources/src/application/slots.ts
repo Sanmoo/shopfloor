@@ -13,6 +13,7 @@ export function createSlots(deps: {
   readonly operatingCondition: OperatingCondition;
   readonly sandboxProviders: SandboxProviders;
   readonly slotEnd: SlotEnd;
+  readonly now: () => string;
   /** There is something to do with this resource. */
   readonly wake: (id: string) => void;
 }): Slots {
@@ -32,7 +33,9 @@ export function createSlots(deps: {
         if (configured.kind === "not-configured") {
           return { kind: "unavailable", reason: reasonOf("not-configured") } as const;
         }
-        return capacity.update(need.id, (current) => grant(current, need, configured.providers));
+        return capacity.update(need.id, (current) =>
+          grant(current, need, configured.providers, deps.now()),
+        );
       });
       return result;
     },
@@ -41,7 +44,7 @@ export function createSlots(deps: {
       return { kind: allocation?.state ?? "unknown" };
     },
     async end(need) {
-      const { kind } = capacity.update(need.id, (current) => end(current, need));
+      const { kind } = capacity.update(need.id, (current) => end(current, need, deps.now()));
       if (kind !== "ending") return { kind };
       for (const id of slotEnd.dismiss(need.id)) deps.wake(id);
       return { kind: (await slotEnd.conclude(need.id)) ? "ended" : "ending" };

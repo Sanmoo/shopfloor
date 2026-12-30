@@ -30,7 +30,7 @@ function heard(image: Omit<Image, "told">): Image {
   return { ...image, told: { execution: fact, engineering: fact } };
 }
 
-const reasonOfStep = { construct: "constructing", verify: "verifying" } as const;
+export const reasonOfStep = { construct: "constructing", verify: "verifying" } as const;
 export const waitFor = (
   { provider, preparation }: Image,
   waiting: Waiting | null = preparation.waiting,
@@ -66,6 +66,7 @@ function begin(last: Preparation | undefined, account: Account, sponsor: Sponsor
     objects: [],
     snapshot: null,
     waiting: null,
+    blocked: null,
     refusal: null,
     failure: untoldTo(last, sponsor),
   };
@@ -83,11 +84,12 @@ export const beginAgain = (preparation: Preparation, waiting: Waiting | null): P
 
 const adopt = (preparation: Preparation, sponsor: Sponsor): Preparation => ({
   ...beginAgain(preparation, null),
+  blocked: null,
   sponsor,
   failure: untoldTo(preparation, sponsor),
 });
 
-const isIn = (one: Account, other: Account) =>
+export const isIn = (one: Account, other: Account) =>
   one.project === other.project && one.region === other.region;
 
 type Facts = {
@@ -175,7 +177,7 @@ function start(image: Image | undefined, current: Image | null, facts: Facts): D
   const { preparation, former } = stopped
     ? { preparation: adopt(stopped.preparation, sponsor), former: stopped.former }
     : renew(image, facts);
-  const next = heard({ provider, recipe, preparation, former });
+  const next = heard({ provider, recipe, preparation, former, unread: null });
   return { image: next, answer: waitFor(next) };
 }
 
@@ -198,16 +200,18 @@ export const sendObject = (preparation: Preparation, object: string, now: string
   object,
   objectSince: now,
   objects: [...preparation.objects, object],
-  waiting: null,
 });
 
+/** The provider took it: there was room. */
+export const keepObject = (preparation: Preparation): Preparation =>
+  preparation.blocked === null ? preparation : { ...preparation, blocked: null };
+
 /** The provider refused to save it: there is nothing with that name. */
-export const refuseObject = (preparation: Preparation, waiting: Waiting | null): Preparation => ({
+export const refuseObject = (preparation: Preparation): Preparation => ({
   ...preparation,
   object: null,
   objectSince: null,
   objects: preparation.objects.slice(0, -1),
-  waiting,
 });
 
 export const construct = (preparation: Preparation, snapshot: string): Preparation => ({
@@ -215,6 +219,7 @@ export const construct = (preparation: Preparation, snapshot: string): Preparati
   step: "verify",
   snapshot,
   waiting: null,
+  blocked: null,
 });
 
 export const verify = (preparation: Preparation): Preparation => ({

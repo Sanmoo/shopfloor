@@ -181,7 +181,10 @@ test("the columns are the ones of the document, and a damaged one still holds it
         owner_type: request.owner.type,
         owner_unit: request.owner.unit,
         slot: request.slot,
+        image: request.image.image,
+        preparation: request.image.preparation,
         instance: resource.instance,
+        used_at: resource.instance && resource.creation!.at,
         is_open: Number(isOpen(resource)),
         is_pending: Number(isPending(resource)),
       });
@@ -200,7 +203,8 @@ test("the columns are the ones of the document, and a damaged one still holds it
   ]);
 
   const another = `INSERT INTO resources
-    SELECT 'another', document, request, owner_type, 'W2', slot, instance, 1, 1 FROM resources WHERE request = 'r2'`;
+    SELECT 'another', document, request, owner_type, 'W2', slot, image, preparation, instance, used_at, 1, 1
+      FROM resources WHERE request = 'r2'`;
   expect(() => records.transaction((db) => db.run(another))).toThrow("UNIQUE");
 
   const [, { id }] = rows() as [Resource, Resource];
