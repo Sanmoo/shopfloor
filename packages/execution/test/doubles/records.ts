@@ -19,7 +19,7 @@ export type Kept = {
   readonly calls: Map<string, readonly Call[]>;
   readonly counted: Set<string>;
   readonly damaged: Set<string>;
-  readonly restriction: Restriction;
+  restriction: Restriction;
 };
 
 export const nothing = (): Kept => ({
@@ -109,6 +109,15 @@ export function recordsInMemory(
       }),
     open: () =>
       read(() => found(kept.runs).filter((each) => !("run" in each) || each.run.outcome === null)),
+    // The column says it, also of a record that cannot be read.
+    acting: () =>
+      read(() =>
+        found(
+          [...kept.runs].filter(([, run]) =>
+            run.invocations.some(({ endedAt }) => endedAt === null),
+          ),
+        ),
+      ),
     all: () => read(() => found(kept.runs)),
     isCited: (text) => read(() => JSON.stringify([...kept.runs.values()]).includes(text)),
     callsOf: (invocation) => read(() => kept.calls.get(invocation) ?? []),
@@ -129,6 +138,7 @@ export function recordsInMemory(
       return kept.reserves.get(run);
     },
     keepEarlyReserve: (run, order) => write(() => kept.reserves.set(run, order)),
+    restrict: (restriction) => write(() => (kept.restriction = restriction)),
     endUnit: (unit, endedAt) =>
       write(() => {
         if (!kept.units.has(unit)) kept.units.set(unit, endedAt);

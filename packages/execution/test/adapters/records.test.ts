@@ -1,7 +1,7 @@
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, onTestFinished, test } from "vitest";
-import { runsIn, steps } from "../../src/adapters/records.ts";
+import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import { invocation, working } from "../invocation.ts";
 import { started } from "../started.ts";
 
@@ -60,10 +60,37 @@ test("the columns say what the document says, also when nobody can read it", () 
   expect(columns()).toEqual({ unit: "u1", is_final: 1, has_open_invocation: 0 });
 });
 
+test("what the Installation withholds is kept act by act", () => {
+  const { database, runs } = records();
+  const technical = recordsIn(database);
+  for (const withheld of [
+    { start: true, finish: false },
+    { start: false, finish: true },
+  ]) {
+    technical.restrict(withheld);
+    runs.update("r1", (run, restriction) => {
+      expect(restriction).toEqual(withheld);
+      return run;
+    });
+  }
+});
+
 test("a damaged record still cites its sessions", () => {
   const { database, runs } = records();
   expect(runs.isCited("digest-1")).toBe(false);
   database.transaction((db) => db.run(`UPDATE runs SET document = '{"digest-1' WHERE id = 'r1'`));
   expect(runs.isCited("digest-1")).toBe(true);
   expect(runs.all()).toEqual([{ id: "r1", damaged: true }]);
+});
+
+test("a damaged record says whether an agent of it did not end", () => {
+  const { database, runs } = records();
+  const damage = () =>
+    database.transaction((db) => db.run("UPDATE runs SET document = '{' WHERE id = 'r1'"));
+  damage();
+  expect(runs.acting()).toEqual([]);
+  database.transaction((db) => db.run("DELETE FROM runs"));
+  runs.create("r1", working(started));
+  damage();
+  expect(runs.acting()).toEqual([{ id: "r1", damaged: true }]);
 });

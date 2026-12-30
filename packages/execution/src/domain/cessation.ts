@@ -1,5 +1,6 @@
 import type { EndCause, Fact, Position } from "../api/types.ts";
 import type { Invocation, KeptSession, RequiredEnd } from "./invocation.ts";
+import { mustCease, type Restriction } from "./recording.ts";
 import type { Occurrence, Run } from "./run.ts";
 import { stopForAttempts, stopForLimit, type LimitCode, type Moment } from "./stops.ts";
 
@@ -69,6 +70,10 @@ export const requireEnd = (
     each.end === null && isMeant(each) ? { ...each, end } : each,
   ),
 });
+
+/** The same, of all of them, if the requester or the Installation does not let what is under way go on. */
+export const requireEndByOrder = (run: Run, restriction: Restriction, end: RequiredEnd): Run =>
+  mustCease(run, restriction) ? requireEnd(run, end, () => true) : run;
 
 /**
  * Asks one to end, if nobody did. When the clock went back, its instant is written again: what counts from it would take too long.

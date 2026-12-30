@@ -118,6 +118,7 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
         records,
       })),
     open: () => found("is_final = 0"),
+    acting: () => found("has_open_invocation = 1"),
     all: () => found("TRUE"),
     isCited: (text) =>
       read.one("SELECT id FROM runs WHERE instr(document, ?) > 0 LIMIT 1", text) !== undefined,
@@ -157,6 +158,11 @@ export function recordsIn(database: Database): TechnicalRecords {
       database.transaction((db) => {
         const row = [run, version, minutes, costMicroUsd];
         db.run("INSERT OR REPLACE INTO early_reserves VALUES (?, ?, ?, ?)", ...row);
+      }),
+    restrict: ({ start, finish }) =>
+      database.transaction((db) => {
+        const row = [start ? 1 : 0, finish ? 1 : 0];
+        db.run("INSERT OR REPLACE INTO restriction VALUES (1, ?, ?)", ...row);
       }),
     endUnit: (unit, endedAt) =>
       database.transaction((db) => {

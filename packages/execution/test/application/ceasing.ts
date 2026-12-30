@@ -1,3 +1,4 @@
+import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
@@ -5,6 +6,8 @@ import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { AgentOrder } from "../../src/application/agent-port.ts";
 import { createCease } from "../../src/application/cease.ts";
+import { createParticipation } from "../../src/application/participation.ts";
+import { createRunOrders } from "../../src/application/run-orders.ts";
 import type { Supervisor, Supervisors } from "../../src/application/ports.ts";
 import { recover } from "../../src/application/recover.ts";
 import { requireEnd } from "../../src/domain/cessation.ts";
@@ -55,13 +58,14 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
   const situation = sandboxSituationStandIn();
   situation.situations.set("sb1", { kind: "alive" });
   const grants = accessGrantsStandIn();
+  const operatingCondition = operatingConditionStandIn();
   /** What a tool of the Factory answers with. */
   const tool = Promise.withResolvers<string>();
   let ids = 0;
 
   /** A Controller, over what the last one left. `writes`: falls after some. */
   function controller(writes: Writes = endless()) {
-    const { runs } = recordsInMemory(kept, writes);
+    const { runs, records } = recordsInMemory(kept, writes);
     const { processes, sessions: agentSessions } = machine.agents(writes);
     const { sessions, folders } = sessionsInMemory({ files, processes: machine.processes }, writes);
     const supervisors: Supervisors = new Map<string, Supervisor>();
@@ -95,8 +99,20 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
       now: () => textOf(clock.now()),
       sleep: (ms, signal) => clock.sleep(ms, signal),
     });
+    const orders = {
+      runs,
+      records,
+      supervisors,
+      operatingCondition,
+      sandboxSituation: situation,
+      newId: () => `stop-${++ids}`,
+      now: () => textOf(clock.now()),
+      wake: () => undefined,
+    };
     return {
       ...cease,
+      ...createRunOrders(orders),
+      ...createParticipation(orders),
       runs,
       supervisors,
       /** Starts the agent, with the first turn. `session`: the one it continues. */
@@ -163,6 +179,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
     operation,
     situation,
     grants,
+    operatingCondition,
     tool,
     controller,
     run: () => kept.runs.get("r1")!,
