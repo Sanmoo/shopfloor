@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { InMemoryModelsStore, type ModelThinkingLevel } from "@earendil-works/pi-ai";
@@ -20,6 +21,8 @@ import { classifyFailure } from "../pi/failure.ts";
 import type { Agent } from "./channel.ts";
 import { counter, door, lastAnswer } from "./door.ts";
 import { deliveryTool, factoryTools } from "./factory-tools.ts";
+import { mcpServers } from "./mcp.ts";
+import { hideTokens } from "./secrets.ts";
 import { textFor } from "./text.ts";
 import { redirectedTools } from "./tools.ts";
 
@@ -66,6 +69,9 @@ export const openAgent =
     const names: readonly string[] = [...agent.tools, deliveryTool];
     const isOffered = ({ name }: ToolDefinition) => names.includes(name);
     const stopping = new AbortController();
+    const tokens = await tokensOf(order);
+    const hide = hideTokens([...tokens.values()]);
+    const servers = mcpServers(agent.mcp, { tokens, hide });
 
     const settingsManager = settingsFor(order.retries);
     const resourceLoader = new DefaultResourceLoader({
@@ -78,7 +84,15 @@ export const openAgent =
         ...extensions,
         // With models, a script would spend without asking the host.
         createCodemodeExtension({ models: false }),
-        door({ host, count, stopping: stopping.signal, calls, toolOutputs: order.toolOutputs }),
+        ...(agent.mcp.length > 0 ? [servers.extension] : []),
+        door({
+          host,
+          count,
+          stopping: stopping.signal,
+          calls,
+          toolOutputs: order.toolOutputs,
+          hide,
+        }),
       ],
       // On equal names, Pi keeps the first one.
       additionalSkillPaths: [...agent.skills, join(cwd, ".agents/skills"), join(cwd, ".pi/skills")],
@@ -110,6 +124,7 @@ export const openAgent =
     });
     await session.bindExtensions({});
     await chooseModel(session, order);
+    await servers.connected(clock, stopping.signal);
 
     async function close(): Promise<void> {
       await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
@@ -157,6 +172,14 @@ const openSession = (folder: string, { session, workingDirectory }: AgentOrder) 
   session === null
     ? SessionManager.create(workingDirectory, folder)
     : SessionManager.open(session.file);
+
+async function tokensOf({ agent, delegates }: AgentOrder): Promise<Map<string, string>> {
+  const servers = [agent, ...delegates].flatMap(({ mcp }) => mcp);
+  const paths = servers.flatMap(({ token }) => token ?? []);
+  const values = paths.map(async (path) => [path, (await readFile(path, "utf8")).trim()] as const);
+  // One that is empty would be found between any two letters.
+  return new Map((await Promise.all(values)).filter(([, value]) => value !== ""));
+}
 
 const settingsFor = (retries: number) =>
   SettingsManager.inMemory(
