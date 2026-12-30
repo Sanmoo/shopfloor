@@ -6,6 +6,7 @@ import {
   dismiss,
   giveUpOpening,
   holding,
+  mayAct,
   maySendEnd,
   passLook,
   readsInstance,
@@ -132,6 +133,23 @@ test.each<{ what: string; resource: Resource; becomes: Resource }>([
   },
 ])("the end of the slot of a sandbox: $what", ({ resource, becomes }) => {
   expect(dismiss(resource, now)).toEqual(becomes);
+});
+
+test.each<{ what: string; resource: Resource; acts: boolean }>([
+  { what: "asked for, with nothing sent", resource: requested, acts: false },
+  { what: "without an answer to the creation", resource: uncertain, acts: true },
+  { what: "not open yet", resource: created, acts: true },
+  { what: "used", resource: used, acts: true },
+  { what: "without a proof of its end", resource: ending, acts: true },
+  { what: "stopped, and still shown by the provider", resource: ended, acts: false },
+  {
+    what: "gone, with what it had inside still to be declared lost",
+    resource: vanished,
+    acts: false,
+  },
+  { what: "never created", resource: neverCreated, acts: false },
+])("whether a stop waits for a sandbox: $what", ({ resource, acts }) => {
+  expect(mayAct(resource)).toBe(acts);
 });
 
 const texts = {

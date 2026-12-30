@@ -6,6 +6,7 @@ import { failuresTable, forget } from "@factory/shared/work-loop";
 import type {
   Answer,
   ExecutionCapacityRepository,
+  GrantRepository,
   ImageRepository,
   Receipt,
   Receipts,
@@ -176,8 +177,15 @@ function pendingDocumentsIn<Aggregate>(
 export const imagesIn = (database: Database, clock: Clock): ImageRepository =>
   pendingDocumentsIn<Image>(database, clock, "images", objectOfImage, isUnsettled, () => ({}));
 
-export const grantsIn = (database: Database, clock: Clock): Repository<Grant> =>
-  documentsIn<Grant>(database, clock, "grants", ({ isOpen }) => ({ is_open: Number(isOpen) }));
+/** The column says it, and so it holds for a damaged one too. */
+const areOpen = "is_open = 1 ORDER BY rowid";
+
+export function grantsIn(database: Database, clock: Clock): GrantRepository {
+  const documents = documentsIn<Grant>(database, clock, "grants", ({ isOpen }) => ({
+    is_open: Number(isOpen),
+  }));
+  return { ...documents, open: () => documents.where(areOpen) };
+}
 
 const usedAt = ({ auxiliary, instance, creation }: Resource) =>
   auxiliary === null && instance !== null && creation ? creation.at : null;
@@ -212,6 +220,7 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
       read
         .all("SELECT id FROM resources WHERE slot = ?", slot)
         .map(({ id }) => resources.find(String(id))!),
+    open: () => documents.where(areOpen),
     inSlot: (slot) => documents.where("slot = ?", slot),
     ofOwner: ({ type, unit }) =>
       read

@@ -3,11 +3,12 @@ import type { ImageList } from "../api/image-list.ts";
 import type { OwnerResources } from "../api/owner-resources.ts";
 import type { ResourceAttention } from "../api/resource-attention.ts";
 import type { SlotOccupation } from "../api/slot-occupation.ts";
+import type { Reason } from "../api/types.ts";
 import type { Image } from "../domain/image.ts";
 import { blockedIssues, issuesOf, type Stuck } from "../domain/issue.ts";
 import { isIn } from "../domain/preparation.ts";
 import { reasonOf, type Waiting } from "../domain/reason.ts";
-import { isInForce, isOpen } from "../domain/resource.ts";
+import { isInForce, isOpen, type Resource } from "../domain/resource.ts";
 import { missingOf, viewOf } from "../domain/resource-view.ts";
 import type {
   ExecutionCapacityRepository,
@@ -18,6 +19,10 @@ import type {
 
 const readable = <Aggregate>(found: readonly Found<Aggregate>[]) =>
   found.flatMap((one) => ("aggregate" in one ? [one] : []));
+
+/** What a sandbox misses. When what it says is lost, nothing proves that it stopped. */
+export const missingIn = (found: Found<Resource>): readonly Reason[] =>
+  "damaged" in found ? [reasonOf("cessation-unconfirmed")] : missingOf(found.aggregate);
 
 /** What the team sees. Everything comes from the records of now, and nothing is kept. */
 export function createReadings(deps: {
@@ -64,10 +69,7 @@ export function createReadings(deps: {
             provider,
             state,
             since,
-            waiting: resources.inSlot(id).flatMap((found) =>
-              // What it says is lost, and so nothing proves that it stopped.
-              "damaged" in found ? reasonOf("cessation-unconfirmed") : missingOf(found.aggregate),
-            ),
+            waiting: resources.inSlot(id).flatMap(missingIn),
           })),
         };
       },

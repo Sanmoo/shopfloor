@@ -82,6 +82,10 @@ function letGo(resource: Resource, reason: Outcome, now: string): Resource {
   return beginEnding(resource, reason, now);
 }
 
+/** There is a machine that may still act, or nobody knows. Of one that was not sent there is none. */
+export const mayAct = (resource: Resource): boolean =>
+  isOpen(resource) && resource.creation !== null;
+
 const secondsLeftToOpen = (openingSince: string, now: string) =>
   openingSeconds - Temporal.Instant.from(openingSince).until(now).total("seconds");
 

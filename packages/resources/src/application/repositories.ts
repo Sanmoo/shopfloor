@@ -1,5 +1,6 @@
 import type { ImagePreparation, Owner } from "../api/types.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
+import type { Grant } from "../domain/grant.ts";
 import type { Image } from "../domain/image.ts";
 import type { Resource } from "../domain/resource.ts";
 
@@ -50,13 +51,20 @@ export type Repository<Aggregate> = {
   update<A extends Answer>(id: string, decide: (current: Aggregate) => Decided<Aggregate, A>): A;
 };
 
+/** Of what has an end. */
+type WithOpen<Aggregate> = Repository<Aggregate> & {
+  /** The ones that are not over. Never throws because of a damaged one, which is as it was before. */
+  open(): readonly Found<Aggregate>[];
+};
+export type GrantRepository = WithOpen<Grant>;
+
 export type ImageRepository = Repository<Image> & {
   /** The identities of the ones that still have something to do. */
   pending(): readonly string[];
 };
 
 /** To create throws also when the request has another one, or the owner has another one open. A damaged record counts as open. */
-export type ResourceRepository = Repository<Resource> & {
+export type ResourceRepository = WithOpen<Resource> & {
   ofRequest(request: string): Resource | undefined;
   /** Of one allocation. Throws when one of them is damaged. */
   ofSlot(slot: string): readonly Resource[];

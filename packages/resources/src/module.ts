@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { ConfigurationValidation } from "@factory/administration/api/configuration-validation";
 import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
 import type { Epoch } from "@factory/administration/api/epoch";
+import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { RecordsClosure } from "@factory/administration/api/records-closure";
 import type { ReservedReferences } from "@factory/administration/api/reserved-references";
+import type { SafeStop } from "@factory/administration/api/safe-stop";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
+import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
+import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import { type Clock, textOf } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import {
@@ -51,6 +57,7 @@ import type { Slots } from "./api/slots.ts";
 import { createAccessGrants } from "./application/access-grants.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
+import { createParticipation } from "./application/participation.ts";
 import { createPreservationDiscard } from "./application/preservation-discard.ts";
 import { createReadObject } from "./application/image-object.ts";
 import {
@@ -110,6 +117,7 @@ export type Deps = {
   sandboxProviders: SandboxProviders;
   reservedReferences: ReservedReferences;
   epoch: Epoch;
+  definitionContent: DefinitionContent;
   /** Of Steering. */
   slotChanges: SlotChanges;
   resourceChanges: { execution: ResourceChanges; engineering: ResourceChanges };
@@ -137,6 +145,13 @@ export type ResourcesModule = {
   sandboxSituation: SandboxSituation;
   slotOccupation: SlotOccupation;
   slots: Slots;
+  // What Administration asks.
+  configurationValidation: ConfigurationValidation;
+  installationChanges: InstallationChanges;
+  safeStop: SafeStop;
+  recordsClosure: RecordsClosure;
+  // What Definition asks.
+  candidateValidation: CandidateValidation;
 };
 
 const damagedIn = (what: string, records: Pick<Repository<unknown>, "all">) =>
@@ -241,6 +256,13 @@ export async function createResources(
     sandboxPreservation: createSandboxPreservation({ ...records, now, wake }),
     sandboxSituation: createSandboxSituation({ ...records, look: work.look, wake }),
     slots: createSlots({ ...deps, ...records, slotEnd, now, wake }),
+    ...createParticipation({
+      ...deps,
+      ...records,
+      grants,
+      slotEnd,
+      wakeAll: () => loop?.wake(),
+    }),
     async recover() {
       await transfers.empty();
       // What a fall left is in the records, and the loop goes on from there.
