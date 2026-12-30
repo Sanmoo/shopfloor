@@ -12,7 +12,7 @@ Tudo se faz pelo comando `factory`, em qualquer pasta. Quase todos servem com o 
 
 ### Ver a situação
 
-`factory status` é por onde começar. Diz se o Controlador está rodando, o que espera uma pessoa e que Configuração vale.
+`factory status` é por onde começar. Diz se o Controlador está rodando, o que espera uma pessoa e que Configuração e que Definição valem.
 
 ```sh
 factory status
@@ -20,13 +20,14 @@ factory status
 
 ```text
 Release      0.1.0
-Controlador  rodando desde 2026-12-29 22:28 UTC
+Controlador  rodando desde 2026-12-30 01:06 UTC
 
 ESPERA UMA PESSOA
 Nada espera uma pessoa.
 
 INSTALAÇÃO
 Configuração  revisão 1
+Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
 
 Quando algo espera você, a linha que resolve ou explica vem logo abaixo, pronta para copiar. Aqui, alguém editou o `config.yaml` e ainda não o aplicou:
@@ -37,7 +38,7 @@ factory status
 
 ```text
 Release      0.1.0
-Controlador  rodando desde 2026-12-29 22:28 UTC
+Controlador  rodando desde 2026-12-30 01:06 UTC
 
 ESPERA UMA PESSOA
 O quê         Situação                          Desde
@@ -46,6 +47,7 @@ Configuração  o `config.yaml` não foi aplicado  —
 
 INSTALAÇÃO
 Configuração  revisão 1
+Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
 
 As horas saem no fuso de `timeZone`, do `config.yaml`.
@@ -59,13 +61,14 @@ factory help
 ```
 
 ```text
-factory setup    Cria o que falta na pasta da Instalação
-factory run      Inicia o Controlador
-factory stop     Manda o Controlador parar, guardando o progresso
-factory status   Mostra o que espera uma pessoa, o que anda e o que está na fila
-factory config   Mostra a Configuração vigente; as revisões dela; confere o `config.yaml`, sem aplicar; aplica o `config.yaml`
-factory quota    Mostra a cota do GitHub e as janelas fechadas
-factory records  Encerra os registros, antes de trocar de Release; reabre os registros
+factory setup       Cria o que falta na pasta da Instalação
+factory run         Inicia o Controlador
+factory stop        Manda o Controlador parar, guardando o progresso
+factory status      Mostra o que espera uma pessoa, o que anda e o que está na fila
+factory config      Mostra a Configuração vigente; as revisões dela; confere o `config.yaml`, sem aplicar; aplica o `config.yaml`
+factory quota       Mostra a cota do GitHub e as janelas fechadas
+factory records     Encerra os registros, antes de trocar de Release; reabre os registros
+factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 
 Para ver as linhas de um: `factory help config`.
 ```
@@ -83,7 +86,7 @@ factory config check      Confere o `config.yaml`, sem aplicar
 factory config apply      Aplica o `config.yaml`
 ```
 
-**`quota`** mostra quanto resta da cota do GitHub e as janelas fechadas, que são as pausas que ele pediu. Nesta Release não há leitura nenhuma, porque a Factory ainda não acessa o GitHub.
+**`quota`** mostra quanto resta da cota do GitHub e as janelas fechadas, que são as pausas que ele pediu. Nesta Release, a Factory só vai ao GitHub para ler a Definição: antes disso, não há leitura nenhuma.
 
 **`records`** encerra e reabre os registros. Só serve para [trocar de Release](installation.md#trocar-de-release).
 
@@ -96,7 +99,92 @@ factory records close   Encerra os registros, antes de trocar de Release
 factory records reopen  Reabre os registros
 ```
 
-Os comandos para Tickets, Definição e Sandboxes ainda não estão nesta Release.
+**`definition`** cuida da Definição, o repositório Git em que o time diz como a Factory trabalha. Um commit dele só vale depois de aplicado.
+
+```sh
+factory help definition
+```
+
+```text
+factory definition                          Mostra a Definição aplicada
+factory definition --history [--limit <n>]  As aplicações
+factory definition check [commit]           Confere um commit, ou a ponta da branch
+factory definition apply <commit>           Aplica um commit
+```
+
+Aplicar pede duas linhas. A primeira confere a ponta da branch, sem mudar nada, e mostra a segunda pronta para copiar, com o commit inteiro. Nestes exemplos, a Definição está num repositório desta máquina, `/home/ana/factory-definition`.
+
+```sh
+factory definition check
+```
+
+```text
+O commit 11d9e17a08e1c97e22915f6e6640787357b1769b pode ser aplicado.
+
+É a primeira Definição desta Instalação.
+
+Para aplicar: `factory definition apply 11d9e17a08e1c97e22915f6e6640787357b1769b`.
+```
+
+```sh
+factory definition apply 11d9e17a08e1c97e22915f6e6640787357b1769b
+```
+
+```text
+Identidade do comando: 1-f6fb8cf1-81a0-4f6b-82ef-91546f018907
+Aplicada a Definição /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b. Antes: nenhuma.
+
+É a primeira Definição desta Instalação.
+```
+
+Com uma Definição já aplicada, `check` mostra o que mudaria. Em «Vale já», `sim` alcança também o que está em andamento, e `não`, só o que começar depois.
+
+```sh
+factory definition check
+```
+
+```text
+O commit b12928abe897bab15babd484f90b90ebe2d1ab92 pode ser aplicado.
+
+Caminho                    Mudança  Vale já  Antes                Depois
+profiles.sonnet.reasoning  mudou    sim      "high"               "medium"
+prompts/build.md           mudou    não      conteúdo do arquivo  conteúdo do arquivo
+
+Para aplicar: `factory definition apply b12928abe897bab15babd484f90b90ebe2d1ab92`.
+```
+
+Se o commit não serve, a resposta traz cada problema, com o arquivo, a linha, a coluna e como corrigir, e o código é 2. Se não deu para ler o repositório, ela diz por quê, e o código é 3. Nesta Release, `check` ainda não confere se o modelo, o raciocínio e a credencial de um perfil existem.
+
+Os dois comandos podem levar até dois minutos. Com a Definição no GitHub, eles usam o [GitHub App](installation.md#o-github-app): a chave dele tem de estar em `credentials/`, e ele, instalado no repositório.
+
+`factory definition` mostra a que vale e a última vez que a Factory leu o repositório:
+
+```sh
+factory definition
+```
+
+```text
+APLICADA
+Versão         /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b
+Aplicada em    2026-12-30 01:06 UTC
+Por            ana
+Cópia íntegra  sim
+
+FONTE
+Fonte             /home/ana/factory-definition
+Última tentativa  2026-12-30 01:06 UTC
+Última leitura    2026-12-30 01:06 UTC
+Commit            b12928abe897bab15babd484f90b90ebe2d1ab92
+Problema          nenhum
+```
+
+Se a última tentativa falhou, «Problema» diz por quê, com a linha que tenta de novo. Nesta Release, a Factory só lê o repositório com `check` ou `apply`: depois de corrigir a causa, rode essa linha, ou o problema continua na tela.
+
+A Factory guarda uma cópia do que aplicou. Se ela se estraga, «Cópia íntegra» diz `não` e traz a linha que a conserta. Essa linha procura o commit no repositório que a Configuração diz agora: se ele não está lá, volte `definition.repository` antes.
+
+`factory definition --history` lista as 50 últimas aplicações. `--limit` muda esse número, de 1 a 1.000.
+
+Os comandos para Tickets e Sandboxes ainda não estão nesta Release.
 
 ### Quando a linha está errada
 
@@ -175,7 +263,7 @@ Para ver a situação: `factory status`.
 Esta é a resposta do comando 1-9ce74b5f-d745-4c1d-89d0-eb65acc43018, que pode ser de antes. Para dar um comando novo, repita sem `--id`.
 ```
 
-`setup` não tem identidade. Se sair com 4, repita a mesma linha.
+`setup` e `definition check` não têm identidade. Se um deles sair com 4, repita a mesma linha.
 
 ### Quando o Controlador não responde
 

@@ -4,7 +4,7 @@ Para quem instala a Factory e cuida dela numa máquina. Os comandos do dia a dia
 
 A **Factory** transforma Tickets, que são issues do GitHub, em PRs. Ela roda na sua máquina, os agentes escrevem o código, e uma pessoa revisa e faz o merge.
 
-**O que esta Release já faz:** instala, confere e aplica a configuração, inicia, mostra a situação e para. Ela ainda não lê Tickets, não chama agentes e não acessa o GitHub nem a Lizard. Os capítulos do que falta dizem «Ainda não está nesta Release.»
+**O que esta Release já faz:** instala, confere e aplica a configuração e a Definição, inicia, mostra a situação e para. Ela ainda não lê Tickets, não chama agentes e não acessa a Lizard. No GitHub, só lê a Definição. Os capítulos do que falta dizem «Ainda não está nesta Release.»
 
 | Palavra         | O que é                                                                             |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -132,18 +132,18 @@ Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de se
 
 ## O `config.yaml`
 
-`factory setup` deixa em branco o que só você sabe. Antes de preencher, siga [O GitHub App](#o-github-app) e [A conta da Lizard](#a-conta-da-lizard): é de lá que vem quase tudo. **Para só experimentar esta Release,** os valores do exemplo abaixo bastam: nada confere o App nem a Lizard.
+`factory setup` deixa em branco o que só você sabe. Antes de preencher, siga [O GitHub App](#o-github-app) e [A conta da Lizard](#a-conta-da-lizard): é de lá que vem quase tudo. **Para só experimentar esta Release,** os valores do exemplo abaixo bastam: nada confere a Lizard, e o App só é usado para ler uma Definição que está no GitHub.
 
 `version`, `definition.apply` e, em `sandboxProviders`, `name`, `type` e `capacity` já vêm preenchidos. Não os mude, menos o `name`, se quiser. Faltam estes:
 
-| Campo obrigatório             | De onde vem                                                                                                                                                                                              |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `definition.repository`       | O repositório da Definição, que você cria: um repositório do GitHub, como `dono/nome`, na mesma conta do App, ou o caminho absoluto de um repositório Git desta máquina. Nesta Release, pode estar vazio |
-| `definition.branch`           | A branch desse repositório que vale. Quase sempre `main`                                                                                                                                                 |
-| `githubApp.id`                | O «App ID», do passo 5 de [O GitHub App](#o-github-app)                                                                                                                                                  |
-| `githubApp.privateKey`        | O nome do arquivo em `credentials/`, do passo 7 de [O GitHub App](#o-github-app)                                                                                                                         |
-| `sandboxProviders[0].key`     | O nome do arquivo em `credentials/`, do passo 5 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                               |
-| `sandboxProviders[0].project` | O identificador do projeto, do passo 4 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                        |
+| Campo obrigatório             | De onde vem                                                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `definition.repository`       | O repositório da Definição, que você cria: um repositório do GitHub, como `dono/nome`, na mesma conta do App, ou o caminho absoluto de um repositório Git desta máquina. Pode estar vazio até você escrever a Definição |
+| `definition.branch`           | A branch desse repositório que vale. Quase sempre `main`                                                                                                                                                                |
+| `githubApp.id`                | O «App ID», do passo 5 de [O GitHub App](#o-github-app)                                                                                                                                                                 |
+| `githubApp.privateKey`        | O nome do arquivo em `credentials/`, do passo 7 de [O GitHub App](#o-github-app)                                                                                                                                        |
+| `sandboxProviders[0].key`     | O nome do arquivo em `credentials/`, do passo 5 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                              |
+| `sandboxProviders[0].project` | O identificador do projeto, do passo 4 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                                       |
 
 Um exemplo inteiro. Troque os valores pelos seus:
 
@@ -218,7 +218,7 @@ timeZone: UTC # o fuso das telas, como America/Sao_Paulo ou -03:00
 
    Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai.
 
-4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela.
+4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada: aplique-a com os comandos de `definition`, em [Os comandos](usage.md#os-comandos).
 
    ```sh
    factory status
@@ -382,7 +382,7 @@ Daí em diante:
    factory run
    ```
 
-6. Em outro terminal, aplique a configuração. Os registros são novos e ainda não têm nenhuma.
+6. Em outro terminal, aplique a configuração e, depois, a Definição, com `factory definition check` e a linha que ele mostra. Os registros são novos e ainda não têm nenhuma das duas.
 
    ```sh
    factory config apply
@@ -484,7 +484,7 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 ### Antes, veja se não é outra coisa
 
 - **Disco cheio não é registro estragado.** Nada se perdeu. A mensagem é «A CLI não conseguiu ler ou gravar na pasta da Instalação», ou o registro do Controlador tem uma linha `storage-failed`. Libere espaço e inicie de novo. Se o systemd desistiu, rode antes `systemctl --user reset-failed factory.service`.
-- **Uma cópia estragada da Definição também não é.** O comando que a conserta, `factory definition check`, ainda não está nesta Release.
+- **Uma cópia estragada da Definição também não é.** `factory status` a mostra, com a linha que a conserta.
 
 ### Começar uma Instalação nova
 
@@ -517,7 +517,7 @@ Os passos 2 a 5 e o 9 são sobre o trabalho com Tickets, que ainda não está ne
    ln -sfn ~/factory-2/factory ~/.local/bin/factory
    ```
 
-8. Aplique a configuração e inicie, como em [Aplicar, iniciar e parar](#aplicar-iniciar-e-parar). Depois, aplique a Definição de novo, o que ainda não está nesta Release. Com o systemd, no lugar de `factory run`, use `systemctl --user start factory.service`.
+8. Aplique a configuração e inicie, como em [Aplicar, iniciar e parar](#aplicar-iniciar-e-parar). Depois, aplique a Definição de novo, com `factory definition check` e a linha que ele mostra. Com o systemd, no lugar de `factory run`, use `systemctl --user start factory.service`.
 
    ```sh
    factory config apply
