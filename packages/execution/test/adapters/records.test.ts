@@ -1,0 +1,69 @@
+import { controlledClock } from "@factory/shared/controlled-clock";
+import { memoryDatabase } from "@factory/shared/sqlite";
+import { expect, onTestFinished, test } from "vitest";
+import { runsIn, steps } from "../../src/adapters/records.ts";
+import { invocation, working } from "../invocation.ts";
+import { started } from "../started.ts";
+
+const at = "2026-12-30T10:05:00.000Z";
+
+function records() {
+  const memory = memoryDatabase(steps);
+  const database = memory.open();
+  onTestFinished(() => {
+    database.close();
+    memory.discard();
+  });
+  const runs = runsIn(database, controlledClock(at));
+  runs.create("r1", started);
+  return { database, runs };
+}
+
+test("a call may run until its end says that the sandbox answered it", () => {
+  const { runs } = records();
+  const call = { invocation: "i1", delegation: null, tool: "bash", at };
+  runs.update("r1", (run) => run, [
+    ...[1, 2, 3].map((number) => ({ kind: "call-started" as const, number, ...call })),
+    { kind: "call-ended", invocation: "i1", number: 1, at, mayRun: false },
+    { kind: "call-ended", invocation: "i1", number: 2, at, mayRun: true },
+  ]);
+  const known = { delegation: null, tool: "bash" };
+  expect(runs.callsOf("i1")).toEqual([
+    { ...known, number: 1, endedAt: at, mayRun: false },
+    { ...known, number: 2, endedAt: at, mayRun: true },
+    { ...known, number: 3, endedAt: null, mayRun: true },
+  ]);
+});
+
+test("a message counts once, also when it comes twice, and the change that repeats it is undone", () => {
+  const { runs } = records();
+  const message = { session: "s1", id: "m1" };
+  expect(runs.uncounted([message, { ...message }])).toEqual([message]);
+  const count = (allocation: string) =>
+    runs.update("r1", (run) => ({ ...run, allocation }), [{ kind: "message-counted", ...message }]);
+  count("a1");
+  expect(runs.uncounted([message, { ...message, id: "m2" }])).toEqual([{ ...message, id: "m2" }]);
+  expect(() => count("a2")).toThrow("UNIQUE");
+  expect(runs.find("r1")!.allocation).toBe("a1");
+});
+
+test("the columns say what the document says, also when nobody can read it", () => {
+  const { database, runs } = records();
+  const columns = () =>
+    database.read.one("SELECT unit, is_final, has_open_invocation FROM runs WHERE id = 'r1'");
+  expect(columns()).toEqual({ unit: "u1", is_final: 0, has_open_invocation: 0 });
+  runs.update("r1", (run) => working(run));
+  expect(columns()).toEqual({ unit: "u1", is_final: 0, has_open_invocation: 1 });
+  // Only its commands are still to be proved: no agent runs.
+  const invocations = [invocation({ goneAt: at, endedAt: at })];
+  runs.update("r1", (run) => ({ ...run, invocations, outcome: "ended" }));
+  expect(columns()).toEqual({ unit: "u1", is_final: 1, has_open_invocation: 0 });
+});
+
+test("a damaged record still cites its sessions", () => {
+  const { database, runs } = records();
+  expect(runs.isCited("digest-1")).toBe(false);
+  database.transaction((db) => db.run(`UPDATE runs SET document = '{"digest-1' WHERE id = 'r1'`));
+  expect(runs.isCited("digest-1")).toBe(true);
+  expect(runs.all()).toEqual([{ id: "r1", damaged: true }]);
+});

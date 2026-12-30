@@ -1,14 +1,25 @@
-import type { RunRepository, TechnicalRecords } from "../../src/application/ports.ts";
+import type {
+  Call,
+  FoundRun,
+  RunRecord,
+  RunRepository,
+  TechnicalRecords,
+} from "../../src/application/ports.ts";
 import { firstLevel, type LevelOrder, type ReserveOrder } from "../../src/domain/orders.ts";
+import type { Restriction } from "../../src/domain/recording.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { reach, type Writes } from "./writes.ts";
 
-/** A small database. `units`: when each one ended. */
+/** A small database. `units`: when each one ended. `calls`: by invocation. `counted`: each message. `damaged`: the runs that cannot be read. */
 export type Kept = {
   readonly runs: Map<string, Run>;
   readonly levels: Map<string, LevelOrder>;
   readonly reserves: Map<string, ReserveOrder>;
   readonly units: Map<string, string>;
+  readonly calls: Map<string, readonly Call[]>;
+  readonly counted: Set<string>;
+  readonly damaged: Set<string>;
+  readonly restriction: Restriction;
 };
 
 export const nothing = (): Kept => ({
@@ -16,7 +27,14 @@ export const nothing = (): Kept => ({
   levels: new Map(),
   reserves: new Map(),
   units: new Map(),
+  calls: new Map(),
+  counted: new Set(),
+  damaged: new Set(),
+  restriction: { start: false, finish: false },
 });
+
+const keyOf = ({ session, id }: { readonly session: string; readonly id: string }) =>
+  `${session}/${id}`;
 
 export function recordsInMemory(
   kept: Kept,
@@ -30,11 +48,47 @@ export function recordsInMemory(
   const openOf = (unit: string) =>
     kept.runs.values().find(({ request, outcome }) => request.unit === unit && outcome === null)
       ?.request.run;
+  const read = <Answer>(answer: () => Answer): Answer => {
+    reach(writes);
+    return answer();
+  };
+  const find = (run: string) => {
+    if (kept.damaged.has(run)) throw new Error(`${run} cannot be read`);
+    return kept.runs.get(run);
+  };
+  const found = (runs: Iterable<readonly [string, Run]>): FoundRun[] =>
+    [...runs].map(([id, run]) => (kept.damaged.has(id) ? { id, damaged: true } : { id, run }));
+
+  function apply(record: RunRecord): void {
+    if (record.kind === "forget") return;
+    if (record.kind === "message-counted") {
+      if (kept.counted.has(keyOf(record))) throw new Error(`${keyOf(record)} was counted`);
+      kept.counted.add(keyOf(record));
+      return;
+    }
+    const { kind, invocation, number, at } = record;
+    const calls = kept.calls.get(invocation) ?? [];
+    kept.calls.set(
+      invocation,
+      kind === "call-started"
+        ? [
+            ...calls,
+            {
+              number,
+              delegation: record.delegation,
+              tool: record.tool,
+              endedAt: null,
+              mayRun: true,
+            },
+          ]
+        : calls.map((each) =>
+            each.number === number ? { ...each, endedAt: at, mayRun: record.mayRun } : each,
+          ),
+    );
+  }
+
   const runs: RunRepository = {
-    find(run) {
-      reach(writes);
-      return kept.runs.get(run);
-    },
+    find: (run) => read(() => find(run)),
     openOf(unit) {
       reach(writes);
       return openOf(unit);
@@ -45,11 +99,23 @@ export function recordsInMemory(
           throw new Error(`${run} already exists, or its unit is taken`);
         kept.runs.set(run, first);
       }),
-    update: (run, decide) =>
+    update: (run, decide, records = []) =>
       write(() => {
-        const current = kept.runs.get(run);
+        const current = find(run);
         if (current === undefined) throw new Error(`${run} does not exist`);
-        kept.runs.set(run, decide(current, { start: false, finish: false }));
+        const next = decide(current, kept.restriction);
+        for (const record of records) apply(record);
+        kept.runs.set(run, next);
+      }),
+    open: () =>
+      read(() => found(kept.runs).filter((each) => !("run" in each) || each.run.outcome === null)),
+    all: () => read(() => found(kept.runs)),
+    isCited: (text) => read(() => JSON.stringify([...kept.runs.values()]).includes(text)),
+    callsOf: (invocation) => read(() => kept.calls.get(invocation) ?? []),
+    uncounted: (messages) =>
+      read(() => {
+        const each = new Map(messages.map((message) => [keyOf(message), message]));
+        return [...each.values()].filter((message) => !kept.counted.has(keyOf(message)));
       }),
   };
   const records: TechnicalRecords = {

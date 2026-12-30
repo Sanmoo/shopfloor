@@ -26,10 +26,12 @@ export const diskFiles: Files = {
   },
   read: (path) => readFileSync(path, "utf8"),
 };
-export function memoryFiles(): Files & { readonly texts: Map<string, string> } {
+/** `isFull`: the disk has no space for one more. */
+export function memoryFiles(): Files & { readonly texts: Map<string, string>; isFull: boolean } {
   const texts = new Map<string, string>();
   return {
     texts,
+    isFull: false,
     write: (path, text) => void texts.set(path, text),
     read(path) {
       const text = texts.get(path);

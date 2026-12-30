@@ -18,6 +18,7 @@
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@factory/administration": "*",
     "@factory/definition": "*",
+    "@factory/resources": "*",
     "@factory/shared": "*",
     "pi-claude-bridge": "0.13.4",
     "zod": "4.6.7"

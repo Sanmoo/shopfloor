@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
+import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
+import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
+import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, test } from "vitest";
 import {
@@ -27,6 +30,10 @@ test("the records in a file open again, with what was set before", async (t) => 
       clock: controlledClock("2026-12-30T10:00:00.000Z"),
       definitionContent: definitionContentStandIn(),
       operatingCondition: operatingConditionStandIn(),
+      log: () => undefined,
+      sandboxOperation: sandboxOperationStandIn(async () => ({ exitCode: 0 })),
+      sandboxSituation: sandboxSituationStandIn(),
+      accessGrants: accessGrantsStandIn(),
     });
     await module.recover();
     module.start();

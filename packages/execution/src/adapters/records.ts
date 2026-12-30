@@ -1,20 +1,43 @@
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
-import type { Database, Step } from "@factory/shared/sqlite";
-import { forget } from "@factory/shared/work-loop";
-import type { RunRepository, TechnicalRecords } from "../application/ports.ts";
+import type { Connection, Database, SQLInputValue, Step } from "@factory/shared/sqlite";
+import { failuresTable } from "@factory/shared/work-loop";
+import type {
+  Call,
+  FoundRun,
+  RunRecord,
+  RunRepository,
+  TechnicalRecords,
+} from "../application/ports.ts";
 import { firstLevel, type LevelOrder, type ReserveOrder } from "../domain/orders.ts";
 import type { Run } from "../domain/run.ts";
 
-/** `restriction`: one row, or none while nobody asked the Installation. 1: it withheld it. `early_…`: what was set for a run that did not start yet. `units`: only the ones that ended. */
+/** `runs.has_open_invocation`: one whose process, or a tool that it called, was not proved to have stopped. `restriction`: one row, or none while nobody asked the Installation. 1: it withheld it. `early_…`: what was set for a run that did not start yet. `units`: only the ones that ended. */
 export const steps: readonly Step[] = [
-  `CREATE TABLE runs (
+  `${failuresTable}
+   CREATE TABLE runs (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
      unit TEXT NOT NULL,
-     is_final INTEGER NOT NULL CHECK (is_final IN (0, 1))
+     is_final INTEGER NOT NULL CHECK (is_final IN (0, 1)),
+     has_open_invocation INTEGER NOT NULL CHECK (has_open_invocation IN (0, 1))
    ) STRICT;
    CREATE UNIQUE INDEX open_runs ON runs (unit) WHERE is_final = 0;
+   CREATE TABLE calls (
+     invocation TEXT NOT NULL,
+     number INTEGER NOT NULL,
+     delegation TEXT,
+     tool TEXT NOT NULL,
+     started_at TEXT NOT NULL,
+     ended_at TEXT,
+     may_run INTEGER NOT NULL CHECK (may_run IN (0, 1)),
+     PRIMARY KEY (invocation, number)
+   ) STRICT;
+   CREATE TABLE counted_messages (
+     session TEXT NOT NULL,
+     id TEXT NOT NULL,
+     PRIMARY KEY (session, id)
+   ) STRICT;
    CREATE TABLE restriction (
      id INTEGER PRIMARY KEY CHECK (id = 1),
      start INTEGER NOT NULL CHECK (start IN (0, 1)),
@@ -39,28 +62,78 @@ export const steps: readonly Step[] = [
 
 const answer = { kind: "kept" };
 
+function apply(db: Connection, record: Exclude<RunRecord, { kind: "forget" }>): void {
+  switch (record.kind) {
+    case "call-started": {
+      const { invocation, number, delegation, tool, at } = record;
+      const row = [invocation, number, delegation, tool, at];
+      db.run("INSERT INTO calls VALUES (?, ?, ?, ?, ?, NULL, 1)", ...row);
+      break;
+    }
+    case "call-ended":
+      db.run(
+        "UPDATE calls SET ended_at = ?, may_run = ? WHERE invocation = ? AND number = ?",
+        record.at,
+        record.mayRun ? 1 : 0,
+        record.invocation,
+        record.number,
+      );
+      break;
+    case "message-counted":
+      db.run("INSERT INTO counted_messages VALUES (?, ?)", record.session, record.id);
+  }
+}
+
 export function runsIn(database: Database, clock: Clock): RunRepository {
-  const runs = documentRepository<Run, never>({
+  const { read } = database;
+  const runs = documentRepository<Run, Exclude<RunRecord, { kind: "forget" }>>({
     database,
     clock,
     table: "runs",
-    columns: ({ request, outcome }) => ({
+    columns: ({ request, outcome, invocations }) => ({
       unit: request.unit,
       is_final: outcome === null ? 0 : 1,
+      has_open_invocation: invocations.some(({ endedAt }) => endedAt === null) ? 1 : 0,
     }),
-    // The module has no other records of a run yet, so nobody calls it. The first one does not compile with this.
-    apply: forget,
+    apply,
   });
   function restriction() {
-    const row = database.read.one("SELECT start, finish FROM restriction");
+    const row = read.one("SELECT start, finish FROM restriction");
     return { start: row?.["start"] === 1, finish: row?.["finish"] === 1 };
   }
+  const found = (condition: string, ...values: SQLInputValue[]): readonly FoundRun[] =>
+    runs
+      .where(condition, ...values)
+      .map((each) =>
+        "damaged" in each ? { id: each.id, damaged: true } : { id: each.id, run: each.aggregate },
+      );
   return {
     find: (run) => runs.find(run),
-    openOf: (unit) => runs.where("unit = ? AND is_final = 0", unit)[0]?.id,
+    openOf: (unit) => found("unit = ? AND is_final = 0", unit)[0]?.id,
     create: (run, aggregate) => void runs.create(run, { aggregate, answer }),
-    update: (run, decide) =>
-      void runs.update(run, (current) => ({ aggregate: decide(current, restriction()), answer })),
+    update: (run, decide, records = []) =>
+      void runs.update(run, (current) => ({
+        aggregate: decide(current, restriction()),
+        answer,
+        records,
+      })),
+    open: () => found("is_final = 0"),
+    all: () => found("TRUE"),
+    isCited: (text) =>
+      read.one("SELECT id FROM runs WHERE instr(document, ?) > 0 LIMIT 1", text) !== undefined,
+    callsOf: (invocation) =>
+      read
+        .all(
+          `SELECT number, delegation, tool, ended_at AS endedAt, may_run AS mayRun
+             FROM calls WHERE invocation = ? ORDER BY number`,
+          invocation,
+        )
+        .map((row) => ({ ...row, mayRun: row["mayRun"] === 1 }) as Call),
+    uncounted(messages) {
+      const each = new Map(messages.map((one) => [JSON.stringify([one.session, one.id]), one]));
+      const sql = "SELECT id FROM counted_messages WHERE session = ? AND id = ?";
+      return [...each.values()].filter(({ session, id }) => !read.one(sql, session, id));
+    },
   };
 }
 

@@ -35,7 +35,7 @@ candidateValidationContractTests("real", async (t) => {
 
 /** What the module says when every agent has one profile: without another, the one of the Definition that goes in the Release. */
 async function answerIn(t: TestContext, adapters?: Partial<Adapters>, used = profile) {
-  const { definitionContent, module } = await executionFor(t, adapters);
+  const { definitionContent, module } = await executionFor(t, undefined, adapters);
   definitionContent.keep(definition);
   const offer = offerOf(used);
   return await module().candidateValidation.validate({ candidate, offer, deadlineAt });
