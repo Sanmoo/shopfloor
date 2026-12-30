@@ -14,6 +14,7 @@ export const contents: Contents = {
     ".npmrc",
     "packages/*/package.json",
     "packages/*/src/**",
+    "model-definition/**",
   ],
   notCopied: [
     "packages/shared/src/{controlled-clock,contract-tests,github-fake}/**",
