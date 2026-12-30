@@ -7,13 +7,18 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, type TestContext } from "vitest";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
-import { createExecution, type Execution, type Lifecycle } from "../../src/module.ts";
+import {
+  createExecution,
+  type Adapters,
+  type Execution,
+  type Lifecycle,
+} from "../../src/module.ts";
 import { requestOf } from "../request.ts";
 
 export const instant = "2026-12-30T10:00:00.000Z";
 
 /** The real module, over a database in memory. */
-export async function executionFor(t: TestContext) {
+export async function executionFor(t: TestContext, adapters: Partial<Adapters> = {}) {
   const memory = memoryDatabase(steps);
   const operatingCondition = operatingConditionStandIn();
   const definitionContent = definitionContentStandIn();
@@ -21,7 +26,7 @@ export async function executionFor(t: TestContext) {
   const create = () =>
     createExecution(
       { directory: "in-memory", clock, operatingCondition, definitionContent },
-      { openDatabase: () => memory.open() },
+      { ...adapters, openDatabase: () => memory.open() },
     );
   let module: Execution & Lifecycle = await create();
   const database = memory.open();
@@ -31,6 +36,7 @@ export async function executionFor(t: TestContext) {
     memory.discard();
   });
   return {
+    clock,
     /** What is recorded, without the module. */
     database,
     records: recordsIn(database),

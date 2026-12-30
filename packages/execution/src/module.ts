@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import { textOf, type Clock } from "@factory/shared/clock";
 import {
@@ -12,12 +13,17 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
+import { hasClaudeCode } from "./adapters/agent-process/bridge.ts";
 import { checkIsolation } from "./adapters/agent-process/machine-checks.ts";
+import { release } from "./adapters/agent-process/space.ts";
+import { modelCatalog } from "./adapters/pi/catalog.ts";
 import { recordsIn, runsIn, steps } from "./adapters/records.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
 import type { WorkRuns } from "./api/work-runs.ts";
+import type { ModelCatalog } from "./application/agent-port.ts";
+import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createRunOrders } from "./application/run-orders.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
 
@@ -56,6 +62,8 @@ export type Deps = {
 
 export type Adapters = {
   readonly openDatabase: (path: string, steps: readonly Step[]) => Database;
+  readonly catalog: ModelCatalog;
+  readonly hasClaudeCode: () => boolean;
 };
 
 export type Execution = {
@@ -63,11 +71,16 @@ export type Execution = {
   runControl: RunControl;
   runReserve: RunReserve;
   runUnits: RunUnits;
+  candidateValidation: CandidateValidation;
 };
 
 export async function createExecution(
   { directory, clock, operatingCondition, definitionContent }: Deps,
-  { openDatabase: open = openDatabase }: Partial<Adapters> = {},
+  {
+    openDatabase: open = openDatabase,
+    catalog = modelCatalog,
+    hasClaudeCode: isInstalled = hasClaudeCode,
+  }: Partial<Adapters> = {},
 ): Promise<Execution & Lifecycle> {
   const database = open(databaseIn(directory), steps);
   const runs = runsIn(database, clock);
@@ -82,6 +95,12 @@ export async function createExecution(
       bytesOf: (text) => Buffer.byteLength(text),
       newId: () => randomUUID(),
       now: () => textOf(clock.now()),
+    }),
+    candidateValidation: createCandidateValidation({
+      definitionContent,
+      catalog,
+      hasClaudeCode: isInstalled,
+      release,
     }),
     async recover() {
       // Every act is one transaction: a fall leaves nothing behind.
