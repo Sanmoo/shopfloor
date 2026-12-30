@@ -10,11 +10,16 @@
 
 **Ocorrência**: Uma passagem por uma atividade num ponto do Caminho.
 
+**Tentativa** (`attempt`): Um esforço de realizar uma Ocorrência. A primeira conta.
+_Avoid_: retry
+
 **Resultado aceito**: A saída de uma Tentativa que passou pela Conferência e pelo contrato da atividade. É imutável.
 
 **Saída declarada**: Um dos fins que o processo declara. Conclui a Execução do processo, com ou sem pedido de intervenção.
 
 **Nível de controle** (`level`): O quanto o Solicitante deixa a Execução do processo avançar: livre, suspensa, interrompida ou encerrada.
+
+**Parada** (`stop`): A Ocorrência ou a Execução do processo inteira não avança até um ato ou até a causa sumir. Tem causa, identidade e atos possíveis. Não é Aviso, que é de Condução, nem Impedimento de manutenção, que é de Engenharia.
 
 **Reserva de saldo** (`reserve`): O total de tempo e de consumo que o Solicitante entrega a uma Execução do processo, com versão.
 _Avoid_: orçamento; reserva, sozinha

@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import { textOf, type Clock } from "@factory/shared/clock";
 import {
   createDatabase,
   databaseVersion,
@@ -10,11 +13,13 @@ import {
   type Step,
 } from "@factory/shared/sqlite";
 import { checkIsolation } from "./adapters/agent-process/machine-checks.ts";
-import { recordsIn, steps } from "./adapters/records.ts";
+import { recordsIn, runsIn, steps } from "./adapters/records.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
+import type { WorkRuns } from "./api/work-runs.ts";
 import { createRunOrders } from "./application/run-orders.ts";
+import { createWorkRuns } from "./application/work-runs.ts";
 
 /** Whether this machine can isolate an agent: one text for each refusal. None: it can. */
 export const machineChecks = (): Promise<readonly string[]> => checkIsolation();
@@ -44,7 +49,9 @@ export type Lifecycle = {
 export type Deps = {
   /** `records/execution`. */
   directory: string;
+  clock: Clock;
   operatingCondition: OperatingCondition;
+  definitionContent: DefinitionContent;
 };
 
 export type Adapters = {
@@ -52,18 +59,30 @@ export type Adapters = {
 };
 
 export type Execution = {
+  workRuns: WorkRuns;
   runControl: RunControl;
   runReserve: RunReserve;
   runUnits: RunUnits;
 };
 
 export async function createExecution(
-  { directory, operatingCondition }: Deps,
+  { directory, clock, operatingCondition, definitionContent }: Deps,
   { openDatabase: open = openDatabase }: Partial<Adapters> = {},
 ): Promise<Execution & Lifecycle> {
   const database = open(databaseIn(directory), steps);
+  const runs = runsIn(database, clock);
+  const records = recordsIn(database);
   return {
-    ...createRunOrders({ records: recordsIn(database), operatingCondition }),
+    ...createRunOrders({ runs, records, operatingCondition }),
+    workRuns: createWorkRuns({
+      runs,
+      records,
+      operatingCondition,
+      definitionContent,
+      bytesOf: (text) => Buffer.byteLength(text),
+      newId: () => randomUUID(),
+      now: () => textOf(clock.now()),
+    }),
     async recover() {
       // Every act is one transaction: a fall leaves nothing behind.
     },

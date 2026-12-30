@@ -1,10 +1,10 @@
+import type { Position } from "../api/types.ts";
 import type {
   AcceptedResult,
   ChooseStep,
   Condition,
   Decision,
   EndStep,
-  Position,
   Process,
   Reference,
   Step,

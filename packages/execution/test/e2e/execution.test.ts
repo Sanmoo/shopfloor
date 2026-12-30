@@ -2,6 +2,8 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
+import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, test } from "vitest";
 import {
   createExecution,
@@ -22,6 +24,8 @@ test("the records in a file open again, with what was set before", async (t) => 
   const open = async () => {
     const module = await createExecution({
       directory,
+      clock: controlledClock("2026-12-30T10:00:00.000Z"),
+      definitionContent: definitionContentStandIn(),
       operatingCondition: operatingConditionStandIn(),
     });
     await module.recover();
