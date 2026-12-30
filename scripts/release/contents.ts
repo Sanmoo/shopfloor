@@ -22,7 +22,7 @@ export const contents: Contents = {
   ],
   made: ["factory.mjs", "release.json", "sandbox-program/linux-amd64/factory-sandbox"],
   /** Names of packages that the parts need in production, and that the archive must not have. The team installs them. */
-  packagesLeftOut: [],
+  packagesLeftOut: ["@anthropic-ai/claude-agent-sdk*"],
 };
 
 const matches = (path: string, globs: readonly string[]) =>
