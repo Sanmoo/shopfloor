@@ -55,7 +55,7 @@ export function createConfigurationValidation({
         const loaded = await load(version);
         if (loaded === undefined) {
           damaged.push(
-            `A cópia da Definição \`${version}\` está estragada. Rode \`factory definition check ${version.slice(-40)}\` e tente de novo.`,
+            `A cópia da Definição \`${version}\` está estragada. Rode \`factory definition check ${version.slice(-40)}\` e tente de novo`,
           );
           continue;
         }
@@ -68,7 +68,7 @@ export function createConfigurationValidation({
       }
       // What is already known to be wrong does not depend on what could not be read.
       if (problems.length > 0) return { kind: "incompatible", problems };
-      if (damaged.length > 0) return { kind: "inconclusive", reason: damaged.join(" ") };
+      if (damaged.length > 0) return { kind: "inconclusive", reason: damaged.join(". ") };
       return { kind: "compatible" };
     },
   };
