@@ -7,13 +7,18 @@ import {
   definitionContentStandIn,
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
+import { modelQueueStandIn } from "@factory/definition/api-test/model-queue";
 import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
+import { imagesStandIn } from "@factory/resources/api-test/images";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
+import { sandboxesStandIn } from "@factory/resources/api-test/sandboxes";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, type TestContext, vi } from "vitest";
 import type { Log } from "@factory/shared/log";
+import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
+import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import {
   type Adapters,
@@ -21,6 +26,7 @@ import {
   type Execution,
   type Lifecycle,
 } from "../../src/module.ts";
+import { profile } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
 export const instant = "2026-12-30T10:00:00.000Z";
@@ -50,6 +56,32 @@ export async function executionFor(
   );
   const sandboxSituation = sandboxSituationStandIn();
   const accessGrants = accessGrantsStandIn();
+  const modelQueue = modelQueueStandIn();
+  modelQueue.queues = { builder: [profile], "spec-reviewer": [profile] };
+  const images = imagesStandIn();
+  const offered = sandboxesStandIn();
+  /** What it offers runs, and answers. */
+  const sandboxes = {
+    ...offered,
+    async request(request: Parameters<typeof offered.request>[0]) {
+      const answer = await offered.request(request);
+      if (answer.kind === "ready" && !sandboxSituation.situations.has(answer.resource)) {
+        sandboxOperation.open(answer.resource);
+        sandboxSituation.situations.set(answer.resource, { kind: "alive" });
+      }
+      return answer;
+    },
+  };
+  const authorization = advanceAuthorizationStandIn();
+  for (const [unit, run] of [
+    ["u1", "r1"],
+    ["u2", "r2"],
+  ] as const)
+    authorization.units.set(unit, { run, answer: { kind: "yes" } });
+  const change = changeAroundActivityStandIn();
+  change.commits.set("c1", { "a.ts": "one" });
+  change.declarations.set("c1", { Dockerfile: "FROM debian:13" });
+  change.target = "c1";
   const deps = {
     directory,
     clock,
@@ -59,6 +91,11 @@ export async function executionFor(
     sandboxOperation,
     sandboxSituation,
     accessGrants,
+    modelQueue,
+    images,
+    sandboxes,
+    advanceAuthorization: { steering: authorization },
+    changeAroundActivity: { engineering: change },
   };
   const create = () =>
     createExecution(deps, {
@@ -92,6 +129,9 @@ export async function executionFor(
     sandboxOperation,
     sandboxSituation,
     accessGrants,
+    images,
+    sandboxes,
+    change,
     module: () => module,
     stop: async () => void (operatingCondition.isStopping = true),
     /** As a disk may leave it. */

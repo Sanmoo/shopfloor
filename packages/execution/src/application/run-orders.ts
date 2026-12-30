@@ -30,7 +30,7 @@ export function createRunOrders({
   /** The loop has something new to do. */
   readonly wake: () => void;
 }): {
-  readonly runControl: RunControl;
+  readonly runControl: Pick<RunControl, "setLevel">;
   readonly runReserve: RunReserve;
   readonly runUnits: RunUnits;
 } {

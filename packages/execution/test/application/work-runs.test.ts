@@ -42,8 +42,13 @@ function factory(
     bytesOf: (text) => text.length,
     newId: () => "s1",
     now: () => "2026-12-30T10:00:00.000Z",
+    wake: () => undefined,
   });
-  return { workRuns, definitionContent, ...ordersOver({ ...stores, operatingCondition }) };
+  return {
+    workRuns,
+    definitionContent,
+    ...ordersOver({ ...stores, operatingCondition }),
+  };
 }
 type Call = "the operating condition" | "the Definition";
 type Event = (kept: Kept) => Promise<unknown>;

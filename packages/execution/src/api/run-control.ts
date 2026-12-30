@@ -11,4 +11,14 @@ export type RunControl = {
     readonly version: number;
     readonly level: Level;
   }): Promise<{ readonly kind: "set" | "not-newer" } | Withheld>;
+  /**
+   * `need`: from environmentNeeded. `taken`: the allocation is of the run until environmentReleased. The same need with the same allocation
+   * always answers `taken`, also after a crash or after it was released. `not-needed`: end the allocation. That need gets nothing any more:
+   * the run says it again, with another one, when it needs to.
+   */
+  provideEnvironment(request: {
+    readonly run: string;
+    readonly need: string;
+    readonly allocation: string;
+  }): Promise<{ readonly kind: "taken" | "not-needed" } | Withheld>;
 };

@@ -107,6 +107,7 @@ export function recordsInMemory(
         for (const record of records) apply(record);
         kept.runs.set(run, next);
       }),
+    restriction: () => read(() => kept.restriction),
     open: () =>
       read(() => found(kept.runs).filter((each) => !("run" in each) || each.run.outcome === null)),
     // The column says it, also of a record that cannot be read.

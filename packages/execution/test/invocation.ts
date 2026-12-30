@@ -8,6 +8,9 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   step: "build",
   attempt: 2,
   isAttemptOpen: true,
+  delay: null,
+  declarations: 1,
+  refusedImage: null,
   limits: { attempts: 3, minutes: 90, costMicroUsd: 12_500_000 },
   spent: { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
   queue: { id: "q1", index: 0 },
@@ -18,6 +21,7 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
 
 export const sandbox = (change: Partial<Sandbox> = {}): Sandbox => ({
   request: "request-1",
+  image: { image: "image-1", preparation: 1 },
   resource: "sb1",
   isLost: false,
   hasRefused: false,

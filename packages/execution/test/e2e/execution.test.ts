@@ -3,11 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
+import { modelQueueStandIn } from "@factory/definition/api-test/model-queue";
 import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
+import { imagesStandIn } from "@factory/resources/api-test/images";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
+import { sandboxesStandIn } from "@factory/resources/api-test/sandboxes";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, test } from "vitest";
+import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
+import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import {
   createExecution,
   createRecords,
@@ -34,6 +39,11 @@ test("the records in a file open again, with what was set before", async (t) => 
       sandboxOperation: sandboxOperationStandIn(async () => ({ exitCode: 0 })),
       sandboxSituation: sandboxSituationStandIn(),
       accessGrants: accessGrantsStandIn(),
+      modelQueue: modelQueueStandIn(),
+      images: imagesStandIn(),
+      sandboxes: sandboxesStandIn(),
+      advanceAuthorization: { steering: advanceAuthorizationStandIn() },
+      changeAroundActivity: { engineering: changeAroundActivityStandIn() },
     });
     await module.recover();
     module.start();

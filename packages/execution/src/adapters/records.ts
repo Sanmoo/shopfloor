@@ -117,6 +117,7 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
         answer,
         records,
       })),
+    restriction,
     open: () => found("is_final = 0"),
     acting: () => found("has_open_invocation = 1"),
     all: () => found("TRUE"),

@@ -1,6 +1,7 @@
-import type { Position, Spent, Stop } from "../api/types.ts";
+import type { Position, Spent, Stop, StopCause } from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
 import { advance } from "./advance.ts";
+import type { Delay, EnvironmentEvent, ImagePreparation, Provided } from "./environment.ts";
 import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
 import type { AcceptedResult, Activity, Decision, Process } from "./process.ts";
@@ -13,6 +14,12 @@ export type Occurrence = {
   readonly attempt: number;
   /** false: the next beginning is of another attempt. */
   readonly isAttemptOpen: boolean;
+  /** Why it is due and does not go on. */
+  readonly delay: Delay | null;
+  /** The number of the last request for its Declaration. It grows with each sandbox to ask for. */
+  readonly declarations: number;
+  /** The last one that was refused: the next request asks for another in its place. */
+  readonly refusedImage: ImagePreparation | null;
   /** The ones that hold now. null: the activity has none, because no agent does it. */
   readonly limits: {
     readonly attempts: number;
@@ -31,6 +38,8 @@ export type Occurrence = {
 export type Sandbox = {
   /** Made here, and recorded before it is asked for. */
   readonly request: string;
+  /** Recorded before the sandbox is asked for: the same request always goes with the same one. null: it was not asked for yet. */
+  readonly image: ImagePreparation | null;
   /** null: it is not ready yet. */
   readonly resource: string | null;
   /** Its end is proved. */
@@ -60,6 +69,12 @@ export type Run = Progress & {
   readonly reserve: ReserveOrder;
   /** The one in use. */
   readonly allocation: string | null;
+  /** The identity of the environment that it asked for, and did not get yet. */
+  readonly need: string | null;
+  /** What each need got, also after the allocation was released. */
+  readonly provided: readonly Provided[];
+  /** What the requester has to know about its environment, in order. */
+  readonly environmentEvents: readonly EnvironmentEvent[];
   readonly sandbox: Sandbox | null;
   /** In the order in which they began. */
   readonly invocations: readonly Invocation[];
@@ -74,6 +89,9 @@ const newOccurrence = (position: Position, step: Activity): Occurrence => ({
   step: step.kind === "agent" ? step.name : "publish",
   attempt: 0,
   isAttemptOpen: false,
+  delay: null,
+  declarations: 0,
+  refusedImage: null,
   limits: { minutes: null, costMicroUsd: null, ...step.limits },
   spent: nothingSpent,
   queue: null,
@@ -96,26 +114,27 @@ export function firstProgress(process: Process): Progress {
   };
 }
 
+/** The kept copy of the bound version is damaged. */
+export const unreadableDefinition: StopCause = {
+  code: "process-unreadable",
+  fact: {
+    code: "definition-unreadable",
+    text: "a cópia guardada da Definição deste Trabalho está estragada",
+  },
+  acts: ["checkAgain"],
+  attempts: null,
+  spent: null,
+  limits: null,
+  profiles: [],
+  details: null,
+};
+
 export const unreadableProcess = (stop: string, openedAt: string): Stop => ({
   stop,
   openedAt,
   position: null,
   step: null,
-  causes: [
-    {
-      code: "process-unreadable",
-      fact: {
-        code: "definition-unreadable",
-        text: "a cópia guardada da Definição deste Trabalho está estragada",
-      },
-      acts: ["checkAgain"],
-      attempts: null,
-      spent: null,
-      limits: null,
-      profiles: [],
-      details: null,
-    },
-  ],
+  causes: [unreadableDefinition],
 });
 
 /** `level` and `reserve`: what was set before the start. */
@@ -129,6 +148,9 @@ export function newRun(
     level,
     reserve: reserve ?? { version: 1, ...request.reserve },
     allocation: request.allocation,
+    need: null,
+    provided: [],
+    environmentEvents: [],
     sandbox: null,
     invocations: [],
     ...progress,
