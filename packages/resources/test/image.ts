@@ -18,11 +18,12 @@ export function readyImage(number = 1, change: Partial<Preparation> = {}): Image
     objects: [object],
     snapshot: `snap-${number}`,
     waiting: null,
+    blocked: null,
     refusal: null,
     failure: null,
     ...change,
   };
   const fact = `${number}/ready`;
   const told = { execution: fact, engineering: fact };
-  return { provider: "main", recipe: "recipe-1", preparation, former: [], told };
+  return { provider: "main", recipe: "recipe-1", preparation, former: [], unread: null, told };
 }

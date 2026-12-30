@@ -239,13 +239,13 @@ describe("while the account answers, before the end", () => {
 
 test("the reason of the key stays while the provider is silent, and until the key works", async () => {
   const place = await ending();
-  const { world, keys, kept, clock, round } = place;
-  keys.clear();
+  const { world, kept, clock, round } = place;
+  world.projects.clear();
   await round();
-  keys.set("lizard-key", markedKey);
   world.isDown = true;
   await round();
-  expect(kept.get("S1")).toMatchObject({ waiting: "key-missing", ending: { looks: { done: 1 } } });
+  expect(kept.get("S1")).toMatchObject({ waiting: "key-refused", ending: { looks: { done: 1 } } });
+  world.projects.set(markedKey, "prj_123");
   world.isDown = false;
   await clock.advance(10_000);
   await round();

@@ -9,9 +9,11 @@ import {
 } from "../../src/domain/execution-capacity.ts";
 
 const [w1, w2, w3]: readonly Owner[] = ["W1", "W2", "W3"].map((unit) => ({ type: "work", unit }));
+const now = "2026-12-28T10:00:00.000Z";
+const before = "2026-12-28T09:00:00.000Z";
 const s1 = { id: "s1", owner: w1! };
-const inA: Allocation = { ...s1, provider: "a", state: "granted" };
-const ending: Allocation = { ...inA, state: "ending" };
+const inA: Allocation = { ...s1, provider: "a", state: "granted", since: before };
+const ending: Allocation = { ...inA, state: "ending", since: before };
 const over: Allocation = { ...inA, state: "ended" };
 const neverGranted: Allocation = { ...over, provider: null };
 const ofOther = (id: string, owner: Owner, provider: string): Allocation => ({
@@ -19,6 +21,7 @@ const ofOther = (id: string, owner: Owner, provider: string): Allocation => ({
   owner,
   provider,
   state: "granted",
+  since: before,
 });
 const s2inA = ofOther("s2", w2!, "a");
 const s2endingInA: Allocation = { ...s2inA, state: "ending" };
@@ -43,8 +46,8 @@ test.each<{ what: string; capacity: ExecutionCapacity; providers: Providers; in:
     in: "a",
   },
 ])("a new identity gets a slot: $what", ({ capacity, providers, in: provider }) => {
-  expect(grant(capacity, s1, providersOf(providers))).toEqual({
-    allocation: { ...s1, provider, state: "granted" },
+  expect(grant(capacity, s1, providersOf(providers), now)).toEqual({
+    allocation: { ...s1, provider, state: "granted", since: now },
     answer: { kind: "granted" },
   });
 });
@@ -96,7 +99,7 @@ test.each<{ what: string; capacity: ExecutionCapacity; providers: Providers; ans
     answer: { kind: "conflict" },
   },
 ])("a request that records nothing: $what", ({ capacity, providers, answer = noSlot }) => {
-  expect(grant(capacity, s1, providersOf(providers))).toEqual({ answer });
+  expect(grant(capacity, s1, providersOf(providers), now)).toEqual({ answer });
 });
 
 test.each<{ what: string; capacity: ExecutionCapacity; allocation?: Allocation; kind?: string }>([
@@ -108,7 +111,10 @@ test.each<{ what: string; capacity: ExecutionCapacity; allocation?: Allocation; 
   { what: "ending, of another owner", capacity: [{ ...ending, owner: w2! }], kind: "conflict" },
   { what: "over, of another owner", capacity: [{ ...over, owner: w2! }], kind: "conflict" },
 ])("the end of an identity: $what", ({ capacity, allocation, kind = "ended" }) => {
-  expect(end(capacity, s1)).toEqual({ ...(allocation && { allocation }), answer: { kind } });
+  expect(end(capacity, s1, now)).toEqual({
+    ...(allocation && { allocation: { ...allocation, since: now } }),
+    answer: { kind },
+  });
 });
 
 test.each<{ what: string; capacity: ExecutionCapacity; allocation?: Allocation }>([
@@ -117,8 +123,8 @@ test.each<{ what: string; capacity: ExecutionCapacity; allocation?: Allocation }
   { what: "over", capacity: [over] },
   { what: "unknown", capacity: [] },
 ])("nothing holds a slot any more: $what", ({ capacity, allocation }) => {
-  expect(conclude(capacity, "s1")).toEqual({
-    ...(allocation && { allocation }),
+  expect(conclude(capacity, "s1", now)).toEqual({
+    ...(allocation && { allocation: { ...allocation, since: now } }),
     answer: { kind: allocation ? "concluded" : "unchanged" },
   });
 });

@@ -48,7 +48,12 @@ export async function until(place: Both, isDone: () => boolean) {
 /** There are two slots, and W2 has the other. */
 export const twoSlots = ({ neighbors, allocations }: Place) => {
   neighbors.sandboxProviders.values = { providers: [lizard("main", 2)] };
-  allocations.set("s2", { ...s2, provider: "main", state: "granted" });
+  allocations.set("s2", {
+    ...s2,
+    provider: "main",
+    state: "granted",
+    since: "2026-12-28T09:00:00.000Z",
+  });
 };
 
 /** W1 asked for the image, and the instance that constructs is open. */

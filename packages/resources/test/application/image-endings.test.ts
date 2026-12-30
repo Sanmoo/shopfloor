@@ -703,7 +703,13 @@ describe("a failure", () => {
     await place.round();
     await place.slots.end(s1);
     await until(place, () => place.allocations.get("s1")!.state === "ended");
-    place.allocations.set("s3", { id: "s3", owner, provider: "main", state: "granted" });
+    place.allocations.set("s3", {
+      id: "s3",
+      owner,
+      provider: "main",
+      state: "granted",
+      since: "2026-12-28T09:00:00.000Z",
+    });
     place.world.saving = "works";
     expect(await place.images.obtain({ ...i1, slot: "s3" })).toMatchObject(waits("constructing"));
     await until(place, () => imageOf(place).preparation.state === "ready");

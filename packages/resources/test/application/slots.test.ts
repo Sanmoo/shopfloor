@@ -29,11 +29,12 @@ function installation() {
     /** Again over the same records, as another process. */
     create: (watch: Watch = (port) => port) => {
       const capacity = watch(executionCapacityInMemory(kept, writes), "capacity");
+      const now = () => "2026-12-28T10:00:00.000Z";
       const slotEnd = createSlotEnd({
         capacity,
-        resources: resourcesInMemory(new Map(), writes),
+        resources: resourcesInMemory(new Map(), new Map(), writes),
         slotChanges: neighbors.slotChanges,
-        now: () => "2026-12-28T10:00:00.000Z",
+        now,
         reportLostHint: () => {},
       });
       return createSlots({
@@ -42,6 +43,7 @@ function installation() {
         operatingCondition: watch(neighbors.operatingCondition, "operatingCondition"),
         sandboxProviders: watch(neighbors.sandboxProviders, "sandboxProviders"),
         slotEnd,
+        now,
         wake: () => {},
       });
     },

@@ -3,6 +3,7 @@ import type { OperatingCondition } from "@factory/administration/api/operating-c
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
 import type { ResourceChanges } from "../api/resource-changes.ts";
 import type { ContractItem, Refusal } from "../api/types.ts";
+import { wait } from "../domain/blocked.ts";
 import { retire } from "../domain/ending.ts";
 import type { FailureCode, Image, Preparation } from "../domain/image.ts";
 import type { Informed } from "../domain/informed.ts";
@@ -14,6 +15,7 @@ import {
   fail,
   isStopped,
   judge,
+  keepObject,
   refuse,
   refuseObject,
   secondsSince,
@@ -162,9 +164,7 @@ export function createImageWork(deps: {
 
   /** Why it waits, for who asks. */
   const note = (id: string, auxiliary: string | null, waiting: Waiting | null) =>
-    change(id, auxiliary, (current) =>
-      current.waiting === waiting ? current : { ...current, waiting },
-    );
+    change(id, auxiliary, (current) => wait(current, waiting, now()));
 
   function hold(id: string, auxiliary: string | null, waiting: Waiting) {
     note(id, auxiliary, waiting);
@@ -326,14 +326,15 @@ export function createImageWork(deps: {
       // From here until the request leaves nothing waits.
       change(id, auxiliary, (current) => sendObject(current, name, now()));
       const answer = await reached.provider.save(reached.access, instance, name);
+      if (answer.kind === "accepted") change(id, auxiliary, keepObject);
       // Without an answer it may be there: from now on it is only looked for.
       if (answer.kind !== "refused") return undefined;
       if (answer.cause === "failure") {
-        change(id, auxiliary, (current) => refuseObject(current, null));
+        change(id, auxiliary, refuseObject);
         return await giveUp("provider-failure", "the provider refused to save it");
       }
       change(id, auxiliary, (current) => {
-        const refused = refuseObject(current, "provider-limit");
+        const refused = wait(refuseObject(current), "provider-limit", now());
         const isLate = secondsSince(current.constructingSince!, now()) >= constructionSeconds;
         return isLate ? beginAgain(refused, "provider-limit") : refused;
       });
@@ -349,6 +350,7 @@ export function createImageWork(deps: {
       }
       if (seen.kind === "unread") return hold(id, auxiliary, seen.waiting);
       note(id, auxiliary, null);
+      if (seen.kind === "not-yet") change(id, auxiliary, keepObject);
       const { constructingSince, objectSince } = image.preparation;
       // A script that took almost all of the time still leaves the window to what it made.
       const isPast = secondsSince(objectSince!, now()) >= seen.windowMinutes * 60;

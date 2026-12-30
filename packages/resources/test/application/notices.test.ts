@@ -80,7 +80,13 @@ test("the end is told when it is proved, and not when it begins", async () => {
 test("the owner that is told is the one of the sandbox", async () => {
   const place = installation();
   const w2 = { type: "work", unit: "W2" } as const;
-  place.allocations.set("s1", { id: "s1", owner: w2, provider: "main", state: "granted" });
+  place.allocations.set("s1", {
+    id: "s1",
+    owner: w2,
+    provider: "main",
+    state: "granted",
+    since: "2026-12-28T09:00:00.000Z",
+  });
   const { sandboxes, round } = place.create();
   await sandboxes.request({ ...r1, owner: w2 });
   for (let turn = 0; turn < 3; turn += 1) await round();

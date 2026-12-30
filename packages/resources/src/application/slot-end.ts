@@ -33,7 +33,7 @@ export function createSlotEnd(deps: {
     /** Whether the slot is free now. */
     async conclude(slot: string): Promise<boolean> {
       if (!isFree(slot)) return false;
-      const { kind } = capacity.update(slot, (current) => conclude(current, slot));
+      const { kind } = capacity.update(slot, (current) => conclude(current, slot, deps.now()));
       if (kind === "concluded") {
         try {
           await deps.slotChanges.changed();

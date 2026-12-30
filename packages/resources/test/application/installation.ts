@@ -14,6 +14,8 @@ import { createImages } from "../../src/application/images.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
 import { createSandboxOperation } from "../../src/application/sandbox-operation.ts";
 import { createSandboxPreservation } from "../../src/application/sandbox-preservation.ts";
+import { createReadings } from "../../src/application/readings.ts";
+import { createResourceActs } from "../../src/application/resource-acts.ts";
 import { createSandboxSituation } from "../../src/application/sandbox-situation.ts";
 import { createSandboxes } from "../../src/application/sandboxes.ts";
 import { createSlotEnd } from "../../src/application/slot-end.ts";
@@ -22,7 +24,12 @@ import type { Allocation } from "../../src/domain/execution-capacity.ts";
 import type { Image } from "../../src/domain/image.ts";
 import type { Informed } from "../../src/domain/informed.ts";
 import { type Fact, factOf, type Resource } from "../../src/domain/resource.ts";
-import { imagesInMemory, resourcesInMemory } from "../doubles/documents.ts";
+import {
+  imagesInMemory,
+  type KeptReceipts,
+  receiptsInMemory,
+  resourcesInMemory,
+} from "../doubles/documents.ts";
 import { executionCapacityInMemory } from "../doubles/execution-capacity.ts";
 import { markedKey, providerWorld } from "../doubles/provider-world.ts";
 import { endless } from "../doubles/writes.ts";
@@ -46,18 +53,23 @@ export const waits = (code: string) => ({ kind: "wait", reason: { code } });
 /** W1 has the slot `s1`, and the preparation 1 of the image `m1` is ready. */
 export function installation() {
   const allocations = new Map<string, Allocation>([
-    ["s1", { id: "s1", owner, provider: "main", state: "granted" }],
+    [
+      "s1",
+      { id: "s1", owner, provider: "main", state: "granted", since: "2026-12-28T09:00:00.000Z" },
+    ],
   ]);
   const images = new Map<string, Image>([["m1", readyImage()]]);
   const kept = new Map<string, Resource>();
+  const receipts: KeptReceipts = new Map();
   const writes = endless();
   const neighbors = neighborsOf();
   const clock = controlledClock("2026-12-28T10:00:00.000Z");
   const world = providerWorld(clock);
   const keys = new Map([["lizard-key", markedKey]]);
   const silences: string[] = [];
-  /** Each time that a request of an image woke the loop. */
+  /** Each time that a request of an image woke the loop, and an act of the team. */
   const woken: string[] = [];
+  const hurried: string[] = [];
   /** Why each step of an image was given up. */
   const stops: string[] = [];
   /** What each module finds in the records when a notice arrives there. */
@@ -90,7 +102,7 @@ export function installation() {
       resourceChanges: { execution: hears("execution"), engineering: hears("engineering") },
       capacity: executionCapacityInMemory(allocations, writes),
       images: imagesInMemory(images, writes),
-      resources: resourcesInMemory(kept, writes),
+      resources: resourcesInMemory(kept, receipts, writes),
     };
     const now = () => textOf(clock.now());
     const wake = () => {};
@@ -160,7 +172,7 @@ export function installation() {
     return {
       sandboxes,
       stopping,
-      images: createImages({ ...shared, sha256, wake: (id) => void woken.push(id) }),
+      images: createImages({ ...shared, now, sha256, wake: (id) => void woken.push(id) }),
       declarations: shared.declarations,
       // No operation that passes through the disk is made with these doubles.
       operation: createSandboxOperation({
@@ -173,7 +185,14 @@ export function installation() {
       discards: createPreservationDiscard({ ...deps, now, wake }),
       situation: createSandboxSituation({ ...deps, look: work.look, wake }),
       recover: work.beginReadings,
-      slots: createSlots({ ...deps, slotEnd, wake }),
+      acts: createResourceActs({
+        ...deps,
+        receipts: receiptsInMemory(receipts, writes),
+        now,
+        wake: (id) => void hurried.push(id),
+      }),
+      ...createReadings({ ...deps, carried: shared.carried, now }),
+      slots: createSlots({ ...deps, slotEnd, now, wake }),
       /** What the modules above were not told yet. */
       notices,
       /** Everything else. */
@@ -191,6 +210,7 @@ export function installation() {
     silences,
     stops,
     woken,
+    hurried,
     heard,
     allocations,
     prepared: images,

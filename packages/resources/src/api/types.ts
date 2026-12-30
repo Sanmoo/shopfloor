@@ -1,5 +1,9 @@
 /** `unit`: the opaque reference of the unit. The other types come with their stages. */
 export type Owner = { readonly type: "work"; readonly unit: string };
+/** `id`: '<epoch>-<UUID>', made by the CLI. `author`: the user of the operating system that ran it. */
+export type Command = { readonly id: string; readonly author: string };
+/** `conflict`: the identity was used by another act. `stale-epoch`: it is of an Epoch before the current one. In both, nothing changed. */
+export type NotApplied = { readonly kind: "conflict" } | { readonly kind: "stale-epoch" };
 /** `text` is fixed, in Portuguese, ready to be shown, without text of third parties. */
 export type Reason = { readonly code: ReasonCode; readonly text: string };
 export type ReasonCode =

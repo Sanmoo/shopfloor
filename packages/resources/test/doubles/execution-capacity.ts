@@ -13,6 +13,7 @@ export function executionCapacityInMemory(
   };
   return {
     find,
+    inForce: () => find("") as ReturnType<ExecutionCapacityRepository["inForce"]>,
     ending: () =>
       find("")
         .filter(({ state }) => state === "ending")

@@ -10,6 +10,9 @@ export type Waiting = Extract<
   | "other-account"
   | "key-refused"
 >;
+/** The provider did not answer, and so it said nothing of the key. But the file of the key was read. */
+export const afterSilence = (waiting: Waiting | null): Waiting | null =>
+  waiting === "key-missing" ? null : waiting;
 type OfProvider = Extract<ReasonCode, "key-missing" | "other-account" | "key-refused">;
 
 const texts: Readonly<Record<ReasonCode, string>> = {
@@ -17,7 +20,7 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   withheld: "A Instalação está parando.",
   "not-configured": "A Instalação não tem Configuração vigente.",
   "use-open": "Execução ainda usa a Sandbox.",
-  "preservation-open": "O progresso ainda não está salvo.",
+  "preservation-open": "O progresso ainda não está guardado.",
   "creation-uncertain": "O provedor não confirmou se a Sandbox foi criada.",
   "cessation-unconfirmed": "O provedor não confirmou o fim da Sandbox.",
   constructing: "A imagem está sendo construída.",

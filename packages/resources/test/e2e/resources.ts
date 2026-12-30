@@ -13,7 +13,15 @@ import { markedKey, providerWorld } from "../doubles/provider-world.ts";
 import { readyImage } from "../image.ts";
 import { neighborsOf } from "../neighbors.ts";
 
-const tables = ["installation", "allocations", "images", "resources", "grants", "failures"];
+const tables = [
+  "installation",
+  "allocations",
+  "images",
+  "resources",
+  "grants",
+  "failures",
+  "receipts",
+];
 /** What is inside every credential file of an agent. No record, answer or line may have it. */
 export const markedCredential = "marked-credential-of-an-agent";
 
@@ -79,8 +87,8 @@ export function resourcesFor(t: TestContext) {
     logged,
     records,
     images: imagesIn(records, clock),
-    /** Again over the same records, as a new Controller. */
-    open: async () => {
+    /** Again over the same records, as a new Controller. `cli`: as a command of the team, without one. */
+    open: async (mode: "controller" | "cli" = "controller") => {
       await close();
       module = await createResources(
         {
@@ -100,8 +108,10 @@ export function resourcesFor(t: TestContext) {
           },
         },
       );
-      await module.recover();
-      module.start();
+      if (mode === "controller") {
+        await module.recover();
+        module.start();
+      }
       const { accessGrants, sandboxes } = module;
       return Object.assign(module, {
         accessGrants: {
@@ -135,6 +145,22 @@ export async function withSlot(t: TestContext) {
   const module = await resources.open();
   await module.slots.request(s1);
   return { ...resources, module };
+}
+
+/** From now on, and until the end of the test, the only record of that table cannot be read. */
+export function damage(
+  t: TestContext,
+  { records, logged }: ReturnType<typeof resourcesFor>,
+  table: "resources" | "images" | "grants",
+) {
+  const { document } = records.read.one(`SELECT document FROM ${table}`)!;
+  const write = (text: string) =>
+    void records.transaction((db) => db.run(`UPDATE ${table} SET document = ?`, text));
+  t.onTestFinished(() => {
+    write(String(document));
+    logged.length = 0;
+  });
+  write("{");
 }
 
 /** The files of the construction pass through the disk, and the clock would not wait for it. */

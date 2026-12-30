@@ -14,6 +14,7 @@ import {
   isSpent,
   maySendEnd,
   passLook,
+  readableFrom,
   readsInstance,
   retire,
   secondsToTry,
@@ -21,14 +22,15 @@ import {
 } from "../domain/ending.ts";
 import type { Account } from "../domain/image.ts";
 import type { Informed } from "../domain/informed.ts";
-import { beginReading, seeAlive, vanish } from "../domain/life.ts";
+import { beginReading, closeCheck, isCheckDue, see, seeAlive, vanish } from "../domain/life.ts";
 import { beginLooks, beginLooksLater, isLookDue, type Looks } from "../domain/looks.ts";
-import type { Waiting } from "../domain/reason.ts";
+import { afterSilence, type Waiting } from "../domain/reason.ts";
 import {
   awaitsCreation,
   begunOpening,
   concludeCreation,
   factOf,
+  hold as holdIn,
   isInForce,
   isOpen,
   isOpening,
@@ -118,13 +120,8 @@ export function createResourceWork(deps: {
     changeIn(resources, id, decide);
 
   /** Why it waits, for who asks. */
-  const note = (id: string, waiting: Waiting) =>
-    change(id, (current) =>
-      isOpen(current) && current.waiting !== waiting ? { ...current, waiting } : current,
-    );
-
   function hold(id: string, waiting: Waiting) {
-    note(id, waiting);
+    change(id, (current) => holdIn(current, waiting, now()));
     return { waitSeconds: 60 };
   }
 
@@ -189,7 +186,7 @@ export function createResourceWork(deps: {
     // The instance may exist: the record of what was sent stays, and from now on it is only looked for.
     if (answer.kind === "unanswered") return undefined;
     resources.update(id, (current) => ({
-      aggregate: concludeCreation(current, answer),
+      aggregate: concludeCreation(current, answer, now()),
       answer: { kind: "concluded" },
     }));
     return answer.kind === "refused" && answer.cause === "limit" ? { waitSeconds: 60 } : undefined;
@@ -229,10 +226,8 @@ export function createResourceWork(deps: {
 
   /** The account does not let this look read, or send. Without a key that works there is nothing to look with, and the look does not pass. */
   function missLook(id: string, reason: Unreached) {
-    if (reason === "key-missing" || reason === "key-refused") return hold(id, reason);
-    change(id, (current) =>
-      passLook(current, reason === "other-account" ? reason : current.waiting, now()),
-    );
+    if (reason !== "provider-silent") return hold(id, reason);
+    change(id, (current) => passLook(current, afterSilence(current.waiting), now()));
     return undefined;
   }
 
@@ -243,29 +238,51 @@ export function createResourceWork(deps: {
     return (await provider.account(access)) === "reached" ? seen : "failed";
   }
 
-  /** Looks for the instance of a creation without an answer, by the label that it was sent with. */
-  async function settle(id: string) {
-    const resource = resources.find(id)!;
-    const reached = await reachAccount(resource);
-    if (typeof reached === "string") return missLook(id, reached);
-    const { provider, access } = reached;
+  /** Looks for the instance of a creation without an answer, by the label that it was sent with. Answers what to record. */
+  async function search(id: string, { provider, access }: Reached) {
     const at = now();
     const found = await provider.find(access, id, resources.instances());
     // To another account, nothing is there.
     const isProved =
       found.kind === "found" &&
       (found.instance !== null || (await provider.account(access)) === "reached");
-    change(id, (current) => {
+    return (current: Resource) => {
       if (!isProved) return passLook(current, null, at);
       const { slot } = current.request;
-      const search = {
+      return settleCreation(current, {
         at,
         instance: found.instance,
         windowMinutes: provider.propagationMinutes,
         isSlotInForce: isInForce(capacity.find(slot), current.request),
-      };
-      return settleCreation(current, search);
-    });
+      });
+    };
+  }
+
+  async function settle(id: string) {
+    const reached = await reachAccount(resources.find(id)!);
+    if (typeof reached === "string") return missLook(id, reached);
+    change(id, await search(id, reached));
+    return undefined;
+  }
+
+  /** The reading out of turn that was asked for at that instant. It sends nothing, and the looks that are marked keep their turns. */
+  async function check(id: string, asked: string) {
+    const resource = resources.find(id)!;
+    const { instance } = resource;
+    const reached = await reachAccount(resource);
+    if (typeof reached === "string" && reached !== "provider-silent") {
+      change(id, (current) => beginReading(current, beginLooksLater(now())));
+      return hold(id, reached);
+    }
+    /** In the same record as what it says: a fall only makes the reading again. */
+    const conclude = (decide: (current: Resource) => Resource) =>
+      change(id, (current) => closeCheck(decide(current), asked));
+    if (typeof reached === "string") conclude((current) => see(current, reached, now()));
+    else if (instance === null) conclude(await search(id, reached));
+    else {
+      const seen = await readInstance(reached, instance);
+      conclude((current) => see(current, seen, now()));
+    }
     return undefined;
   }
 
@@ -315,7 +332,7 @@ export function createResourceWork(deps: {
     // From here until the request leaves nothing waits.
     const sending = resources.update(id, (current) => sendEnd(current, now()));
     if (sending.kind === "not-sent") return undefined;
-    // No answer proves anything: only the next look does.
+    // No answer proves anything: only a reading does.
     await reached.provider.end(reached.access, instance);
     return undefined;
   }
@@ -372,14 +389,22 @@ export function createResourceWork(deps: {
       const run = async () => change(id, (current) => retire(current, now()));
       return { due: [{ name: "retire", mark: id, run }] };
     }
-    if (isOpen(resource)) return planOfLife(resource);
+    if (isOpen(resource)) {
+      const life = planOfLife(resource);
+      if (!isCheckDue(resource, now())) return life;
+      const asked = resource.check!;
+      return {
+        ...life,
+        due: [{ name: "check", mark: asked, run: () => check(id, asked) }, ...life.due],
+      };
+    }
     if (instance === null || !awaitsCleaning(resource)) return { due: [] };
     return { due: [{ name: "delete", mark: instance, run: () => erase(id, instance) }] };
   }
 
   /** Of one that has no outcome yet. */
   function planOfLife(resource: Resource): Plan {
-    const { id, request, instance, looks, ending } = resource;
+    const { id, request, instance, looks, ending, check } = resource;
     if (awaitsCreation(resource)) {
       return { due: [{ name: "create", mark: request.id ?? id, run: () => create(id) }] };
     }
@@ -394,7 +419,8 @@ export function createResourceWork(deps: {
       });
     }
     if (ending === null) return { due: [] };
-    return planOfLooks(ending.looks, "end", () => end(id, instance));
+    const plan = planOfLooks(ending.looks, "end", () => end(id, instance));
+    return check === null ? plan : { ...plan, next: readableFrom(ending) };
   }
 
   function planOfSlot(slot: string): Plan {

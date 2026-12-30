@@ -1,5 +1,6 @@
 import type { Reason } from "../api/types.ts";
 import { afterLook, beginLooks, isLookDue } from "./looks.ts";
+import { secondsSince } from "./preparation.ts";
 import { reasonOf } from "./reason.ts";
 import {
   type Ending,
@@ -18,6 +19,13 @@ const lastTrySeconds = 10;
 const secondsBeforeSending = [0, 5 * 60, 30 * 60];
 /** The provider answers between the instant of a look and its sending, and this takes longer in some looks than in others. */
 const slackSeconds = 30;
+
+/** For how long an instance that was just born may not be visible, or one that is ending may still be. */
+export const secondsUnseen = 10;
+
+/** Until then, to find the instance or not proves nothing of its end. */
+export const readableFrom = ({ looks, sendings }: Ending): Temporal.Instant =>
+  Temporal.Instant.from(sendings.at(-1) ?? looks.since).add({ seconds: secondsUnseen });
 
 /** The last protection goes away and the end begins in the same record. */
 export const beginEnding = (resource: Resource, reason: Outcome, now: string): Resource => ({
@@ -113,7 +121,9 @@ export function passLook(resource: Resource, waiting: Resource["waiting"], now: 
   const { looks } = resource;
   if (looks === null) return resource;
   // One out of its turn does not take the place of the next.
-  return { ...resource, waiting, looks: isLookDue(looks, now) ? afterLook(looks, now) : looks };
+  const next = isLookDue(looks, now) ? afterLook(looks, now) : looks;
+  // Nobody creates while this is not known.
+  return { ...resource, waiting, blocked: null, looks: next };
 }
 
 /** `cessation`: what a direct reading proved, in the account where the instance was born. */
@@ -131,12 +141,11 @@ export function sendEnd(
     return { aggregate: resource, answer: { kind: "not-sent" } };
   }
   const { looks, sendings } = resource.ending;
-  const ending: Ending = {
-    ...resource.ending,
-    looks: afterLook(looks, now),
-    sendings: [...sendings, now],
-  };
-  return { aggregate: { ...resource, waiting: null, ending }, answer: { kind: "sent" } };
+  const next = afterLook(looks, now);
+  const ending: Ending = { ...resource.ending, looks: next, sendings: [...sendings, now] };
+  // The next look may be half an hour away: one out of turn says sooner whether it stopped.
+  const check = secondsSince(now, next.nextAt) > secondsUnseen ? now : resource.check;
+  return { aggregate: { ...resource, waiting: null, ending, check }, answer: { kind: "sent" } };
 }
 
 /** The provider still shows the machine that stopped, and nobody asked it to erase it yet. */

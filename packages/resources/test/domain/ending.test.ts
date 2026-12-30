@@ -13,7 +13,8 @@ import {
   secondsToTry,
   sendEnd,
 } from "../../src/domain/ending.ts";
-import { seeAlive, vanish } from "../../src/domain/life.ts";
+import { see, seeAlive, vanish } from "../../src/domain/life.ts";
+import { viewOf } from "../../src/domain/resource-view.ts";
 import {
   begunOpening,
   concludeCreation,
@@ -47,7 +48,9 @@ const requested: Resource = {
   isReady: false,
   isOffered: false,
   waiting: null,
+  blocked: null,
   looks: null,
+  check: null,
   ending: null,
   cessation: null,
   isCleaned: false,
@@ -133,7 +136,7 @@ test.each<{ what: string; resource: Resource; becomes: Resource }>([
 
 const texts = {
   use: "Execução ainda usa a Sandbox.",
-  preservation: "O progresso ainda não está salvo.",
+  preservation: "O progresso ainda não está guardado.",
   creation: "O provedor não confirmou se a Sandbox foi criada.",
   cessation: "O provedor não confirmou o fim da Sandbox.",
 };
@@ -179,15 +182,16 @@ test.each<{ what: string; resource: Resource; missing: readonly string[] }>([
 });
 
 /** As the team sees it. */
-function situationOf({ instance, ending: end, cessation, outcome }: Resource) {
-  if (outcome !== null) return cessation ?? "not-created";
-  if (end !== null) return "ending";
-  return instance === null ? "requested" : "active";
-}
+const situationOf = (resource: Resource) => viewOf(resource).state;
 
 describe("the situation of a sandbox", () => {
   const search = { at: now, windowMinutes: 5, isSlotInForce: true };
-  const byItself = { "it stopped by itself": "ended", "it is gone by itself": "absent" };
+  const asked = {
+    "the team asks, and a reading shows it stopped": "ended",
+    "the team asks, and a reading does not find it": "absent",
+  };
+  const byItself = { "it stopped by itself": "ended", "it is gone by itself": "absent", ...asked };
+  const read = { "a reading shows it stopped": "ended", "a reading does not find it": "absent" };
   const facts: Readonly<Record<string, (resource: Resource) => Resource>> = {
     "the slot ends": (resource) => dismiss(resource, now),
     "the program inside is called": (resource) => begunOpening(resource, now),
@@ -204,6 +208,8 @@ describe("the situation of a sandbox", () => {
     "it is gone by itself": (resource) => vanish(resource, "absent"),
     "a reading shows it stopped": (resource) => cease(resource, "ended"),
     "a reading does not find it": (resource) => cease(resource, "absent"),
+    "the team asks, and a reading shows it stopped": (resource) => see(resource, "terminal", now),
+    "the team asks, and a reading does not find it": (resource) => see(resource, "absent", now),
   };
   const next: readonly {
     readonly from: string;
@@ -234,12 +240,12 @@ describe("the situation of a sandbox", () => {
     {
       from: "ending",
       resource: ending,
-      to: { "a reading shows it stopped": "ended", "a reading does not find it": "absent" },
+      to: { ...read, ...asked },
     },
     {
       from: "ending",
       resource: didNotOpen,
-      to: { "a reading shows it stopped": "ended", "a reading does not find it": "absent" },
+      to: { ...read, ...asked },
     },
   ];
   test.each(next)("$from: every fact, one by one ($#)", ({ from, resource, to }) => {
@@ -262,7 +268,7 @@ describe("the situation of a sandbox", () => {
 
   test("the creation is confirmed, or refused for good", () => {
     const situationAfter = (answer: Parameters<typeof concludeCreation>[1]) =>
-      situationOf(concludeCreation(uncertain, answer));
+      situationOf(concludeCreation(uncertain, answer, now));
     expect(situationAfter({ kind: "created", instance: "i-7" })).toBe("active");
     expect(situationAfter({ kind: "refused", cause: "limit" })).toBe("requested");
     expect(situationAfter({ kind: "refused", cause: "failure" })).toBe("not-created");
@@ -339,6 +345,20 @@ describe("to send the end", () => {
       },
     });
   });
+
+  test.each([
+    { what: "in 10 seconds", done: 0, nextAt: "22:00:00", time: "22:00:00", check: null },
+    { what: "in 5 minutes", done: 4, nextAt: "22:05:00", time: "22:05:00", check: "22:05:00" },
+    { what: "in half an hour", done: 6, nextAt: "22:40:00", time: "22:40:02", check: "22:40:02" },
+  ])(
+    "the next look is $what: whether one out of turn is asked for",
+    ({ time, check, ...looks }) => {
+      const { done, nextAt } = looks;
+      const from = { ...begun, looks: { since: now, done, nextAt: at(nextAt) } };
+      const { aggregate } = sendEnd({ ...ending, ending: from }, at(time));
+      expect(aggregate.check).toBe(check && at(check));
+    },
+  );
 
   test("the first look only sends, unless it is late", () => {
     expect(readsInstance(begun, now)).toBe(false);

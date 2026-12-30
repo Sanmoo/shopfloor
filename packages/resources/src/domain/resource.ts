@@ -1,4 +1,5 @@
 import type { Sandboxes } from "../api/sandboxes.ts";
+import { type Blocked, wait } from "./blocked.ts";
 import { type ExecutionCapacity, known } from "./execution-capacity.ts";
 import { type Image, snapshotOf, sourceOf, type Sponsor, type Step } from "./image.ts";
 import { type Informed, untold } from "./informed.ts";
@@ -66,8 +67,12 @@ export type Resource = {
   /** Its owner was told that it is ready. */
   readonly isOffered: boolean;
   readonly waiting: Waiting | null;
+  /** What only the team can solve, until the instance is created or the program inside is called. */
+  readonly blocked: Blocked | null;
   /** To find out what became of a creation without an answer, or whether the instance still runs. Null: nobody has to. */
   readonly looks: Looks | null;
+  /** When one more reading was asked for, by the team or by the sending of an end, until it is made. */
+  readonly check: string | null;
   /** Since both protections are gone. */
   readonly ending: Ending | null;
   /** The proof that the instance cannot act any more. `ended`: the provider still showed it, stopped. `absent`: it did not. */
@@ -150,7 +155,20 @@ export function begunOpening(resource: Resource, now: string): Resource {
   // It is after now only if the clock went back.
   const isKnown = openingSince !== null && openingSince <= now;
   if (!isOpening(resource) || (isKnown && waiting === null)) return resource;
-  return { ...resource, waiting: null, openingSince: isKnown ? openingSince : now };
+  return {
+    ...resource,
+    waiting: null,
+    blocked: null,
+    openingSince: isKnown ? openingSince : now,
+  };
+}
+
+/** Why what is due to it does not go on now. */
+export function hold(resource: Resource, waiting: Waiting, now: string): Resource {
+  if (awaitsCreation(resource) || isOpening(resource)) return wait(resource, waiting, now);
+  return isOpen(resource) && resource.waiting !== waiting
+    ? { ...resource, waiting, blocked: null }
+    : resource;
 }
 
 function endOf(outcome: Outcome): SandboxAnswer {
@@ -240,7 +258,9 @@ export function born(
     isReady: false,
     isOffered: false,
     waiting: null,
+    blocked: null,
     looks: null,
+    check: null,
     ending: null,
     cessation: null,
     isCleaned: false,
@@ -277,7 +297,11 @@ export function sendCreation(
   const from = originOf(current, image);
   if (from === null) return { aggregate: { ...current, outcome: "image-changed" }, answer };
   return {
-    aggregate: { ...current, creation, waiting: null, looks: beginLooksLater(creation.at) },
+    aggregate: {
+      ...wait(current, null, creation.at),
+      creation,
+      looks: beginLooksLater(creation.at),
+    },
     answer: { kind: "sent", from },
   };
 }
@@ -288,12 +312,15 @@ export function concludeCreation(
   answer:
     | { readonly kind: "created"; readonly instance: string }
     | { readonly kind: "refused"; readonly cause: "limit" | "failure" | "invalid" },
+  now: string,
 ): Resource {
-  if (answer.kind === "created") return { ...current, instance: answer.instance, looks: null };
+  if (answer.kind === "created") {
+    return { ...current, instance: answer.instance, blocked: null, looks: null };
+  }
   const refused = { ...current, creation: null, looks: null };
   switch (answer.cause) {
     case "limit":
-      return { ...refused, waiting: "provider-limit" };
+      return wait(refused, "provider-limit", now);
     case "failure":
       return { ...refused, outcome: "provider-failure" };
     case "invalid":

@@ -350,7 +350,13 @@ describe("who carries the step", () => {
     await place.round();
     // It gives up too, and comes back with another slot.
     await slots.end(s2);
-    place.allocations.set("s3", { id: "s3", owner: w2, provider: "main", state: "granted" });
+    place.allocations.set("s3", {
+      id: "s3",
+      owner: w2,
+      provider: "main",
+      state: "granted",
+      since: "2026-12-28T09:00:00.000Z",
+    });
     expect(await images.obtain({ ...i2, slot: "s3" })).toMatchObject(waits("constructing"));
     await place.round();
     await place.round();
