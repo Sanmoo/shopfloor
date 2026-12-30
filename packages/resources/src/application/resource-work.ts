@@ -17,7 +17,8 @@ import {
   sendEnd,
 } from "../domain/ending.ts";
 import type { Image } from "../domain/image.ts";
-import { isLookDue } from "../domain/looks.ts";
+import { beginReading, seeAlive, vanish } from "../domain/life.ts";
+import { beginLooks, beginLooksLater, isLookDue, type Looks } from "../domain/looks.ts";
 import {
   awaitsCreation,
   begunOpening,
@@ -25,10 +26,12 @@ import {
   isInForce,
   isOpen,
   isOpening,
+  isOperable,
   type Resource,
   sendCreation,
   type Waiting,
 } from "../domain/resource.ts";
+import { settleCreation } from "../domain/uncertain-creation.ts";
 import type { CredentialFiles } from "./credential-files.ts";
 import type {
   ExecutionCapacityRepository,
@@ -78,7 +81,14 @@ export function createResourceWork(deps: {
   readonly now: () => string;
   readonly within: Within;
   readonly reportSilence: (resource: string, detail: string) => void;
-}): { objects(): readonly string[]; plan(object: string): Plan } {
+}): {
+  objects(): readonly string[];
+  plan(object: string): Plan;
+  /** At the start: nobody knows what became of the sandboxes meanwhile. */
+  readonly beginReadings: () => void;
+  /** Looks now, for up to 30 s, whether this sandbox still runs. */
+  readonly look: (id: string) => Promise<void>;
+} {
   const { capacity, images, resources, credentialFiles, operatingCondition, slotEnd, now } = deps;
 
   /** Writes only what changes. */
@@ -160,7 +170,7 @@ export function createResourceWork(deps: {
       from: { snapshot: sending.snapshot },
     });
 
-    // The instance may exist: the record of what was sent stays, and nothing is sent again.
+    // The instance may exist: the record of what was sent stays, and from now on it is only looked for.
     if (answer.kind === "unanswered") return undefined;
     resources.update(id, (current) => ({
       aggregate: concludeCreation(current, answer),
@@ -211,6 +221,56 @@ export function createResourceWork(deps: {
     return (await provider.account(access)) === "reached" ? seen : "failed";
   }
 
+  /** Looks for the instance of a creation without an answer, by the label that it was sent with. */
+  async function settle(id: string) {
+    const resource = resources.find(id)!;
+    const reached = await reachAccount(resource);
+    if (typeof reached === "string") return missLook(id, reached);
+    const { provider, access } = reached;
+    const at = now();
+    const found = await provider.find(access, id, resources.instances());
+    // To another account, nothing is there.
+    const isProved =
+      found.kind === "found" &&
+      (found.instance !== null || (await provider.account(access)) === "reached");
+    change(id, (current) => {
+      if (!isProved) return passLook(current, null, at);
+      const { slot } = current.request;
+      const search = {
+        at,
+        instance: found.instance,
+        windowMinutes: provider.propagationMinutes,
+        isSlotInForce: isInForce(capacity.find(slot), current.request),
+      };
+      return settleCreation(current, search);
+    });
+    return undefined;
+  }
+
+  /** Answers `alive` only by its own reading. Once the end began, the looks are of the end, and this reading does not count as one. */
+  async function readLife(id: string, instance: string) {
+    const reached = await reachAccount(resources.find(id)!);
+    if (!isOperable(resources.find(id)!)) return undefined;
+    if (typeof reached === "string") return missLook(id, reached);
+    const seen = await readInstance(reached, instance);
+    if (!isOperable(resources.find(id)!)) return undefined;
+    change(id, (current) => {
+      if (seen === "alive") return seeAlive(current);
+      if (seen === "failed") return passLook(current, null, now());
+      return vanish(current, seen === "terminal" ? "ended" : seen);
+    });
+    return seen === "alive" ? seen : undefined;
+  }
+
+  /** A machine that the provider started again has its disk, and not the program. If it already runs, nothing changes. */
+  async function startAgain(id: string, instance: string) {
+    const reached = await reach(resources.find(id)!);
+    if (typeof reached === "string") return;
+    const link = reached.provider.link(reached.access, instance, id, "installed");
+    const started = await link.start();
+    if (started.kind === "unreachable") deps.reportSilence(id, started.detail);
+  }
+
   async function end(id: string, instance: string) {
     const resource = resources.find(id)!;
     if (readsInstance(resource.ending!, now())) {
@@ -250,8 +310,14 @@ export function createResourceWork(deps: {
     if (typeof reached === "object") await reached.provider.end(reached.access, instance);
   }
 
+  function planOfLooks(looks: Looks, name: string, run: Operation["run"]): Plan {
+    return isLookDue(looks, now())
+      ? { due: [{ name, mark: String(looks.done), run }] }
+      : { due: [], next: Temporal.Instant.from(looks.nextAt) };
+  }
+
   function planOf(resource: Resource): Plan {
-    const { id, request, instance, ending } = resource;
+    const { id, request, instance, looks, ending } = resource;
     const slot = capacity.find(request.slot);
     if (!isInForce(slot, request) && isDismissable(resource)) {
       const run = async () => change(id, (current) => dismiss(current, now()));
@@ -260,19 +326,21 @@ export function createResourceWork(deps: {
     if (awaitsCreation(resource)) {
       return { due: [{ name: "create", mark: request.id, run: () => create(id) }] };
     }
-    // Nobody knows whether there is an instance.
-    if (instance === null) return { due: [] };
+    if (instance === null) return planOfLooks(looks!, "settle", () => settle(id));
     if (awaitsCleaning(resource)) {
       return { due: [{ name: "delete", mark: instance, run: () => erase(id, instance) }] };
     }
     if (isOpening(resource)) {
       return { due: [{ name: "open", mark: instance, run: () => open(id, instance) }] };
     }
+    if (looks !== null) {
+      return planOfLooks(looks, "read-life", async () => {
+        const read = await readLife(id, instance);
+        return read === "alive" ? undefined : read;
+      });
+    }
     if (ending === null) return { due: [] };
-    const { looks } = ending;
-    return isLookDue(looks, now())
-      ? { due: [{ name: "end", mark: String(looks.done), run: () => end(id, instance) }] }
-      : { due: [], next: Temporal.Instant.from(looks.nextAt) };
+    return planOfLooks(ending.looks, "end", () => end(id, instance));
   }
 
   function planOfSlot(slot: string): Plan {
@@ -291,5 +359,29 @@ export function createResourceWork(deps: {
       object.startsWith(ofSlot)
         ? planOfSlot(object.slice(ofSlot.length))
         : planOf(resources.find(object.slice(ofResource.length))!),
+    beginReadings() {
+      for (const id of resources.pending()) {
+        try {
+          change(id, (current) => beginReading(current, beginLooks(now())));
+        } catch (error) {
+          // The loop says which one is damaged, when it plans it.
+          if ((error as Error).name !== "DamagedDocument") throw error;
+        }
+      }
+    },
+    async look(id) {
+      const resource = resources.find(id)!;
+      const { instance } = resource;
+      if (instance === null || !isOperable(resource)) return;
+      // The first one is made here, and the loop makes the others.
+      change(id, (current) => beginReading(current, beginLooksLater(now())));
+      let isAlive = false;
+      await deps.within(30, async () => {
+        isAlive = (await readLife(id, instance)) === "alive";
+        if (isAlive) await startAgain(id, instance);
+      });
+      // Another reading, which began before this one, may have ended the looks.
+      if (!isAlive) change(id, (current) => beginReading(current, beginLooksLater(now())));
+    },
   };
 }

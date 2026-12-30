@@ -4,7 +4,7 @@ export type Sandboxes = {
   /**
    * The sandbox of the owner, under an allocation in force. The caller makes `id`, one per sandbox to ask for, and repeats it until an answer other than `wait`.
    * `image-changed`: ask for the image again, and repeat this with another `id`. `slot-unusable`: that allocation will never give a sandbox; dismiss it and tell the need again.
-   * `failed`: transient failure. `rejected`: the provider says the request itself is wrong. `conflict`: the `id` is of another request.
+   * `failed`: transient failure, a creation without answer that was found and ended, or that sandbox is gone. `rejected`: the provider says the request itself is wrong. `conflict`: the `id` is of another request.
    * To give up a request that never answered `ready`, end the allocation: nothing else is due.
    */
   request(request: {

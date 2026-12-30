@@ -6,7 +6,7 @@ import {
   type Trouble,
 } from "../../api-test/sandboxes.ts";
 import type { Sandboxes } from "../../src/api/sandboxes.ts";
-import { awaitsCleaning } from "../../src/domain/ending.ts";
+import { isPending } from "../../src/domain/ending.ts";
 import { isOpen, type Resource } from "../../src/domain/resource.ts";
 import { markedKey } from "../doubles/provider-world.ts";
 import { lizard } from "../neighbors.ts";
@@ -28,6 +28,7 @@ sandboxesContractTests("stand-in", async () => {
   answers.set("r2", { kind: "wait", reason: sandboxReason("previous-not-ceased") });
   answers.set("r3", { kind: "slot-unusable" });
   let settled: Answer | undefined;
+  let passed: "not-operable" | "recovered" = "not-operable";
   let created = 0;
   return {
     open: async () => sandboxes,
@@ -38,10 +39,17 @@ sandboxesContractTests("stand-in", async () => {
         created = 1;
       }
     },
-    async pass() {
-      answers.set("r1", { kind: "failed", reason: sandboxReason("not-operable") });
+    async pass(seconds) {
+      if (seconds === 10) return;
+      answers.set("r1", { kind: "failed", reason: sandboxReason(passed) });
       answers.set("r2", creating);
     },
+    loseCreation: () => {
+      settled = creating;
+      created = 1;
+      passed = "recovered";
+    },
+    removeSandboxes: () => void (settled = { kind: "failed", reason: sandboxReason("vanished") }),
     silenceProgram: () => void (settled = creating),
     trouble: (trouble) => void (settled = answerOf(trouble)),
     stop: () => void answers.set("r1", { kind: "wait", reason: sandboxReason("withheld") }),
@@ -93,6 +101,10 @@ sandboxesContractTests("real", async (t) => {
     settle: () => clock.advance(0),
     pass: (seconds) => clock.advance(seconds * 1000),
     silenceProgram: () => void (world.bootSeconds = Number.POSITIVE_INFINITY),
+    loseCreation: () => void (world.creation = "its answer is lost"),
+    removeSandboxes: () => {
+      for (const instance of world.instances.values()) instance.state = "deleted";
+    },
     trouble: (trouble) => troubles[trouble](resources),
     stop: () => void (neighbors.operatingCondition.isStopping = true),
     endSlot: async () => {
@@ -162,8 +174,9 @@ test("the columns are the ones of the document, and a damaged one still holds it
         owner_type: request.owner.type,
         owner_unit: request.owner.unit,
         slot: request.slot,
+        instance: resource.instance,
         is_open: Number(isOpen(resource)),
-        is_pending: Number(isOpen(resource) || awaitsCleaning(resource)),
+        is_pending: Number(isPending(resource)),
       });
       return resource;
     });
@@ -180,7 +193,7 @@ test("the columns are the ones of the document, and a damaged one still holds it
   ]);
 
   const another = `INSERT INTO resources
-    SELECT 'another', document, request, owner_type, 'W2', slot, 1, 1 FROM resources WHERE request = 'r2'`;
+    SELECT 'another', document, request, owner_type, 'W2', slot, instance, 1, 1 FROM resources WHERE request = 'r2'`;
   expect(() => records.transaction((db) => db.run(another))).toThrow("UNIQUE");
 
   const [, { id }] = rows() as [Resource, Resource];

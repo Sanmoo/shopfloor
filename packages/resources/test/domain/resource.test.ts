@@ -55,6 +55,7 @@ test("a request with nothing in the way: the resource, with both protections and
       isReady: false,
       isOffered: false,
       waiting: null,
+      looks: null,
       ending: null,
       cessation: null,
       isCleaned: false,
@@ -165,6 +166,25 @@ test.each<{ what: string; resource: Resource; slot?: Allocation; answer: object 
     answer: {
       kind: "failed",
       reason: { code: "not-operable", text: "A Sandbox nasceu e não respondeu no prazo." },
+    },
+  },
+  {
+    what: "it was found, and ended",
+    resource: { ...created, outcome: "recovered" },
+    answer: {
+      kind: "failed",
+      reason: {
+        code: "recovered",
+        text: "A criação ficou sem resposta. A Sandbox foi encontrada e encerrada.",
+      },
+    },
+  },
+  {
+    what: "it vanished",
+    resource: { ...ready, isOffered: true, outcome: "vanished" },
+    answer: {
+      kind: "failed",
+      reason: { code: "vanished", text: "A Sandbox não existe mais." },
     },
   },
   {

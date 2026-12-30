@@ -14,6 +14,8 @@ export function programInMemory(clock: Clock, resource: string, bootSeconds: num
     isOutOfReach: false,
     /** When each `hello` arrived. */
     hellos: [] as string[],
+    /** The provider starts the machine again: it has its disk, and nobody started the program. */
+    restartMachine: () => void (startedAt = null),
   };
   const link: SandboxLink = {
     async start() {

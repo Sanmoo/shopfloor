@@ -30,5 +30,7 @@ export type ResourceRepository = Repository<Resource> & {
   ofSlot(slot: string): readonly Resource[];
   /** The identities of the ones that still have something to do. */
   pending(): readonly string[];
+  /** The identities that the providers gave to all of them. */
+  instances(): readonly string[];
   hasOpen(owner: Owner): boolean;
 };

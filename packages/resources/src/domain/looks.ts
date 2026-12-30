@@ -10,6 +10,9 @@ export type Looks = { readonly since: string; readonly done: number; readonly ne
 /** The first look is due at once. */
 export const beginLooks = (now: string): Looks => ({ since: now, done: 0, nextAt: now });
 
+/** The first look waits for the first interval: now it could not conclude, or somebody else makes it. */
+export const beginLooksLater = (now: string): Looks => afterLook(beginLooks(now), now);
+
 export function isLookDue({ done, nextAt }: Looks, now: string): boolean {
   if (done === 0) return true;
   const missing = Temporal.Instant.from(now).until(nextAt).total("seconds");

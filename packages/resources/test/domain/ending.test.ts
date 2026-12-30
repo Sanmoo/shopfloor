@@ -12,12 +12,14 @@ import {
   secondsToTry,
   sendEnd,
 } from "../../src/domain/ending.ts";
+import { seeAlive, vanish } from "../../src/domain/life.ts";
 import {
   begunOpening,
   concludeCreation,
   type Ending,
   type Resource,
 } from "../../src/domain/resource.ts";
+import { settleCreation } from "../../src/domain/uncertain-creation.ts";
 
 const now = "2026-12-28T22:00:00.000Z";
 const at = (time: string) => `2026-12-28T${time}.000Z`;
@@ -40,6 +42,7 @@ const requested: Resource = {
   isReady: false,
   isOffered: false,
   waiting: null,
+  looks: null,
   ending: null,
   cessation: null,
   isCleaned: false,
@@ -66,6 +69,7 @@ const didNotOpen: Resource = {
 };
 const ended: Resource = { ...ending, cessation: "ended", outcome: "slot-unusable" };
 const absent: Resource = { ...ended, cessation: "absent" };
+const vanished: Resource = { ...offered, cessation: "ended", outcome: "vanished" };
 
 /** It was sent once, and its third look comes next. */
 const sentOnce: Ending = {
@@ -102,6 +106,16 @@ test.each<{ what: string; resource: Resource; becomes: Resource }>([
   { what: "ending because of the slot", resource: ending, becomes: ending },
   { what: "stopped", resource: ended, becomes: ended },
   { what: "gone", resource: absent, becomes: absent },
+  {
+    what: "it vanished, and was never used",
+    resource: vanished,
+    becomes: { ...vanished, openProtections: [] },
+  },
+  {
+    what: "it vanished in use",
+    resource: { ...vanished, isUsed: true },
+    becomes: { ...vanished, isUsed: true },
+  },
   {
     what: "never created, for another reason",
     resource: { ...requested, outcome: "provider-failure" },
@@ -166,12 +180,20 @@ function situationOf({ instance, ending: end, cessation, outcome }: Resource) {
 }
 
 describe("the situation of a sandbox", () => {
+  const search = { at: now, windowMinutes: 5, isSlotInForce: true };
+  const byItself = { "it stopped by itself": "ended", "it is gone by itself": "absent" };
   const facts: Readonly<Record<string, (resource: Resource) => Resource>> = {
     "the slot ends": (resource) => dismiss(resource, now),
     "the program inside is called": (resource) => begunOpening(resource, now),
     "the program inside is not ready in its time": (resource) => giveUpOpening(resource, now),
     "a look proves nothing": (resource) => passLook(resource, null, now),
     "the end is sent": (resource) => sendEnd(resource, now).aggregate,
+    "a search finds it": (resource) => settleCreation(resource, { ...search, instance: "i-9" }),
+    "a search does not find it, after the window": (resource) =>
+      settleCreation(resource, { ...search, instance: null }),
+    "it still runs": seeAlive,
+    "it stopped by itself": (resource) => vanish(resource, "ended"),
+    "it is gone by itself": (resource) => vanish(resource, "absent"),
     "a reading shows it stopped": (resource) => cease(resource, "ended"),
     "a reading does not find it": (resource) => cease(resource, "absent"),
   };
@@ -181,14 +203,22 @@ describe("the situation of a sandbox", () => {
     readonly to: Readonly<Record<string, string>>;
   }[] = [
     { from: "requested", resource: requested, to: { "the slot ends": "not-created" } },
-    { from: "requested", resource: uncertain, to: {} },
+    {
+      from: "requested",
+      resource: uncertain,
+      to: {
+        "a search finds it": "ending",
+        "a search does not find it, after the window": "not-created",
+      },
+    },
     {
       from: "active",
       resource: opening,
       to: { "the slot ends": "ending", "the program inside is not ready in its time": "ending" },
     },
-    { from: "active", resource: ready, to: { "the slot ends": "ending" } },
-    { from: "active", resource: used, to: {} },
+    { from: "active", resource: ready, to: { "the slot ends": "ending", ...byItself } },
+    { from: "active", resource: used, to: byItself },
+    { from: "active", resource: { ...used, looks: begun.looks }, to: byItself },
     {
       from: "ending",
       resource: ending,
@@ -212,6 +242,7 @@ describe("the situation of a sandbox", () => {
     { outcome: "not-created", resource: neverCreated },
     { outcome: "ended", resource: ended },
     { outcome: "absent", resource: absent },
+    { outcome: "ended", resource: { ...vanished, isUsed: true } },
   ])("$outcome: no fact changes it", ({ outcome, resource }) => {
     expect(situationOf(resource)).toBe(outcome);
     for (const happens of Object.values(facts)) expect(happens(resource)).toBe(resource);

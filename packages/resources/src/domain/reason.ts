@@ -19,6 +19,8 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   "key-refused": "O Provedor {provider} recusou a chave.",
   "provider-failure": "O provedor falhou.",
   "not-operable": "A Sandbox nasceu e não respondeu no prazo.",
+  recovered: "A criação ficou sem resposta. A Sandbox foi encontrada e encerrada.",
+  vanished: "A Sandbox não existe mais.",
   "invalid-request": "O provedor recusou o pedido como inválido.",
 };
 

@@ -114,15 +114,29 @@ describe("the end of a slot, in each point of the life of its sandbox", () => {
     expect(place.world.received).toHaveLength(1);
   });
 
-  test("with a creation without an answer: the slot stays taken", async () => {
-    const place = await requested();
-    place.world.creation = "its answer is lost";
-    await place.round();
-    expect(await place.slots.end(s1)).toEqual({ kind: "ending" });
-    await place.clock.advance(24 * 60 * minute);
-    expect(place.due()).toEqual([]);
-    expect(slotOf(place)).toBe("ending");
-  });
+  test.each([
+    { creation: "its answer is lost", until: 20_000, instance: "i-1", ends: 1 },
+    { creation: "does not arrive", until: 5 * minute, instance: null, ends: 0 },
+  ] as const)(
+    "with a creation without an answer, that $creation: the slot is free only after that is known",
+    async ({ creation, until, instance, ends }) => {
+      const place = await requested();
+      place.world.creation = creation;
+      await place.round();
+      expect(await place.slots.end(s1)).toEqual({ kind: "ending" });
+      expect(await place.sandboxes.request(r1)).toEqual({ kind: "slot-unusable" });
+      for (let passed = 0; passed < until; passed += 10_000) {
+        expect(slotOf(place)).toBe("ending");
+        await place.clock.advance(10_000);
+        await place.round();
+        await place.round();
+      }
+      expect(slotOf(place)).toBe("ended");
+      expect(place.kept.get("S1")).toMatchObject({ instance, outcome: "slot-unusable" });
+      expect(await place.sandboxes.request(r1)).toEqual({ kind: "slot-unusable" });
+      expect(place.world.ends).toHaveLength(ends);
+    },
+  );
 
   test("just before it opens: the program inside is not even called", async () => {
     const place = await requested();
@@ -386,7 +400,11 @@ describe("to erase what stopped", () => {
 
   test.each(["use", "preservation"] as const)("waits while the %s is open", async (protection) => {
     const place = await stopped();
-    place.kept.set("S1", { ...place.kept.get("S1")!, openProtections: [protection] });
+    place.kept.set("S1", {
+      ...place.kept.get("S1")!,
+      isUsed: true,
+      openProtections: [protection],
+    });
     expect(place.due()).toEqual([]);
     expect(slotOf(place)).toBe("ending");
   });

@@ -1,7 +1,14 @@
 import type { Reason } from "../api/types.ts";
-import { afterLook, beginLooks } from "./looks.ts";
+import { afterLook, beginLooks, isLookDue } from "./looks.ts";
 import { reasonOf } from "./reason.ts";
-import { type Ending, isOpen, isOpening, type Outcome, type Resource } from "./resource.ts";
+import {
+  type Ending,
+  isOpen,
+  isOpening,
+  isUncertain,
+  type Outcome,
+  type Resource,
+} from "./resource.ts";
 
 const openingSeconds = 3 * 60;
 /** For the one try that is still made when its time passed with nobody looking. */
@@ -12,9 +19,10 @@ const secondsBeforeSending = [0, 5 * 60, 30 * 60];
 const slackSeconds = 30;
 
 /** The last protection goes away and the end begins in the same record. */
-const beginEnding = (resource: Resource, reason: Outcome, now: string): Resource => ({
+export const beginEnding = (resource: Resource, reason: Outcome, now: string): Resource => ({
   ...resource,
   openProtections: [],
+  looks: null,
   ending: { reason, looks: beginLooks(now), sendings: [] },
 });
 
@@ -22,15 +30,16 @@ const isEnding = (resource: Resource): resource is Resource & { readonly ending:
   isOpen(resource) && resource.ending !== null;
 
 /** The end of its slot still has something to do here. Not while nobody knows whether there is an instance, nor when there may be progress inside. */
-export const isDismissable = (resource: Resource): boolean =>
-  isOpen(resource) &&
-  !resource.isUsed &&
-  (resource.creation === null || resource.instance !== null) &&
-  resource.ending?.reason !== "slot-unusable";
+export function isDismissable(resource: Resource): boolean {
+  if (resource.isUsed) return false;
+  if (!isOpen(resource)) return resource.cessation !== null && resource.openProtections.length > 0;
+  return !isUncertain(resource) && resource.ending?.reason !== "slot-unusable";
+}
 
 /** What the end of its slot does to it. */
 export function dismiss(resource: Resource, now: string): Resource {
   if (!isDismissable(resource)) return resource;
+  if (!isOpen(resource)) return { ...resource, openProtections: [] };
   const reason = "slot-unusable";
   if (resource.creation === null) return { ...resource, outcome: reason };
   if (resource.ending) return { ...resource, ending: { ...resource.ending, reason } };
@@ -69,9 +78,14 @@ export function maySendEnd({ sendings }: Ending, now: string): boolean {
 
 /** The look proved nothing. `waiting`: what the check of the key said. */
 export function passLook(resource: Resource, waiting: Resource["waiting"], now: string): Resource {
-  if (!isEnding(resource)) return resource;
-  const { ending } = resource;
-  return { ...resource, waiting, ending: { ...ending, looks: afterLook(ending.looks, now) } };
+  if (isEnding(resource)) {
+    const { ending } = resource;
+    return { ...resource, waiting, ending: { ...ending, looks: afterLook(ending.looks, now) } };
+  }
+  const { looks } = resource;
+  if (looks === null) return resource;
+  // One out of its turn does not take the place of the next.
+  return { ...resource, waiting, looks: isLookDue(looks, now) ? afterLook(looks, now) : looks };
 }
 
 /** `cessation`: what a direct reading proved, in the account where the instance was born. */
@@ -100,6 +114,10 @@ export function sendEnd(
 /** The provider still shows the machine that stopped, and nobody asked it to erase it yet. */
 export const awaitsCleaning = ({ cessation, openProtections, isCleaned }: Resource): boolean =>
   cessation === "ended" && openProtections.length === 0 && !isCleaned;
+
+/** There is, or there may be, something to do. */
+export const isPending = (resource: Resource): boolean =>
+  isOpen(resource) || awaitsCleaning(resource) || isDismissable(resource);
 
 /** It is asked for once, and never again, whatever becomes of it. */
 export const clean = (

@@ -34,6 +34,8 @@ _Avoid_: ambiente, sozinho; container; confinamento
 
 **Ausência comprovada** (`absent`): Leitura direta que não encontra a instância original, feita na Conta de origem.
 
+**Desaparecimento** (`vanished`): A instância deixou de existir ou de poder agir sem ato da Factory. Não confundir com a perda registrada, que é de progresso e é de Engenharia.
+
 **Limpeza**: O pedido, da Factory, de apagar o que sobrou de uma Sandbox depois da cessação comprovada. É um só, e nada espera por ele. Não inclui branch remota nem Imagem.
 
 **Declaração de ambiente** (`declaration`): O conjunto de arquivos que descreve o ambiente das Sandboxes pesadas. Em Recursos é só conteúdo: arquivos e um digest. De onde veio, e em que revisão, é assunto de Engenharia.

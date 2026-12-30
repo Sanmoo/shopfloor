@@ -8,7 +8,7 @@ import type {
   Repository,
   ResourceRepository,
 } from "../application/repositories.ts";
-import { awaitsCleaning } from "../domain/ending.ts";
+import { isPending } from "../domain/ending.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
 import type { Image } from "../domain/image.ts";
 import { isOpen, type Resource } from "../domain/resource.ts";
@@ -42,6 +42,7 @@ export const steps: readonly Step[] = [
      owner_type TEXT NOT NULL,
      owner_unit TEXT NOT NULL,
      slot TEXT NOT NULL,
+     instance TEXT,
      is_open INTEGER NOT NULL,
      is_pending INTEGER NOT NULL
    ) STRICT;
@@ -108,8 +109,9 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
     owner_type: resource.request.owner.type,
     owner_unit: resource.request.owner.unit,
     slot: resource.request.slot,
+    instance: resource.instance,
     is_open: Number(isOpen(resource)),
-    is_pending: Number(isOpen(resource) || awaitsCleaning(resource)),
+    is_pending: Number(isPending(resource)),
   }));
   return {
     ...resources,
@@ -123,6 +125,10 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
         .map(({ id }) => resources.find(String(id))!),
     pending: () =>
       read.all("SELECT id FROM resources WHERE is_pending = 1").map(({ id }) => String(id)),
+    instances: () =>
+      read
+        .all("SELECT instance FROM resources WHERE instance IS NOT NULL")
+        .map(({ instance }) => String(instance)),
     hasOpen: ({ type, unit }) =>
       read.one(
         "SELECT id FROM resources WHERE is_open = 1 AND owner_type = ? AND owner_unit = ?",

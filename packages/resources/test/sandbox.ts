@@ -49,7 +49,7 @@ const namespaces = [
   "--kill-child",
 ];
 
-/** The root of the sandbox, and then a server for each line that comes. */
+/** The root of the sandbox, and then a server for each line that comes. With `restart`, everything that runs ends first, as in a machine that starts again with its disk. */
 const machine = `
 set -e
 cd "$1"
@@ -63,7 +63,8 @@ for folder in local/sbin local/bin sbin bin; do
 done
 echo '{"uid":1000,"gid":1000,"groups":[1000],"env":["PATH=/usr/bin:/bin","COLOR=blue"]}' > factory/image.json
 chown 1000:1000 workspace
-while read -r _; do "$2" serve --socket "$3" --root "$1" --resource r1 --detach; echo started; done`;
+while read -r line; do if test "$line" = restart; then kill -9 -1; echo restarted; continue; fi
+  "$2" serve --socket "$3" --root "$1" --resource r1 --detach; echo started; done`;
 
 /** A sandbox with the real program, and a link to it by a small transport, like the one of a provider. */
 export async function sandbox() {
@@ -122,6 +123,12 @@ export async function sandbox() {
     },
   };
 
+  /** Nothing runs any more, and the disk is as it was. */
+  async function restart() {
+    shell.stdin.write("restart\n");
+    if ((await lines.next()).value !== "restarted") throw new Error("the machine ended");
+  }
+
   // Who sleeps moves the clock: nothing else in a test waits for it.
   const controlled = controlledClock("2026-12-28T10:00:00.000Z");
   const clock = { ...controlled, sleep: (ms: number) => controlled.advance(ms) };
@@ -142,6 +149,7 @@ export async function sandbox() {
     root,
     place,
     transport,
+    restart,
     clock,
     failures,
     calls,

@@ -174,25 +174,6 @@ test("the same creation twice at the same time sends one", async () => {
   expect(world.received).toHaveLength(1);
 });
 
-test.each(["does not arrive", "its answer is lost"] as const)(
-  "a creation that %s is never sent again, and holds the owner",
-  async (creation) => {
-    const { world, clock, round, create } = await requested();
-    world.creation = creation;
-    expect(await round()).toEqual([undefined]);
-    world.creation = "works";
-
-    const restarted = create();
-    await clock.advance(24 * 60 * 60_000);
-    expect(await restarted.round()).toEqual([]);
-    expect(await restarted.sandboxes.request(r1)).toMatchObject(waits("creating"));
-    expect(await restarted.sandboxes.request({ ...r1, id: "r2" })).toMatchObject(
-      waits("previous-not-ceased"),
-    );
-    expect(world.received).toHaveLength(1);
-  },
-);
-
 test.each([null, { providers: [lizard("other", 1)] }])(
   "a sandbox in a provider that is not configured is a defect",
   async (values) => {
