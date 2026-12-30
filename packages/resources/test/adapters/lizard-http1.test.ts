@@ -55,7 +55,7 @@ async function secureServer(identity: { key: string; cert: string }) {
 const deps = {
   clock: controlledClock("2026-12-30T10:00:00.000Z"),
   log: () => {},
-  program: async () => new Uint8Array(),
+  program: "/nowhere",
 };
 
 test("the requests to Lizard go by HTTP/1.1, and only them, until it closes", async () => {

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Clock } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import {
@@ -64,8 +65,8 @@ async function infoOf(connection: ConnectionOpts, sandboxId: string) {
 export function createLizard(deps: {
   readonly clock: Clock;
   readonly log: Log;
-  /** The program of the sandbox, for the instance that constructs an image. */
-  readonly program: () => Promise<Uint8Array>;
+  /** The file with the program of the sandbox, for the instance that constructs an image. */
+  readonly program: string;
   /** Only a test gives another. */
   readonly apiUrl?: string;
 }): SandboxProvider {
@@ -191,7 +192,7 @@ export function createLizard(deps: {
       ),
 
     link: ({ key }, instance, resource, from) => {
-      const upload = from === "uploaded" ? program : null;
+      const upload = from === "uploaded" ? () => readFile(program) : null;
       return createSandboxLink(createTransport(ask, { key, instance, resource, upload }), clock);
     },
 
