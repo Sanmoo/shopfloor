@@ -2,7 +2,7 @@
 import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { glob, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import type {
   OfferedProfile,
   ProcessIdentity,
 } from "../../../src/application/agent-port.ts";
+import { programsIn, spaceOf } from "../../agent-space.ts";
 import { type Task, testProgram } from "../../doubles/agent-task.ts";
 
 let root: string;
@@ -100,27 +101,6 @@ async function identityOf(agent: AgentProcess): Promise<ProcessIdentity> {
   const ready = await agent.ready;
   if (ready.kind !== "ready") throw new Error(ready.reason);
   return ready.identity;
-}
-
-/** The names of the programs that run in the space of the agent. */
-function programsIn(space: string): string[] {
-  return readdirSync("/proc").flatMap((pid) => {
-    try {
-      if (readlinkSync(`/proc/${pid}/ns/pid`) !== space) return [];
-      const status = readFileSync(`/proc/${pid}/status`, "utf8");
-      // One that ended stays there until somebody collects it, and in a container that may be never.
-      return status.includes("State:\tZ") ? [] : [/^Name:\t(.*)$/m.exec(status)?.[1] ?? ""];
-    } catch {
-      // It is not a process, it ended or it belongs to another user.
-      return [];
-    }
-  });
-}
-function spaceOf({ processes }: ProcessIdentity): string {
-  const spaces = processes.map(({ pid }) => readlinkSync(`/proc/${pid}/ns/pid`));
-  const inside = spaces.find((space) => space !== readlinkSync("/proc/self/ns/pid"));
-  if (inside === undefined) throw new Error("nobody is in a space of its own");
-  return inside;
 }
 
 test("takes two turns, ends when asked, and the machine says that it is gone", async () => {

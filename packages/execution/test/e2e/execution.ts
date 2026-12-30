@@ -1,15 +1,23 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inspect } from "node:util";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import {
   definitionContentStandIn,
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
+import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
+import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
+import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import { expect, type TestContext } from "vitest";
+import { expect, type TestContext, vi } from "vitest";
+import type { Log } from "@factory/shared/log";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import {
-  createExecution,
   type Adapters,
+  createExecution,
   type Execution,
   type Lifecycle,
 } from "../../src/module.ts";
@@ -17,21 +25,58 @@ import { requestOf } from "../request.ts";
 
 export const instant = "2026-12-30T10:00:00.000Z";
 
-/** The real module, over a database in memory. */
-export async function executionFor(t: TestContext, adapters: Partial<Adapters> = {}) {
+/** The value of a credential, which the module may never repeat. */
+export const secret = "marked-credential";
+
+/** The real module, over a database in memory and a folder of its own. `agentsIn`: other agents, over that folder. */
+export async function executionFor(
+  t: TestContext,
+  agentsIn?: (deps: { directory: string; log: Log }) => Adapters["agents"],
+  adapters: Partial<Adapters> = {},
+) {
+  const folder = await mkdtemp(join(tmpdir(), "execution-"));
+  // The last thing of all, also when a check at the end fails.
+  t.onTestFinished(() => rm(folder, { recursive: true }));
+  const directory = join(folder, "execution");
+  await mkdir(directory);
   const memory = memoryDatabase(steps);
   const operatingCondition = operatingConditionStandIn();
   const definitionContent = definitionContentStandIn();
   const clock = controlledClock(instant);
+  const log = vi.fn<Log>();
+  const sandboxOperation = sandboxOperationStandIn(
+    ({ signal }) =>
+      new Promise((resolve) => signal.addEventListener("abort", () => resolve({ exitCode: 0 }))),
+  );
+  const sandboxSituation = sandboxSituationStandIn();
+  const accessGrants = accessGrantsStandIn();
+  const deps = {
+    directory,
+    clock,
+    log,
+    operatingCondition,
+    definitionContent,
+    sandboxOperation,
+    sandboxSituation,
+    accessGrants,
+  };
   const create = () =>
-    createExecution(
-      { directory: "in-memory", clock, operatingCondition, definitionContent },
-      { ...adapters, openDatabase: () => memory.open() },
-    );
+    createExecution(deps, {
+      ...adapters,
+      openDatabase: () => memory.open(),
+      ...(agentsIn && { agents: agentsIn(deps) }),
+    });
   let module: Execution & Lifecycle = await create();
   const database = memory.open();
-  t.onTestFinished(() => {
+  t.onTestFinished(async () => {
+    await module.stop();
     module.close();
+    const { read } = database;
+    const tables = read.all("SELECT name FROM sqlite_schema WHERE type = 'table'");
+    const rows = tables.map(({ name }) => read.all(`SELECT * FROM ${String(name)}`));
+    expect(JSON.stringify([rows, log.mock.calls.map(([line]) => inspect(line))])).not.toContain(
+      secret,
+    );
     database.close();
     memory.discard();
   });
@@ -41,11 +86,17 @@ export async function executionFor(t: TestContext, adapters: Partial<Adapters> =
     database,
     records: recordsIn(database),
     runs: runsIn(database, clock),
+    directory,
+    log,
     definitionContent,
+    sandboxOperation,
+    sandboxSituation,
+    accessGrants,
     module: () => module,
     stop: async () => void (operatingCondition.isStopping = true),
     /** Over the same records, as a new Controller. */
     restart: async () => {
+      await module.stop();
       module.close();
       operatingCondition.isStopping = false;
       module = await create();

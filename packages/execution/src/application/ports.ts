@@ -9,8 +9,92 @@ export type RunRepository = {
   openOf(unit: string): string | undefined;
   /** Throws if the run exists, or if the unit has another one that is not final. */
   create(run: string, first: Run): void;
-  /** Throws if the run does not exist. `restriction`: read in the same transaction. */
-  update(run: string, decide: (current: Run, restriction: Restriction) => Run): void;
+  /** Throws if the run does not exist. `restriction`: read in the same transaction, which also writes `records`. */
+  update(
+    run: string,
+    decide: (current: Run, restriction: Restriction) => Run,
+    records?: readonly RunRecord[],
+  ): void;
+  /** The ones that are not final. Never throws because of a damaged record. */
+  open(): readonly FoundRun[];
+  /** The same, of every run. */
+  all(): readonly FoundRun[];
+  /** Whether the record of some run has this text, also a damaged one. */
+  isCited(text: string): boolean;
+  /** The calls that an invocation began, in order. */
+  callsOf(invocation: string): readonly Call[];
+  /** Of these messages, the ones that no run counted, each one once. */
+  uncounted<Message extends CountedId>(messages: readonly Message[]): readonly Message[];
+};
+export type FoundRun =
+  | { readonly id: string; readonly run: Run }
+  | { readonly id: string; readonly damaged: true };
+/**
+ * `delegation` null: the agent of the activity. `mayRun`: nothing proved that what it began in the sandbox stopped. It is so while the call
+ * is open, and also after an end without the answer of the sandbox.
+ */
+export type Call = {
+  readonly number: number;
+  readonly delegation: string | null;
+  readonly tool: string;
+  readonly endedAt: string | null;
+  readonly mayRun: boolean;
+};
+export type CountedId = { readonly session: string; readonly id: string };
+
+/** What a run records out of its document, in the same transaction. */
+export type RunRecord =
+  /** The identity of the call, for Resources and for the agent, is `<invocation>/<number>`. */
+  | ({ readonly kind: "call-started"; readonly invocation: string; readonly at: string } & Omit<
+      Call,
+      "endedAt" | "mayRun"
+    >)
+  | {
+      readonly kind: "call-ended";
+      readonly invocation: string;
+      readonly number: number;
+      readonly at: string;
+      /** true: the sandbox did not answer it, or refused. */
+      readonly mayRun: boolean;
+    }
+  /** Throws if it was already counted. */
+  | ({ readonly kind: "message-counted" } & CountedId)
+  /** The object owes nothing more, and its failures are erased. */
+  | { readonly kind: "forget"; readonly object: string };
+
+/**
+ * What attends an invocation that this Controller began, while its end is not recorded. It is in memory before the invocation is recorded:
+ * an invocation without one was cut by a fall.
+ */
+export type Supervisor = {
+  /** From now on every call is refused, no process is created, and the agent was asked to stop. Again: nothing more. */
+  halt(): void;
+  /** Whether a tool of the Factory still owes the answer of a call. When it no longer does, wake the object of the invocation. */
+  isAwaitingTool(): boolean;
+  /** The time of the open turn that no mark recorded yet, measured now. Without a turn, 0. */
+  unrecordedMs(): number;
+};
+/** By the identity of the invocation. Who begins one puts it here, and its end takes it out. */
+export type Supervisors = Map<string, Supervisor>;
+
+/** The sessions that the Factory keeps, by the SHA-256 of the content. */
+export type SessionStore = {
+  /** Answers when the copy is on disk. */
+  add(source: { readonly path: string }): Promise<string>;
+  pathOf(digest: string): string;
+  remove(digest: string): Promise<void>;
+  keepOnly(digests: ReadonlySet<string>): Promise<void>;
+};
+
+/** The folders that an agent process uses while it exists. */
+export type AgentFolders = {
+  /** Without them, nothing. */
+  discard(invocation: string): Promise<void>;
+  /** Only while recovering: erases what was being put together, and the folders of these. */
+  clean(over: {
+    readonly invocations: ReadonlySet<string>;
+    readonly runs: ReadonlySet<string>;
+  }): Promise<void>;
 };
 
 /** What belongs to no run. Each function that writes is one transaction. */

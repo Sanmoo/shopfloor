@@ -4,7 +4,12 @@ import { join } from "node:path";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import type { AccessGrants } from "@factory/resources/api/access-grants";
+import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
+import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import { textOf, type Clock } from "@factory/shared/clock";
+import { openContentStore } from "@factory/shared/files";
+import type { Log } from "@factory/shared/log";
 import {
   createDatabase,
   databaseVersion,
@@ -13,8 +18,12 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
+import { startWorkLoop } from "@factory/shared/work-loop";
 import { hasClaudeCode } from "./adapters/agent-process/bridge.ts";
+import { agentFolders } from "./adapters/agent-process/folders.ts";
 import { checkIsolation } from "./adapters/agent-process/machine-checks.ts";
+import { agentProcesses } from "./adapters/agent-process/processes.ts";
+import { agentSessions } from "./adapters/agent-process/sessions.ts";
 import { release } from "./adapters/agent-process/space.ts";
 import { modelCatalog } from "./adapters/pi/catalog.ts";
 import { recordsIn, runsIn, steps } from "./adapters/records.ts";
@@ -22,8 +31,11 @@ import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
 import type { WorkRuns } from "./api/work-runs.ts";
-import type { ModelCatalog } from "./application/agent-port.ts";
+import type { AgentProcesses, AgentSessions, ModelCatalog } from "./application/agent-port.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createCease } from "./application/cease.ts";
+import type { Supervisors } from "./application/ports.ts";
+import { recover } from "./application/recover.ts";
 import { createRunOrders } from "./application/run-orders.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
 
@@ -56,14 +68,19 @@ export type Deps = {
   /** `records/execution`. */
   directory: string;
   clock: Clock;
+  log: Log;
   operatingCondition: OperatingCondition;
   definitionContent: DefinitionContent;
+  sandboxOperation: SandboxOperation;
+  sandboxSituation: SandboxSituation;
+  accessGrants: AccessGrants;
 };
 
 export type Adapters = {
   readonly openDatabase: (path: string, steps: readonly Step[]) => Database;
   readonly catalog: ModelCatalog;
   readonly hasClaudeCode: () => boolean;
+  readonly agents: { readonly processes: AgentProcesses; readonly sessions: AgentSessions };
 };
 
 export type Execution = {
@@ -75,42 +92,57 @@ export type Execution = {
 };
 
 export async function createExecution(
-  { directory, clock, operatingCondition, definitionContent }: Deps,
+  deps: Deps,
   {
     openDatabase: open = openDatabase,
     catalog = modelCatalog,
     hasClaudeCode: isInstalled = hasClaudeCode,
+    agents = { processes: agentProcesses(deps), sessions: agentSessions(deps.directory) },
   }: Partial<Adapters> = {},
 ): Promise<Execution & Lifecycle> {
+  const { directory, clock, log } = deps;
+  const sessions = await openContentStore(join(directory, "contents"));
   const database = open(databaseIn(directory), steps);
   const runs = runsIn(database, clock);
   const records = recordsIn(database);
+  const folders = agentFolders(directory);
+  const supervisors: Supervisors = new Map();
+  const newId = () => randomUUID();
+  const now = () => textOf(clock.now());
+  const { objects, plan } = createCease({
+    ...deps,
+    runs,
+    supervisors,
+    processes: agents.processes,
+    agentSessions: agents.sessions,
+    sessions,
+    folders,
+    newId,
+    now,
+    sleep: (ms, signal) => clock.sleep(ms, signal),
+  });
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
-    ...createRunOrders({ runs, records, operatingCondition }),
+    ...createRunOrders({ ...deps, runs, records }),
     workRuns: createWorkRuns({
+      ...deps,
       runs,
       records,
-      operatingCondition,
-      definitionContent,
       bytesOf: (text) => Buffer.byteLength(text),
-      newId: () => randomUUID(),
-      now: () => textOf(clock.now()),
+      newId,
+      now,
     }),
     candidateValidation: createCandidateValidation({
-      definitionContent,
+      ...deps,
       catalog,
       hasClaudeCode: isInstalled,
       release,
     }),
-    async recover() {
-      // Every act is one transaction: a fall leaves nothing behind.
-    },
+    recover: () => recover({ runs, sessions, folders }),
     start() {
-      // Every act ends in its own call: nothing stays pending for a loop.
+      loop = startWorkLoop({ objects, plan, database, clock, log });
     },
-    async stop() {
-      // The same.
-    },
+    stop: async () => await loop?.stop(),
     close: () => database.close(),
   };
 }
