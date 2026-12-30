@@ -22,11 +22,11 @@ _Avoid_: ambiente, sozinho; container; confinamento
 
 **Instância**: O que o provedor criou, com a identidade que ele deu. O Recurso é o registro dela, e existe antes.
 
-**Recurso** (`resource`): O que a Factory criou para um Dono e que se remove num ato próprio. A Sandbox é um Recurso. Checkout, branch local e temporários dentro dela são conteúdo: somem com ela.
+**Recurso** (`resource`): O que a Factory criou para um Dono e que se remove num ato próprio. A Sandbox é um Recurso. Checkout, branch local e temporários dentro dela são conteúdo: somem com ela. Está numa de seis situações: **pedido** (`requested`), registrado e ainda sem instância conhecida; **ativo** (`active`), com a instância na Conta de origem; **em encerramento** (`ending`), sem nenhuma Proteção; e três desfechos, que não mudam mais: **encerrado** (`ended`), parou, e o provedor ainda a mostrava; **ausente** (`absent`), o provedor não a achou; **não criado** (`not-created`), nenhuma instância nasceu.
 
 **Conta de origem**: A conta, organização ou projeto do provedor em que um Recurso foi criado, com a região quando ela faz parte do endereço.
 
-**Proteção** (`protection`): Condição que impede destruir uma Sandbox. Há duas, que nascem com ela: **uso** (`use`), que Execução retira, e **preservação** (`preservation`), que Engenharia retira, ou Recursos, quando o time autoriza o descarte.
+**Proteção** (`protection`): Condição que impede destruir uma Sandbox. Há duas, que nascem com ela: **uso** (`use`), que Execução retira, e **preservação** (`preservation`), que Engenharia retira, ou Recursos, quando o time autoriza o descarte. Uma retirada não volta. Só sem as duas a Factory encerra a Sandbox.
 
 **Encerrar a Sandbox**: Fazer a instância deixar de poder agir. É cessação, mesmo quando o provedor apaga a instância no mesmo ato.
 

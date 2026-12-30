@@ -16,6 +16,7 @@ const operable: Resource = {
   },
   provider: "main",
   openProtections: ["use", "preservation"],
+  episodes: { open: null, closed: [] },
   creation: { at: at("11:00:00"), project: "prj_123", region: "us-east-1" },
   instance: "i-7",
   isUsed: true,
@@ -28,6 +29,7 @@ const operable: Resource = {
   cessation: null,
   isCleaned: false,
   outcome: null,
+  told: { execution: null, engineering: null },
 };
 const looks = beginLooksLater(now);
 const verifying: Resource = { ...operable, looks };

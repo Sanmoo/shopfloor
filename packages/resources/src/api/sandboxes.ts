@@ -21,4 +21,6 @@ export type Sandboxes = {
     | { readonly kind: "rejected"; readonly reason: Reason }
     | { readonly kind: "conflict" }
   >;
+  /** Nothing more will be sent, and the accepted results are already in the Installation. Something may still run there: then only the end of the sandbox stops it. */
+  releaseUse(request: { readonly resource: string }): Promise<{ readonly kind: "released" }>;
 };

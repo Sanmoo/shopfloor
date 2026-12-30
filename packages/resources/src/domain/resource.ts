@@ -37,6 +37,12 @@ export type Ending = {
   readonly sendings: readonly string[];
 };
 
+/** The modules that use the sandboxes, and are told of what changes in them. */
+const informed = ["execution", "engineering"] as const;
+export type Informed = (typeof informed)[number];
+/** What they are told. `over`: it stopped, or was never created. */
+export type Fact = "open" | "over";
+
 /** The record of one sandbox. It exists before anything is asked of the provider. */
 export type Resource = {
   readonly id: string;
@@ -44,6 +50,8 @@ export type Resource = {
   readonly provider: string;
   /** What still forbids to destroy the sandbox. Both are born with it. */
   readonly openProtections: readonly ("use" | "preservation")[];
+  /** The failures to preserve its progress. At most one is open. */
+  readonly episodes: { readonly open: string | null; readonly closed: readonly string[] };
   /**
    * The creation that was sent, and the account it went to, which is the one of the instance. Without an instance,
    * nobody knows whether there is one, and so it is never sent again. Only a conclusive refusal takes it back.
@@ -73,6 +81,8 @@ export type Resource = {
   /** The provider was asked to erase what stopped, or never will be. */
   readonly isCleaned: boolean;
   readonly outcome: Outcome | null;
+  /** The last fact that each one confirmed. */
+  readonly told: Readonly<Record<Informed, Fact | null>>;
 };
 
 export const isOpen = ({ outcome }: Resource): boolean => outcome === null;
@@ -89,6 +99,17 @@ export const isOpening = (resource: Resource): boolean =>
 /** Commands may run there. */
 export const isOperable = (resource: Resource): boolean =>
   isOpen(resource) && resource.isReady && resource.ending === null;
+
+export function factOf({ outcome, isReady }: Resource): Fact | null {
+  if (outcome !== null) return "over";
+  return isReady ? "open" : null;
+}
+
+/** Who did not confirm the fact of now. It is due from the record of the fact itself, and so none can be forgotten. */
+export function untoldOf(resource: Resource): readonly Informed[] {
+  const fact = factOf(resource);
+  return fact === null ? [] : informed.filter((name) => resource.told[name] !== fact);
+}
 
 export const isInForce = (capacity: ExecutionCapacity, { slot, owner }: SandboxRequest) =>
   known(capacity, { id: slot, owner })?.kind === "granted";
@@ -133,6 +154,10 @@ export function answerTo(
   if (resource.outcome !== null) return endOf(resource.outcome);
   // Its end does not depend on when the provider confirms it.
   if (!isInForce(capacity, request)) return { kind: "slot-unusable" };
+  // Who used it let go of it: it does not serve any more, and it is not over yet.
+  if (resource.isReady && resource.ending) {
+    return { kind: "wait", reason: reasonOf("cessation-unconfirmed") };
+  }
   if (resource.isReady) return { kind: "ready", resource: resource.id };
   return { kind: "wait", reason: reasonOf(resource.waiting ?? "creating", resource.provider) };
 }
@@ -166,6 +191,7 @@ export function register(
     request,
     provider: provider.name,
     openProtections: ["use", "preservation"],
+    episodes: { open: null, closed: [] },
     creation: null,
     instance: null,
     isUsed: false,
@@ -178,6 +204,7 @@ export function register(
     cessation: null,
     isCleaned: false,
     outcome: null,
+    told: { execution: null, engineering: null },
   };
   return { resource, answer: { kind: "wait", reason: reasonOf("creating") } };
 }

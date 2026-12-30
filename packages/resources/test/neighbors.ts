@@ -2,6 +2,7 @@ import type { SandboxProvider } from "@factory/administration/api/sandbox-provid
 import { configurationHoldStandIn } from "@factory/administration/api-test/configuration-hold";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { sandboxProvidersStandIn } from "@factory/administration/api-test/sandbox-providers";
+import { resourceChangesStandIn } from "../api-test/resource-changes.ts";
 import { slotChangesStandIn } from "../api-test/slot-changes.ts";
 
 export const lizard = (name: string, capacity: number): SandboxProvider => ({
@@ -23,5 +24,6 @@ export function neighborsOf() {
     operatingCondition: operatingConditionStandIn(),
     sandboxProviders,
     slotChanges: slotChangesStandIn(),
+    resourceChanges: { execution: resourceChangesStandIn(), engineering: resourceChangesStandIn() },
   };
 }

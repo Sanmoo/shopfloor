@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, test, type TestContext, vi } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import {
   sandboxSituationContractTests,
   sandboxSituationStandIn,
 } from "../../api-test/sandbox-situation.ts";
 import { markedKey } from "../doubles/provider-world.ts";
 import { builtProgram, sandbox } from "../sandbox.ts";
-import { resourcesFor } from "./resources.ts";
+import { offered, r1, requested, s1 } from "./resources.ts";
 
 sandboxSituationContractTests("stand-in", async () => {
   const sandboxSituation = sandboxSituationStandIn();
@@ -28,31 +28,6 @@ sandboxSituationContractTests("stand-in", async () => {
 
 const second = 1000;
 const minute = 60 * second;
-const owner = { type: "work", unit: "W1" } as const;
-const s1 = { id: "s1", owner };
-const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
-
-/** `r1` was asked for at 10:00:00, and the loop did nothing yet. */
-async function requested(t: TestContext) {
-  const place = resourcesFor(t);
-  place.images.create("m1", {
-    aggregate: { provider: "main", preparation: { number: 1, snapshot: "snap-1" } },
-    answer: { kind: "ready" },
-  });
-  const module = await place.open();
-  await module.slots.request(s1);
-  await module.sandboxes.request(r1);
-  return { ...place, module };
-}
-
-async function offered(t: TestContext) {
-  const place = await requested(t);
-  await place.clock.advance(0);
-  const answer = await place.module.sandboxes.request(r1);
-  if (answer.kind !== "ready") throw new Error(`the sandbox is ${answer.kind}`);
-  return { ...place, resource: answer.resource };
-}
-
 sandboxSituationContractTests("real", async (t) => {
   const { world, clock, resource, open, ...place } = await offered(t);
   let { module } = place;

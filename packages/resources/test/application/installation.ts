@@ -2,15 +2,17 @@ import { inspect } from "node:util";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, onTestFinished, vi } from "vitest";
+import type { ResourceChanges } from "../../src/api/resource-changes.ts";
 import { createWithin } from "../../src/adapters/within.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
+import { createSandboxPreservation } from "../../src/application/sandbox-preservation.ts";
 import { createSandboxSituation } from "../../src/application/sandbox-situation.ts";
 import { createSandboxes } from "../../src/application/sandboxes.ts";
 import { createSlotEnd } from "../../src/application/slot-end.ts";
 import { createSlots } from "../../src/application/slots.ts";
 import type { Allocation } from "../../src/domain/execution-capacity.ts";
 import type { Image } from "../../src/domain/image.ts";
-import type { Resource } from "../../src/domain/resource.ts";
+import { type Fact, factOf, type Informed, type Resource } from "../../src/domain/resource.ts";
 import { documentsInMemory, resourcesInMemory } from "../doubles/documents.ts";
 import { executionCapacityInMemory } from "../doubles/execution-capacity.ts";
 import { markedKey, providerWorld } from "../doubles/provider-world.ts";
@@ -37,6 +39,15 @@ export function installation() {
   const world = providerWorld(clock);
   const keys = new Map([["lizard-key", markedKey]]);
   const silences: string[] = [];
+  /** What each module finds in the records when a notice arrives there. */
+  const heard: Record<Informed, (Fact | null)[]> = { execution: [], engineering: [] };
+  const hears = (name: Informed): ResourceChanges => ({
+    async changed(request) {
+      const answer = await neighbors.resourceChanges[name].changed(request);
+      heard[name].push(...[...kept.values()].map(factOf));
+      return answer;
+    },
+  });
   let ids = 0;
   onTestFinished(() => {
     expect(inspect([kept, world.received], { depth: Infinity })).not.toContain(markedKey);
@@ -54,6 +65,7 @@ export function installation() {
   function create() {
     const deps = {
       ...neighbors,
+      resourceChanges: { execution: hears("execution"), engineering: hears("engineering") },
       capacity: executionCapacityInMemory(allocations, writes),
       images: documentsInMemory(images, writes),
       resources: resourcesInMemory(kept, writes),
@@ -64,6 +76,7 @@ export function installation() {
     const sandboxes = createSandboxes({
       ...deps,
       newId: () => `S${(ids += 1)}`,
+      now,
       wake,
     });
     const work = createResourceWork({
@@ -76,22 +89,42 @@ export function installation() {
       within: createWithin(clock),
       reportSilence: (_resource, detail) => void silences.push(detail),
     });
-    const due = () => work.objects().flatMap((object) => work.plan(object).due);
+    const all = () => work.objects().flatMap((object) => work.plan(object).due);
+    const isNotice = ({ name }: { readonly name: string }) => name.startsWith("tell-");
+    const notices = () => all().filter(isNotice);
+    const due = () => all().filter((operation) => !isNotice(operation));
     return {
       sandboxes,
+      preservation: createSandboxPreservation({ ...deps, now, wake }),
       situation: createSandboxSituation({ ...deps, look: work.look, wake }),
       recover: work.beginReadings,
       slots: createSlots({ ...deps, slotEnd, wake }),
+      /** What the modules above were not told yet. */
+      notices,
+      /** Everything else. */
       due,
-      /** Runs what is due, once. */
+      /** Runs all that is due, once. */
       round: async () => {
+        for (const notice of notices()) await notice.run();
         const answers = [];
         for (const operation of due()) answers.push(await operation.run());
         return answers;
       },
     };
   }
-  return { silences, allocations, images, kept, writes, neighbors, clock, world, keys, create };
+  return {
+    silences,
+    heard,
+    allocations,
+    images,
+    kept,
+    writes,
+    neighbors,
+    clock,
+    world,
+    keys,
+    create,
+  };
 }
 
 export type Place = ReturnType<typeof installation>;

@@ -2,8 +2,10 @@ import type { ConfigurationHold } from "@factory/administration/api/configuratio
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
 import type { Sandboxes } from "../api/sandboxes.ts";
+import { release } from "../domain/ending.ts";
 import type { Image } from "../domain/image.ts";
 import { answerTo, register, type SandboxAnswer, type SandboxRequest } from "../domain/resource.ts";
+import { change } from "./change.ts";
 import type {
   ExecutionCapacityRepository,
   Repository,
@@ -18,6 +20,7 @@ export function createSandboxes(deps: {
   readonly operatingCondition: OperatingCondition;
   readonly sandboxProviders: SandboxProviders;
   readonly newId: () => string;
+  readonly now: () => string;
   /** There is something to do with this resource. */
   readonly wake: (id: string) => void;
 }): Sandboxes {
@@ -59,6 +62,11 @@ export function createSandboxes(deps: {
         return decided.answer;
       });
       return result;
+    },
+    async releaseUse({ resource }) {
+      change(resources, resource, (current) => release(current, "use", deps.now()));
+      deps.wake(resource);
+      return { kind: "released" };
     },
   };
 }

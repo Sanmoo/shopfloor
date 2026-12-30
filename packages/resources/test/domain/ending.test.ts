@@ -9,6 +9,7 @@ import {
   maySendEnd,
   passLook,
   readsInstance,
+  release,
   secondsToTry,
   sendEnd,
 } from "../../src/domain/ending.ts";
@@ -35,6 +36,7 @@ const requested: Resource = {
   },
   provider: "main",
   openProtections: ["use", "preservation"],
+  episodes: { open: null, closed: [] },
   creation: null,
   instance: null,
   isUsed: false,
@@ -47,6 +49,7 @@ const requested: Resource = {
   cessation: null,
   isCleaned: false,
   outcome: null,
+  told: { execution: null, engineering: null },
 };
 const uncertain: Resource = { ...requested, creation };
 const created: Resource = { ...uncertain, instance: "i-7" };
@@ -186,6 +189,8 @@ describe("the situation of a sandbox", () => {
     "the slot ends": (resource) => dismiss(resource, now),
     "the program inside is called": (resource) => begunOpening(resource, now),
     "the program inside is not ready in its time": (resource) => giveUpOpening(resource, now),
+    "both protections go away": (resource) =>
+      resource.isOffered ? release(release(resource, "use", now), "preservation", now) : resource,
     "a look proves nothing": (resource) => passLook(resource, null, now),
     "the end is sent": (resource) => sendEnd(resource, now).aggregate,
     "a search finds it": (resource) => settleCreation(resource, { ...search, instance: "i-9" }),
@@ -217,8 +222,12 @@ describe("the situation of a sandbox", () => {
       to: { "the slot ends": "ending", "the program inside is not ready in its time": "ending" },
     },
     { from: "active", resource: ready, to: { "the slot ends": "ending", ...byItself } },
-    { from: "active", resource: used, to: byItself },
-    { from: "active", resource: { ...used, looks: begun.looks }, to: byItself },
+    { from: "active", resource: used, to: { "both protections go away": "ending", ...byItself } },
+    {
+      from: "active",
+      resource: { ...used, looks: begun.looks },
+      to: { "both protections go away": "ending", ...byItself },
+    },
     {
       from: "ending",
       resource: ending,
@@ -242,7 +251,7 @@ describe("the situation of a sandbox", () => {
     { outcome: "not-created", resource: neverCreated },
     { outcome: "ended", resource: ended },
     { outcome: "absent", resource: absent },
-    { outcome: "ended", resource: { ...vanished, isUsed: true } },
+    { outcome: "ended", resource: { ...vanished, isUsed: true, openProtections: [] } },
   ])("$outcome: no fact changes it", ({ outcome, resource }) => {
     expect(situationOf(resource)).toBe(outcome);
     for (const happens of Object.values(facts)) expect(happens(resource)).toBe(resource);

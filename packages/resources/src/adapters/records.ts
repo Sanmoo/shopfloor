@@ -8,6 +8,7 @@ import type {
   Repository,
   ResourceRepository,
 } from "../application/repositories.ts";
+import { objectOf, objectOfSlot } from "../application/resource-work.ts";
 import { isPending } from "../domain/ending.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
 import type { Image } from "../domain/image.ts";
@@ -81,6 +82,7 @@ export function executionCapacityIn(database: Database): ExecutionCapacityReposi
             provider,
             state,
           );
+          if (state === "ended") forget(db, objectOfSlot(allocation.id));
         }
         return answer;
       }) as A,
@@ -115,6 +117,15 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
   }));
   return {
     ...resources,
+    update: (id, decide) =>
+      resources.update(id, (current) => {
+        const decided = decide(current);
+        // With nothing left to do, what failed before does not matter any more.
+        const records = isPending(decided.aggregate)
+          ? []
+          : [{ kind: "forget", object: objectOf(id) } as const];
+        return { ...decided, records };
+      }),
     ofRequest(request) {
       const found = read.one("SELECT id FROM resources WHERE request = ?", request);
       return found && resources.find(String(found["id"]));
