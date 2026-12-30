@@ -1,3 +1,4 @@
+import type { Owner } from "../api/types.ts";
 import type { SandboxLink } from "./sandbox-link.ts";
 
 /** `key`: the content of the key file, read for this act. */
@@ -25,7 +26,7 @@ export type SandboxProvider = {
     request: {
       readonly resource: string;
       readonly mark: string;
-      readonly owner: { readonly type: "work"; readonly unit: string };
+      readonly owner: Owner;
       readonly auxiliary: boolean;
       readonly from: { readonly snapshot: string } | "construction";
     },
