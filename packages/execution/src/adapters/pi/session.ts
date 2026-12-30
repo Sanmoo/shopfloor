@@ -58,17 +58,21 @@ export function readSession(content: string): Awaited<ReturnType<AgentSessions["
     : { kind: "unreadable" };
 }
 
-/** The same, of entries that Pi has just written with `model` in use. */
+/** The same, of entries that Pi has just written with `model` in use. `delivery`: a call without its result yet, which brings the one of the task. */
 export const countEntries = (
   id: string,
   { provider, model }: { readonly provider: string; readonly model: string },
   entries: unknown,
+  delivery?: string,
 ): CountedMessage[] =>
-  countedMessages([
-    { type: "session", id },
-    { type: "model_change", provider, model },
-    ...z.array(entry).parse(entries),
-  ]);
+  countedMessages(
+    [
+      { type: "session", id },
+      { type: "model_change", provider, model },
+      ...z.array(entry).parse(entries),
+    ],
+    delivery,
+  );
 
 function linesOf(content: string): unknown {
   try {
@@ -82,8 +86,11 @@ function linesOf(content: string): unknown {
   }
 }
 
-function countedMessages([header, ...entries]: z.infer<typeof session>): CountedMessage[] {
-  const results = acceptedResults(entries);
+function countedMessages(
+  [header, ...entries]: z.infer<typeof session>,
+  delivery?: string,
+): CountedMessage[] {
+  const results = acceptedResults(entries, delivery);
   const counted: CountedMessage[] = [];
   // A compaction and a summary do not say their model: it is the one in use.
   let inUse = { provider: "", model: "" };
@@ -102,8 +109,9 @@ function countedMessages([header, ...entries]: z.infer<typeof session>): Counted
 }
 
 /** The calls. The Factory refuses, as an error, a result in the wrong form or that does not come alone. */
-function acceptedResults(entries: readonly Entry[]): Set<string | undefined> {
+function acceptedResults(entries: readonly Entry[], delivery?: string): Set<string | undefined> {
   const calls = new Set<string | undefined>();
+  if (delivery !== undefined) calls.add(delivery);
   for (const entry of entries) {
     if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
     const { toolName, isError, toolCallId } = entry.message;

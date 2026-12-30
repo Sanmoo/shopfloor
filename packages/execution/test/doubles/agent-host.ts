@@ -41,7 +41,10 @@ export function agentHost() {
       asked.push(`counted ${messages.length}`);
       counted.push(...messages);
     },
-    factoryTool: unused,
+    async factoryTool({ call, tool, input }) {
+      asked.push(`${tool} ${call} ${JSON.stringify(input)}`);
+      return { kind: "answered", text: "Done." };
+    },
     beginDelegation: unused,
     nextProfile: unused,
     endDelegation: unused,

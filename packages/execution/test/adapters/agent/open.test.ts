@@ -27,8 +27,8 @@ test.for([
   },
   {
     name: "a tool that nobody brings",
-    change: { agent: { ...builder, tools: ["read" as const, "readTracker" as const] } },
-    opened: `"tools":["read"]`,
+    change: { agent: { ...builder, tools: ["read" as const, "unknown" as "read"] } },
+    opened: `"tools":["codemode","deliverResult","read"]`,
   },
 ])("does not start with $name", async ({ change, opened: difference }) => {
   const { opened } = await openPi(change);

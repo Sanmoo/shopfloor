@@ -32,13 +32,19 @@ export async function piFolders() {
     /** The working directory. */
     copy: join(root, "copy"),
     skills: join(root, "skills"),
+    toolOutputs: join(root, "tool-outputs"),
   };
   for (const folder of Object.values(folders)) await mkdir(folder);
   // As in its own space, Pi sees nothing of the person who runs the tests: no folder and no login.
   const path = process.env["PATH"];
   for (const name of Object.keys(process.env)) vi.stubEnv(name, undefined);
   onTestFinished(() => void vi.unstubAllEnvs());
-  const own = { PATH: path, HOME: folders.pi, PI_CODING_AGENT_DIR: folders.pi, TMPDIR: root };
+  const own = {
+    PATH: path,
+    HOME: folders.pi,
+    PI_CODING_AGENT_DIR: folders.pi,
+    TMPDIR: folders.toolOutputs,
+  };
   for (const [name, value] of Object.entries(own)) vi.stubEnv(name, value);
   // The process begins in the copy, and there Pi could take the name of a file for what we give it.
   const before = process.cwd();
@@ -99,7 +105,7 @@ export async function openPi(
     extensions = [],
   }: { folders?: Folders; extensions?: readonly ExtensionFactory[] } = {},
 ) {
-  const { pi, sessions, copy, skills } = folders ?? (await piFolders());
+  const { pi, sessions, copy, skills, toolOutputs } = folders ?? (await piFolders());
   const faux = fauxProvider({
     provider: "claude-bridge",
     // One that no test fills: Pi would summarize the session.
@@ -113,8 +119,9 @@ export async function openPi(
     clock,
     extensions: [(api) => api.registerProvider(faux.provider), ...extensions],
   });
-  const opened = await open({ ...orderFor(copy, [skills]), ...change }, double.host);
-  return { ...double, opened, faux, folders: { pi, sessions, copy, skills } };
+  const order = { ...orderFor(copy, [skills]), toolOutputs, ...change };
+  const opened = await open(order, double.host);
+  return { ...double, opened, faux, folders: { pi, sessions, copy, skills, toolOutputs } };
 }
 
 /** The same, for an agent that has to open. It stops with the test. */
