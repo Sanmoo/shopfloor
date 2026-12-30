@@ -20,6 +20,7 @@ async function expectFreeLock(
 const sqliteError = (message: string, errcode: number) =>
   Object.assign(new Error(message), { code: "ERR_SQLITE_ERROR", errcode });
 const full = sqliteError("database or disk is full", 13);
+const malformed = sqliteError("database disk image is malformed", 11);
 
 test("the log says that it attends the CLI once it does", async (t) => {
   const { lines, live, socket } = await installationFor(t);
@@ -46,14 +47,16 @@ describe("ends with 1", () => {
     await expectFreeLock(root, clock);
   });
 
-  test("a failure of SQLite, in any module", async (t) => {
+  test.for([full, malformed])("a failure of SQLite, in any module: $message", async (error, t) => {
     const { logged, start } = await installationFor(t);
     const failing = withAnother(({ logOf }) => ({
-      start: () => logOf("another")({ code: "operation-failed", error: full }),
+      start: () => logOf("another")({ code: "operation-failed", error }),
     }));
 
     expect(await start(failing).code).toBe(1);
-    expect(logged()).toContainEqual({ code: "storage-failed", module: "assembly" });
+    expect(logged().filter(({ code }) => code === "storage-failed")).toEqual([
+      { code: "storage-failed", module: "assembly", reason: `Error: ${error.message}` },
+    ]);
   });
 
   test("a whole database that does not open without space", async (t) => {

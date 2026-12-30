@@ -1,6 +1,6 @@
 import type { Installation } from "@factory/administration/module";
 import type { Clock } from "@factory/shared/clock";
-import { createLog } from "@factory/shared/log";
+import { createLog, describe } from "@factory/shared/log";
 import { exposedIn } from "./exposed.ts";
 import { machineProblems } from "./machine.ts";
 import { modules as ofTheRelease, type Modules } from "./modules.ts";
@@ -41,8 +41,8 @@ export async function runController(
     createLog(
       module,
       clock,
-      () => {
-        log({ code: "storage-failed" });
+      (failure) => {
+        log({ code: "storage-failed", reason: describe(failure) });
         end(1);
       },
       write,
