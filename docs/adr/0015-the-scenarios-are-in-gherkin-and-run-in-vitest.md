@@ -29,6 +29,6 @@ Todas foram ensaiadas em 30 de dezembro de 2026.
 
 ## Consequências
 
-- **Umas 150 linhas são nossas,** e um erro nelas aprovaria tudo em silêncio. Por isso têm testes próprios.
+- **Umas 160 linhas são nossas,** e um erro nelas aprovaria tudo em silêncio. Por isso têm testes próprios.
 - **A introdução de um `.feature` começa com `#` em cada linha,** o que não é o costume do Gherkin.
 - **Uma versão nova do parser é um PR próprio.**

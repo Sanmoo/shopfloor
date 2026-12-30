@@ -45,7 +45,7 @@ function parse(path: string, newId: () => string) {
     return new Parser(new AstBuilder(newId), matcher).parse(text);
   } catch (cause) {
     const help =
-      "free text starts with «#», a row ends with «|», and there is no tag or text block";
+      "the first line is «# language: pt», free text starts with «#», a row ends with «|», and there is no tag or text block";
     throw new Error(`${path}: ${help}\n${String(cause)}`, { cause });
   }
 }
@@ -74,6 +74,9 @@ function emptyIn(path: string, { groups, written, outline }: ReturnType<typeof r
   const problems = groups
     .filter(({ children }) => !children.some(({ scenario }) => scenario))
     .map(({ location }) => `${path}:${location?.line ?? 1}: no scenario`);
+  for (const { background } of groups.flatMap(({ children }) => children))
+    if (background?.steps.length === 0)
+      problems.push(`${path}:${background.location.line}: a set-up without steps`);
   for (const { name, keyword, steps, examples, location } of written) {
     const place = `${name} (${path}:${location.line})`;
     if (!steps.some(({ keywordType }) => keywordType === "Outcome"))
@@ -83,6 +86,10 @@ function emptyIn(path: string, { groups, written, outline }: ReturnType<typeof r
       examples.some(({ tableBody }) => tableBody.length === 0)
     )
       problems.push(`${place}: no example`);
+    const text = JSON.stringify([name, steps]);
+    const columns = examples.flatMap(({ tableHeader }) => tableHeader?.cells ?? []);
+    for (const { value } of columns.filter((each) => !text.includes(`<${each.value}>`)))
+      problems.push(`${place}: no step uses the column «${value}»`);
   }
   return problems;
 }
@@ -96,7 +103,7 @@ function emptyIn(path: string, { groups, written, outline }: ReturnType<typeof r
 export function scenarios<World, const Text extends string>(
   file: string,
   begin: (t: TestContext) => Promise<World>,
-  steps: { [T in Text]: (world: World, ...values: Values<T>) => unknown },
+  steps: { [T in Text]: (world: World, ...values: Values<T>) => void | Promise<void> },
 ): void {
   const path = relative(process.cwd(), file.replace(/\.test\.ts$/, ".feature"));
   const feature = read(path);
@@ -117,6 +124,8 @@ export function scenarios<World, const Text extends string>(
     if (found.length !== 1) problems.push(`${place}: ${found.length} steps match`);
     else if (found[0]!.values.length > 0 && found[0]!.run.length <= found[0]!.values.length)
       problems.push(`${place}: its code ignores a value`);
+    for (const [name] of JSON.stringify([text, table]).matchAll(/<[^<>"]+>/g))
+      problems.push(`${place}: «${name}» is not a column of its examples`);
     if (type === "Unknown") problems.push(`${place}: its keyword does not say if it is a check`);
     if (text.endsWith(":") !== (table !== undefined))
       problems.push(`${place}: a table comes after «:», and only a table`);
@@ -124,7 +133,7 @@ export function scenarios<World, const Text extends string>(
   };
   const bound = feature.runs.map(({ name, steps }) => ({ name, steps: steps.map(bind) }));
   problems.push(...[...unused].map((text) => `${path}: no scenario uses «${text}»`));
-  if (problems.length > 0) throw new Error(problems.join("\n"));
+  if (problems.length > 0) throw new Error([...new Set(problems)].join("\n"));
 
   describe(`${feature.name}`, () => {
     for (const { name, steps } of bound)
@@ -143,7 +152,7 @@ export function scenarios<World, const Text extends string>(
           at = place;
           const before = checksSoFar();
           await run(world, ...(values as never[]));
-          assert(!isCheck || checksSoFar() > before, "it checked nothing");
+          assert(!isCheck || checksSoFar() > before, "no `expect` ran in it");
         }
       });
   });

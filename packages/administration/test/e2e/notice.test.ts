@@ -16,7 +16,9 @@ async function apply(world: World, branch: string) {
 }
 
 scenarios(import.meta.filename, begin, {
-  "que o Controlador está parado": ({ restart }) => restart("cli"),
+  "que o Controlador está parado": async ({ restart }) => {
+    await restart("cli");
+  },
 
   "o time aplica uma Configuração": (world) => apply(world, "main"),
   "o time aplica uma Configuração diferente": (world) => apply(world, `${world.branch}-2`),
