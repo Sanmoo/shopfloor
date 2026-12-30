@@ -4,7 +4,13 @@ import { open, rm } from "node:fs/promises";
 import type { Clock } from "@factory/shared/clock";
 import { delay, type Series } from "@factory/shared/retry";
 import { z } from "zod";
-import type { Placed, SandboxLink, Transfer, Unreachable } from "../application/sandbox-link.ts";
+import type {
+  GoesOn,
+  Placed,
+  SandboxLink,
+  Transfer,
+  Unreachable,
+} from "../application/sandbox-link.ts";
 import { parseReply, replies, running } from "./sandbox-replies.ts";
 import type { SandboxTransport } from "./sandbox-transport.ts";
 
@@ -18,6 +24,8 @@ const graceSeconds = 300;
 
 /** Null: the work goes on. */
 const orRunning = <Reply>(form: z.ZodType<Reply>) => z.union([running.transform(() => null), form]);
+
+const always: GoesOn = async () => true;
 
 const tooMuch = "the sandbox answered more than was asked";
 
@@ -37,10 +45,15 @@ async function answered<Answer>(work: () => Promise<Answer>): Promise<Answer | U
 export function createSandboxLink(transport: SandboxTransport, clock: Clock): SandboxLink {
   const after = (seconds: number) => clock.elapsed() + seconds * 1000;
 
-  async function call<Answer>(work: () => Promise<Answer>, end = Infinity): Promise<Answer> {
+  async function call<Answer>(
+    work: () => Promise<Answer>,
+    end = Infinity,
+    goesOn = always,
+  ): Promise<Answer> {
     let last = "the time ended";
     for (let failures = 0; ; failures++) {
       if (clock.elapsed() >= end) throw new NoContact(last);
+      if (!(await goesOn())) throw new NoContact("nobody waits for the answer any more");
       try {
         return await work();
       } catch (error) {
@@ -57,23 +70,39 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
     request: object,
     end?: number,
     waitSeconds?: number,
+    goesOn?: GoesOn,
   ): Promise<Reply> {
     const text = JSON.stringify(request);
     const isLarge = Buffer.byteLength(text) > maxVariableBytes;
-    const answer = await call(async () => {
-      if (!isLarge) return await transport.exchange({ text }, waitSeconds);
-      // The program removes the file when it reads it, and a late call would take the one of the next.
-      const name = `requests/${randomUUID()}`;
-      await transport.write(name, Buffer.from(text));
-      return await transport.exchange({ name }, waitSeconds);
-    }, end);
+    const answer = await call(
+      async () => {
+        if (!isLarge) return await transport.exchange({ text }, waitSeconds);
+        // The program removes the file when it reads it, and a late call would take the one of the next.
+        const name = `requests/${randomUUID()}`;
+        await transport.write(name, Buffer.from(text));
+        return await transport.exchange({ name }, waitSeconds);
+      },
+      end,
+      goesOn,
+    );
     return parseReply(form, answer);
   }
 
-  async function wait<Reply>(form: z.ZodType<Reply>, request: object, end: number): Promise<Reply> {
+  async function wait<Reply>(
+    form: z.ZodType<Reply>,
+    request: object,
+    end: number,
+    goesOn?: GoesOn,
+  ): Promise<Reply> {
     for (let waitSeconds = 20; ; waitSeconds = 50) {
       const next = after(waitSeconds);
-      const reply = await ask(orRunning(form), { ...request, waitSeconds }, end, waitSeconds);
+      const reply = await ask(
+        orRunning(form),
+        { ...request, waitSeconds },
+        end,
+        waitSeconds,
+        goesOn,
+      );
       if (reply !== null) return reply;
       // The server takes this long to say it. A forged one could say it at once, forever.
       await clock.sleep(Math.max(0, next - clock.elapsed()));
@@ -155,11 +184,11 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
         return { kind: "started" };
       }),
     hello: () => answered(() => ask(replies.hello, { op: "hello" })),
-    run: ({ id, invocation, argv, cwd, seconds, maxOutputBytes }) =>
+    run: ({ id, invocation, argv, cwd, seconds, maxOutputBytes }, goesOn) =>
       answered(async () => {
         const group = { group: invocation ?? id, single: invocation === null };
         const request = { op: "run", id, ...group, argv, cwd, seconds, maxOutputBytes };
-        const reply = await wait(replies.run, request, after(seconds + graceSeconds));
+        const reply = await wait(replies.run, request, after(seconds + graceSeconds), goesOn);
         const longest = "stdout" in reply ? Math.max(reply.stdout.length, reply.stderr.length) : 0;
         if (longest > maxOutputBytes) throw new Error(tooMuch);
         return reply;
@@ -190,6 +219,7 @@ export function createSandboxLink(transport: SandboxTransport, clock: Clock): Sa
         }),
       );
     },
-    verify: ({ seconds }) => answered(() => wait(replies.verify, { op: "verify" }, after(seconds))),
+    verify: ({ seconds }, goesOn) =>
+      answered(() => wait(replies.verify, { op: "verify" }, after(seconds), goesOn)),
   };
 }

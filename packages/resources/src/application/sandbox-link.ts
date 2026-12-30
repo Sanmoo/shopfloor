@@ -13,15 +13,20 @@ export type SandboxLink = {
     | { readonly kind: "running" }
     | Unreachable
   >;
-  /** Answers when the command ends. The same `id` never runs twice. `invocation` null: what the command leaves running ends with it. */
-  run(command: {
-    readonly id: string;
-    readonly invocation: string | null;
-    readonly argv: readonly string[];
-    readonly cwd: string;
-    readonly seconds: number;
-    readonly maxOutputBytes: number;
-  }): Promise<
+  /**
+   * Answers when the command ends. The same `id` never runs twice. `invocation` null: what the command leaves running ends with it.
+   */
+  run(
+    command: {
+      readonly id: string;
+      readonly invocation: string | null;
+      readonly argv: readonly string[];
+      readonly cwd: string;
+      readonly seconds: number;
+      readonly maxOutputBytes: number;
+    },
+    goesOn?: GoesOn,
+  ): Promise<
     | (Outputs & { readonly kind: "finished"; readonly exitCode: number })
     | (Outputs & { readonly kind: "timed-out" | "interrupted" })
     | { readonly kind: "not-started"; readonly detail: string }
@@ -51,10 +56,17 @@ export type SandboxLink = {
     readonly seconds: number;
   }): Promise<{ readonly kind: "taken"; readonly bytes: number } | NoFile | Unreachable>;
   /** The report of the environment contract. */
-  verify(limit: {
-    readonly seconds: number;
-  }): Promise<{ readonly kind: "report"; readonly items: readonly ContractItem[] } | Unreachable>;
+  verify(
+    limit: { readonly seconds: number },
+    goesOn?: GoesOn,
+  ): Promise<{ readonly kind: "report"; readonly items: readonly ContractItem[] } | Unreachable>;
 };
+
+/**
+ * Whether who asked still wants the answer. It is asked before each call to the program, which answers in up to 50 seconds.
+ * After a no, the answer is `unreachable`, and the work goes on there: only the end of the sandbox stops it.
+ */
+export type GoesOn = () => Promise<boolean>;
 
 /**
  * Past `seconds` no call begins, and the answer is `unreachable`. One that had begun goes to its end, and
