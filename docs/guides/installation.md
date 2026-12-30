@@ -15,6 +15,10 @@ A **Factory** transforma Tickets, que são issues do GitHub, em PRs. Ela roda na
 | **Alvo**        | Um repositório do GitHub em que a Factory trabalha                                  |
 | **Definição**   | O repositório Git em que o time diz como a Factory trabalha: agentes, passos, alvos |
 | **Sandbox**     | Uma máquina isolada, na Lizard, em que rodam os comandos dos agentes                |
+| **Provedor**    | A conta da Lizard em que a Factory cria as Sandboxes, como está no `config.yaml`    |
+| **Vaga**        | O lugar de uma Sandbox. Cada Trabalho ocupa uma, e nesta Release há uma só          |
+| **Trabalho**    | O que a Factory faz por um Ticket, do começo ao PR                                  |
+| **Execução**    | A parte da Factory que roda os agentes. Aparece nas mensagens                       |
 
 Nos exemplos, a pessoa se chama `ana`, e a Instalação fica em `/home/ana/factory`. Rode tudo com o usuário que vai rodar a Factory, sem `sudo`, menos onde o comando o traz.
 
@@ -316,7 +320,7 @@ Com o systemd, a Factory roda sem um terminal aberto e volta depois de um reboot
 Daí em diante:
 
 - **O registro do Controlador** sai com `journalctl --user -u factory.service`.
-- **Parar:** `factory stop`, ou `systemctl --user stop factory.service`. O segundo espera 120 s e então mata o processo. A partida seguinte confere o que ficou pela metade.
+- **Parar:** `factory stop`, ou `systemctl --user stop factory.service`. O segundo espera 120 s e então mata o processo: se há uma Sandbox ligada, ela segue ligada e cobrada. Prefira o primeiro. A partida seguinte confere o que ficou pela metade.
 - **Iniciar de novo:** `systemctl --user start factory.service`.
 - **Depois de uma falha,** o systemd inicia a Factory de novo sozinho, até cinco partidas em uma hora. Daí, corrija a causa e rode `systemctl --user reset-failed factory.service` antes de iniciar. Uma recusa da própria Factory, que só você resolve, não é repetida.
 - **Trocar o Node de lugar** pede trocar o `PATH` da unit e repetir o passo 3.
@@ -473,9 +477,189 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
    (umask 077; printf %s "$chave" > ~/factory/credentials/lizard-key); unset chave
    ```
 
+6. No `config.yaml`, preencha o Provedor, que é um item de `sandboxProviders`. Depois, [confira e aplique](#aplicar-iniciar-e-parar).
+
+   | Campo      | O que pôr                                                                              |
+   | ---------- | -------------------------------------------------------------------------------------- |
+   | `name`     | Um nome seu para este Provedor. É o que aparece nas mensagens                          |
+   | `type`     | `lizard`                                                                               |
+   | `capacity` | Quantas Sandboxes ele pode ter ao mesmo tempo. A soma dos Provedores é 1 nesta Release |
+   | `key`      | O nome do arquivo do passo 5, sem a pasta: `lizard-key`                                |
+   | `project`  | O `id` do passo 4                                                                      |
+   | `region`   | Onde as Sandboxes rodam. Sem ele, `us-east-1`                                          |
+   | `size`     | O tamanho de cada Sandbox: `small`, `medium`, `large` ou `big`. Sem ele, `small`       |
+
+O resto deste capítulo vale a partir da Release que cria Sandboxes.
+
+### Trocar ou tirar um Provedor
+
+`capacity`, `key` e `size` podem mudar a qualquer hora. A chave nova tem de ser do mesmo projeto: para usar outro, troque o Provedor, como abaixo. Já `name`, `type`, `project` e `region` não mudam com uma Sandbox ou uma Vaga em uso, nem o Provedor sai do arquivo. `factory config apply` recusa e diz quem o usa:
+
+```text
+O Provedor `main` ainda tem Sandbox ou Vaga em uso, e não pode sair.
+```
+
+Sem isso, a Factory perderia o caminho até a Sandbox, e ela continuaria rodando e sendo cobrada. Para trocar um Provedor em uso:
+
+1. Mude a `capacity` dele para 0, acrescente o novo com `capacity: 1` e aplique. O Trabalho que já começou continua no antigo, e o seguinte vai para o novo. Se o novo é de outro projeto, grave a chave dele em outro arquivo, como `lizard-key-2`, e ponha esse nome no `key` dele. **Guarde a antiga até o passo 3:** é com ela que a Factory encerra a última Sandbox.
+2. Espere a última Sandbox do antigo acabar.
+3. Tire o antigo do arquivo e aplique de novo.
+
+### Se a Factory pede ajuda com a Lizard
+
+`factory problem` mostra o que ela não resolveu sozinha. Corrigida a causa, o aviso some sozinho.
+
+| Mensagem                                                                            | O que quer dizer                                                  | O que fazer                                                                                                                          |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| O arquivo da chave do Provedor … falta ou não é privado.                            | O arquivo não está em `credentials/`, ou outro usuário pode lê-lo | Grave-o de novo, como no passo 5, ou rode `chmod 600` nele                                                                           |
+| O Provedor … recusou a chave.                                                       | A chave foi apagada ou não vale mais                              | Crie outra no mesmo projeto e troque o arquivo, como no passo 5                                                                      |
+| A chave do Provedor … é de outra conta.                                             | Ela não alcança o projeto em que as Sandboxes estão               | Volte à chave do projeto que está no `config.yaml`                                                                                   |
+| O Provedor … recusa criar Sandboxes, por cota, crédito ou armazenamento.            | A conta chegou a um limite, ou falta pagamento                    | Veja o plano, o crédito e o armazenamento no painel da Lizard. Se falta espaço, apague [o que sobrou na conta](#o-que-fica-na-conta) |
+| O Provedor … recusa construir imagens, por cota, crédito ou armazenamento.          | O mesmo                                                           | O mesmo                                                                                                                              |
+| O Provedor … não responde.                                                          | A Lizard está fora do ar, ou esta máquina não a alcança           | Veja se ela está no ar e se esta máquina tem rede                                                                                    |
+| Uma Sandbox que ninguém mais usa pode continuar ligada, com custo, e segura a Vaga. | A Factory mandou encerrá-la e não tem a prova de que ela parou    | Ache-a no painel da Lizard, encerre-a e peça nova verificação                                                                        |
+| Uma Sandbox pode ter sido criada sem a Factory saber. Se existe, tem custo.         | A Lizard não respondeu ao pedido de criação                       | Procure-a no painel da Lizard. Se existir, encerre-a. Depois, peça nova verificação                                                  |
+| A Factory não consegue ler a situação de uma Sandbox.                               | Ela pode estar bem, e **pode haver trabalho nela**                | **Não a encerre.** Veja se a Lizard está no ar. A Factory confere de novo sozinha                                                    |
+
+Não é preciso reiniciar nada. Corrigida a chave ou a cota, a Factory percebe em cerca de um minuto. Se a Lizard ficou fora do ar, a consulta seguinte pode levar até 30 minutos: pedir nova verificação a adianta.
+
+- **Para achar a Sandbox no painel,** procure a que tem, na etiqueta `resource`, a identidade que `factory problem` mostra. Não encerre outra.
+- **Para pedir nova verificação,** copie a linha `factory resource … verify`, que `factory problem` mostra junto da mensagem. Ela só lê a Lizard, na hora, sem esperar a próxima consulta.
+
+### Se a parada demora
+
+`factory stop` espera toda Sandbox parar e todo agente terminar. Não há prazo: a Factory não sai com uma Sandbox que ainda pode agir. `factory status` diz o que falta:
+
+| O que aparece                                            | O que falta                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| Execução ainda usa a Sandbox.                            | O agente terminar o que está no meio                         |
+| O progresso ainda não está guardado.                     | A Factory guardar os commits do Trabalho                     |
+| O provedor não confirmou se a Sandbox foi criada.        | A Lizard responder. Se demorar, siga `factory problem`       |
+| O provedor não confirmou o fim da Sandbox.               | O mesmo                                                      |
+| Um processo de agente ainda pode usar credenciais.       | O processo do agente terminar                                |
+| A Sandbox está sendo criada.                             | Nada a fazer: leva poucos minutos                            |
+| A imagem está sendo construída.                          | O mesmo                                                      |
+| A imagem está sendo verificada.                          | O mesmo                                                      |
+| O provedor não respondeu.                                | Siga [a tabela acima](#se-a-factory-pede-ajuda-com-a-lizard) |
+| O arquivo da chave do Provedor … falta ou não é privado. | O mesmo                                                      |
+| O Provedor … recusou a chave.                            | O mesmo                                                      |
+| A chave do Provedor … é de outra conta.                  | O mesmo                                                      |
+
+`factory records close` mostra as mesmas linhas, e mais «Um Trabalho ainda a ocupa.», de uma Vaga que não foi devolvida. Ali, o Controlador está parado: inicie-o de novo para que ele termine o que falta.
+
+**Antes de desligar a máquina, rode `factory stop` e espere `factory status` dizer «parado».** Quem encerra as Sandboxes é só a Factory: se ela é morta à força, uma que esteja ligada segue assim, e cobrada, até a partida seguinte.
+
+**Não feche a conta nem apague o projeto na Lizard com uma Sandbox em uso.** Sem eles, a prova de que ela parou nunca vem, e a parada nunca termina. Aqui, e só aqui, force a saída:
+
+1. Com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s. Sem ele, feche o terminal em que a Factory roda.
+2. Siga [Começar uma Instalação nova](#começar-uma-instalação-nova). Antes do passo 8 de lá, ponha no `config.yaml` novo um projeto e uma chave que existam.
+
+### O que fica na conta
+
+A Factory encerra cada Sandbox que cria. Duas coisas podem ficar, e só você as apaga, no painel da Lizard:
+
+- **As Imagens antigas.** `factory image` mostra cada Imagem, se está em uso e o nome dela na Lizard. Numa tabela à parte, «Podem ser apagadas na Lizard», estão as que sobraram de uma construção interrompida. Uma Imagem apagada por engano é construída de novo quando fizer falta.
+- **Uma Sandbox parada.** A Factory pede uma vez que a Lizard a apague, e não insiste. Se ela sobrou, já não roda nem segura nada.
+
 ## O ambiente de cada alvo
 
-O `Dockerfile` do alvo, com um exemplo; o que a imagem precisa ter, que é o Contrato de ambiente; e o programa que confere isso na sua máquina. Ainda não está nesta Release.
+Os comandos dos agentes rodam numa Sandbox, e quem diz o que há dentro dela é um `Dockerfile` seu, um para cada alvo: o sistema, o `git`, a linguagem e as ferramentas do projeto. Com ele, a Factory constrói na Lizard uma **Imagem**, que é de onde nasce cada Sandbox do alvo.
+
+Esta Release ainda não cria Sandboxes. Mas você já pode escrever o `Dockerfile` e conferi-lo na sua máquina. Para isso, ela precisa do Docker.
+
+### Escrever e conferir o `Dockerfile`
+
+1. No repositório do alvo, crie `.factory/Dockerfile`. Este serve como está para um projeto em Node:
+
+   ```dockerfile
+   # O ambiente em que a Factory trabalha neste repositório. Não é um Dockerfile de produção.
+   # O Debian 13 traz o git 2.47, que a Factory aceita.
+   FROM debian:trixie-slim
+
+   # O que a Factory precisa: bash e git. docker.io e docker-cli são para testes que sobem containers.
+   RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+         bash ca-certificates curl docker-cli docker.io git xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+   # O que o projeto precisa, na versão dele. Exemplo com Node; troque pelo que o seu usa.
+   ENV NODE_VERSION=24.15.0
+   RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+     | tar -xJ --no-same-owner -C /usr/local --strip-components=1
+   ```
+
+2. Troque a última parte pelo que o seu projeto usa, seguindo [As regras do `Dockerfile`](#as-regras-do-dockerfile).
+3. Construa a imagem, na pasta do repositório.
+
+   ```sh
+   docker build --platform linux/amd64 -t ambiente .factory
+   ```
+
+4. Confira a imagem com o mesmo programa que a Factory usa, que vem na Release. No fim da linha, troque `root` se o seu `Dockerfile` tem um `USER`: ponha o que está nele.
+
+   ```sh
+   docker run --rm --privileged --user root \
+     -v ~/factory/releases/0.1.0/sandbox-program/linux-amd64/factory-sandbox:/factory-sandbox:ro \
+     --entrypoint /factory-sandbox ambiente verify --user root
+   ```
+
+   ```text
+   tmp: atendido
+   docker: atendido
+   shell: atendido
+   bash: atendido
+   git: atendido
+   ```
+
+   Cada linha é um item de [O que a imagem precisa ter](#o-que-a-imagem-precisa-ter). Se um item não diz `atendido`, a resposta traz o que foi exigido e o que foi encontrado: corrija o `Dockerfile` e volte ao passo 3. A conferência não é garantia: a Lizard pode diferir da sua máquina.
+
+5. Leve a pasta `.factory/` para a branch em que os PRs do alvo entram. A Factory lê o que está no GitHub, e não a sua cópia.
+
+**Se vários alvos usam o mesmo ambiente,** ele pode ficar num lugar só: a pasta `environments/<nome>/` da Definição, com o `Dockerfile` dentro. Na Definição, cada alvo diz qual dos dois usa: `environment: { from: target }` é o do repositório dele, e `environment: { from: definition, name: <nome> }`, o dessa pasta.
+
+**Você não constrói nada na Lizard.** A Factory constrói a Imagem no primeiro Ticket que precisa dela, o que leva alguns minutos e ocupa a Vaga dele. Os Tickets seguintes usam a mesma, também os de outro alvo com os mesmos arquivos. Quando um arquivo do ambiente muda, ou quando você troca de Release, ela constrói outra.
+
+### As regras do `Dockerfile`
+
+- **Não ponha credencial nele, nem em `ENV` ou `ARG`.** Se a construção falha, o fim da saída, com esse trecho, vai para um comentário no Ticket. E o que está na imagem fica ao alcance dos agentes. Por isso, a Factory não atende um projeto que precisa de credencial para baixar as dependências.
+- **Não termine o arquivo com `\`.** A Factory acrescenta linhas no fim dele, e a `\` emenda a primeira. O seu `docker build` passa, e o da Factory falha com `stat /factory/program: no such file or directory`.
+- **O `COPY` só alcança o que está em `.factory/`.** O resto do repositório não vai para a construção: o código chega depois, quando a Sandbox já existe.
+- **A pasta tem limites:** o `Dockerfile` na raiz dela; até 64 arquivos, com 256 KiB no total; só arquivos comuns, sem link nem submódulo; nomes com letras sem acento, números e `. _ + @ -`; e nada em `.factory-sandbox/`, que é da Factory.
+- **A base é livre,** desde que seja `linux/amd64` e tenha o `git` 2.47 ou posterior. O do Debian 13 e o do Ubuntu 26.04 servem. O Debian 12 e o Ubuntu 24.04 trazem um mais antigo: com eles, instale outro.
+- **O `USER` é quem roda os comandos dos agentes.** Sem ele, é o root.
+- **Os `ENV` e os `ARG` declarados chegam a esses comandos.** O `ENTRYPOINT` e o `CMD` não são usados.
+- **`/factory` e `/workspace` são da Factory.** Não ponha nada nelas. O código do projeto fica em `/workspace`.
+- **O Docker é opcional.** Se os testes sobem containers, instale o `dockerd`, como no exemplo: ele inicia com a Sandbox. Se há um `USER` que não é o root, só o root pode poder alterar os programas do Docker, a configuração dele e as pastas em que estão.
+
+### O que a imagem precisa ter
+
+É o **Contrato de ambiente.** A Factory confere todos os itens antes de usar uma Imagem.
+
+| Item        | Exigência                                                                                                                                   | Se não é atendido                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `starts`    | Uma Sandbox que nasça da Imagem, com o programa da Factory respondendo                                                                      | Confira se a base é `linux/amd64`                                                                                                   |
+| `tmp`       | Que o usuário da Imagem escreva em `/tmp`                                                                                                   | Devolva a permissão de sempre: `RUN chmod 1777 /tmp`, antes do `USER`                                                               |
+| `docker`    | Que o `dockerd`, se a Imagem tem um, responda em 60 segundos                                                                                | Leia o fim da saída dele, que vem junto. Se o projeto não usa containers, não o instale                                             |
+| `workspace` | Que o usuário da Imagem seja o dono de `/workspace` e escreva ali                                                                           | Não use essa pasta no `Dockerfile`                                                                                                  |
+| `shell`     | Um `/bin/sh` POSIX, com `cat`, `cp`, `find`, `grep`, `head`, `ls`, `mkdir`, `mv`, `rm`, `sed`, `sort`, `tail`, `test`, `tr`, `wc` e `xargs` | Instale o que a resposta diz que falta. No Debian, `find` e `xargs` são do pacote `findutils`                                       |
+| `bash`      | 4.0 ou posterior, no `PATH`                                                                                                                 | Instale o pacote `bash`                                                                                                             |
+| `git`       | 2.47 ou posterior, no `PATH`                                                                                                                | Instale o `git`. Com `versão antiga`, troque a base ou instale outro, como diz o [site do Git](https://git-scm.com/downloads/linux) |
+
+`starts` e `workspace` só aparecem na conferência da Factory. Na sua máquina, o programa não os mostra.
+
+### O que cada erro quer dizer
+
+| O que aparece                                          | O que quer dizer                                                              | O que fazer                                                                                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `falta`                                                | O programa não está no `PATH`, ou a pasta não existe                          | Instale-o ou crie-a                                                                                                                                       |
+| `versão antiga`                                        | Ele funciona, mas é anterior ao exigido                                       | Instale um mais novo                                                                                                                                      |
+| `falhou`                                               | Ele existe, mas não fez o que devia                                           | Leia o que vem embaixo da linha                                                                                                                           |
+| `não há o usuário … na Imagem`                         | O nome depois de `--user` não existe na imagem                                | Use o do `USER` do `Dockerfile`, ou `root`                                                                                                                |
+| `o usuário da Imagem pode alterar …`                   | Quem roda os comandos poderia trocar um programa que roda como root           | Deixe esse caminho e as pastas acima dele só para o root                                                                                                  |
+| `stat /factory/program: no such file or directory`     | O `Dockerfile` termina com `\`                                                | Tire a `\`                                                                                                                                                |
+| No Ticket: a construção falhou                         | Um comando do `Dockerfile` falhou na Lizard. O comentário traz o fim da saída | Se é o `Dockerfile`, corrija-o e leve a correção ao GitHub. Se foi passageiro, como uma rede instável, mande tentar de novo: a Factory não repete sozinha |
+| No Ticket: a construção não terminou em 30 minutos     | Ela passou do limite                                                          | Faça menos no `Dockerfile`, ou parta de uma base que já traz as ferramentas                                                                               |
+| No Ticket: a imagem não atende ao Contrato de ambiente | A construção passou, e um item da tabela acima, não                           | Corrija o item e confira na sua máquina, com o passo 4                                                                                                    |
 
 ## O login da Anthropic
 
