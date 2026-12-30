@@ -1,0 +1,9 @@
+# Condução
+
+**Fonte** (`source`): Repositório do GitHub que a Definição habilita como origem de Tickets.
+
+**Ticket** (`ticket`): Item de uma fonte habilitada, com tudo o que Condução observou, decidiu e escreveu nele.
+
+**Label de admissão**: A label que autoriza a implementação. O nome é da Definição, por fonte.
+
+**Ciclo** (`cycle`): A vida de um Trabalho num Ticket, da admissão ao encerramento. Um Ticket tem no máximo uma Unidade aberta; cada admissão abre um ciclo.
