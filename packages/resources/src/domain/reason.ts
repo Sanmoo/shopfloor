@@ -1,9 +1,24 @@
 import type { Reason, ReasonCode } from "../api/types.ts";
 
+type OfProvider = Extract<ReasonCode, "key-missing" | "other-account" | "key-refused">;
+
 const texts: Readonly<Record<ReasonCode, string>> = {
   "no-slot": "Todas as Vagas estão ocupadas.",
   withheld: "A Instalação está parando.",
   "not-configured": "A Instalação não tem Configuração vigente.",
+  creating: "A Sandbox está sendo criada.",
+  "previous-not-ceased": "A Sandbox anterior deste Dono ainda não teve o fim confirmado.",
+  "provider-silent": "O provedor não respondeu.",
+  "provider-limit": "O provedor recusou por cota, crédito ou armazenamento.",
+  "key-missing": "O arquivo da chave do Provedor {provider} falta ou não é privado.",
+  "other-account": "A chave do Provedor {provider} é de outra conta.",
+  "key-refused": "O Provedor {provider} recusou a chave.",
+  "provider-failure": "O provedor falhou.",
+  "invalid-request": "O provedor recusou o pedido como inválido.",
 };
 
-export const reasonOf = (code: ReasonCode): Reason => ({ code, text: texts[code] });
+export function reasonOf(code: Exclude<ReasonCode, OfProvider>): Reason;
+export function reasonOf(code: ReasonCode, provider: string): Reason;
+export function reasonOf(code: ReasonCode, provider = ""): Reason {
+  return { code, text: texts[code].replace("{provider}", () => provider) };
+}

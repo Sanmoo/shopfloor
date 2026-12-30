@@ -2,7 +2,21 @@
 export type Owner = { readonly type: "work"; readonly unit: string };
 /** `text` is fixed, in Portuguese, ready to be shown, without text of third parties. */
 export type Reason = { readonly code: ReasonCode; readonly text: string };
-export type ReasonCode = "no-slot" | "withheld" | "not-configured";
+export type ReasonCode =
+  | "no-slot"
+  | "withheld"
+  | "not-configured"
+  | "creating"
+  | "previous-not-ceased"
+  | "provider-silent"
+  | "provider-limit"
+  | "key-missing"
+  | "other-account"
+  | "key-refused"
+  | "provider-failure"
+  | "invalid-request";
+/** One preparation of one image: `preparation` is its number, from 1. */
+export type ImagePreparation = { readonly image: string; readonly preparation: number };
 /** `content` null: the entry is not a regular file (link, submodule). */
 export type DeclarationFile = {
   readonly path: string;

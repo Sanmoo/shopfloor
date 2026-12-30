@@ -1,0 +1,40 @@
+import { type Clock, textOf } from "@factory/shared/clock";
+import type { SandboxLink } from "../../src/application/sandbox-link.ts";
+
+export type Program = ReturnType<typeof programInMemory>;
+
+/** The program of one instance. It is ready `bootSeconds` after it starts. */
+export function programInMemory(clock: Clock, resource: string, bootSeconds: number) {
+  const unreachable = { kind: "unreachable", detail: "the connection fell" } as const;
+  let startedAt: number | null = null;
+  const unasked = async () => {
+    throw new Error("the program does not know this request yet");
+  };
+  const program = {
+    isOutOfReach: false,
+    /** When each `hello` arrived. */
+    hellos: [] as string[],
+  };
+  const link: SandboxLink = {
+    async start() {
+      if (program.isOutOfReach) return unreachable;
+      startedAt ??= clock.elapsed();
+      return { kind: "started" };
+    },
+    async hello() {
+      if (program.isOutOfReach || startedAt === null) return unreachable;
+      program.hellos.push(textOf(clock.now()));
+      if (clock.elapsed() - startedAt < bootSeconds * 1000) return { kind: "running" };
+      return { kind: "ready", version: "0.1.0", resource };
+    },
+    run: unasked,
+    interrupt: unasked,
+    read: unasked,
+    write: unasked,
+    place: unasked,
+    unpack: unasked,
+    take: unasked,
+    verify: unasked,
+  };
+  return Object.assign(program, { link });
+}

@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { systemClock } from "@factory/shared/clock";
 import { openDatabase } from "@factory/shared/sqlite";
 import { expect, test } from "vitest";
 import { steps } from "../../src/adapters/records.ts";
@@ -15,13 +16,21 @@ import { neighborsOf } from "../neighbors.ts";
 const need = { id: "s1", owner: { type: "work", unit: "W1" } } as const;
 
 test("the records in a file open again, with what was granted", async (t) => {
-  const directory = join(await temporaryFolder(t), "resources");
+  const root = await temporaryFolder(t);
+  const directory = join(root, "resources");
   createRecords(directory);
   expect((await stat(directory)).mode & 0o777).toBe(0o700);
   migrateRecords(directory);
   expect(recordsVersion(directory)).toEqual({ found: 1, expected: 1 });
   const open = async () => {
-    const module = await createResources({ directory, log: () => {}, ...neighborsOf() });
+    const module = await createResources({
+      directory,
+      credentials: root,
+      sandboxPrograms: root,
+      clock: systemClock,
+      log: () => {},
+      ...neighborsOf(),
+    });
     await module.recover();
     module.start();
     return module;

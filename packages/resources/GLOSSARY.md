@@ -18,7 +18,15 @@ _Avoid_: ambiente de execução, sandbox adapter
 **Sandbox** (`sandbox`): Instância isolada em que rodam as ferramentas de uma execução. Tem um Dono só. Nunca recebe credencial.
 _Avoid_: ambiente, sozinho; container; confinamento
 
+**Sandbox pesada** (`heavy`): Sandbox com recursos computacionais dedicados, criada a partir de uma Imagem num Provedor de Sandbox.
+
+**Instância**: O que o provedor criou, com a identidade que ele deu. O Recurso é o registro dela, e existe antes.
+
 **Recurso** (`resource`): O que a Factory criou para um Dono e que se remove num ato próprio. A Sandbox é um Recurso. Checkout, branch local e temporários dentro dela são conteúdo: somem com ela.
+
+**Conta de origem**: A conta, organização ou projeto do provedor em que um Recurso foi criado, com a região quando ela faz parte do endereço.
+
+**Proteção** (`protection`): Condição que impede destruir uma Sandbox. Há duas, que nascem com ela: **uso** (`use`), que Execução retira, e **preservação** (`preservation`), que Engenharia retira, ou Recursos, quando o time autoriza o descarte.
 
 **Declaração de ambiente** (`declaration`): O conjunto de arquivos que descreve o ambiente das Sandboxes pesadas. Em Recursos é só conteúdo: arquivos e um digest. De onde veio, e em que revisão, é assunto de Engenharia.
 
