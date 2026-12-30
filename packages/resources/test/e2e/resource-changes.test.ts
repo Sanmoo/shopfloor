@@ -32,7 +32,7 @@ test("Execution fails twice and answers in the third call, and Engineering is no
   await clock.advance(10 * second - 1);
   expect(execution.received).toEqual([]);
   await clock.advance(1);
-  await clock.advance(24 * 60 * 60 * second);
+  await clock.advance(2 * 60 * 60 * second);
   expect([execution.received, engineering.received]).toEqual([[owner], [owner]]);
   expect(logged.map(({ code, operation }) => [code, operation])).toEqual([
     ["operation-failed", "tell-execution"],
