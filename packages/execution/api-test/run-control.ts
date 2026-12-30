@@ -22,7 +22,7 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
   {
     setLevel: {
       set: {
-        "each level, for a run not started yet, also after a restart": async (setup) => {
+        "each level, also after a restart": async (setup) => {
           const levels = ["suspended", "interrupted", "free", "ended"] as const;
           for (const [index, level] of levels.entries()) {
             const order = { version: index + 1, level };

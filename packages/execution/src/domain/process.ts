@@ -1,3 +1,5 @@
+import type { Position } from "../api/types.ts";
+
 export type Profile = {
   readonly name: string;
   readonly harness: "pi";
@@ -64,8 +66,6 @@ export type Condition = {
   readonly expected: boolean;
 };
 
-/** Where a step is in the text of the process: `0`, `1/c0/0`, `1/otherwise/0`. The name of a step never identifies it. */
-export type Position = string;
 /** `case`: the index of the one that was chosen. */
 export type Decision = { readonly position: Position; readonly case: number | "otherwise" };
 /** `change`: what the inspection found. null: the activity has no change to inspect. */

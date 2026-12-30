@@ -1,16 +1,26 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import {
+  definitionContentStandIn,
+  sampleDefinition,
+} from "@factory/definition/api-test/definition-content";
+import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import type { TestContext } from "vitest";
-import { recordsIn, steps } from "../../src/adapters/records.ts";
+import { expect, type TestContext } from "vitest";
+import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import { createExecution, type Execution, type Lifecycle } from "../../src/module.ts";
+import { requestOf } from "../request.ts";
+
+export const instant = "2026-12-30T10:00:00.000Z";
 
 /** The real module, over a database in memory. */
 export async function executionFor(t: TestContext) {
   const memory = memoryDatabase(steps);
   const operatingCondition = operatingConditionStandIn();
+  const definitionContent = definitionContentStandIn();
+  const clock = controlledClock(instant);
   const create = () =>
     createExecution(
-      { directory: "in-memory", operatingCondition },
+      { directory: "in-memory", clock, operatingCondition, definitionContent },
       { openDatabase: () => memory.open() },
     );
   let module: Execution & Lifecycle = await create();
@@ -24,6 +34,9 @@ export async function executionFor(t: TestContext) {
     /** What is recorded, without the module. */
     database,
     records: recordsIn(database),
+    runs: runsIn(database, clock),
+    definitionContent,
+    module: () => module,
     stop: async () => void (operatingCondition.isStopping = true),
     /** Over the same records, as a new Controller. */
     restart: async () => {
@@ -34,4 +47,17 @@ export async function executionFor(t: TestContext) {
       return module;
     },
   };
+}
+
+/** `r1` and `r2`, the runs of the cases, already started. */
+export async function startedExecutionFor(t: TestContext) {
+  const execution = await executionFor(t);
+  execution.definitionContent.keep(sampleDefinition());
+  const { workRuns } = execution.module();
+  for (const [run, unit] of [
+    ["r1", "u1"],
+    ["r2", "u2"],
+  ] as const)
+    expect(await workRuns.implement(requestOf(run, unit))).toEqual({ kind: "accepted" });
+  return execution;
 }

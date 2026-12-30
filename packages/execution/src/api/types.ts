@@ -1,5 +1,17 @@
+/** A run, a unit and a stop are UUIDs. A run is made by the requester. */
+
+/** Where the occurrence is in the text of the process: `0`, `1/c0/0`, `1/otherwise/0`. The name of a step never identifies it. */
+export type Position = string;
+
 /** `text` is ready to be shown. `code` is for a program. */
 export type Fact = { readonly code: string; readonly text: string };
+
+/** `unknownMessages` cost an unknown amount: show them next to the money, never as zero. */
+export type Spent = {
+  readonly seconds: number;
+  readonly costMicroUsd: number;
+  readonly unknownMessages: number;
+};
 
 export type Level = "free" | "suspended" | "interrupted" | "ended";
 
@@ -13,3 +25,31 @@ export type Value =
   | string
   | readonly Value[]
   | { readonly [name: string]: Value };
+
+export type Stop = {
+  readonly stop: string;
+  readonly openedAt: string;
+  /** Null: the whole run. */
+  readonly position: Position | null;
+  readonly step: string | null;
+  /** The ones still to resolve. */
+  readonly causes: readonly StopCause[];
+};
+export type StopCause = {
+  readonly code: StopCode;
+  readonly fact: Fact;
+  /** What resolves it. Empty: only ending the run. */
+  readonly acts: readonly StopAct[];
+  readonly attempts: { readonly used: number; readonly limit: number } | null;
+  readonly spent: Spent | null;
+  readonly limits: {
+    readonly minutes: number | null;
+    readonly costMicroUsd: number | null;
+  } | null;
+  /** The profiles tried. */
+  readonly profiles: readonly { readonly model: string; readonly reason: Fact }[];
+  /** No cause has them yet. */
+  readonly details: null;
+};
+export type StopCode = "process-unreadable";
+export type StopAct = "checkAgain";

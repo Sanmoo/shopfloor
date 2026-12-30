@@ -1,5 +1,6 @@
+import { assert, describe } from "vitest";
 import { runReserveContractTests, runReserveStandIn } from "../../api-test/run-reserve.ts";
-import { executionFor } from "./execution.ts";
+import { executionFor, startedExecutionFor } from "./execution.ts";
 
 runReserveContractTests("stand-in", async () => {
   const reserve = runReserveStandIn();
@@ -20,4 +21,18 @@ runReserveContractTests("real", async (t) => {
     stop,
     reserveOf: async (run) => records.earlyReserve(run),
   };
+});
+
+describe("over runs that already started", () => {
+  runReserveContractTests("real", async (t) => {
+    const { records, runs, stop, restart } = await startedExecutionFor(t);
+    return {
+      open: async () => (await restart()).runReserve,
+      stop,
+      async reserveOf(run) {
+        assert.isUndefined(records.earlyReserve(run));
+        return runs.find(run)!.reserve;
+      },
+    };
+  });
 });

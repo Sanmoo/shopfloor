@@ -9,7 +9,7 @@ export type RunReserveSetup = {
   open: () => Promise<RunReserve>;
   /** The Installation begins to stop. */
   stop: () => Promise<void>;
-  /** The last one that was set for the run. */
+  /** The one that holds for the run: the last one that was set, or the one of its start. */
   reserveOf: (run: string) => Promise<Reserve | undefined>;
 };
 
@@ -24,14 +24,15 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
   {
     set: {
       set: {
-        "for a run not started yet, and then zero, also after a restart": async (setup) => {
+        "for a run that nobody set before, and then zero, also after a restart": async (setup) => {
+          const other = await setup.reserveOf("r2");
           const first = await (await setup.open()).set({ run, ...second });
           assert.equal(first.kind, "set");
           const reserve = await setup.open();
           assert.deepEqual(await setup.reserveOf(run), second);
           const answer = await reserve.set({ run, ...third });
           assert.deepEqual(await setup.reserveOf(run), third);
-          assert.isUndefined(await setup.reserveOf("r2"));
+          assert.deepEqual(await setup.reserveOf("r2"), other);
           return answer;
         },
         "the version refused in a stop, after the next start": async ({ open, stop }) => {
@@ -77,6 +78,7 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
       invalid: {
         "a fraction or less than zero: nothing is recorded": async ({ open, reserveOf }) => {
           const reserve = await open();
+          const before = await reserveOf(run);
           for (const wrong of [
             { minutes: 0.5 },
             { minutes: -1 },
@@ -87,7 +89,7 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
             assert(answer.kind === "invalid", JSON.stringify(wrong));
             assert.isNotEmpty(answer.reason);
           }
-          assert.isUndefined(await reserveOf(run));
+          assert.deepEqual(await reserveOf(run), before);
           return await reserve.set({ run, ...second, minutes: -1, costMicroUsd: -1 });
         },
       },
