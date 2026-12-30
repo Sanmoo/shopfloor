@@ -31,6 +31,8 @@ export function createImages(deps: {
   readonly declarations: Map<string, readonly SoundFile[]>;
   /** Null: the step stopped, and goes on only when somebody asks. `waiting`: what holds its auxiliary. */
   readonly carried: (image: Image) => { readonly waiting: Waiting | null } | null;
+  /** With what the end of its auxiliary means, which may not be in the record yet. */
+  readonly settled: (image: Image) => Image;
   readonly sha256: (content: string | Uint8Array) => string;
   /** There is something to do with this image. */
   readonly wake: (id: string) => void;
@@ -53,7 +55,7 @@ export function createImages(deps: {
 
   /** Decides with everything held still. `image`: the one whose object is to be read. */
   async function decide(
-    { owner, slot, files }: Request,
+    { owner, slot, files, supersedes }: Request,
     looked: Parameters<typeof obtain>[1]["looked"],
   ): Promise<ObtainAnswer | { readonly kind: "read"; readonly id: string; readonly image: Image }> {
     const part = await deps.constructionFiles.factoryPart();
@@ -70,12 +72,15 @@ export function createImages(deps: {
       const recipe = recipeOf(sound, { ...part, type }, sha256);
       // Two requests of the same content are always about the same record.
       const id = sha256(`${name}\n${recipe}\n`);
-      const image = images.find(id);
+      const found = images.find(id);
+      const image = found && deps.settled(found);
       const decided = obtain(image, {
+        id,
         provider: name,
         recipe,
         account: { project, region },
         sponsor: { owner, slot },
+        supersedes,
         isWithheld: condition.kind === "withheld",
         hasPrevious: resources.hasOpen(owner),
         carried: image ? deps.carried(image) : null,

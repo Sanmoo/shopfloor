@@ -1,14 +1,29 @@
 import { getEventListeners } from "node:events";
 import { describe, expect, test } from "vitest";
-import type { Image } from "../../src/domain/image.ts";
+import type { ImagePreparation } from "../../src/api/types.ts";
 import { markedKey } from "../doubles/provider-world.ts";
 import { endless } from "../doubles/writes.ts";
 import { lizard } from "../neighbors.ts";
 import {
+  advance,
+  auxiliaries,
+  constructing,
+  i1,
+  i2,
+  imageOf,
+  isQuiet,
+  minute,
+  names,
+  type Process,
+  s2,
+  twoSlots,
+  until,
+  w2,
+} from "./image-steps.ts";
+import {
   during,
   endSlot,
   installation,
-  owner,
   type Place,
   r1,
   s1,
@@ -16,57 +31,7 @@ import {
   waits,
 } from "./installation.ts";
 
-type Process = ReturnType<Place["create"]>;
-const minute = 60_000;
-const w2 = { type: "work", unit: "W2" } as const;
-const s2 = { id: "s2", owner: w2 };
-const files = [{ path: "Dockerfile", content: Buffer.from("FROM ubuntu"), executable: false }];
-const i1 = { owner, slot: "s1", files, supersedes: null };
-const i2 = { ...i1, owner: w2, slot: "s2" };
-
-const names = ({ due }: Pick<Process, "due">) => due().map(({ name }) => name);
-const imageOf = ({ prepared }: Pick<Place, "prepared">): Image =>
-  [...prepared].find(([id]) => id !== "m1")![1];
-const auxiliaries = ({ world }: Pick<Place, "world">) =>
-  [...world.instances.values()].map(({ isUploaded, state }) => [
-    isUploaded ? "construct" : "verify",
-    state,
-  ]);
-
-/** Every auxiliary is over, and nothing begins by itself. */
-const isQuiet = ({ kept, due, notices }: Place & Process) =>
-  [...kept.values()].every(({ outcome }) => outcome !== null) &&
-  due().length === 0 &&
-  notices().length === 0;
-
-/** Lets everything happen until `isDone`, and the clock goes on 10 seconds at a time. */
-async function until(place: Place & Process, isDone: () => boolean) {
-  for (let turns = 0; !isDone(); turns += 1) {
-    if (turns > 300) throw new Error("it never ends");
-    await place.round();
-    await place.clock.advance(10_000);
-  }
-}
-
-/** W1 asked for the image, and the instance that constructs is open. */
-async function constructing(change: (place: Place) => void = () => {}) {
-  const place = installation();
-  change(place);
-  const both = { ...place, ...place.create() };
-  expect(await both.images.obtain(i1)).toMatchObject(waits("constructing"));
-  expect(names(both)).toEqual(["register"]);
-  for (const next of ["create", "open", "advance"]) {
-    await both.round();
-    expect(names(both)).toEqual([next]);
-  }
-  return both;
-}
-
-/** The step inside the auxiliary, which goes on while the test does something else. */
-function advance({ due }: Process) {
-  const operation = due().find(({ name }) => name === "advance")!;
-  return operation.run();
-}
+const fails = (code: string) => ({ kind: "failed", reason: { code } });
 
 /** The image is ready, and nothing else runs. */
 async function ready() {
@@ -230,11 +195,9 @@ describe("while something runs inside", () => {
       expect(last).toMatchObject({ openProtections: [], outcome: null });
       expect(last.ending).not.toBeNull();
       await until(place, () => auxiliaries(place).every(([, state]) => state === "deleted"));
-      expect(imageOf(place).preparation.state).toBe("under-way");
+      expect(imageOf(place).preparation).toMatchObject({ state: "under-way", failure: null });
       expect(world.saved).toHaveLength(isScript ? 0 : 1);
-      expect(place.stops).toEqual([
-        isScript ? "the script: unreachable" : "the verification: no report",
-      ]);
+      expect(place.stops).toEqual(["nobody waits for it any more"]);
     },
   );
 
@@ -273,80 +236,10 @@ describe("while something runs inside", () => {
     await running;
     await until(place, () => isQuiet(place));
     world.work.scriptSeconds = 0;
+    expect(await place.images.obtain(i1)).toMatchObject(fails("step-lost"));
     expect(await place.images.obtain(i1)).toMatchObject(waits("constructing"));
     await until(place, () => imageOf(place).preparation.state === "ready");
     expect(imageOf(place).preparation.number).toBe(1);
-  });
-});
-
-describe("what goes wrong inside only ends the auxiliary, and the next request begins the step again", () => {
-  test.each<{
-    what: string;
-    breaks: (place: Place) => void;
-    step: "construct" | "verify";
-    why: string;
-  }>([
-    {
-      what: "the script fails",
-      breaks: ({ world }) => void (world.work.exitCode = 3),
-      step: "construct",
-      why: "the script ended with 3",
-    },
-    {
-      what: "the provider refuses to save, and not by quota",
-      breaks: ({ world }) => void (world.saving = "failure"),
-      step: "construct",
-      why: "the provider refused to save it",
-    },
-    {
-      what: "the object never appears",
-      breaks: ({ world }) => void (world.saving = "does not arrive"),
-      step: "construct",
-      why: "the object did not appear in time",
-    },
-    {
-      what: "an item of the contract is not met",
-      breaks: ({ world }) => void (world.work.states["git"] = "missing"),
-      step: "verify",
-      why: "the contract is unmet",
-    },
-    {
-      what: "an item of the contract is not in the report",
-      breaks: ({ world }) => {
-        delete world.work.states["git"];
-      },
-      step: "verify",
-      why: "the contract is unmet",
-    },
-  ])("$what", async ({ breaks, step, why }) => {
-    const place = await constructing(breaks);
-    const { world, stops } = place;
-    await until(place, () => isQuiet(place));
-    expect(stops).toEqual([why]);
-    const { preparation } = imageOf(place);
-    expect(preparation).toMatchObject({ number: 1, state: "under-way", step });
-    const before = auxiliaries(place);
-    expect(before.at(-1)).toEqual([step, "deleted"]);
-
-    world.saving = "works";
-    Object.assign(world.work, { exitCode: 0, states: { ...world.work.states, git: "met" } });
-    // Nothing begins by itself.
-    await place.clock.advance(60 * minute);
-    await place.round();
-    expect(auxiliaries(place)).toEqual(before);
-    const code = step === "construct" ? "constructing" : "verifying";
-    expect(await place.images.obtain(i1)).toMatchObject(waits(code));
-    await until(place, () => imageOf(place).preparation.state === "ready");
-    expect(auxiliaries(place)[before.length]![0]).toBe(step);
-    expect(new Set(world.saved.map(({ object }) => object)).size).toBe(world.saved.length);
-  });
-
-  test("the files do not arrive", async () => {
-    const place = await constructing();
-    place.world.instances.get("i-1")!.program.isOutOfReach = true;
-    await place.round();
-    expect(place.stops).toEqual(["the files did not arrive: the connection fell"]);
-    expect(names(place)).toEqual(["end"]);
   });
 });
 
@@ -414,14 +307,17 @@ test("who asks again wakes the loop only when the construction was missing somet
   await place.round();
   // Otherwise the 60 seconds of a refusal by quota would end sooner.
   expect(await images.obtain(i1)).toMatchObject(waits("provider-limit"));
-  expect([woken.length, place.declarations.size]).toEqual([1, 0]);
+  expect(woken).toHaveLength(1);
 });
 
 test("the owner asks while the auxiliary that was given up still ends: nothing else begins", async () => {
   const place = await constructing(({ world }) => void (world.work.exitCode = 3));
   await place.round();
+  await place.round();
   expect(names(place)).toEqual(["end"]);
-  expect(await place.images.obtain(i1)).toMatchObject(waits("previous-not-ceased"));
+  const { image } = (await place.images.obtain(i1)) as { image: ImagePreparation };
+  const again = { ...i1, supersedes: image };
+  expect(await place.images.obtain(again)).toMatchObject(waits("previous-not-ceased"));
 });
 
 test("it stopped by itself and a restart finds it: its slot does not wait for anybody", async () => {
@@ -435,12 +331,6 @@ test("it stopped by itself and a restart finds it: its slot does not wait for an
 });
 
 describe("who carries the step", () => {
-  /** There are two slots, and W2 has the other. */
-  const twoSlots = ({ neighbors, allocations }: Place) => {
-    neighbors.sandboxProviders.values = { providers: [lizard("main", 2)] };
-    allocations.set("s2", { ...s2, provider: "main", state: "granted" });
-  };
-
   test("another owner that asks meanwhile only waits", async () => {
     const place = await constructing(twoSlots);
     expect(await place.images.obtain(i2)).toMatchObject(waits("constructing"));
@@ -662,7 +552,9 @@ describe("a fall after each write, from the request until the image is ready", (
     const process = place.create();
     process.recover();
     const both = { ...place, ...process };
-    for (let turns = 0; (await process.images.obtain(i1)).kind === "wait"; turns += 1) {
+    // A creation whose answer a fall lost is a failure, and it asks again.
+    const goesOn = async () => /wait|failed/.test((await process.images.obtain(i1)).kind);
+    for (let turns = 0; await goesOn(); turns += 1) {
       if (turns > 100) throw new Error("it never ends");
       await process.round();
       await place.clock.advance(10_000);

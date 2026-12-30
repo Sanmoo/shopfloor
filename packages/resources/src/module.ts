@@ -17,6 +17,7 @@ import {
 import { startWorkLoop } from "@factory/shared/work-loop";
 import { constructionFilesFrom, sha256 } from "./adapters/construction-files.ts";
 import { credentialFilesIn } from "./adapters/credential-files.ts";
+import { endOfText } from "./adapters/end-of-text.ts";
 import { createLizard } from "./adapters/lizard/provider.ts";
 import {
   executionCapacityIn,
@@ -47,6 +48,7 @@ import { createReadObject } from "./application/image-object.ts";
 import {
   createCarried,
   createImageWork,
+  createSettled,
   isOfImage,
   objectOfImage,
 } from "./application/image-work.ts";
@@ -166,12 +168,15 @@ export async function createResources(
     constructionFiles: constructionFilesFrom(program),
     declarations: new Map<string, readonly SoundFile[]>(),
     carried: createCarried(records),
+    settled: createSettled(records),
     readObject: createReadObject(work.reachAccount),
   };
   const imageWork = createImageWork({
     ...shared,
     linkOf: work.linkOf,
+    readInstance: work.readInstance,
     reachAccount: work.reachAccount,
+    endOfText,
     transfers,
     mark: () => markIn(database),
     newId: randomUUID,

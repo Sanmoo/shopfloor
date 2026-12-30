@@ -12,10 +12,14 @@ export function readyImage(number = 1, change: Partial<Preparation> = {}): Image
     auxiliary: null,
     before: null,
     constructingSince: "2026-12-27T10:00:00.000Z",
+    verifyingSince: "2026-12-27T10:05:00.000Z",
     object,
+    objectSince: "2026-12-27T10:04:00.000Z",
     objects: [object],
     snapshot: `snap-${number}`,
     waiting: null,
+    refusal: null,
+    failure: null,
     ...change,
   };
   const fact = `${number}/ready`;

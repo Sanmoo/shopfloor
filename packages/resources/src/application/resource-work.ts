@@ -104,6 +104,11 @@ export function createResourceWork(deps: {
   /** The program inside, reached with the key of now. Null: the file of the key is missing or not private. */
   readonly link: (id: string) => Promise<SandboxLink | null>;
   readonly linkOf: (reached: Reached, id: string, instance: string) => SandboxLink;
+  /** Whether the instance still may act. `reached`: with the proof that the key is of its account. */
+  readonly readInstance: (
+    reached: Reached,
+    instance: string,
+  ) => Promise<"alive" | "terminal" | "absent" | "failed">;
   /** The provider and the key of now, with the proof that the key is of that account. Before everything that is sent, and before a reading that proves something. */
   readonly reachAccount: (placed: Placed) => Promise<Reached | Unreached>;
 } {
@@ -416,6 +421,7 @@ export function createResourceWork(deps: {
       }
     },
     linkOf,
+    readInstance,
     reachAccount,
     async link(id) {
       const resource = resources.find(id)!;

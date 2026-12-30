@@ -32,6 +32,7 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   "provider-failure": "O provedor falhou.",
   "not-operable": "A Sandbox nasceu e não respondeu no prazo.",
   recovered: "A criação ficou sem resposta. A Sandbox foi encontrada e encerrada.",
+  "step-lost": "A Sandbox que preparava a imagem parou antes do fim.",
   vanished: "A Sandbox não existe mais.",
   "invalid-request": "O provedor recusou o pedido como inválido.",
   "not-usable": "A Sandbox não aceita mais operações.",

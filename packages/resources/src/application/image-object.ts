@@ -4,7 +4,8 @@ import type { Reached, Unreached } from "./resource-work.ts";
 
 export type ReadObject = (image: Image) => Promise<
   | { readonly kind: "usable"; readonly snapshot: string }
-  | { readonly kind: "not-yet" | "absent" }
+  /** `windowMinutes`: for how long after it was saved this proves nothing. */
+  | { readonly kind: "not-yet" | "absent"; readonly windowMinutes: number }
   /** The reading concluded nothing. */
   | { readonly kind: "unread"; readonly waiting: Waiting }
 >;
@@ -23,8 +24,11 @@ export const createReadObject =
     const { provider, access } = reached;
     const seen = await provider.readObject(access, preparation.object!);
     if (seen.kind === "usable") return seen;
-    if (seen.kind === "not-yet") return { kind: seen.kind };
+    const { propagationMinutes: windowMinutes } = provider;
+    if (seen.kind === "not-yet") return { kind: seen.kind, windowMinutes };
     // To a key that stopped seeing the account, everything is absent.
     const isProved = seen.kind === "absent" && (await provider.account(access)) === "reached";
-    return isProved ? { kind: "absent" } : { kind: "unread", waiting: "provider-silent" };
+    return isProved
+      ? { kind: "absent", windowMinutes }
+      : { kind: "unread", waiting: "provider-silent" };
   };

@@ -2,11 +2,13 @@ import { contractTests } from "@factory/shared/contract-tests";
 import { assert } from "vitest";
 import type { Images } from "../src/api/images.ts";
 import type {
+  ContractItem,
   DeclarationFile,
   ImagePreparation,
   Owner,
   Reason,
   ReasonCode,
+  Refusal,
 } from "../src/api/types.ts";
 
 type Request = Parameters<Images["obtain"]>[0];
@@ -18,7 +20,20 @@ export type Trouble = Extract<
   "provider-silent" | "provider-limit" | "key-missing" | "other-account" | "key-refused"
 >;
 
+/** What goes wrong from now on. `machine disappears`: the one that runs now. */
+export type Defect =
+  | "script fails"
+  | "script never ends"
+  | "docker fails"
+  | "no machine is created"
+  | "no machine answers"
+  | "machine disappears";
+
 const minute = 60;
+/** The script prints this when it fails, and the Docker that does not serve. */
+export const printed = "the first line\n".padEnd(20 * 1024, ".");
+/** Of what was printed, only the end. */
+const lastOfPrinted = printed.slice(-16 * 1024);
 /** What a construction takes, and then a verification, with the instances of both. */
 export const constructionSeconds = 3 * minute;
 export const verificationSeconds = 4 * minute;
@@ -32,6 +47,7 @@ export type ImagesSetup = {
   pass: (seconds: number) => Promise<void>;
   /** From now on, this is wrong. */
   trouble: (trouble: Trouble) => void;
+  breaks: (defect: Defect) => void;
   /** The Installation begins to stop. */
   stop: () => void;
   /** The slot `s1` ends, and W2 gets `s2`. */
@@ -72,6 +88,16 @@ const texts = {
 export const imageReason = (code: keyof typeof texts): Reason => ({ code, text: texts[code] });
 const wait = (code: keyof typeof texts): Answer => ({ kind: "wait", reason: imageReason(code) });
 
+const failures = {
+  "provider-failure": "O provedor falhou.",
+  "not-operable": "A Sandbox nasceu e não respondeu no prazo.",
+  "step-lost": "A Sandbox que preparava a imagem parou antes do fim.",
+} as const satisfies Partial<Record<ReasonCode, string>>;
+export const failureReason = (code: keyof typeof failures): Reason => ({
+  code,
+  text: failures[code],
+});
+
 /** W1 asked once, and the image is ready. */
 async function prepared({ open, pass }: ImagesSetup) {
   const images = await open();
@@ -99,6 +125,49 @@ const readsWith = (code: Trouble) => async (setup: ImagesSetup) => {
   assert.deepEqual(answer, wait(code));
   assert.equal(setup.constructions(), 1);
   return answer;
+};
+
+/** W1 asked once, with that defect, and the image is refused. */
+async function refused({ open, pass, breaks }: ImagesSetup, defect: Defect) {
+  const images = await open();
+  breaks(defect);
+  assert.deepEqual(await images.obtain(s1), wait("constructing"));
+  await pass(40 * minute);
+  const answer = await images.obtain(s1);
+  assert(answer.kind === "refused");
+  return { images, answer };
+}
+const refusesWith = (defect: Defect, refusal: Refusal) => async (setup: ImagesSetup) => {
+  const { images, answer } = await refused(setup, defect);
+  assert.deepEqual(answer.refusal, refusal);
+  assert.equal(answer.image.preparation, 1);
+  // It is not tried again.
+  await setup.pass(40 * minute);
+  assert.deepEqual(await images.obtain(s1), answer);
+  assert.equal(setup.constructions(), 1);
+  return answer;
+};
+const itemOf = (id: string): ContractItem => ({
+  id,
+  state: "met",
+  found: null,
+  required: "",
+  detail: null,
+});
+
+/** It is said once, and the call after it tries again. */
+async function failsWith(images: Images, code: keyof typeof failures): Promise<Answer> {
+  const answer = await images.obtain(s1);
+  assert.deepEqual(answer, { kind: "failed", reason: failureReason(code) });
+  assert.equal((await images.obtain(s1)).kind, "wait");
+  return answer;
+}
+const failsFrom = (defect: Defect, code: keyof typeof failures) => async (setup: ImagesSetup) => {
+  const images = await setup.open();
+  setup.breaks(defect);
+  assert.deepEqual(await images.obtain(s1), wait("constructing"));
+  await setup.pass(wholeSeconds);
+  return await failsWith(images, code);
 };
 
 export const imagesContractTests = contractTests<Images, ImagesSetup>("images", "provided", {
@@ -169,6 +238,17 @@ export const imagesContractTests = contractTests<Images, ImagesSetup>("images", 
         assert.equal(setup.constructions(), 2);
         return waiting;
       },
+      "its refusal is named: another preparation, with the next number, and only one": async (
+        setup,
+      ) => {
+        const { images, answer } = await refused(setup, "script fails");
+        const naming = { ...s1, supersedes: answer.image };
+        const answers = await Promise.all([images.obtain(naming), images.obtain(naming)]);
+        assert.deepEqual(answers, [wait("constructing"), wait("constructing")]);
+        await setup.pass(minute);
+        assert.equal(setup.constructions(), 2);
+        return answers[0];
+      },
       "the Installation is stopping": async ({ open, stop, constructions, pass }) => {
         const images = await open();
         stop();
@@ -195,6 +275,59 @@ export const imagesContractTests = contractTests<Images, ImagesSetup>("images", 
       "the file of the key is not there, and the image was ready": readsWith("key-missing"),
       "the key is of another account, and the image was ready": readsWith("other-account"),
       "the provider refuses the key, and the image was ready": readsWith("key-refused"),
+    },
+    refused: {
+      "the script fails: the last 16 KiB of what it printed": refusesWith("script fails", {
+        type: "construction-failed",
+        output: lastOfPrinted,
+        minutes: null,
+      }),
+      "the script does not end in 30 minutes": refusesWith("script never ends", {
+        type: "construction-failed",
+        output: "",
+        minutes: 30,
+      }),
+      "an item of the contract is not met: all of them": refusesWith("docker fails", {
+        type: "contract-unmet",
+        items: [
+          itemOf("tmp"),
+          { ...itemOf("docker"), state: "failed", detail: lastOfPrinted },
+          ...["workspace", "shell", "bash", "git"].map(itemOf),
+        ],
+      }),
+      "another owner, and after a restart": async (setup) => {
+        const { answer } = await refused(setup, "script fails");
+        await setup.passSlot();
+        const other = await (await setup.open()).obtain(s2);
+        assert.deepEqual(other, answer);
+        assert.equal(setup.constructions(), 1);
+        return other;
+      },
+      "another preparation, or another image, is named": async (setup) => {
+        const { images, answer } = await refused(setup, "script fails");
+        const { image } = answer;
+        for (const supersedes of [
+          { ...image, preparation: 2 },
+          { ...image, image: "another" },
+        ]) {
+          assert.deepEqual(await images.obtain({ ...s1, supersedes }), answer);
+        }
+        await setup.pass(wholeSeconds);
+        assert.equal(setup.constructions(), 1);
+        return await images.obtain(s1);
+      },
+    },
+    failed: {
+      "the provider creates no machine": failsFrom("no machine is created", "provider-failure"),
+      "the machine does not answer": failsFrom("no machine answers", "not-operable"),
+      "the machine disappears": async (setup) => {
+        const images = await setup.open();
+        assert.deepEqual(await images.obtain(s1), wait("constructing"));
+        await setup.pass(minute);
+        setup.breaks("machine disappears");
+        await setup.pass(wholeSeconds);
+        return await failsWith(images, "step-lost");
+      },
     },
     invalid: {
       "every problem at once, before anything else": async ({ open, constructions, pass }) => {

@@ -22,6 +22,7 @@ export type ReasonCode =
   | "provider-failure"
   | "not-operable"
   | "recovered"
+  | "step-lost"
   | "vanished"
   | "invalid-request"
   | "not-usable";
@@ -49,6 +50,15 @@ export type DeclarationProblem = {
     | "too-large";
   readonly text: string;
 };
+/** `output` and `detail` are text of third parties: at most 16 KiB, the end of it. */
+export type Refusal =
+  | {
+      readonly type: "construction-failed";
+      readonly output: string;
+      /** It did not finish in them. */
+      readonly minutes: number | null;
+    }
+  | { readonly type: "contract-unmet"; readonly items: readonly ContractItem[] };
 export type ContractItem = {
   readonly id: string;
   readonly state: "met" | "missing" | "outdated" | "failed";

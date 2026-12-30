@@ -76,6 +76,8 @@ export function providerWorld(clock: Clock) {
       script: "the script",
       scriptSeconds: 0,
       exitCode: 0,
+      output: "",
+      errors: "",
       verificationSeconds: 0,
       states: {
         tmp: "met",
@@ -85,6 +87,8 @@ export function providerWorld(clock: Clock) {
         bash: "met",
         git: "met",
       },
+      details: {},
+      trouble: null,
     } as Work,
     /** How long the program takes to be ready in the next instances. */
     bootSeconds: 0,

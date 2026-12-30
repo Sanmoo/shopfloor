@@ -62,3 +62,11 @@ _Avoid_: build
 **Verificação** (`verify`): A conferência do Contrato de ambiente dentro de uma instância nascida do conteúdo construído.
 
 **Instância auxiliar**: Sandbox que Recursos cria só para construir ou verificar. Nunca é oferecida ao Dono.
+
+**Recusa** (`refusal`): Desfecho de conteúdo de uma Preparação: _construção falhou_ ou _contrato não atendido_. Vale para todo Dono, até um pedido citar aquela Preparação. O que falha por causa do provedor, da rede ou da Factory não é Recusa. Não é a de Definição.
+
+**Sobra**: Preparação que não é a vigente, ou que está recusada, e que ainda pode ter objeto no provedor. Não é a de Retrospectiva.
+
+**Ausente**: A Preparação cujo objeto uma leitura direta, na Conta de origem, não encontrou.
+
+**Fora de alcance** (`outOfReach`): A Preparação cujo Provedor não está na Configuração vigente, ou cuja Conta de origem não é a que a Configuração declara para ele. É condição derivada, não situação gravada.
