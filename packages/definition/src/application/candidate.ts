@@ -132,15 +132,14 @@ export function createCandidates(deps: {
       return tip;
     },
 
-    /** `references`: the reserved ones. `applied`: null, there is none that can be read. */
+    /** `references`: the reserved ones. `applied`: read after the candidate, whose repair may repair it too. */
     async judge(
       search: CommitSearch,
       given: Asked & {
         readonly references: readonly string[];
-        readonly applied: LoadedVersion | null;
+        readonly applied: () => Promise<LoadedVersion | null | undefined>;
       },
     ): Promise<Judged> {
-      const { references, applied } = given;
       const isKept = versions.find(versionOf(search.source, search.commit)) !== undefined;
       const candidate = await (isKept ? open(search) : fetch(search));
       const unread = { changes: null, repaired: false };
@@ -153,14 +152,14 @@ export function createCandidates(deps: {
       }
 
       const { content, files, locate, repaired } = candidate;
-      const isComparable = applied !== null && diagnostics.length === 0;
-      const changes = isComparable
+      const applied = diagnostics.length === 0 ? await given.applied() : null;
+      const changes = applied
         ? changesBetween(
             { content: applied.content, files: applied.kept.files },
             { content, files },
           )
         : null;
-      const text = [...diagnostics, ...checkRules(content, references).map(locate)];
+      const text = [...diagnostics, ...checkRules(content, given.references).map(locate)];
       if (text.some(({ severity }) => severity === "error")) {
         return { kind: "refused", changes, diagnostics: inOrder(text), repaired };
       }

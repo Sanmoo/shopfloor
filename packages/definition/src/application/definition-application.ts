@@ -72,7 +72,7 @@ export function createDefinitionApplication(deps: {
       search: { source: configuration.source, startedAt },
       given: {
         references: configuration.references,
-        applied: (base && (await deps.keptVersions.load(base))) ?? null,
+        applied: async () => base && (await deps.keptVersions.load(base)),
         deadlineAt: deadline.toString({ fractionalSecondDigits: 3 }),
       },
     } as const;

@@ -170,6 +170,21 @@ test("a refusal by the rules still says what would change", async () => {
   });
 });
 
+test("the applied version, repaired by its own check, has nothing different", async () => {
+  const place = newInstallation();
+  await place.create().application.check({ commit: c1 });
+  const act = { configurationRevision: 1, author: "ops", at: "2026-12-26T10:00:00.000Z" };
+  place.kept.applications = [{ ...act, number: 1, version: d1, previous: null }];
+  damage(place, c1, prompt);
+
+  expect(await place.create().application.check({ commit: c1 })).toMatchObject({
+    kind: "valid",
+    base: d1,
+    changes: [],
+    repaired: true,
+  });
+});
+
 test("a copy that cannot be repaired is not judged, and the source is told of", async () => {
   const place = newInstallation();
   await place.create().application.check({ commit: c1 });
