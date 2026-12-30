@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   openInstallation,
-  type Administration,
   type Installation,
   type Lifecycle,
 } from "@factory/administration/module";
@@ -85,12 +84,14 @@ export async function installationFor(t: TestContext) {
   const socket = join(root, "run", "controller.sock");
   /** What went to the error output. */
   const lines: string[] = [];
-  let administration: Administration;
+  type Created = Awaited<ReturnType<typeof modules.create>>;
+  let administration: Created["administration"];
+  let definition: Created["definition"];
   const ofTheRelease: Modules = {
     ...modules,
     async create(context, open) {
       const created = await modules.create(context, open);
-      administration = created.administration;
+      ({ administration, definition } = created);
       return created;
     },
   };
@@ -183,12 +184,15 @@ export async function installationFor(t: TestContext) {
     /** From the start to the confirmed stop, with `work` in between. */
     live: async (
       change?: Parameters<typeof start>[0],
-      work: (administration: Administration) => Promise<unknown> = async () => {},
+      work: (
+        administration: Created["administration"],
+        definition: Created["definition"],
+      ) => Promise<unknown> = async () => {},
     ) => {
       const { code, started, stop } = start(change);
       const run = async () => {
         await started();
-        await work(administration);
+        await work(administration, definition);
         await stop();
       };
       await Promise.race([code, run()]);

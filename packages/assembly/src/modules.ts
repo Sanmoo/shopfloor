@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import * as administration from "@factory/administration/module";
 import { usedFunctions } from "@factory/cli/module";
+import * as definition from "@factory/definition/module";
 import { createQueries } from "@factory/queries/module";
 import type { Clock } from "@factory/shared/clock";
+import { createGitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { openRateLimiter, readWindows } from "@factory/shared/rate-limiter";
 import type { ModuleRecords } from "./records.ts";
@@ -41,19 +43,21 @@ export type Modules = {
 };
 
 // A new module enters in three places: here, in the questions that it answers, and in `create`.
-const records = { administration };
+const records = { administration, definition };
 
-/** Who has to answer each question of Administration. */
+/** Who has to answer each question of Administration and of Definition. */
 type RequiredParticipant = {
-  configurationValidation: never;
-  installationChanges: never;
+  configurationValidation: "definition";
+  installationChanges: "definition";
   safeStop: never;
-  recordsClosure: never;
+  recordsClosure: "definition";
+  candidateValidation: never;
+  liveBindings: never;
 };
 type Participants = {
   [Question in keyof RequiredParticipant]: Record<
     RequiredParticipant[Question],
-    administration.Deps[Question][string]
+    (administration.Deps & definition.Deps)[Question][string]
   >;
 };
 
@@ -74,10 +78,16 @@ export const modules = {
     const limiter = await openRateLimiter({ file: limits, clock, log: logOf("assembly") });
     // Who is created later enters as a function, which only looks for it when it is called.
     const participants: Participants = {
-      configurationValidation: {},
-      installationChanges: {},
+      configurationValidation: {
+        definition: { validate: (asked) => ofDefinition.configurationValidation.validate(asked) },
+      },
+      installationChanges: {
+        definition: { changed: () => ofDefinition.installationChanges.changed() },
+      },
       safeStop: {},
-      recordsClosure: {},
+      recordsClosure: { definition: { check: () => ofDefinition.recordsClosure.check() } },
+      candidateValidation: {},
+      liveBindings: {},
     };
 
     const created = await open("administration", () =>
@@ -94,13 +104,34 @@ export const modules = {
         exit,
       }),
     );
+    const github = createGitHub({ limiter, clock, account: () => created.account() });
+    const ofDefinition = await open("definition", () =>
+      definition.createDefinition({
+        ...participants,
+        directory: folderOf("definition"),
+        clock,
+        log: logOf("definition"),
+        github: github.of("definition"),
+        epoch: created.epoch,
+        operatingCondition: created.operatingCondition,
+        configurationHold: created.configurationHold,
+        trustSource: created.trustSource,
+        reservedReferences: created.reservedReferences,
+      }),
+    );
     const { installationView, configurationView, providerUsage, timeZone } = created;
     const log = logOf("queries");
     const queries = {
       ...withoutLife,
-      ...createQueries({ log, installationView, configurationView, providerUsage, timeZone }),
+      ...createQueries({
+        log,
+        installationView,
+        configurationView,
+        providerUsage,
+        timeZone,
+      }),
     };
-    return { administration: created, queries } satisfies Record<
+    return { administration: created, definition: ofDefinition, queries } satisfies Record<
       keyof typeof records | "queries",
       administration.Lifecycle
     >;

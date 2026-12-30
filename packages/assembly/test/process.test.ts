@@ -60,7 +60,11 @@ test("one process attends the CLI, another is refused, and a fall does not keep 
   first.send("SIGTERM");
   expect(await first.ended()).toMatchObject({ code: 0, signal: null });
   expect(existsSync(socket)).toBe(false);
-  expect(await readdir(join(root, "records"))).toEqual(["administration", "state.json"]);
+  expect(await readdir(join(root, "records"))).toEqual([
+    "administration",
+    "definition",
+    "state.json",
+  ]);
 });
 
 test("nobody reads what it says any more: it goes on, and the signal leads to the stop", async (t) => {
