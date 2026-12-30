@@ -1,3 +1,8 @@
+/** `unit`: the opaque reference of the unit. The other types come with their stages. */
+export type Owner = { readonly type: "work"; readonly unit: string };
+/** `text` is fixed, in Portuguese, ready to be shown, without text of third parties. */
+export type Reason = { readonly code: ReasonCode; readonly text: string };
+export type ReasonCode = "no-slot" | "withheld" | "not-configured";
 /** `content` null: the entry is not a regular file (link, submodule). */
 export type DeclarationFile = {
   readonly path: string;
