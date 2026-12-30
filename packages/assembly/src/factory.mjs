@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // What comes before the `import` at the end runs also on an old Node, which would not read a `.ts`.
 import { readFileSync } from "node:fs";
+import module from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +11,8 @@ const { version: release } = JSON.parse(readFileSync(join(folder, "release.json"
 const { node } = process.versions;
 const [major, minor, patch] = node.split(".").map(Number);
 if (major === 26 && (minor > 15 || (minor === 15 && patch >= 1))) {
+  // Most of a line of the CLI would be to read every `.ts` again. Without permission to write there, it only takes longer.
+  module.enableCompileCache(join(folder, ".compile-cache"));
   const { main } = await import("./packages/assembly/src/main.ts");
   await main({ root: dirname(dirname(folder)), release });
 } else {

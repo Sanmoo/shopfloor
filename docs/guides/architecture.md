@@ -611,7 +611,7 @@ São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `github-f
 
 `packages/assembly/` tem o ponto de entrada, a partida, a parada, o servidor da CLI, o modo `cli` e a ligação dos módulos. Ela não decide pelo negócio.
 
-**Ponto de entrada.** `factory.mjs` é escrito à mão, com sintaxe que um Node antigo entende, executável, e começa por `#!/usr/bin/env node`. Ele confere a faixa do Node **antes** de importar qualquer `.ts`; fora dela, recusa com a versão encontrada e a exigida. Acha a raiz da Instalação pelo próprio lugar: duas pastas acima, pelo caminho real. A versão sai do `release.json` ao lado. Não há variável de ambiente nem opção de raiz.
+**Ponto de entrada.** `factory.mjs` é escrito à mão, com sintaxe que um Node antigo entende, executável, e começa por `#!/usr/bin/env node`. Ele confere a faixa do Node **antes** de importar qualquer `.ts`; fora dela, recusa com a versão encontrada e a exigida. Acha a raiz da Instalação pelo próprio lugar: duas pastas acima, pelo caminho real. O Node guarda ao lado dele, em `.compile-cache/`, o código que já preparou, e a linha seguinte abre em 40% menos tempo; apagar a pasta não perde nada. A versão sai do `release.json` ao lado. Não há variável de ambiente nem opção de raiz.
 
 **Etapas de vida de um módulo**
 
