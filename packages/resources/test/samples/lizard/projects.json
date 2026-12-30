@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/projects"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": [
+      {
+        "id": "[projectId]",
+        "name": "[project]",
+        "slug": "[project]",
+        "envVars": "{}",
+        "stagedEnvVars": null,
+        "configRevision": 0,
+        "workspaceId": "[workspaceId]",
+        "avatarUrl": null,
+        "createdAt": 1798579873001,
+        "deletedAt": null,
+        "trashExpiresAt": null,
+        "workspaceName": "[workspaceName]",
+        "workspaceSlug": "[workspaceSlug]",
+        "role": "owner",
+        "memberCount": 1,
+        "serviceTotal": 0,
+        "serviceOnline": 0,
+        "servicePaused": 0,
+        "serviceFailed": 0,
+        "sandboxTotal": 0,
+        "sandboxOnline": 0,
+        "sandboxPaused": 0,
+        "sandboxCrashed": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/sandboxes",
+    "body": {
+      "template": "base",
+      "snapshotId": "snap-9aca44bc3a2b5564ef5999b1",
+      "size": "small",
+      "timeoutMs": 3600000,
+      "onTimeout": "delete",
+      "projectId": "[projectId]",
+      "metadata": {
+        "factory": "lizard-proofs",
+        "resource": "89c5533d-d36b-4f17-bd3c-9bb340b7ad02",
+        "owner": "work:lizard-proofs",
+        "auxiliary": "yes"
+      },
+      "region": "us-east-1"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "sandboxId": "deny-voyage-c1mw",
+      "id": "deny-voyage-c1mw",
+      "projectId": "[projectId]",
+      "status": "running",
+      "runtime": "firecracker",
+      "onTimeout": "delete",
+      "idleTimeoutMs": null,
+      "template": "snap-9aca44bc3a2b5564ef5999b1",
+      "guestIp": null,
+      "region": "us-east-1",
+      "cpus": 2,
+      "memoryMb": 4096,
+      "size": "small",
+      "internetAccess": true,
+      "allowedHosts": [],
+      "proxy": null,
+      "pricePerHour": 0.0162,
+      "startedAt": "2026-12-29T22:09:21.412Z",
+      "endAt": "2026-12-29T23:09:21.410Z",
+      "expiresAt": "2026-12-29T23:09:21.410Z",
+      "sshPort": null,
+      "sshPassword": null,
+      "sshPrivateKey": null
+    }
+  }
+}

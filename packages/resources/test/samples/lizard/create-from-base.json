@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/sandboxes",
+    "body": {
+      "template": "base",
+      "size": "small",
+      "timeoutMs": 3600000,
+      "onTimeout": "delete",
+      "projectId": "[projectId]",
+      "metadata": {
+        "factory": "lizard-proofs",
+        "resource": "04d3f609-61f6-4dab-93f0-b63923e5c7a5",
+        "owner": "work:lizard-proofs",
+        "auxiliary": "yes"
+      },
+      "region": "us-east-1"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "sandboxId": "aware-unveil-uw4z",
+      "id": "aware-unveil-uw4z",
+      "projectId": "[projectId]",
+      "status": "running",
+      "runtime": "firecracker",
+      "onTimeout": "delete",
+      "idleTimeoutMs": null,
+      "template": "base",
+      "guestIp": null,
+      "region": "us-east-1",
+      "cpus": 2,
+      "memoryMb": 4096,
+      "size": "small",
+      "internetAccess": true,
+      "allowedHosts": [],
+      "proxy": null,
+      "pricePerHour": 0.0162,
+      "startedAt": "2026-12-29T22:07:27.395Z",
+      "endAt": "2026-12-29T23:07:27.394Z",
+      "expiresAt": "2026-12-29T23:07:27.394Z",
+      "sshPort": null,
+      "sshPassword": null,
+      "sshPrivateKey": null
+    }
+  }
+}

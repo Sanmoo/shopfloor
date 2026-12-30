@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/sandboxes/gasp-manage-xymm"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "sandboxId": "gasp-manage-xymm",
+      "id": "gasp-manage-xymm",
+      "template": "base",
+      "status": "running",
+      "pauseError": null,
+      "pausedWithMemory": null,
+      "crashReason": null,
+      "crashedAt": null,
+      "region": "us-east-1",
+      "cpus": 2,
+      "memoryMb": 4096,
+      "size": "small",
+      "internetAccess": true,
+      "allowedHosts": [],
+      "proxy": null,
+      "runtime": "firecracker",
+      "pricePerHour": 0.0162,
+      "metadata": {
+        "factory": "lizard-proofs",
+        "resource": "679e6e5f-a3aa-4942-923b-35701a381506",
+        "owner": "work:lizard-proofs",
+        "auxiliary": "yes"
+      },
+      "timeoutMs": 3600000,
+      "onTimeout": "delete",
+      "idleTimeoutMs": null,
+      "guestIp": null,
+      "nodeId": null,
+      "startedAt": "2026-12-29T22:07:10.466Z",
+      "createdAt": "2026-12-29T22:07:10.466Z",
+      "endAt": "2026-12-29T23:07:10.464Z",
+      "expiresAt": "2026-12-29T23:07:10.464Z",
+      "exposedPorts": [],
+      "accessToken": "[accessToken]",
+      "sshPort": null,
+      "sshPassword": null,
+      "nodePublicIp": null
+    }
+  }
+}

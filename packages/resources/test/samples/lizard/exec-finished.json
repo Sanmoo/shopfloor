@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/sandboxes/gasp-manage-xymm/exec",
+    "body": {
+      "cmd": ["sh", "-c", "echo \"$PROVA\""],
+      "envs": {
+        "PROVA": "prova"
+      },
+      "timeoutMs": 60000
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "stdout": "prova\n",
+      "stderr": "",
+      "exitCode": 0,
+      "operationId": "735b9426-161e-469e-a148-1fbde75fbdc7",
+      "status": "completed"
+    }
+  }
+}
