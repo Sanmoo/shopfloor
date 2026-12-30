@@ -1,7 +1,8 @@
 import { type Clock, textOf } from "@factory/shared/clock";
 import type { World } from "@factory/shared/github-fake";
-import type { Batch, ReadItem, Tracker } from "../../src/application/ports.ts";
+import type { Batch, ReadItem, Sent, Tracker, Write } from "../../src/application/ports.ts";
 import type { Refusal } from "../../src/domain/trouble.ts";
+import { reach, type Writes } from "./writes.ts";
 
 type Author = { readonly __typename: string; readonly login: string };
 type Repository = {
@@ -13,6 +14,17 @@ type Repository = {
   hasIssues: boolean;
   /** Whether the Factory has access to it. */
   isVisible: boolean;
+  isArchived: boolean;
+};
+export type Written = {
+  readonly id: number;
+  readonly createdAt: string;
+  updatedAt: string;
+  /** null: the account was deleted. */
+  readonly author: Author | null;
+  body: string;
+  /** How many readings of the comments do not show it yet. */
+  hiddenFor: number;
 };
 export type Issue = {
   /** The identity, in digits. */
@@ -30,11 +42,14 @@ export type Issue = {
   fate: "here" | "transferred" | "deleted";
   /** `lost`: nothing comes in its place, although it is there. `strange`: it comes in a form that nobody expects. */
   answer: "whole" | "lost" | "strange";
+  readonly comments: Written[];
 };
 
 /** The account of the Factory. */
 export const factory: Author = { __typename: "Bot", login: "factory" };
+const appId = 1;
 const pageSize = 100;
+const nobodyKnows = { kind: "failed", notBefore: null } as const;
 const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
 /** What GitHub has. A test acts on it as who acts there. */
@@ -42,6 +57,7 @@ export type Tracked = ReturnType<typeof newWorld>;
 export function newWorld() {
   const repositories: Repository[] = [];
   const issues: Issue[] = [];
+  let comments = 0;
   return {
     repositories,
     issues,
@@ -54,6 +70,7 @@ export function newWorld() {
         formerNames: [],
         hasIssues: true,
         isVisible: true,
+        isArchived: false,
       };
       repositories.push(repository);
       return repository;
@@ -79,9 +96,18 @@ export function newWorld() {
         pullRequests: [],
         fate: "here",
         answer: "whole",
+        comments: [],
       };
       issues.push(issue);
       return issue;
+    },
+    /** Somebody writes a comment. */
+    comment(issue: Issue, author: Author | null, body: string, at: string, hiddenFor = 0): Written {
+      const createdAt = `${at.slice(0, 19)}Z`;
+      const id = 8_200_000_000 + (comments += 1);
+      const written = { id, createdAt, updatedAt: createdAt, author, body, hiddenFor };
+      issue.comments.push(written);
+      return written;
     },
     byName: (name: string) =>
       repositories.find((repository) => same(repository.name, name)) ??
@@ -109,6 +135,26 @@ function movedTo({ repository, number, fate }: Issue, name: string): string | nu
   return fate === "transferred" ? `${api}/repos/acme/elsewhere/issues/1` : null;
 }
 
+/** The ones changed since `since`, the oldest first. */
+function shownComments({ comments }: Issue, since: string | null): readonly Written[] {
+  const shown = comments.filter(({ hiddenFor }) => hiddenFor === 0);
+  for (const comment of comments) comment.hiddenFor = Math.max(0, comment.hiddenFor - 1);
+  return shown.filter(({ updatedAt }) => since === null || updatedAt >= since);
+}
+
+/** false: it does not have the label. */
+function unlabel(issue: Issue, label: string): boolean {
+  const before = issue.labels.length;
+  issue.labels = issue.labels.filter((found) => !same(found, label));
+  return issue.labels.length < before;
+}
+
+/**
+ * What happens to what the Factory writes. `lost`: it is there, and the answer does not come. `vanished`: neither. `held`: a limit,
+ * before the last question. The others leave nothing there.
+ */
+export type Fate = "answered" | "lost" | "vanished" | "refused" | "not-sent" | "limited" | "held";
+
 /** What the test sees and says of the readings. */
 type Asked = {
   readonly asked: { readonly at: string; readonly what: string }[];
@@ -118,10 +164,18 @@ type Asked = {
   /** What every answer waits for, after the request was sent. */
   wait: () => Promise<void>;
   isQuotaLow: boolean | null;
+  /** What reached GitHub. */
+  readonly written: { readonly at: string; readonly what: string }[];
+  /** Of each thing that the Factory writes, in order. Then, `answered`. */
+  readonly fates: Fate[];
+  /** How many readings do not show the next comments of the Factory. */
+  hiddenFor: number;
+  /** What happens after the last question, before anything is written. */
+  beforeWriting: () => void;
 };
 
 /** What the application sees of it. */
-export function trackerIn(world: Tracked, clock: Clock): Tracker & Asked {
+export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker & Asked {
   const now = () => textOf(clock.now());
 
   function itemOf(node: string, sentAt: string): ReadItem {
@@ -152,17 +206,36 @@ export function trackerIn(world: Tracked, clock: Clock): Tracker & Asked {
     };
   }
 
+  const issueAt = (name: string, number: number) =>
+    world.issues.find((one) => one.repository === world.byName(name) && one.number === number)!;
+
+  /** What the write does in GitHub, and what GitHub says of it. */
+  function perform(issue: Issue, write: Write): Sent {
+    const what = write.kind === "comment" ? write.body.split("\n", 1)[0]! : write.kind;
+    tracker.written.push({ at: now(), what });
+    if (write.kind === "comment")
+      world.comment(issue, factory, write.body, now(), tracker.hiddenFor);
+    if (write.kind === "remove-label") unlabel(issue, write.label);
+    if (write.kind === "close") issue.isOpen = false;
+    return { kind: "accepted" };
+  }
+
   const tracker: Tracker & Asked = {
+    written: [],
+    fates: [],
+    hiddenFor: 0,
+    beforeWriting: () => {},
     asked: [],
     cycles: [],
     refuse: () => null,
     wait: async () => {},
     isQuotaLow: null,
 
-    async readBatch({ sources, nodes }): Promise<Batch> {
+    async readBatch({ purpose, sources, nodes }): Promise<Batch> {
       const sentAt = now();
       const names = sources.map(({ repository }) => repository);
-      tracker.asked.push({ at: sentAt, what: names.join() || `${nodes.length} tickets` });
+      const what = purpose === "periodic" ? names.join() || `${nodes.length} tickets` : purpose;
+      tracker.asked.push({ at: sentAt, what });
       const refusal = tracker.refuse(names);
       const { isQuotaLow } = tracker;
       const items = nodes.map((node) => itemOf(node, sentAt));
@@ -189,14 +262,46 @@ export function trackerIn(world: Tracked, clock: Clock): Tracker & Asked {
       tracker.asked.push({ at: sentAt, what: `${name}#${number}` });
       const refusal = tracker.refuse([`${name}#${number}`]);
       if (refusal) return refusal;
-      const repository = world.byName(name)!;
-      const { fate } = world.issues.find(
-        (one) => one.repository === repository && one.number === number,
-      )!;
+      const issue = issueAt(name, number);
+      const { fate, repository } = issue;
       const isGone = fate === "transferred" || (fate === "deleted" && repository.hasIssues);
-      return isGone && same(repository.name, name)
-        ? { kind: "gone", sentAt }
-        : { kind: "failed", notBefore: null };
+      return isGone && same(repository.name, name) ? { kind: "gone", sentAt } : nobodyKnows;
+    },
+
+    async readComments({ name, number, from }) {
+      tracker.asked.push({ at: now(), what: `comments from ${from}` });
+      const issue = issueAt(name, number);
+      const refusal =
+        tracker.refuse(["comments"]) ?? (movedTo(issue, name) === null ? null : nobodyKnows);
+      const shown = refusal ? [] : shownComments(issue, from);
+      await tracker.wait();
+      if (refusal) return refusal;
+      const comments = shown.slice(0, pageSize).map(({ id, createdAt, author, body }) => ({
+        id,
+        createdAt,
+        isOwn: author === factory,
+        body,
+      }));
+      return { kind: "read", comments, hasMore: shown.length > pageSize };
+    },
+
+    async send({ name, number, write, confirm }) {
+      const fate = tracker.fates.shift() ?? "answered";
+      const limited = { kind: "limited", until: textOf(clock.now().add({ minutes: 20 })) } as const;
+      if (fate === "held") return limited;
+      if (!(await confirm())) return { kind: "withheld" };
+      reach(writes);
+      tracker.beforeWriting();
+      if (fate === "refused") return { kind: "refused", message: "Resource not accessible" };
+      if (fate === "not-sent") return nobodyKnows;
+      if (fate === "limited") return limited;
+      const issue = issueAt(name, number);
+      if (movedTo(issue, name) !== null) return nobodyKnows;
+      const answer = fate === "vanished" ? null : perform(issue, write);
+      // What was asked for is one more point where the process may fall.
+      writes.done += 1;
+      reach(writes);
+      return fate === "answered" ? answer! : { kind: "uncertain" };
     },
 
     cycleEnded: (cycle) => void tracker.cycles.push(cycle),
@@ -204,8 +309,15 @@ export function trackerIn(world: Tracked, clock: Clock): Tracker & Asked {
   return tracker;
 }
 
+type Request = {
+  readonly method: string;
+  readonly url: URL;
+  readonly body: Readonly<Record<string, string>>;
+  readonly rest: string;
+};
+
 /** As it answers over HTTP. */
-export function worldOf(world: Tracked): World {
+export function worldOf(world: Tracked, clock: Clock): World {
   const repositoryOf = (repository: Repository | undefined) =>
     repository?.isVisible
       ? {
@@ -213,7 +325,7 @@ export function worldOf(world: Tracked): World {
           id: repository.node,
           databaseId: repository.number,
           nameWithOwner: repository.name,
-          isArchived: false,
+          isArchived: repository.isArchived,
           hasIssuesEnabled: repository.hasIssues,
           issues({ labels, after }: { labels: string[]; after?: string | null }) {
             const all = labels.flatMap((label) => labeled(world, repository, label));
@@ -252,23 +364,79 @@ export function worldOf(world: Tracked): World {
     };
   };
 
+  const authorOf = (author: Author | null) =>
+    author && {
+      login: author.__typename === "Bot" ? `${author.login}[bot]` : author.login,
+      type: author.__typename,
+    };
+
+  function commentsOf(issue: Issue, { pathname, searchParams }: URL) {
+    const shown = shownComments(issue, searchParams.get("since"));
+    const size = Number(searchParams.get("per_page") ?? 30);
+    const page = Number(searchParams.get("page") ?? 1);
+    searchParams.set("page", String(page + 1));
+    const body = shown.slice((page - 1) * size, page * size).map((comment) => ({
+      id: comment.id,
+      created_at: comment.createdAt,
+      updated_at: comment.updatedAt,
+      user: authorOf(comment.author),
+      performed_via_github_app: comment.author === factory ? { id: appId } : null,
+      body: comment.body,
+    }));
+    const next = shown.length > page * size ? { next: `${pathname}?${searchParams}` } : {};
+    return { status: 200, body, ...next };
+  }
+
+  /** `rest`: what comes in the address after the issue. */
+  function answerOf(issue: Issue, { method, url, body, rest }: Request) {
+    switch (`${method} ${rest.split("/")[1] ?? ""}`) {
+      case "GET ":
+        return { status: 200, body: { id: Number(issue.id), number: issue.number } };
+      case "GET comments":
+        return commentsOf(issue, url);
+      case "POST comments": {
+        const { id } = world.comment(issue, factory, body["body"]!, textOf(clock.now()));
+        return { status: 201, body: { id } };
+      }
+      case "DELETE labels":
+        return unlabel(issue, decodeURIComponent(rest.slice("/labels/".length)))
+          ? { status: 200, body: issue.labels.map((name) => ({ name })) }
+          : { status: 404, body: { message: "Label does not exist", status: "404" } };
+      case "PATCH ":
+        issue.isOpen = body["state"] !== "closed";
+        return { status: 200, body: { id: Number(issue.id), state: body["state"] } };
+      default:
+        throw new Error(`nobody asks for ${method} ${url.pathname}`);
+    }
+  }
+
+  /** Why nobody reads or writes there. */
+  function refusalOf(issue: Issue | undefined, name: string, method: string) {
+    if (!issue?.repository.isVisible)
+      return { status: 404, body: { message: "Not Found", status: "404" } };
+    const url = movedTo(issue, name);
+    if (url) return { status: 301, body: { message: "Moved Permanently", url } };
+    const { fate, repository } = issue;
+    if (!repository.hasIssues)
+      return { status: 410, body: { message: "Issues are disabled for this repo" } };
+    if (fate === "deleted") return { status: 410, body: { message: "This issue was deleted" } };
+    if (method !== "GET" && repository.isArchived)
+      return { status: 403, body: { message: "Repository was archived so is read-only." } };
+    return null;
+  }
+
   return {
-    rest({ method, path }) {
-      const [, owner, name, number] = /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)$/.exec(path) ?? [];
-      if (method !== "GET" || !owner) throw new Error(`nobody asks for ${method} ${path}`);
+    rest({ method, path, body }) {
+      const url = new URL(path, "https://api.github.com");
+      const [, owner, name, number, rest = ""] =
+        /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)(\/.*)?$/.exec(url.pathname) ?? [];
+      if (!owner) throw new Error(`nobody asks for ${method} ${path}`);
       const repository = world.byName(`${owner}/${name}`);
       const issue = world.issues.find(
         (one) => one.repository === repository && one.number === Number(number),
       );
-      if (!issue || !repository?.isVisible)
-        return { status: 404, body: { message: "Not Found", status: "404" } };
-      const url = movedTo(issue, `${owner}/${name}`);
-      if (url) return { status: 301, body: { message: "Moved Permanently", url } };
-      if (!repository.hasIssues)
-        return { status: 410, body: { message: "Issues are disabled for this repo" } };
-      if (issue.fate === "deleted")
-        return { status: 410, body: { message: "This issue was deleted" } };
-      return { status: 200, body: { id: Number(issue.id), number: issue.number } };
+      const asked = { method, url, body: Object(body) as Request["body"], rest };
+      return refusalOf(issue, `${owner}/${name}`, method) ?? answerOf(issue!, asked);
     },
     graphql: {
       query: {

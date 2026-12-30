@@ -1,15 +1,18 @@
-import type { Answered, GitHub, Reply } from "@factory/shared/github";
+import type { Answered, GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
-import type { Batch, Tracker } from "../application/ports.ts";
+import type { Batch, Purpose, Tracker } from "../application/ports.ts";
 import { type Refusal, worst } from "../domain/trouble.ts";
 import { answerShape, isGone, readItems, readSource } from "./answers.ts";
+import { issueAccess } from "./issue.ts";
 import { batchQuery, type SourcePage } from "./queries.ts";
+import { refusalOf } from "./refusal.ts";
 
 const ticketsInOne = 100;
 /** Of the quota. With less than this, the discovery stops. */
 const reserve = 0.2;
 
 type Asked = { readonly sources: readonly SourcePage[]; readonly nodes: readonly string[] };
+type How = { readonly slug: string; readonly purpose: Purpose; readonly signal: AbortSignal };
 type Read = {
   readonly kind: "read";
   readonly sources: readonly ReturnType<typeof readSource>[];
@@ -28,21 +31,13 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
   /** The repositories that did not come in their last reading, as the team writes them. */
   const refused = new Set<string>();
 
-  function refusalOf(reply: Exclude<Reply, { kind: "answered" }>): Refusal {
-    if (reply.kind === "not-done" && reply.reason === "limited")
-      return { kind: "limited", until: reply.retryAt };
-    log({ code: "github-not-read", reason: reply.reason });
-    return { kind: "failed", notBefore: reply.kind === "inconclusive" ? reply.retryAt : null };
-  }
-
   async function ask(
     { sources, nodes }: Asked,
-    slug: string,
-    signal: AbortSignal,
+    { slug, purpose, signal }: How,
   ): Promise<Read | Refusal> {
     const query = batchQuery(sources, nodes);
-    const reply = await github.graphql({ purpose: "periodic", ...query, signal });
-    if (reply.kind !== "answered") return refusalOf(reply);
+    const reply = await github.graphql({ purpose, ...query, signal });
+    if (reply.kind !== "answered") return refusalOf(reply, log);
     const { status, body, sentAt } = reply;
     const { data: answer, error } = answerShape.safeParse(body);
     const rows = answer?.data["tickets"] ?? [];
@@ -64,7 +59,7 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
   }
 
   /** All that was asked for. `answers`: also the refusals. */
-  async function askAll({ sources, nodes }: Asked, slug: string, signal: AbortSignal) {
+  async function askAll({ sources, nodes }: Asked, how: How) {
     const answers: (Read | Refusal)[] = [];
     const came: Batch["sources"][number][] = sources.map(() => null);
     const [head = [], ...others] = inParts(nodes);
@@ -75,11 +70,7 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
       let tickets = head;
       do {
         const asked = pending;
-        const answer = await ask(
-          { sources: asked.map(({ page }) => page), nodes: tickets },
-          slug,
-          signal,
-        );
+        const answer = await ask({ sources: asked.map(({ page }) => page), nodes: tickets }, how);
         answers.push(answer);
         if (answer.kind !== "read") return;
         pending = answer.sources.flatMap(({ came: read, next }, position) => {
@@ -95,14 +86,14 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
     }
 
     const askOthers = others.map(async (some) =>
-      answers.push(await ask({ sources: [], nodes: some }, slug, signal)),
+      answers.push(await ask({ sources: [], nodes: some }, how)),
     );
     await Promise.all([askPages(), ...askOthers]);
     return { came, answers };
   }
 
   return {
-    async readBatch({ sources, nodes, signal }) {
+    async readBatch({ purpose, sources, nodes, signal }) {
       // The token in memory may be older than the access that the team has just given.
       const again = sources.filter(({ repository }) => refused.delete(repository));
       if (again.length > 0) await github.permissions();
@@ -110,13 +101,16 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
       const self = nodes.length > 0 ? await github.self() : { kind: "known" as const, slug: "" };
       if (self.kind !== "known")
         return {
-          refusal: refusalOf(self),
+          refusal: refusalOf(self, log),
           sources: sources.map(() => null),
           items: [],
           isQuotaLow: null,
         };
       const first = sources.map((source) => ({ ...source, after: null }));
-      const { came, answers } = await askAll({ sources: first, nodes }, self.slug, signal);
+      const { came, answers } = await askAll(
+        { sources: first, nodes },
+        { slug: self.slug, purpose, signal },
+      );
       const read = answers.filter((answer) => answer.kind === "read");
       const refusals = answers.filter((answer) => answer.kind !== "read");
       const quotas = read.map(({ isQuotaLow }) => isQuotaLow);
@@ -131,12 +125,14 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
     async readMissing({ name, number, signal }) {
       const path = `/repos/${name}/issues/${number}`;
       const reply = await github.rest({ purpose: "on-demand", method: "GET", path, signal });
-      if (reply.kind !== "answered") return refusalOf(reply);
+      if (reply.kind !== "answered") return refusalOf(reply, log);
       const { status, body, sentAt } = reply;
       if (isGone(status, body)) return { kind: "gone", sentAt };
       log({ code: "ticket-not-found", ticket: `${name}#${number}`, status });
       return { kind: "failed", notBefore: null };
     },
+
+    ...issueAccess({ github, log }),
 
     cycleEnded: (cycle) => github.cycleEnded(cycle),
   };

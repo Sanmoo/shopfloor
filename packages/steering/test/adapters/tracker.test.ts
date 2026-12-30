@@ -7,10 +7,15 @@ import { createGitHub } from "@factory/shared/github";
 import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { expect, test, type TestContext } from "vitest";
 import { createTracker } from "../../src/adapters/tracker.ts";
+import type { Write } from "../../src/application/ports.ts";
 import { temporaryFolder } from "../folder.ts";
 
 type Sample = {
-  readonly request: { readonly path: string; readonly body?: { readonly variables: unknown } };
+  readonly request: {
+    readonly method: string;
+    readonly path: string;
+    readonly body?: { readonly variables: unknown };
+  };
   readonly status: number;
   readonly headers: Record<string, string>;
   readonly body: unknown;
@@ -26,6 +31,7 @@ const pem = key.export({ type: "pkcs8", format: "pem" });
 const at = (time: string) => `2026-12-26T${time}.000Z`;
 const sentAt = at("10:00:00");
 const signal = new AbortController().signal;
+const how = { purpose: "periodic", signal } as const;
 
 type Answers = readonly Partial<Sample>[] | ((query: string) => Partial<Sample>);
 
@@ -37,11 +43,11 @@ async function trackerFor(t: TestContext, answers: Answers) {
   const log = (entry: Record<string, unknown>) => void logged.push(entry);
   const privateKeyPath = join(folder, "app.pem");
   await writeFile(privateKeyPath, pem, { mode: 0o600 });
-  const asked: { readonly path: string; readonly body: unknown }[] = [];
+  const asked: { readonly request: string; readonly path: string; readonly body: unknown }[] = [];
   let tokens = 0;
-  const identity: { slug: string | null } = { slug: "factory" };
+  const identity: { appId: number; slug: string | null } = { appId: 1, slug: "factory" };
   const ofApp: Record<string, () => object> = {
-    "/app": () => identity,
+    "/app": () => ({ slug: identity.slug }),
     "/app/installations": () => [{ id: 1, suspended_at: null }],
     "/app/installations/1/access_tokens": () => ({
       token: `token ${(tokens += 1)}`,
@@ -52,12 +58,13 @@ async function trackerFor(t: TestContext, answers: Answers) {
   const github = createGitHub({
     clock,
     limiter: await openRateLimiter({ file: join(folder, "limits.json"), clock, log }),
-    account: async () => ({ kind: "known", appId: 1, privateKeyPath }),
+    account: async () => ({ kind: "known", appId: identity.appId, privateKeyPath }),
     async send(url, init) {
-      const { pathname: path } = new URL(url);
+      const { pathname: path, search } = new URL(url);
       const own = ofApp[path];
       if (own) return Response.json(own());
-      asked.push({ path, body: JSON.parse((init.body as string | null) ?? "null") });
+      const request = `${init.method} ${path}${search}`;
+      asked.push({ request, path, body: JSON.parse((init.body as string | null) ?? "null") });
       const { query } = Object(asked.at(-1)!.body) as { query: string };
       const {
         status = 200,
@@ -104,7 +111,7 @@ test("real: an identity that no longer exists comes null, and its source comes w
   const batch = await tracker.readBatch({
     sources: [{ repository: "Sanmoo/shopfloor-proofs", node: "R_kgDOWlz__w", label: "x" }],
     nodes: tickets,
-    signal,
+    ...how,
   });
   expect(batch).toEqual({
     refusal: null,
@@ -137,7 +144,7 @@ test.for<[name: string, number: number, fact: object]>([
   const { tracker, asked } = await trackerFor(t, [answer]);
   const repositoryName = request.path.slice("/repos/".length).split("/issues/")[0]!;
   expect(await tracker.readMissing({ name: repositoryName, number, signal })).toEqual(fact);
-  expect(asked).toEqual([{ path: request.path, body: null }]);
+  expect(asked).toMatchObject([{ path: request.path, body: null }]);
 });
 
 test("what came with an error, or in another form, is only of that ticket, and is told once", async (t) => {
@@ -156,7 +163,7 @@ test("what came with an error, or in another form, is only of that ticket, and i
   ];
   const { tracker, logged } = await trackerFor(t, [{ body: { data: { tickets }, errors } }]);
   const nodes = tickets.map((_, index) => `I_${index}`);
-  const { refusal, items } = await tracker.readBatch({ sources: [], nodes, signal });
+  const { refusal, items } = await tracker.readBatch({ sources: [], nodes, ...how });
   expect(refusal).toBeNull();
   expect(items.map(({ kind }) => kind)).toEqual([
     "found",
@@ -180,7 +187,7 @@ test.for<[string, unknown]>([
   ],
 ])("the answer is worth nothing when %s", async ([, body], t) => {
   const { tracker, logged } = await trackerFor(t, [{ body }]);
-  expect(await tracker.readBatch({ sources: [], nodes: ["I_1", "I_2"], signal })).toEqual({
+  expect(await tracker.readBatch({ sources: [], nodes: ["I_1", "I_2"], ...how })).toEqual({
     refusal: nobodyKnows,
     sources: [],
     items: [],
@@ -212,7 +219,7 @@ test("a source that comes null, with an error or in another form does not take t
     { body: { data: { s0: repository } } },
     { body: { data: { s0: null } } },
   ]);
-  const first = await tracker.readBatch({ sources, nodes: [], signal });
+  const first = await tracker.readBatch({ sources, nodes: [], ...how });
   expect(first.refusal).toBeNull();
   expect(first.sources.map((came) => came?.repository.node)).toEqual([
     "R_0",
@@ -230,9 +237,9 @@ test("a source that comes null, with an error or in another form does not take t
 
   // The access may be newer than the token: only who needs it gets another one.
   await clock.advance(2 * 60_000);
-  await tracker.readBatch({ sources: [sources[0]!], nodes: [], signal });
+  await tracker.readBatch({ sources: [sources[0]!], nodes: [], ...how });
   expect(tokens()).toBe(1);
-  await tracker.readBatch({ sources: [sources[1]!], nodes: [], signal });
+  await tracker.readBatch({ sources: [sources[1]!], nodes: [], ...how });
   expect(tokens()).toBe(2);
 });
 
@@ -243,12 +250,12 @@ test("after a refusal of the whole request, another token is asked for before th
     { body: { data: { s0: repository } } },
   ]);
   const sources = [source];
-  expect((await tracker.readBatch({ sources, nodes: [], signal })).refusal).toEqual(nobodyKnows);
+  expect((await tracker.readBatch({ sources, nodes: [], ...how })).refusal).toEqual(nobodyKnows);
   await clock.advance(2 * 60_000);
-  expect((await tracker.readBatch({ sources, nodes: [], signal })).refusal).toEqual(nobodyKnows);
+  expect((await tracker.readBatch({ sources, nodes: [], ...how })).refusal).toEqual(nobodyKnows);
   expect(tokens()).toBe(2);
   await clock.advance(2 * 60_000);
-  expect((await tracker.readBatch({ sources, nodes: [], signal })).refusal).toBeNull();
+  expect((await tracker.readBatch({ sources, nodes: [], ...how })).refusal).toBeNull();
   expect(tokens()).toBe(2);
 });
 
@@ -259,7 +266,7 @@ test("the part that did not come does not hide the one that did, and the server 
       : { status: 503, headers: { "retry-after": "300" }, body: null },
   );
   const nodes = Array.from({ length: 101 }, (_, index) => `I_${index}`);
-  const batch = await tracker.readBatch({ sources: [source], nodes, signal });
+  const batch = await tracker.readBatch({ sources: [source], nodes, ...how });
   expect(batch.refusal).toEqual({ kind: "failed", notBefore: at("10:05:00") });
   expect(batch.sources[0]?.repository.number).toBe(1);
   expect(batch.items).toHaveLength(100);
@@ -278,7 +285,7 @@ test("a page of issues that does not come ends the search, with what was found",
     { body: { data: { s0: null } } },
   ]);
   const sources = [source, { ...source, repository: "acme/b", node: "R_2" }];
-  const batch = await tracker.readBatch({ sources, nodes: [], signal });
+  const batch = await tracker.readBatch({ sources, nodes: [], ...how });
   expect(batch.sources.map((came) => came?.issues.length)).toEqual([1, 1]);
   expect(asked[1]?.body).toMatchObject({ variables: { s0: "R_1", l0: ["go"], a0: "one" } });
   expect(asked).toHaveLength(2);
@@ -287,7 +294,7 @@ test("a page of issues that does not come ends the search, with what was found",
 test("without the account of the Factory, no ticket is read: nobody knows whose the pull requests are", async (t) => {
   const { tracker, asked, identity, logged } = await trackerFor(t, []);
   identity.slug = null;
-  expect(await tracker.readBatch({ sources: [source], nodes: ["I_1"], signal })).toEqual({
+  expect(await tracker.readBatch({ sources: [source], nodes: ["I_1"], ...how })).toEqual({
     refusal: nobodyKnows,
     sources: [null],
     items: [],
@@ -323,4 +330,170 @@ test.for<[string, Partial<Sample>, fact: object]>([
   const { tracker } = await trackerFor(t, [answer]);
   const asked = { name: "acme/a", number: 41, signal };
   expect(await tracker.readMissing(asked)).toEqual(fact);
+});
+
+const place = { name: "Sanmoo/shopfloor-proofs", number: 9 };
+const confirm = async () => true;
+
+/** Who wrote the samples. */
+const shopfloorApp = 6_456_150;
+
+test("real: a page of comments, with one of the App", async (t) => {
+  const { request, ...answer } = sample("comments-page");
+  const { tracker, asked, identity, logged } = await trackerFor(t, [answer]);
+  identity.appId = shopfloorApp;
+  const from = "2026-12-29T21:35:22Z";
+  expect(await tracker.readComments({ ...place, number: 8, from, ...how })).toEqual({
+    kind: "read",
+    comments: [
+      {
+        id: 8_200_624_493,
+        createdAt: "2026-12-29T21:35:22Z",
+        isOwn: true,
+        body: "Comentário do App",
+      },
+    ],
+    hasMore: true,
+  });
+  const path = request.path.split("?")[0];
+  expect(asked.map((one) => one.request)).toEqual([
+    `GET ${path}?per_page=100&since=2026-12-29T21%3A35%3A21Z`,
+  ]);
+  expect(logged).toEqual([]);
+});
+
+test("a comment is of the Factory by the number of the App, whatever it says and whatever its name is", async (t) => {
+  const { body } = sample("comments-page");
+  const [written] = body as [{ user: object; performed_via_github_app: object }];
+  const { user, performed_via_github_app: app } = written;
+  const marked = { ...written, body: "<!-- factory:claim:aaaaaaaaaaaa w1 -->" };
+  const { tracker, identity } = await trackerFor(t, [
+    {
+      body: [
+        marked,
+        { ...marked, user: { ...user, login: "its-other-name[bot]" } },
+        { ...marked, performed_via_github_app: { ...app, id: 2 } },
+        { ...marked, user: { ...user, type: "User" }, performed_via_github_app: null },
+        // A person who wrote it through the App.
+        { ...marked, user: { ...user, type: "User" } },
+      ],
+    },
+  ]);
+  identity.appId = shopfloorApp;
+  const page = await tracker.readComments({ ...place, from: null, ...how });
+  const comments = page.kind === "read" ? page.comments : [];
+  expect(comments.map(({ isOwn }) => isOwn)).toEqual([true, true, false, false, false]);
+});
+
+const label = "github-proofs";
+test.for<[string, number, Write, fact: object]>([
+  ["comment-created", 9, { kind: "comment", body: "Prova" }, { kind: "accepted" }],
+  ["label-removed", 9, { kind: "remove-label", label }, { kind: "accepted" }],
+  ["label-absent", 9, { kind: "remove-label", label }, { kind: "accepted" }],
+  ["issue-closed", 9, { kind: "close" }, { kind: "accepted" }],
+  [
+    "archived",
+    13,
+    { kind: "comment", body: "Prova" },
+    { kind: "refused", message: "Repository was archived so is read-only." },
+  ],
+])("real: %s", async ([name, number, write, fact], t) => {
+  const { request, ...answer } = sample(name);
+  const { tracker, asked } = await trackerFor(t, [answer]);
+  expect(await tracker.send({ ...place, number, write, confirm, signal })).toEqual(fact);
+  const { method, path, body = null } = request;
+  expect(asked).toEqual([{ request: `${method} ${path}`, path, body }]);
+});
+
+test.for<[string, Partial<Sample>, Write, fact: object]>([
+  [
+    "another name of the repository",
+    { status: 307, body: { message: "Temporary Redirect" } },
+    { kind: "close" },
+    nobodyKnows,
+  ],
+  [
+    "a label in an issue that is not there",
+    { status: 404, body: { message: "Not Found" } },
+    { kind: "remove-label", label },
+    { kind: "refused", message: "Not Found" },
+  ],
+  [
+    "a refusal without a reason",
+    { status: 422, body: { message: null } },
+    { kind: "close" },
+    { kind: "refused", message: "HTTP 422" },
+  ],
+  [
+    "a long refusal in many lines",
+    { status: 410, body: { message: `One\n\nTwo${"x".repeat(600)}` } },
+    { kind: "close" },
+    { kind: "refused", message: `One Two${"x".repeat(493)}` },
+  ],
+  ["an error of the server", { status: 502, body: null }, { kind: "close" }, { kind: "uncertain" }],
+])("what is written, with %s", async ([, answer, write, fact], t) => {
+  const { tracker } = await trackerFor(t, [answer]);
+  expect(await tracker.send({ ...place, write, confirm, signal })).toEqual(fact);
+});
+
+test("without the last answer nothing leaves, and after a refusal another token is asked for", async (t) => {
+  const { tracker, asked, tokens, clock } = await trackerFor(t, [
+    { status: 403, body: { message: "Resource not accessible by integration" } },
+    { status: 201, body: {} },
+  ]);
+  const write = { kind: "comment", body: "Hi" } as const;
+  const refusing = async () => false;
+  expect(await tracker.send({ ...place, write, confirm: refusing, signal })).toEqual({
+    kind: "withheld",
+  });
+  expect(asked).toEqual([]);
+  expect((await tracker.send({ ...place, write, confirm, signal })).kind).toBe("refused");
+  await clock.advance(2 * 60_000);
+  expect(tokens()).toBe(1);
+  expect((await tracker.send({ ...place, write, confirm, signal })).kind).toBe("accepted");
+  expect(tokens()).toBe(2);
+  const stopped = AbortSignal.abort();
+  expect(await tracker.send({ ...place, write, confirm, signal: stopped })).toEqual(nobodyKnows);
+});
+
+test("a name is one step of the address, and one that would lead to another place is not sent", async (t) => {
+  const { tracker, asked } = await trackerFor(t, [{ body: [] }]);
+  const remove = (name: string) =>
+    tracker.send({ ...place, write: { kind: "remove-label", label: name }, confirm, signal });
+  await remove("área: api/v2");
+  const path = "/repos/Sanmoo/shopfloor-proofs/issues/9/labels/%C3%A1rea%3A%20api%2Fv2";
+  expect(asked.map(({ request }) => request)).toEqual([`DELETE ${path}`]);
+  // The address without a name removes every label.
+  for (const name of [".", "..", ""])
+    expect(await remove(name)).toEqual({
+      kind: "refused",
+      message: "não há como retirar uma label com este nome",
+    });
+  expect(asked).toHaveLength(1);
+});
+
+test.for<[string, Partial<Sample>]>([
+  ["is of another form", { body: [{ id: "one" }] }],
+  ["is a refusal", { status: 404, body: { message: "Not Found" } }],
+  ["does not come", { status: 502, body: null }],
+])("a page of comments that %s proves nothing", async ([, answer], t) => {
+  const { tracker } = await trackerFor(t, [answer]);
+  expect(await tracker.readComments({ ...place, from: null, ...how })).toEqual(nobodyKnows);
+});
+
+test("a comment without a text or an author is of nobody", async (t) => {
+  const written = { id: 1, created_at: "2026-12-26T09:00:00Z", body: null, user: null };
+  const { tracker } = await trackerFor(t, [{ body: [written] }]);
+  expect(await tracker.readComments({ ...place, from: null, ...how })).toEqual({
+    kind: "read",
+    comments: [{ id: 1, createdAt: written.created_at, isOwn: false, body: "" }],
+    hasMore: false,
+  });
+});
+
+test("without the account of the Factory, nobody knows whose the comments are", async (t) => {
+  const { tracker, asked, identity } = await trackerFor(t, []);
+  identity.slug = null;
+  expect(await tracker.readComments({ ...place, from: null, ...how })).toEqual(nobodyKnows);
+  expect(asked).toEqual([]);
 });

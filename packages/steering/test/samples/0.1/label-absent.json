@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/repos/Sanmoo/shopfloor-proofs/issues/9/labels/github-proofs"
+  },
+  "status": 404,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4980",
+    "x-ratelimit-reset": "1798583274",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "20"
+  },
+  "body": {
+    "message": "Label does not exist",
+    "documentation_url": "https://docs.github.com/rest/issues/labels#remove-a-label-from-an-issue",
+    "status": "404"
+  }
+}

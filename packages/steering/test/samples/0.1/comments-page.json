@@ -1,0 +1,103 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor-proofs/issues/8/comments?per_page=1"
+  },
+  "status": 200,
+  "headers": {
+    "link": "<https://api.github.com/repositories/1516044287/issues/8/comments?per_page=1&page=2>; rel=\"next\", <https://api.github.com/repositories/1516044287/issues/8/comments?per_page=1&page=2>; rel=\"last\"",
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4996",
+    "x-ratelimit-reset": "1798583681",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "4"
+  },
+  "body": [
+    {
+      "url": "https://api.github.com/repos/Sanmoo/shopfloor-proofs/issues/comments/8200624493",
+      "html_url": "https://github.com/Sanmoo/shopfloor-proofs/issues/8#issuecomment-8200624493",
+      "issue_url": "https://api.github.com/repos/Sanmoo/shopfloor-proofs/issues/8",
+      "id": 8200624493,
+      "node_id": "IC_kwDOWlz__88AAAAB6MuZbQ",
+      "user": {
+        "login": "shopfloor-acceptance-sanmoo[bot]",
+        "id": 375335002,
+        "node_id": "BOT_kgDOFl8oWg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1881597?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D",
+        "html_url": "https://github.com/apps/shopfloor-acceptance-sanmoo",
+        "followers_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/followers",
+        "following_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/following{/other_user}",
+        "gists_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/subscriptions",
+        "organizations_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/orgs",
+        "repos_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/repos",
+        "events_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/shopfloor-acceptance-sanmoo%5Bbot%5D/received_events",
+        "type": "Bot",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "created_at": "2026-12-29T21:35:22Z",
+      "updated_at": "2026-12-29T21:35:22Z",
+      "body": "Comentário do App",
+      "author_association": "NONE",
+      "pin": null,
+      "reactions": {
+        "url": "https://api.github.com/repos/Sanmoo/shopfloor-proofs/issues/comments/8200624493/reactions",
+        "total_count": 0,
+        "+1": 0,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "performed_via_github_app": {
+        "id": 6456150,
+        "client_id": "Iv23liaiuhIlRq5GDILP",
+        "slug": "shopfloor-acceptance-sanmoo",
+        "node_id": "A_kwDOABy1_c4AYoNW",
+        "owner": {
+          "login": "Sanmoo",
+          "id": 1881597,
+          "node_id": "MDQ6VXNlcjE4ODE1OTc=",
+          "avatar_url": "https://avatars.githubusercontent.com/u/1881597?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/Sanmoo",
+          "html_url": "https://github.com/Sanmoo",
+          "followers_url": "https://api.github.com/users/Sanmoo/followers",
+          "following_url": "https://api.github.com/users/Sanmoo/following{/other_user}",
+          "gists_url": "https://api.github.com/users/Sanmoo/gists{/gist_id}",
+          "starred_url": "https://api.github.com/users/Sanmoo/starred{/owner}{/repo}",
+          "subscriptions_url": "https://api.github.com/users/Sanmoo/subscriptions",
+          "organizations_url": "https://api.github.com/users/Sanmoo/orgs",
+          "repos_url": "https://api.github.com/users/Sanmoo/repos",
+          "events_url": "https://api.github.com/users/Sanmoo/events{/privacy}",
+          "received_events_url": "https://api.github.com/users/Sanmoo/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": false
+        },
+        "name": "shopfloor-acceptance-sanmoo",
+        "description": "",
+        "external_url": "https://github.com/Sanmoo/shopfloor",
+        "html_url": "https://github.com/apps/shopfloor-acceptance-sanmoo",
+        "created_at": "2026-12-29T21:23:34Z",
+        "updated_at": "2026-12-29T21:24:01Z",
+        "permissions": {
+          "contents": "write",
+          "issues": "write",
+          "metadata": "read",
+          "pull_requests": "write"
+        },
+        "events": []
+      },
+      "minimized": null
+    }
+  ]
+}

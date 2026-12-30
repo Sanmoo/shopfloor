@@ -60,6 +60,7 @@ export async function readGroup(
   const { canDiscover, isSuspended, signal } = how;
   const nodes = group.known.map(({ ticket }) => ticket.node);
   const first = await tracker.readBatch({
+    purpose: "periodic",
     sources: isSuspended ? [] : group.sources.map((source) => requestOf(source, canDiscover)),
     nodes,
     signal,
@@ -71,7 +72,12 @@ export async function readGroup(
       .map((issue) => [issue.node, issue.createdAt]),
   );
   if (createdAt.size === 0) return { ...group, batch: first, createdAt };
-  const second = await tracker.readBatch({ sources: [], nodes: [...createdAt.keys()], signal });
+  const second = await tracker.readBatch({
+    purpose: "periodic",
+    sources: [],
+    nodes: [...createdAt.keys()],
+    signal,
+  });
   return {
     ...group,
     createdAt,
