@@ -10,6 +10,8 @@ export type ReasonCode =
   | "preservation-open"
   | "creation-uncertain"
   | "cessation-unconfirmed"
+  | "constructing"
+  | "verifying"
   | "creating"
   | "previous-not-ceased"
   | "provider-silent"

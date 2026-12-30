@@ -1,7 +1,7 @@
 import { type Clock, textOf } from "@factory/shared/clock";
 import { onTestFinished } from "vitest";
 import type { Access, SandboxProvider } from "../../src/application/sandbox-provider.ts";
-import { programInMemory, type Program } from "./program.ts";
+import { programInMemory, type Program, type Work } from "./program.ts";
 
 type CreationRequest = Parameters<SandboxProvider["create"]>[1];
 type Creation = Awaited<ReturnType<SandboxProvider["create"]>>;
@@ -16,6 +16,8 @@ type Instance = {
   /** Of `elapsed`. */
   readonly bornAt: number;
   readonly program: Program;
+  /** It did not come from an image, which would have the program. */
+  readonly isUploaded: boolean;
   state: "running" | "stopped" | "deleted";
 };
 
@@ -62,6 +64,28 @@ export function providerWorld(clock: Clock) {
     /** Every creation that the module sent, with the instant. */
     received: [] as Received[],
     instances: new Map<string, Instance>(),
+    /** What happens to an object that is saved, or to the answer. */
+    saving: "works" as "works" | "limit" | "failure" | "does not arrive" | "its answer is lost",
+    /** How long one takes to be usable, and the names that arrived, with the instant. */
+    usableAfterSeconds: 0,
+    saved: [] as { readonly at: string; readonly object: string }[],
+    objects: new Map<string, { readonly bornAt: number; readonly snapshot: string }>(),
+    objectReadings: [] as string[],
+    /** What runs inside the auxiliary instances. */
+    work: {
+      script: "the script",
+      scriptSeconds: 0,
+      exitCode: 0,
+      verificationSeconds: 0,
+      states: {
+        tmp: "met",
+        docker: "met",
+        workspace: "met",
+        shell: "met",
+        bash: "met",
+        git: "met",
+      },
+    } as Work,
     /** How long the program takes to be ready in the next instances. */
     bootSeconds: 0,
   };
@@ -74,7 +98,6 @@ export function providerWorld(clock: Clock) {
     if (seen === undefined) return "refused";
     return seen === project ? "reached" : "other";
   }
-  const unasked = async () => breaks("the world does not know this call yet");
 
   const provider: SandboxProvider = {
     propagationMinutes: 5,
@@ -95,16 +118,24 @@ export function providerWorld(clock: Clock) {
       if (creation === "does not arrive") return { kind: "unanswered" };
       if (seenBy(access) !== "reached") breaks("the key of another account created a sandbox");
       const instance = `i-${world.instances.size + 1}`;
-      const program = programInMemory(clock, resource, world.bootSeconds);
+      const program = programInMemory(
+        clock,
+        resource,
+        world.bootSeconds,
+        world.work,
+        () => world.instances.get(instance)!.state === "running",
+      );
       const bornAt = clock.elapsed();
-      world.instances.set(instance, { resource, bornAt, program, state: "running" });
+      const isUploaded = request.from === "construction";
+      const running = [...world.instances.values()].filter(({ state }) => state === "running");
+      if (isUploaded && running.some((other) => other.isUploaded)) breaks("two construct at once");
+      world.instances.set(instance, { resource, bornAt, program, isUploaded, state: "running" });
       return creation === "works" ? { kind: "created", instance } : { kind: "unanswered" };
     },
     link(_access, instance, resource, from) {
-      // Every instance here comes from an image, which has the program.
-      if (from !== "installed") breaks(`${instance} already has the program`);
       const found = world.instances.get(instance);
       if (found?.resource !== resource) return breaks(`${instance} is not of ${resource}`);
+      if (found.isUploaded !== (from === "uploaded")) breaks(`${instance} has another program`);
       return found.program.link;
     },
     async read(access, instance) {
@@ -140,8 +171,31 @@ export function providerWorld(clock: Clock) {
       const [instance = null] = listed.find(([, other]) => other.resource === resource) ?? [];
       return { kind: "found", instance };
     },
-    save: unasked,
-    readObject: unasked,
+    script: world.work.script,
+    async save(access, instance, object) {
+      world.saved.push({ at: textOf(clock.now()), object });
+      const { saving } = world;
+      if (saving === "limit" || saving === "failure") return { kind: "refused", cause: saving };
+      if (saving === "does not arrive" || world.isDown) return { kind: "unanswered" };
+      if (seenBy(access) !== "reached") breaks("an object left with the key of another account");
+      if (world.objects.has(object)) breaks(`${object} already exists`);
+      const found = world.instances.get(instance)!;
+      if (found.state !== "running") breaks(`${instance} does not run`);
+      if (found.program.scripts !== 1) breaks(`${instance} constructed nothing`);
+      const snapshot = `snap-of-${object}`;
+      world.objects.set(object, { bornAt: clock.elapsed(), snapshot });
+      return { kind: saving === "works" ? "accepted" : "unanswered" };
+    },
+    async readObject(access, object) {
+      world.objectReadings.push(textOf(clock.now()));
+      const seen = seenBy(access);
+      if (seen === "failed" || seen === "refused") return { kind: "failed" };
+      const found = seen === "reached" && world.objects.get(object);
+      // To another account, nothing is there.
+      if (!found) return { kind: "absent" };
+      const isUsable = clock.elapsed() - found.bornAt >= world.usableAfterSeconds * 1000;
+      return isUsable ? { kind: "usable", snapshot: found.snapshot } : { kind: "not-yet" };
+    },
     async close() {},
   };
   return Object.assign(world, { provider });

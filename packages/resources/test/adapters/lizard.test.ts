@@ -14,7 +14,7 @@ const createFrom = {
 } as const;
 const { name: object } = sample("snapshot-created").request.body as { name: string };
 
-type Call = Exclude<keyof SandboxProvider, "propagationMinutes" | "link" | "close">;
+type Call = Exclude<keyof SandboxProvider, "propagationMinutes" | "link" | "script" | "close">;
 const ask = (provider: SandboxProvider, call: Call, given = access): Promise<unknown> =>
   ({
     account: () => provider.account(given),

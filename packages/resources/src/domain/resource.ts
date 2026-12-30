@@ -1,24 +1,14 @@
 import type { Sandboxes } from "../api/sandboxes.ts";
-import type { ReasonCode } from "../api/types.ts";
 import { type ExecutionCapacity, known } from "./execution-capacity.ts";
-import { type Image, snapshotOf } from "./image.ts";
+import { type Image, snapshotOf, sourceOf, type Sponsor, type Step } from "./image.ts";
+import { type Informed, untold } from "./informed.ts";
 import { beginLooksLater, type Looks } from "./looks.ts";
-import { reasonOf } from "./reason.ts";
+import { reasonOf, type Waiting } from "./reason.ts";
 
 export type SandboxRequest = Parameters<Sandboxes["request"]>[0];
 export type SandboxAnswer = Awaited<ReturnType<Sandboxes["request"]>>;
 
-/** Why the creation, or the end, does not go on now. */
-export type Waiting = Extract<
-  ReasonCode,
-  | "withheld"
-  | "provider-silent"
-  | "provider-limit"
-  | "key-missing"
-  | "other-account"
-  | "key-refused"
->;
-/** Why it does not serve its request, once nothing of it can act any more. */
+/** Why it does not serve its request, once nothing of it can act any more. An auxiliary one that is not needed any more has `image-changed`. */
 export type Outcome =
   | "slot-unusable"
   | "image-changed"
@@ -37,16 +27,16 @@ export type Ending = {
   readonly sendings: readonly string[];
 };
 
-/** The modules that use the sandboxes, and are told of what changes in them. */
-const informed = ["execution", "engineering"] as const;
-export type Informed = (typeof informed)[number];
-/** What they are told. `over`: it stopped, or was never created. */
+/** What the other modules are told. `over`: it stopped, or was never created. */
 export type Fact = "open" | "over";
 
 /** The record of one sandbox. It exists before anything is asked of the provider. */
 export type Resource = {
   readonly id: string;
-  readonly request: SandboxRequest;
+  /** What it was created for. `id` null: its owner did not ask for it. */
+  readonly request: Omit<SandboxRequest, "id"> & { readonly id: string | null };
+  /** The step of that preparation that runs inside. It is never offered, and nobody else holds its protections. Null: the owner works there. */
+  readonly auxiliary: Step | null;
   readonly provider: string;
   /** What still forbids to destroy the sandbox. Both are born with it. */
   readonly openProtections: readonly ("use" | "preservation")[];
@@ -134,14 +124,25 @@ export function factOf({ outcome, isReady }: Resource): Fact | null {
   return isReady ? "open" : null;
 }
 
-/** Who did not confirm the fact of now. It is due from the record of the fact itself, and so none can be forgotten. */
 export function untoldOf(resource: Resource): readonly Informed[] {
   const fact = factOf(resource);
-  return fact === null ? [] : informed.filter((name) => resource.told[name] !== fact);
+  return fact === null ? [] : untold(resource.told, fact);
 }
 
-export const isInForce = (capacity: ExecutionCapacity, { slot, owner }: SandboxRequest) =>
+export const isInForce = (capacity: ExecutionCapacity, { slot, owner }: Sponsor) =>
   known(capacity, { id: slot, owner })?.kind === "granted";
+
+/** The provider where that slot may have a new sandbox. null: it will never give one. */
+export function servedBy<Provider extends { readonly name: string; readonly capacity: number }>(
+  capacity: ExecutionCapacity,
+  sponsor: Sponsor,
+  providers: readonly Provider[],
+): Provider | null {
+  if (!isInForce(capacity, sponsor)) return null;
+  const allocation = capacity.find(({ id }) => id === sponsor.slot);
+  const provider = providers.find(({ name }) => name === allocation?.provider);
+  return provider !== undefined && provider.capacity > 0 ? provider : null;
+}
 
 /** The program inside is called now. The time it has counts from the first call. */
 export function begunOpening(resource: Resource, now: string): Resource {
@@ -167,7 +168,7 @@ function endOf(outcome: Outcome): SandboxAnswer {
   }
 }
 
-const isSame = (one: SandboxRequest, other: SandboxRequest) =>
+const isSame = (one: Resource["request"], other: SandboxRequest) =>
   one.owner.unit === other.owner.unit &&
   one.slot === other.slot &&
   one.image.image === other.image.image &&
@@ -205,20 +206,29 @@ export function register(
   },
 ): { readonly resource?: Resource; readonly answer: SandboxAnswer } {
   const { capacity, providers, isWithheld, hasPrevious, image } = facts;
-  const allocation = capacity.find(({ id: slot }) => slot === request.slot);
-  const provider = providers.find(({ name }) => name === allocation?.provider);
-  if (!isInForce(capacity, request) || !provider || provider.capacity === 0) {
-    return { answer: { kind: "slot-unusable" } };
-  }
+  const provider = servedBy(capacity, request, providers);
+  if (provider === null) return { answer: { kind: "slot-unusable" } };
   if (isWithheld) return { answer: { kind: "wait", reason: reasonOf("withheld") } };
   if (hasPrevious) return { answer: { kind: "wait", reason: reasonOf("previous-not-ceased") } };
   if (snapshotOf(image, request.image, provider.name) === null) {
     return { answer: { kind: "image-changed" } };
   }
-  const resource: Resource = {
+  const resource = born(id, request, provider.name, null);
+  return { resource, answer: { kind: "wait", reason: reasonOf("creating") } };
+}
+
+/** Nothing was sent yet. */
+export function born(
+  id: string,
+  request: Resource["request"],
+  provider: string,
+  auxiliary: Resource["auxiliary"],
+): Resource {
+  return {
     id,
     request,
-    provider: provider.name,
+    auxiliary,
+    provider,
     openProtections: ["use", "preservation"],
     episodes: { open: null, closed: [] },
     discards: [],
@@ -237,7 +247,12 @@ export function register(
     outcome: null,
     told: { execution: null, engineering: null },
   };
-  return { resource, answer: { kind: "wait", reason: reasonOf("creating") } };
+}
+
+function originOf({ id, auxiliary, request, provider }: Resource, image: Image | undefined) {
+  if (auxiliary !== null) return sourceOf(image, id);
+  const snapshot = snapshotOf(image, request.image, provider);
+  return snapshot === null ? null : { snapshot };
 }
 
 /** The last look before the creation leaves. `sent`: from its record on, it counts as sent. */
@@ -248,7 +263,10 @@ export function sendCreation(
 ): {
   readonly aggregate: Resource;
   readonly answer:
-    | { readonly kind: "sent"; readonly snapshot: string }
+    | {
+        readonly kind: "sent";
+        readonly from: "construction" | { readonly snapshot: string };
+      }
     | { readonly kind: "not-sent" };
 } {
   const answer = { kind: "not-sent" } as const;
@@ -256,11 +274,11 @@ export function sendCreation(
   if (!isInForce(capacity, current.request)) {
     return { aggregate: { ...current, outcome: "slot-unusable" }, answer };
   }
-  const snapshot = snapshotOf(image, current.request.image, current.provider);
-  if (snapshot === null) return { aggregate: { ...current, outcome: "image-changed" }, answer };
+  const from = originOf(current, image);
+  if (from === null) return { aggregate: { ...current, outcome: "image-changed" }, answer };
   return {
     aggregate: { ...current, creation, waiting: null, looks: beginLooksLater(creation.at) },
-    answer: { kind: "sent", snapshot },
+    answer: { kind: "sent", from },
   };
 }
 

@@ -13,6 +13,7 @@ import type { Access, SandboxProvider } from "../../application/sandbox-provider
 import { createSandboxLink } from "../sandbox-link.ts";
 import { createAsk, type LizardFailure, parsed } from "./ask.ts";
 import { useHttp1 } from "./http1.ts";
+import { script } from "./script.ts";
 import { createTransport } from "./transport.ts";
 
 const sandboxStates = new Map<string, "alive" | "terminal" | "absent">([
@@ -195,6 +196,8 @@ export function createLizard(deps: {
       const upload = from === "uploaded" ? () => readFile(program) : null;
       return createSandboxLink(createTransport(ask, { key, instance, resource, upload }), clock);
     },
+
+    script,
 
     save: (access, instance, object) =>
       answered(

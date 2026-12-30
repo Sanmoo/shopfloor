@@ -14,6 +14,7 @@ const operable: Resource = {
     slot: "s1",
     image: { image: "m1", preparation: 1 },
   },
+  auxiliary: null,
   provider: "main",
   openProtections: ["use", "preservation"],
   episodes: { open: null, closed: [] },

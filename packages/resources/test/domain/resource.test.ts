@@ -1,14 +1,16 @@
 import { expect, test } from "vitest";
 import type { Allocation } from "../../src/domain/execution-capacity.ts";
 import { giveUpOpening } from "../../src/domain/ending.ts";
-import type { Image } from "../../src/domain/image.ts";
+import type { Image, Preparation } from "../../src/domain/image.ts";
 import {
   answerTo,
+  born,
   register,
   type Resource,
   type SandboxRequest,
   sendCreation,
 } from "../../src/domain/resource.ts";
+import { readyImage } from "../image.ts";
 
 const owner = { type: "work", unit: "W1" } as const;
 const other = { type: "work", unit: "W2" } as const;
@@ -21,7 +23,7 @@ const r1: SandboxRequest = {
 const granted: Allocation = { id: "s1", owner, provider: "a", state: "granted" };
 const ended: Allocation = { ...granted, state: "ended" };
 const ending: Allocation = { ...granted, state: "ending" };
-const image: Image = { provider: "a", preparation: { number: 2, snapshot: "snap-2" } };
+const image: Image = { ...readyImage(2), provider: "a" };
 const facts = {
   capacity: [granted],
   providers: [
@@ -45,6 +47,7 @@ test("a request with nothing in the way: the resource, with both protections and
   expect(register("S1", r1, facts)).toEqual({
     resource: {
       id: "S1",
+      auxiliary: null,
       request: r1,
       provider: "a",
       openProtections: ["use", "preservation"],
@@ -102,12 +105,12 @@ test.each<{ what: string; change: Partial<Parameters<typeof register>[2]>; answe
   { what: "an unknown image", change: noImage, answer: imageChanged },
   {
     what: "a preparation that is not the one in force",
-    change: { image: { ...image, preparation: { number: 3, snapshot: "snap-3" } } },
+    change: { image: { ...image, preparation: readyImage(3).preparation } },
     answer: imageChanged,
   },
   {
     what: "a preparation that is not ready",
-    change: { image: { ...image, preparation: { number: 2, snapshot: null } } },
+    change: { image: { ...image, preparation: readyImage(2, { state: "under-way" }).preparation } },
     answer: imageChanged,
   },
   {
@@ -242,4 +245,23 @@ test.each<{ what: string; current: Resource }>([
     aggregate: current,
     answer: { kind: "not-sent" },
   });
+});
+
+test.each<{ what: string; change: Partial<Preparation>; from: object | null }>([
+  { what: "constructs", change: { auxiliary: "A1" }, from: { from: "construction" } },
+  {
+    what: "verifies",
+    change: { auxiliary: "A1", snapshot: "snap-2" },
+    from: { from: { snapshot: "snap-2" } },
+  },
+  { what: "was left behind by its preparation", change: { auxiliary: "A2" }, from: null },
+])("an auxiliary one that $what", ({ change, from }) => {
+  const auxiliary = born("A1", { ...r1, id: null }, "a", "construct");
+  const image = {
+    ...readyImage(2, { snapshot: null, state: "under-way", ...change }),
+    provider: "a",
+  };
+  const { aggregate, answer } = sendCreation(auxiliary, creation, { capacity: [granted], image });
+  expect(answer).toEqual(from ? { kind: "sent", ...from } : { kind: "not-sent" });
+  expect(aggregate.outcome).toBe(from ? null : "image-changed");
 });

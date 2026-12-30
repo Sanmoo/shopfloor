@@ -53,10 +53,22 @@ export function isDismissable(resource: Resource): boolean {
 }
 
 /** What the end of its slot does to it. */
-export function dismiss(resource: Resource, now: string): Resource {
-  if (!isDismissable(resource)) return resource;
+export const dismiss = (resource: Resource, now: string): Resource =>
+  isDismissable(resource) ? letGo(resource, "slot-unusable", now) : resource;
+
+/** An auxiliary one has something to let go of. `isNeeded`: its preparation still counts on it. */
+export function isSpent(resource: Resource, isNeeded: boolean): boolean {
+  if (resource.auxiliary === null) return false;
+  if (!isOpen(resource)) return isDismissable(resource);
+  return !isNeeded && resource.ending === null && !isUncertain(resource);
+}
+
+/** The Factory does not need this auxiliary one any more, or gave up what ran inside. */
+export const retire = (resource: Resource, now: string): Resource =>
+  isSpent(resource, false) ? letGo(resource, "image-changed", now) : resource;
+
+function letGo(resource: Resource, reason: Outcome, now: string): Resource {
   if (!isOpen(resource)) return { ...resource, openProtections: [] };
-  const reason = "slot-unusable";
   if (resource.creation === null) return { ...resource, outcome: reason };
   if (resource.ending) return { ...resource, ending: { ...resource.ending, reason } };
   return beginEnding(resource, reason, now);

@@ -9,6 +9,7 @@ import type { Sandboxes } from "../../src/api/sandboxes.ts";
 import { isPending } from "../../src/domain/ending.ts";
 import { isOpen, type Resource } from "../../src/domain/resource.ts";
 import { markedKey } from "../doubles/provider-world.ts";
+import { readyImage } from "../image.ts";
 import { lizard } from "../neighbors.ts";
 import { resourcesFor } from "./resources.ts";
 
@@ -75,9 +76,8 @@ const r1 = { id: "r1", owner: w1, slot: "s1", image: { image: "m1", preparation:
 /** W1 has the slot `s1`, and the preparation 1 of the image `m1` is ready. */
 async function withSlot(t: TestContext) {
   const resources = resourcesFor(t);
-  const preparation = { number: 1, snapshot: "snap-1" };
   resources.images.create("m1", {
-    aggregate: { provider: "main", preparation },
+    aggregate: readyImage(),
     answer: { kind: "ready" },
   });
   const module = await resources.open();
@@ -114,8 +114,8 @@ sandboxesContractTests("real", async (t) => {
       await module.slots.end(s1);
     },
     changeImage: () =>
-      void images.update("m1", (current) => ({
-        aggregate: { ...current, preparation: { number: 2, snapshot: "snap-2" } },
+      void images.update("m1", () => ({
+        aggregate: readyImage(2),
         answer: { kind: "ready" },
       })),
     created: () => world.instances.size,

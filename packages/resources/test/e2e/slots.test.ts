@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { slotsContractTests, slotsStandIn } from "../../api-test/slots.ts";
 import { resourcesIn } from "../../src/adapters/records.ts";
+import { readyImage } from "../image.ts";
 import { lizard } from "../neighbors.ts";
 import { resourcesFor } from "./resources.ts";
 
@@ -28,9 +29,8 @@ slotsContractTests("real", async (t) => {
       }),
     stop: () => void (neighbors.operatingCondition.isStopping = true),
     async runSandbox(use) {
-      const preparation = { number: 1, snapshot: "snap-1" };
       images.create("m1", {
-        aggregate: { provider: "provider-0", preparation },
+        aggregate: { ...readyImage(), provider: "provider-0" },
         answer: { kind: "ready" },
       });
       const image = { image: "m1", preparation: 1 };

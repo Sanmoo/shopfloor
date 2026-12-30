@@ -1,15 +1,16 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Log } from "@factory/shared/log";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import { expect, type TestContext } from "vitest";
+import { expect, type TestContext, vi } from "vitest";
 import { credentialFilesIn } from "../../src/adapters/credential-files.ts";
 import { imagesIn, steps } from "../../src/adapters/records.ts";
 import { createResources, type Lifecycle, type ResourcesModule } from "../../src/module.ts";
 import { markedKey, providerWorld } from "../doubles/provider-world.ts";
+import { readyImage } from "../image.ts";
 import { neighborsOf } from "../neighbors.ts";
 
 const tables = ["installation", "allocations", "images", "resources", "grants", "failures"];
@@ -20,8 +21,13 @@ export const markedCredential = "marked-credential-of-an-agent";
 export function resourcesFor(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "resources-"));
   const credentials = mkdtempSync(join(tmpdir(), "credentials-"));
+  const sandboxPrograms = mkdtempSync(join(tmpdir(), "resources-program-"));
+  mkdirSync(join(sandboxPrograms, "linux-amd64"));
+  writeFileSync(join(sandboxPrograms, "linux-amd64/factory-sandbox"), "the program");
   t.onTestFinished(() => {
-    for (const folder of [directory, credentials]) rmSync(folder, { recursive: true });
+    for (const folder of [directory, credentials, sandboxPrograms]) {
+      rmSync(folder, { recursive: true });
+    }
   });
   const memory = memoryDatabase(steps);
   /** What a test puts in the records, or looks for there. */
@@ -80,7 +86,7 @@ export function resourcesFor(t: TestContext) {
         {
           directory,
           credentials,
-          sandboxPrograms: "/nowhere",
+          sandboxPrograms,
           clock,
           log,
           ...neighbors,
@@ -123,11 +129,30 @@ export const owner = { type: "work", unit: "W1" } as const;
 export const s1 = { id: "s1", owner };
 export const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
 
+/** W1 has the slot `s1`, and there is no image. */
+export async function withSlot(t: TestContext) {
+  const resources = resourcesFor(t);
+  const module = await resources.open();
+  await module.slots.request(s1);
+  return { ...resources, module };
+}
+
+/** The files of the construction pass through the disk, and the clock would not wait for it. */
+export async function begun({ clock, world }: ReturnType<typeof resourcesFor>) {
+  await vi.waitFor(async () => {
+    await clock.advance(0);
+    const constructing = [...world.instances.values()].filter(
+      ({ isUploaded, state }) => isUploaded && state === "running",
+    );
+    if (constructing.some(({ program }) => program.scripts === 0)) throw new Error("not begun");
+  });
+}
+
 /** `r1` was asked for at 10:00:00, and the loop did nothing yet. */
 export async function requested(t: TestContext) {
   const place = resourcesFor(t);
   place.images.create("m1", {
-    aggregate: { provider: "main", preparation: { number: 1, snapshot: "snap-1" } },
+    aggregate: readyImage(),
     answer: { kind: "ready" },
   });
   const module = await place.open();

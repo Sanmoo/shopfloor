@@ -15,6 +15,7 @@ import {
   type Database,
 } from "@factory/shared/sqlite";
 import { startWorkLoop } from "@factory/shared/work-loop";
+import { constructionFilesFrom, sha256 } from "./adapters/construction-files.ts";
 import { credentialFilesIn } from "./adapters/credential-files.ts";
 import { createLizard } from "./adapters/lizard/provider.ts";
 import {
@@ -30,6 +31,7 @@ import { createWithin } from "./adapters/within.ts";
 import type { AccessGrants } from "./api/access-grants.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
 import type { PreservationDiscard } from "./api/preservation-discard.ts";
+import type { Images } from "./api/images.ts";
 import type { ResourceChanges } from "./api/resource-changes.ts";
 import type { SandboxOperation } from "./api/sandbox-operation.ts";
 import type { SandboxPreservation } from "./api/sandbox-preservation.ts";
@@ -41,6 +43,14 @@ import { createAccessGrants } from "./application/access-grants.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
 import { createPreservationDiscard } from "./application/preservation-discard.ts";
+import { createReadObject } from "./application/image-object.ts";
+import {
+  createCarried,
+  createImageWork,
+  isOfImage,
+  objectOfImage,
+} from "./application/image-work.ts";
+import { createImages } from "./application/images.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
 import { createSandboxOperation } from "./application/sandbox-operation.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
@@ -49,6 +59,7 @@ import { createSandboxSituation } from "./application/sandbox-situation.ts";
 import { createSandboxes } from "./application/sandboxes.ts";
 import { createSlotEnd } from "./application/slot-end.ts";
 import { createSlots } from "./application/slots.ts";
+import type { SoundFile } from "./domain/recipe.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
 
@@ -100,6 +111,7 @@ export type ResourcesModule = {
   accessGrants: AccessGrants;
   declarationCheck: DeclarationCheck;
   preservationDiscard: PreservationDiscard;
+  images: Images;
   sandboxes: Sandboxes;
   sandboxOperation: SandboxOperation;
   sandboxPreservation: SandboxPreservation;
@@ -116,14 +128,11 @@ export async function createResources(
     openDatabase: open = () => openDatabase(databaseIn(directory), steps),
     credentialFiles = credentialFilesIn(credentials, log),
   } = adapters;
+  const program = join(sandboxPrograms, "linux-amd64/factory-sandbox");
   const database = open();
   // Last of all: it changes the whole process until `close`, and after it nothing may fail here.
   const { lizard } = adapters.providers ?? {
-    lizard: createLizard({
-      clock,
-      log,
-      program: join(sandboxPrograms, "linux-amd64/factory-sandbox"),
-    }),
+    lizard: createLizard({ clock, log, program }),
   };
   const records = {
     capacity: executionCapacityIn(database),
@@ -151,6 +160,24 @@ export async function createResources(
     now,
     reportSilence,
   });
+  const shared = {
+    ...deps,
+    ...records,
+    constructionFiles: constructionFilesFrom(program),
+    declarations: new Map<string, readonly SoundFile[]>(),
+    carried: createCarried(records),
+    readObject: createReadObject(work.reachAccount),
+  };
+  const imageWork = createImageWork({
+    ...shared,
+    linkOf: work.linkOf,
+    reachAccount: work.reachAccount,
+    transfers,
+    mark: () => markIn(database),
+    newId: randomUUID,
+    now,
+    reportStop: (image, detail) => log({ code: "image-step-stopped", image, detail }),
+  });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const wake = (id: string) => loop?.wake(objectOf(id));
   return {
@@ -161,6 +188,7 @@ export async function createResources(
     }),
     declarationCheck,
     preservationDiscard: createPreservationDiscard({ ...records, now, wake }),
+    images: createImages({ ...shared, sha256, wake: (id) => loop?.wake(objectOfImage(id)) }),
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
     sandboxOperation: createSandboxOperation({
       ...records,
@@ -177,7 +205,13 @@ export async function createResources(
       work.beginReadings();
     },
     start() {
-      loop = startWorkLoop({ ...work, database, clock, log });
+      loop = startWorkLoop({
+        objects: () => [...work.objects(), ...imageWork.objects()],
+        plan: (object) => (isOfImage(object) ? imageWork : work).plan(object),
+        database,
+        clock,
+        log,
+      });
     },
     stop: async () => await loop?.stop(),
     close() {
