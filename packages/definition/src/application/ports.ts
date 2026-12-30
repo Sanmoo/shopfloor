@@ -1,7 +1,7 @@
 import type { DefinitionVersion } from "../api/types.ts";
 import type { NotRead } from "../domain/diagnostic.ts";
 import type { ListedFile } from "../domain/files.ts";
-import type { Application, Installation } from "../domain/installation.ts";
+import type { Application, Installation, SourceReading } from "../domain/installation.ts";
 import type { KeptVersion } from "../domain/version.ts";
 
 /** `source`: as in the Configuration. `startedAt`: by the `elapsed` of the clock, when the act went to the source. `git` has
@@ -56,4 +56,6 @@ export type InstallationRepository = {
   find(): Installation;
   /** One transaction: the version becomes the applied one, and the history gets its line. */
   update(decide: (current: Installation) => Application): void;
+  /** One transaction: how the source was found takes the place of the last time. */
+  observe(decide: (current: Installation) => SourceReading): void;
 };

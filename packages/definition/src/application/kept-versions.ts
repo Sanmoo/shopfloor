@@ -1,6 +1,6 @@
 import type { DefinitionContent } from "../api/definition-content.ts";
-import type { Definition, DefinitionVersion, Diagnostic, Offer } from "../api/types.ts";
-import type { Content } from "../domain/content.ts";
+import type { Definition, DefinitionVersion, Offer } from "../api/types.ts";
+import type { Content, Reading } from "../domain/content.ts";
 import { definitionOf, offerOf } from "../domain/definition.ts";
 import { notRead, type NotRead } from "../domain/diagnostic.ts";
 import type { ListedFile } from "../domain/files.ts";
@@ -8,6 +8,7 @@ import {
   differencesBetween,
   type KeptVersion,
   type VersionFile,
+  versionFiles,
   versionOf,
 } from "../domain/version.ts";
 import type { Contents, DefinitionSource, Search, VersionRepository } from "./ports.ts";
@@ -26,6 +27,8 @@ export type LoadedVersion = {
   readonly kept: KeptVersion;
   readonly definition: Definition;
   readonly offer: Offer;
+  readonly content: Content;
+  readonly locate: Reading["locate"];
 };
 
 export type Damage = {
@@ -39,12 +42,14 @@ export type Damage = {
 export type KeptVersions = {
   /** undefined: the kept copy is damaged. A version that was never kept throws. */
   load: (version: DefinitionVersion) => Promise<LoadedVersion | undefined>;
+  /** The same, from the disk now, also if it was already read. */
+  reload: (version: DefinitionVersion) => Promise<LoadedVersion | undefined>;
   /** Keeps it, and reads it back as everyone will. A version that is already kept stays as it is. */
   keep: (accepted: AcceptedCommit) => Promise<LoadedVersion>;
   /** Brings a kept version from the source again. If a file is not the one that was kept, nothing is written. */
   repair: (
     search: Search & { readonly commit: string },
-  ) => Promise<{ readonly kind: "repaired" } | NotRead>;
+  ) => Promise<{ readonly kind: "repaired"; readonly loaded: LoadedVersion } | NotRead>;
   copyFolder: DefinitionContent["copyFolder"];
   /** Removes what a fall left between a file and the version that would have it. */
   recover: () => Promise<void>;
@@ -55,10 +60,7 @@ export function createKeptVersions(deps: {
   readonly contents: Contents;
   readonly source: DefinitionSource;
   /** Only the form of each file: the rules were checked before it was kept. */
-  readonly readDefinition: (files: Files) => {
-    readonly content: Content | null;
-    readonly diagnostics: readonly Diagnostic[];
-  };
+  readonly readDefinition: (files: Files) => Reading;
   readonly sha256: (content: Uint8Array) => string;
   readonly reportDamage: (damage: Damage) => void;
 }): KeptVersions {
@@ -90,11 +92,12 @@ export function createKeptVersions(deps: {
       if (content === undefined) return undefined;
       files.set(file.path, content);
     }
-    const { content, diagnostics } = deps.readDefinition(files);
+    const { content, diagnostics, locate } = deps.readDefinition(files);
     if (content === null || diagnostics.length > 0) {
       throw new Error(`the version ${version} was kept with an error in its text`);
     }
-    return { kept, definition: definitionOf(version, content), offer: offerOf(content) };
+    const definition = definitionOf(version, content);
+    return { kept, definition, offer: offerOf(content), content, locate };
   }
 
   function load(version: DefinitionVersion) {
@@ -107,32 +110,36 @@ export function createKeptVersions(deps: {
     return loading;
   }
 
+  function reload(version: DefinitionVersion) {
+    memory.delete(version);
+    return load(version);
+  }
+
+  /** What was just written, as everyone will read it. */
+  async function readBack(version: DefinitionVersion): Promise<LoadedVersion> {
+    const loaded = await reload(version);
+    if (loaded === undefined) throw new Error(`the version ${version} was damaged while kept`);
+    return loaded;
+  }
+
   async function addMissing(files: Files): Promise<void> {
     for (const content of files.values()) {
       if ((await contents.read(sha256(content))) === undefined) await contents.add(content);
     }
   }
 
-  const versionFiles = (files: readonly ListedFile[], read: Files): VersionFile[] =>
-    files.map(({ path, kind }) => ({
-      path,
-      digest: sha256(read.get(path)!),
-      isExecutable: kind === "executable",
-    }));
-
   return {
     load,
+    reload,
 
     async keep({ source: repository, commit, files, contents: read }) {
       const version = versionOf(repository, commit);
       await addMissing(read);
       // Someone else may have kept it in the meantime.
       if (versions.find(version) === undefined) {
-        versions.create({ version, repository, commit, files: versionFiles(files, read) });
+        versions.create({ version, repository, commit, files: versionFiles(files, read, sha256) });
       }
-      const loaded = await load(version);
-      if (loaded === undefined) throw new Error(`the version ${version} was damaged while kept`);
-      return loaded;
+      return await readBack(version);
     },
 
     async repair(search) {
@@ -142,7 +149,7 @@ export function createKeptVersions(deps: {
       return await source.withCommit(search, async ({ files, read }) => {
         const found = await read();
         if (found.kind === "not-read") return found;
-        const different = differencesBetween(kept.files, versionFiles(files, found.files));
+        const different = differencesBetween(kept.files, versionFiles(files, found.files, sha256));
         if (different.length > 0) {
           const names = different.map((path) => `\`${path}\``).join(", ");
           return notRead(
@@ -152,7 +159,7 @@ export function createKeptVersions(deps: {
         }
         // Who found the damage already took the version from the memory.
         await addMissing(found.files);
-        return { kind: "repaired" } as const;
+        return { kind: "repaired", loaded: await readBack(version) } as const;
       });
     },
 

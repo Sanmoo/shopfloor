@@ -4,7 +4,7 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import type { GitHub } from "@factory/shared/github";
 import { createLog } from "@factory/shared/log";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import type { TestContext } from "vitest";
+import { assert, type TestContext } from "vitest";
 import { sha256 } from "../../src/adapters/contents.ts";
 import { steps } from "../../src/adapters/records.ts";
 import type { DefinitionVersion } from "../../src/api/types.ts";
@@ -12,8 +12,10 @@ import { createDefinition, type DefinitionModule, type Lifecycle } from "../../s
 import type { ExampleFiles } from "../domain/example.ts";
 import { sourceInMemory, type SourceState } from "../doubles/source.ts";
 import { temporaryFolder } from "../folder.ts";
+import { neighborsOf } from "../neighbors.ts";
 
 const source = "acme/factory-definition";
+const commitOf = (version: DefinitionVersion) => version.slice(source.length + 1);
 
 /** Changes one byte of what is kept in `directory` with this content. */
 export async function damageContent(directory: string, content: string | Uint8Array) {
@@ -32,7 +34,7 @@ export async function definitionFor(t: TestContext) {
   const memory = memoryDatabase(steps);
   const commits: Record<string, ExampleFiles> = {};
   const state: SourceState = { tips: {}, commits, problem: null, wait: async () => {} };
-  const repository = sourceInMemory(state);
+  const neighbors = neighborsOf(source);
   /** The lines of the log. */
   const logged: string[] = [];
   const log = createLog(
@@ -44,22 +46,26 @@ export async function definitionFor(t: TestContext) {
   const create = () =>
     createDefinition(
       // The double of the source takes the place of who would ask it.
-      { directory, clock, log, github: {} as GitHub },
-      { openDatabase: () => memory.open(), source: repository },
+      { directory, clock, log, github: {} as GitHub, ...neighbors },
+      { openDatabase: () => memory.open(), source: sourceInMemory(state) },
     );
   let module: DefinitionModule & Lifecycle = await create();
   t.onTestFinished(() => {
     module.close();
     memory.discard();
   });
-  const searchOf = (version: DefinitionVersion) => ({
-    source,
-    commit: version.slice(source.length + 1),
-    startedAt: clock.elapsed(),
-  });
+  const check = async (version: DefinitionVersion) => {
+    const answer = await module.definitionApplication.check({ commit: commitOf(version) });
+    assert(answer.kind === "valid", JSON.stringify(answer));
+    return answer;
+  };
 
   return {
     directory,
+    memory,
+    state,
+    commits,
+    neighbors,
     logged,
     module: () => module,
     /** Over the same records, as a new Controller. */
@@ -69,20 +75,15 @@ export async function definitionFor(t: TestContext) {
       await module.recover();
       return module;
     },
+    /** Of a kept version, repairs the copy. */
+    check,
     keep: async (version: DefinitionVersion, files: ExampleFiles) => {
-      const search = searchOf(version);
-      commits[search.commit] = files;
-      return await repository.withCommit(search, async (listed) => {
-        const read = await listed.read();
-        if (read.kind === "not-read") return read;
-        const { files: contents } = read;
-        return await module.internal.keep({ ...search, files: listed.files, contents });
-      });
+      commits[commitOf(version)] = files;
+      await check(version);
     },
     apply: (version: DefinitionVersion) =>
       module.internal.promote({ version, configurationRevision: 1, author: "ops" }),
     damage: (version: DefinitionVersion, path: string) =>
-      damageContent(directory, commits[searchOf(version).commit]![path]!.content),
-    repair: (version: DefinitionVersion) => module.internal.repair(searchOf(version)),
+      damageContent(directory, commits[commitOf(version)]![path]!.content),
   };
 }

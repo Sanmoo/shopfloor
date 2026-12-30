@@ -14,6 +14,8 @@
 
 **Definição candidata** (`candidate`): versão oferecida à validação, identificada pelo repositório e pelo commit exatos. A branch serve para descoberta, não é a identidade da versão.
 
+**Validação da candidata** (`check`): avaliação própria de Definição seguida das respostas dos participantes obrigatórios. Não autoriza nem aplica.
+
 **Participante da validação** (`CandidateValidation`): contexto que responde somente pelas regras da candidata sob sua competência e pelos usos vivos que governa. Não é o Validador da Configuração de Administração, embora alguns contextos implementem os dois contratos.
 
 **Versão vinculada** (`LiveBindings`): versão da Definição que uma Unidade não encerrada ainda usa. Quem a fixa e a solta é o dono da Unidade.
@@ -51,5 +53,7 @@ _Avoid_: variável
 **Tipo pronto** (`alerts`): tipo de campo cujo conteúdo a Factory define e interpreta. O time não cria tipos.
 
 **Seleção** (`Shown`): a lista `show`, com o que o time vê daquela execução.
+
+**Recusa** (`refused`): conclusão de que uma candidata ou uma revisão de Configuração é inválida ou incompatível com o estado avaliado. Não é falha de leitura ou ausência de conclusão.
 
 **Diagnóstico** (`Diagnostic`): um erro, um aviso ou o que não pôde ser conferido na validação, com código, lugar e correção.

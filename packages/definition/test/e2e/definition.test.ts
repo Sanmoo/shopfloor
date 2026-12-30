@@ -16,6 +16,7 @@ import {
 } from "../../src/module.ts";
 import { changed, example } from "../domain/example.ts";
 import { temporaryFolder } from "../folder.ts";
+import { neighborsOf } from "../neighbors.ts";
 import { damageContent, definitionFor } from "./definition.ts";
 import { commitFiles, git } from "./repository.ts";
 
@@ -73,13 +74,17 @@ test("the records in a file open again, and the `git` of the machine repairs wha
   await git(source, ["init", "--quiet", "--bare"]);
   const commit = await commitFiles(source, example);
   const version: DefinitionVersion = `${source}@${commit}`;
+  const clock = controlledClock("2026-12-26T10:00:00.000Z");
+  // The time of the `git` runs from the act, and not from the start of the Controller.
+  await clock.advance(61_000);
   const open = async () => {
     const module = await createDefinition({
       directory,
-      clock: controlledClock("2026-12-26T10:00:00.000Z"),
+      clock,
       log: () => {},
       // Nothing of GitHub is asked for a local repository.
       github: {} as GitHub,
+      ...neighborsOf(source),
     });
     await module.recover();
     module.start();
@@ -87,13 +92,8 @@ test("the records in a file open again, and the `git` of the machine repairs wha
   };
 
   const before = await open();
-  const files = Object.entries(example);
-  await before.internal.keep({
-    source,
-    commit,
-    files: files.map(([path, { kind = "file" }]) => ({ path, kind, size: 0 })),
-    contents: new Map(files.map(([path, { content }]) => [path, Buffer.from(content)])),
-  });
+  const checked = await before.definitionApplication.check({ commit });
+  expect(checked).toMatchObject({ kind: "valid", commit, changes: null });
   await before.internal.promote({ version, configurationRevision: 1, author: "ops" });
   await before.stop();
   before.close();
@@ -102,9 +102,9 @@ test("the records in a file open again, and the `git` of the machine repairs wha
   await damageContent(directory, example[prompt]!.content);
   const after = await open();
   t.onTestFinished(() => after.close());
-  const { definitionContent, internal } = after;
+  const { definitionContent, definitionApplication } = after;
   expect(await definitionContent.applied()).toEqual({ kind: "nothing-applied" });
-  expect(await internal.repair({ source, commit, startedAt: 0 })).toEqual({ kind: "repaired" });
+  expect(await definitionApplication.check({ commit })).toMatchObject({ repaired: true });
   expect(await definitionContent.applied()).toEqual({ kind: "applied", version });
   expect(await definitionContent.read({ version })).toEqual({
     kind: "read",
@@ -135,6 +135,7 @@ test("a folder that cannot be opened does not leave the database open", async (t
     clock: controlledClock("2026-12-26T10:00:00.000Z"),
     log: () => {},
     github: {} as GitHub,
+    ...neighborsOf("acme/factory-definition"),
   };
 
   await expect(createDefinition(deps, { openDatabase: () => database })).rejects.toThrow("EEXIST");
