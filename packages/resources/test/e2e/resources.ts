@@ -30,11 +30,19 @@ export function resourcesFor(t: TestContext) {
   t.onTestFinished(async () => {
     await close();
     const kept = tables.map((table) => records.read.all(`SELECT * FROM ${table}`));
+    const states = new Map(
+      records.read
+        .all("SELECT r.id, a.state FROM resources r JOIN allocations a ON a.id = r.slot")
+        .map(({ id, state }) => [String(id), String(state)]),
+    );
     records.close();
     memory.discard();
     const written = inspect([kept, logged, answers, world.received], { depth: Infinity });
     expect(written).not.toContain(markedKey);
     expect(logged.filter(({ code }) => code === "operation-failed")).toEqual([]);
+    // No slot is free with a machine that still runs under it.
+    const under = [...world.instances.values()].filter(({ state }) => state === "running");
+    for (const { resource } of under) expect(states.get(resource)).toMatch(/^(granted|ending)$/);
   });
   return {
     neighbors,

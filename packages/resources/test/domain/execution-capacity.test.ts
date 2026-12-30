@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { Owner } from "../../src/api/types.ts";
 import {
   type Allocation,
+  conclude,
   end,
   type ExecutionCapacity,
   grant,
@@ -10,6 +11,7 @@ import {
 const [w1, w2, w3]: readonly Owner[] = ["W1", "W2", "W3"].map((unit) => ({ type: "work", unit }));
 const s1 = { id: "s1", owner: w1! };
 const inA: Allocation = { ...s1, provider: "a", state: "granted" };
+const ending: Allocation = { ...inA, state: "ending" };
 const over: Allocation = { ...inA, state: "ended" };
 const neverGranted: Allocation = { ...over, provider: null };
 const ofOther = (id: string, owner: Owner, provider: string): Allocation => ({
@@ -19,6 +21,7 @@ const ofOther = (id: string, owner: Owner, provider: string): Allocation => ({
   state: "granted",
 });
 const s2inA = ofOther("s2", w2!, "a");
+const s2endingInA: Allocation = { ...s2inA, state: "ending" };
 const s3inB = ofOther("s3", w3!, "b");
 const s3inGone = ofOther("s3", w3!, "gone");
 
@@ -50,6 +53,7 @@ test.each<{ what: string; capacity: ExecutionCapacity; providers: Providers; ans
   { what: "no provider", capacity: [], providers: {} },
   { what: "only capacity zero", capacity: [], providers: { a: 0 } },
   { what: "every provider full", capacity: [s2inA, s3inB], providers: { a: 1, b: 1 } },
+  { what: "the only slot, of one that is ending", capacity: [s2endingInA], providers: { a: 1 } },
   { what: "the sum reached, with room in one", capacity: [s2inA], providers: { a: 0, b: 1 } },
   { what: "more than the sum", capacity: [s2inA, s3inB], providers: { a: 1 } },
   {
@@ -58,7 +62,14 @@ test.each<{ what: string; capacity: ExecutionCapacity; providers: Providers; ans
     providers: { a: 2 },
     answer: { kind: "owner-active", id: "s0" },
   },
+  {
+    what: "another one of the owner, that is ending",
+    capacity: [{ ...ending, id: "s0" }],
+    providers: { a: 2 },
+    answer: { kind: "owner-ending", id: "s0" },
+  },
   { what: "in force", capacity: [inA], providers: {}, answer: { kind: "granted" } },
+  { what: "ending", capacity: [ending], providers: { a: 2 }, answer: { kind: "ending" } },
   { what: "over", capacity: [over], providers: { a: 1 }, answer: { kind: "ended" } },
   {
     what: "ended before it was granted",
@@ -73,6 +84,12 @@ test.each<{ what: string; capacity: ExecutionCapacity; providers: Providers; ans
     answer: { kind: "conflict" },
   },
   {
+    what: "ending, of another owner",
+    capacity: [{ ...ending, owner: w2! }],
+    providers: { a: 2 },
+    answer: { kind: "conflict" },
+  },
+  {
     what: "over, of another owner",
     capacity: [{ ...over, owner: w2! }],
     providers: { a: 1 },
@@ -83,13 +100,27 @@ test.each<{ what: string; capacity: ExecutionCapacity; providers: Providers; ans
 });
 
 test.each<{ what: string; capacity: ExecutionCapacity; allocation?: Allocation; kind?: string }>([
-  { what: "in force", capacity: [inA, s2inA], allocation: over },
+  { what: "in force", capacity: [inA, s2inA], allocation: ending, kind: "ending" },
+  { what: "ending", capacity: [ending], kind: "ending" },
   { what: "unknown", capacity: [s2inA], allocation: neverGranted },
   { what: "over", capacity: [over] },
   { what: "in force, of another owner", capacity: [{ ...inA, owner: w2! }], kind: "conflict" },
+  { what: "ending, of another owner", capacity: [{ ...ending, owner: w2! }], kind: "conflict" },
   { what: "over, of another owner", capacity: [{ ...over, owner: w2! }], kind: "conflict" },
 ])("the end of an identity: $what", ({ capacity, allocation, kind = "ended" }) => {
   expect(end(capacity, s1)).toEqual({ ...(allocation && { allocation }), answer: { kind } });
+});
+
+test.each<{ what: string; capacity: ExecutionCapacity; allocation?: Allocation }>([
+  { what: "ending", capacity: [ending, s2endingInA], allocation: over },
+  { what: "in force", capacity: [inA, s2endingInA] },
+  { what: "over", capacity: [over] },
+  { what: "unknown", capacity: [] },
+])("nothing holds a slot any more: $what", ({ capacity, allocation }) => {
+  expect(conclude(capacity, "s1")).toEqual({
+    ...(allocation && { allocation }),
+    answer: { kind: allocation ? "concluded" : "unchanged" },
+  });
 });
 
 function providersOf(providers: Providers) {

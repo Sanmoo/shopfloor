@@ -7,7 +7,8 @@ export type Allocation = {
   readonly owner: Owner;
   /** null: it ended before it was granted. */
   readonly provider: string | null;
-  readonly state: "granted" | "ended";
+  /** `ending`: it accepts no new use, and still holds its slot. */
+  readonly state: "granted" | "ending" | "ended";
 };
 /** Every allocation in force, and the one that is asked about, also when it is over. */
 export type ExecutionCapacity = readonly Allocation[];
@@ -35,7 +36,10 @@ export function grant(
   if (answer) return { answer };
   // Nobody knows the identity: everything here is in force.
   const active = capacity.find((other) => isOf(owner, other));
-  if (active) return { answer: { kind: "owner-active", id: active.id } };
+  if (active) {
+    const kind = active.state === "ending" ? "owner-ending" : "owner-active";
+    return { answer: { kind, id: active.id } };
+  }
 
   const limit = providers.reduce((sum, provider) => sum + provider.capacity, 0);
   const free = providers.find(
@@ -51,9 +55,23 @@ export function grant(
   };
 }
 
+/** One that was granted only begins to end: what is under it may still act. */
 export function end(capacity: ExecutionCapacity, { id, owner }: Need): Decision<Answer<"end">> {
   const answer = known(capacity, { id, owner });
   if (answer && answer.kind !== "granted") return { answer: { kind: answer.kind } };
-  const provider = capacity.find((other) => other.id === id)?.provider ?? null;
-  return { allocation: { id, owner, provider, state: "ended" }, answer: { kind: "ended" } };
+  const granted = capacity.find((other) => other.id === id);
+  return granted
+    ? { allocation: { ...granted, state: "ending" }, answer: { kind: "ending" } }
+    : { allocation: { id, owner, provider: null, state: "ended" }, answer: { kind: "ended" } };
+}
+
+/** Nothing holds the slot any more. */
+export function conclude(
+  capacity: ExecutionCapacity,
+  id: string,
+): Decision<{ readonly kind: "concluded" | "unchanged" }> {
+  const ending = capacity.find((other) => other.id === id && other.state === "ending");
+  return ending
+    ? { allocation: { ...ending, state: "ended" }, answer: { kind: "concluded" } }
+    : { answer: { kind: "unchanged" } };
 }

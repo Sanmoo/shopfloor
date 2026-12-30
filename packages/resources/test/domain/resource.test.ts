@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Allocation } from "../../src/domain/execution-capacity.ts";
+import { giveUpOpening } from "../../src/domain/ending.ts";
 import type { Image } from "../../src/domain/image.ts";
 import {
   answerTo,
@@ -19,6 +20,7 @@ const r1: SandboxRequest = {
 };
 const granted: Allocation = { id: "s1", owner, provider: "a", state: "granted" };
 const ended: Allocation = { ...granted, state: "ended" };
+const ending: Allocation = { ...granted, state: "ending" };
 const image: Image = { provider: "a", preparation: { number: 2, snapshot: "snap-2" } };
 const facts = {
   capacity: [granted],
@@ -48,9 +50,14 @@ test("a request with nothing in the way: the resource, with both protections and
       openProtections: ["use", "preservation"],
       creation: null,
       instance: null,
+      isUsed: false,
+      openingSince: null,
       isReady: false,
       isOffered: false,
       waiting: null,
+      ending: null,
+      cessation: null,
+      isCleaned: false,
       outcome: null,
     },
     answer: { kind: "wait", reason: { code: "creating", text: "A Sandbox está sendo criada." } },
@@ -65,6 +72,7 @@ const noImage = { image: undefined };
 test.each<{ what: string; change: Partial<Parameters<typeof register>[2]>; answer: object }>([
   { what: "an unknown slot", change: noSlot, answer: slotUnusable },
   { what: "a slot that ended", change: { capacity: [ended] }, answer: slotUnusable },
+  { what: "a slot that is ending", change: { capacity: [ending] }, answer: slotUnusable },
   {
     what: "a slot of another owner",
     change: { capacity: [{ ...granted, owner: other }] },
@@ -143,9 +151,22 @@ test.each<{ what: string; resource: Resource; slot?: Allocation; answer: object 
   ...[requested, { ...requested, creation }, created, ready].map((resource, step) => ({
     what: `the slot ended at the step ${step}`,
     resource,
-    slot: ended,
+    slot: ending,
     answer: slotUnusable,
   })),
+  {
+    what: "it did not open, and still runs",
+    resource: giveUpOpening({ ...created, openingSince: creation.at }, "2026-12-28T10:03:04.000Z"),
+    answer: waits("creating"),
+  },
+  {
+    what: "it did not open, and ended",
+    resource: { ...created, outcome: "not-operable" },
+    answer: {
+      kind: "failed",
+      reason: { code: "not-operable", text: "A Sandbox nasceu e não respondeu no prazo." },
+    },
+  },
   {
     what: "it ended because of the slot",
     resource: { ...requested, outcome: "slot-unusable" },

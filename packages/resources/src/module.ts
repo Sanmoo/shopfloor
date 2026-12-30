@@ -17,6 +17,7 @@ import { startWorkLoop } from "@factory/shared/work-loop";
 import { credentialFilesIn } from "./adapters/credential-files.ts";
 import { createLizard } from "./adapters/lizard/provider.ts";
 import { executionCapacityIn, imagesIn, markIn, resourcesIn, steps } from "./adapters/records.ts";
+import { createWithin } from "./adapters/within.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
 import type { Sandboxes } from "./api/sandboxes.ts";
 import type { SlotChanges } from "./api/slot-changes.ts";
@@ -26,6 +27,7 @@ import { declarationCheck } from "./application/declaration-check.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
 import { createSandboxes } from "./application/sandboxes.ts";
+import { createSlotEnd } from "./application/slot-end.ts";
 import { createSlots } from "./application/slots.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -101,29 +103,30 @@ export async function createResources(
     images: imagesIn(database, clock),
     resources: resourcesIn(database, clock),
   };
+  const now = () => textOf(clock.now());
+  const slotEnd = createSlotEnd({
+    ...deps,
+    ...records,
+    now,
+    reportLostHint: (error) => log({ code: "slot-changes-failed", error }),
+  });
   const work = createResourceWork({
     ...deps,
     ...records,
+    slotEnd,
+    within: createWithin(clock),
     credentialFiles,
     providers: { lizard },
     mark: () => markIn(database),
-    now: () => textOf(clock.now()),
+    now,
     reportSilence: (resource, detail) => log({ code: "sandbox-silent", resource, detail }),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
+  const wake = (id: string) => loop?.wake(objectOf(id));
   return {
     declarationCheck,
-    sandboxes: createSandboxes({
-      ...deps,
-      ...records,
-      newId: randomUUID,
-      wake: (id) => loop?.wake(objectOf(id)),
-    }),
-    slots: createSlots({
-      ...deps,
-      ...records,
-      reportLostHint: (error) => log({ code: "slot-changes-failed", error }),
-    }),
+    sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, wake }),
+    slots: createSlots({ ...deps, ...records, slotEnd, wake }),
     async recover() {
       // What a fall left is in the records, and the loop goes on from there.
     },

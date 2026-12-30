@@ -1,4 +1,5 @@
 import type { Repository, ResourceRepository } from "../../src/application/repositories.ts";
+import { awaitsCleaning } from "../../src/domain/ending.ts";
 import { isOpen, type Resource } from "../../src/domain/resource.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -48,9 +49,10 @@ export function resourcesInMemory(kept: Map<string, Resource>, writes: Writes): 
       }
     }),
     ofRequest: (request) => all().find((resource) => resource.request.id === request),
-    open: () =>
+    ofSlot: (slot) => all().filter(({ request }) => request.slot === slot),
+    pending: () =>
       all()
-        .filter(isOpen)
+        .filter((resource) => isOpen(resource) || awaitsCleaning(resource))
         .map(({ id }) => id),
     hasOpen: ({ unit }) =>
       all().some((resource) => isOpen(resource) && resource.request.owner.unit === unit),

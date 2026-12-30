@@ -3,11 +3,28 @@ import type {
   LizardProvider,
   SandboxProviders,
 } from "@factory/administration/api/sandbox-providers";
+import {
+  awaitsCleaning,
+  cease,
+  clean,
+  dismiss,
+  giveUpOpening,
+  isDismissable,
+  maySendEnd,
+  passLook,
+  readsInstance,
+  secondsToTry,
+  sendEnd,
+} from "../domain/ending.ts";
 import type { Image } from "../domain/image.ts";
+import { isLookDue } from "../domain/looks.ts";
 import {
   awaitsCreation,
+  begunOpening,
   concludeCreation,
+  isInForce,
   isOpen,
+  isOpening,
   type Resource,
   sendCreation,
   type Waiting,
@@ -19,6 +36,7 @@ import type {
   ResourceRepository,
 } from "./repositories.ts";
 import type { Access, SandboxProvider } from "./sandbox-provider.ts";
+import type { SlotEnd } from "./slot-end.ts";
 
 /** What the work loop runs. `mark`: what is pending. */
 export type Operation = {
@@ -26,16 +44,24 @@ export type Operation = {
   readonly mark: string;
   run(): Promise<void | { waitSeconds: number }>;
 };
+/** Undefined: it did not end in that time. What comes of it later is ignored. */
+export type Within = <Answer>(
+  seconds: number,
+  work: () => Promise<Answer>,
+) => Promise<Answer | undefined>;
+type Plan = { readonly due: readonly Operation[]; readonly next?: Temporal.Instant };
 type Reached = { readonly provider: SandboxProvider; readonly access: Access };
 
-const prefix = "resource/";
-export const objectOf = (id: string): string => `${prefix}${id}`;
+const ofResource = "resource/";
+const ofSlot = "slot/";
+export const objectOf = (id: string): string => `${ofResource}${id}`;
 
 const accountProblems = {
   other: "other-account",
   refused: "key-refused",
   failed: "provider-silent",
 } as const;
+type Unreached = "key-missing" | (typeof accountProblems)[keyof typeof accountProblems];
 
 export function createResourceWork(deps: {
   readonly capacity: ExecutionCapacityRepository;
@@ -43,57 +69,74 @@ export function createResourceWork(deps: {
   readonly resources: ResourceRepository;
   readonly credentialFiles: CredentialFiles;
   readonly operatingCondition: OperatingCondition;
+  readonly slotEnd: SlotEnd;
   readonly sandboxProviders: SandboxProviders;
   /** By the type that the Configuration gives. */
   readonly providers: Readonly<Record<LizardProvider["type"], SandboxProvider>>;
   /** The mark of the Installation. */
   readonly mark: () => string;
   readonly now: () => string;
+  readonly within: Within;
   readonly reportSilence: (resource: string, detail: string) => void;
-}): { objects(): readonly string[]; plan(object: string): { readonly due: readonly Operation[] } } {
-  const { capacity, images, resources, credentialFiles, operatingCondition } = deps;
+}): { objects(): readonly string[]; plan(object: string): Plan } {
+  const { capacity, images, resources, credentialFiles, operatingCondition, slotEnd, now } = deps;
+
+  /** Writes only what changes. */
+  function change(id: string, decide: (current: Resource) => Resource): void {
+    const current = resources.find(id)!;
+    const aggregate = decide(current);
+    // Nothing waits in between: it is still the same one.
+    if (aggregate !== current) {
+      resources.update(id, () => ({ aggregate, answer: { kind: "changed" } }));
+    }
+  }
 
   /** Why it waits, for who asks. */
-  function note(id: string, waiting: Waiting | null): void {
-    if (resources.find(id)!.waiting === waiting) return;
-    resources.update(id, (current) => ({
-      aggregate: { ...current, waiting },
-      answer: { kind: "noted" },
-    }));
-  }
+  const note = (id: string, waiting: Waiting) =>
+    change(id, (current) =>
+      isOpen(current) && current.waiting !== waiting ? { ...current, waiting } : current,
+    );
 
   function hold(id: string, waiting: Waiting) {
     note(id, waiting);
     return { waitSeconds: 60 };
   }
 
-  /** The provider as the Configuration has it now, and its key, read for this act. */
-  async function reach(name: string): Promise<Reached | "key-missing"> {
-    const configured = await deps.sandboxProviders.current();
-    const all = configured.kind === "configured" ? configured.providers : [];
-    const found = all.find((provider) => provider.name === name);
-    if (!found) throw new Error(`the provider ${name} has a sandbox, and is not configured`);
-    const { type, project, region, size } = found;
+  async function configured({ provider: name }: Resource) {
+    const current = await deps.sandboxProviders.current();
+    const all = current.kind === "configured" ? current.providers : [];
+    return all.find((provider) => provider.name === name);
+  }
+
+  /** The provider as the Configuration has it now, and its key, read for this act. Once it was created, in the account where it was born. */
+  async function reach(resource: Resource): Promise<Reached | "key-missing"> {
+    const found = await configured(resource);
+    if (!found) {
+      throw new Error(`the provider ${resource.provider} has a sandbox, and is not configured`);
+    }
+    const { type, size } = found;
+    const { project, region } = resource.creation ?? found;
     const key = await credentialFiles.key(found.key);
     if (key === null) return "key-missing";
     return { provider: deps.providers[type], access: { key, project, region, size } };
   }
 
-  /** The same, with the proof that the key is of the account of the Configuration. Before everything that is sent. */
-  async function reachAccount(name: string): Promise<Reached | Waiting> {
-    const reached = await reach(name);
+  /** The same, with the proof that the key is of that account. Before everything that is sent, and before a reading that proves something. */
+  async function reachAccount(resource: Resource): Promise<Reached | Unreached> {
+    const reached = await reach(resource);
     if (typeof reached === "string") return reached;
     const account = await reached.provider.account(reached.access);
     if (account !== "reached") return accountProblems[account];
     // The team may have taken the key away, or changed it, while the provider answered.
-    const after = await reach(name);
+    const after = await reach(resource);
     if (typeof after === "string") return after;
-    return after.access.key === reached.access.key ? reached : await reachAccount(name);
+    return after.access.key === reached.access.key ? reached : await reachAccount(resource);
   }
 
   async function create(id: string) {
-    const { provider: name, request } = resources.find(id)!;
-    const reached = await reachAccount(name);
+    const resource = resources.find(id)!;
+    const { request } = resource;
+    const reached = await reachAccount(resource);
     if (typeof reached === "string") return hold(id, reached);
     const condition = await operatingCondition.check({ act: "start" });
     if (condition.kind === "withheld") return hold(id, "withheld");
@@ -106,7 +149,7 @@ export function createResourceWork(deps: {
       capacity: capacity.find(request.slot),
       image: images.find(request.image.image),
     };
-    const creation = { at: deps.now(), project, region };
+    const creation = { at: now(), project, region };
     const sending = resources.update(id, (current) => sendCreation(current, creation, facts));
     if (sending.kind === "not-sent") return undefined;
     const answer = await provider.create(access, {
@@ -128,35 +171,125 @@ export function createResourceWork(deps: {
 
   async function open(id: string, instance: string) {
     const again = { waitSeconds: 2 };
-    const reached = await reach(resources.find(id)!.provider);
+    const reached = await reach(resources.find(id)!);
     if (typeof reached === "string") return hold(id, reached);
-    note(id, null);
+    change(id, (current) => begunOpening(current, now()));
+    const { openingSince } = resources.find(id)!;
+    // Its slot ended while the key was read.
+    if (openingSince === null) return undefined;
     const link = reached.provider.link(reached.access, instance, id, "installed");
-    // If it already runs, nothing changes: this holds also after a fall.
-    const started = await link.start();
-    const answer = started.kind === "started" ? await link.hello() : started;
-    if (answer.kind === "unreachable") deps.reportSilence(id, answer.detail);
-    if (answer.kind !== "ready") return again;
-    resources.update(id, (current) => ({
-      aggregate: { ...current, isReady: true },
-      answer: { kind: "opened" },
-    }));
+    // A call that nobody answers may take minutes.
+    const answer = await deps.within(secondsToTry(openingSince, now()), async () => {
+      // If it already runs, nothing changes: this holds also after a fall.
+      const started = await link.start();
+      return started.kind === "started" ? await link.hello() : started;
+    });
+    if (answer === undefined) deps.reportSilence(id, "the time to open ended");
+    else if (answer.kind === "unreachable") deps.reportSilence(id, answer.detail);
+    if (answer?.kind !== "ready") {
+      change(id, (current) => giveUpOpening(current, now()));
+      return again;
+    }
+    // Its slot may have ended meanwhile.
+    change(id, (current) => (isOpening(current) ? { ...current, isReady: true } : current));
     return undefined;
   }
 
-  function dueOf(resource: Resource): readonly Operation[] {
-    const { id, request, instance, isReady } = resource;
+  /** The account does not let this look read, or send. Without a key that works there is nothing to look with, and the look does not pass. */
+  function missLook(id: string, reason: Unreached) {
+    if (reason === "key-missing" || reason === "key-refused") return hold(id, reason);
+    change(id, (current) =>
+      passLook(current, reason === "other-account" ? reason : current.waiting, now()),
+    );
+    return undefined;
+  }
+
+  /** Whether the instance still may act. `absent` counts only if the key saw the account before and after: with another one, everything is absent. */
+  async function readInstance({ provider, access }: Reached, instance: string) {
+    const seen = await provider.read(access, instance);
+    if (seen !== "absent") return seen;
+    return (await provider.account(access)) === "reached" ? seen : "failed";
+  }
+
+  async function end(id: string, instance: string) {
+    const resource = resources.find(id)!;
+    if (readsInstance(resource.ending!, now())) {
+      const reached = await reachAccount(resource);
+      if (typeof reached === "string") return missLook(id, reached);
+      const seen = await readInstance(reached, instance);
+      if (seen === "terminal" || seen === "absent") {
+        change(id, (current) => cease(current, seen === "terminal" ? "ended" : seen));
+        return undefined;
+      }
+      if (seen === "failed" || !maySendEnd(resource.ending!, now())) {
+        change(id, (current) => passLook(current, null, now()));
+        return undefined;
+      }
+    }
+
+    const reached = await reachAccount(resource);
+    if (typeof reached === "string") return missLook(id, reached);
+    const condition = await operatingCondition.check({ act: "cease" });
+    if (condition.kind === "withheld") return { waitSeconds: 60 };
+    // From here until the request leaves nothing waits.
+    const sending = resources.update(id, (current) => sendEnd(current, now()));
+    if (sending.kind === "not-sent") return undefined;
+    // No answer proves anything: only the next look does.
+    await reached.provider.end(reached.access, instance);
+    return undefined;
+  }
+
+  /** Asks the provider to erase what stopped. It is recorded before, also when it cannot leave: nothing waits for it. */
+  async function erase(id: string, instance: string) {
+    const resource = resources.find(id)!;
+    // Nothing holds the provider in the Configuration any more.
+    const reached = (await configured(resource)) && (await reachAccount(resource));
+    const condition = await operatingCondition.check({ act: "clean" });
+    const request = resources.update(id, clean);
+    if (request.kind === "not-asked" || condition.kind === "withheld") return;
+    if (typeof reached === "object") await reached.provider.end(reached.access, instance);
+  }
+
+  function planOf(resource: Resource): Plan {
+    const { id, request, instance, ending } = resource;
+    const slot = capacity.find(request.slot);
+    if (!isInForce(slot, request) && isDismissable(resource)) {
+      const run = async () => change(id, (current) => dismiss(current, now()));
+      return { due: [{ name: "dismiss", mark: id, run }] };
+    }
     if (awaitsCreation(resource)) {
-      return [{ name: "create", mark: request.id, run: () => create(id) }];
+      return { due: [{ name: "create", mark: request.id, run: () => create(id) }] };
     }
-    if (isOpen(resource) && instance !== null && !isReady) {
-      return [{ name: "open", mark: instance, run: () => open(id, instance) }];
+    // Nobody knows whether there is an instance.
+    if (instance === null) return { due: [] };
+    if (awaitsCleaning(resource)) {
+      return { due: [{ name: "delete", mark: instance, run: () => erase(id, instance) }] };
     }
-    return [];
+    if (isOpening(resource)) {
+      return { due: [{ name: "open", mark: instance, run: () => open(id, instance) }] };
+    }
+    if (ending === null) return { due: [] };
+    const { looks } = ending;
+    return isLookDue(looks, now())
+      ? { due: [{ name: "end", mark: String(looks.done), run: () => end(id, instance) }] }
+      : { due: [], next: Temporal.Instant.from(looks.nextAt) };
+  }
+
+  function planOfSlot(slot: string): Plan {
+    const run = async () => {
+      await slotEnd.conclude(slot);
+    };
+    return { due: slotEnd.isFree(slot) ? [{ name: "conclude", mark: slot, run }] : [] };
   }
 
   return {
-    objects: () => resources.open().map(objectOf),
-    plan: (object) => ({ due: dueOf(resources.find(object.slice(prefix.length))!) }),
+    objects: () => [
+      ...resources.pending().map(objectOf),
+      ...capacity.ending().map((slot) => `${ofSlot}${slot}`),
+    ],
+    plan: (object) =>
+      object.startsWith(ofSlot)
+        ? planOfSlot(object.slice(ofSlot.length))
+        : planOf(resources.find(object.slice(ofResource.length))!),
   };
 }

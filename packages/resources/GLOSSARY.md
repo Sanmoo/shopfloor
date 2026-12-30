@@ -28,6 +28,14 @@ _Avoid_: ambiente, sozinho; container; confinamento
 
 **Proteção** (`protection`): Condição que impede destruir uma Sandbox. Há duas, que nascem com ela: **uso** (`use`), que Execução retira, e **preservação** (`preservation`), que Engenharia retira, ou Recursos, quando o time autoriza o descarte.
 
+**Encerrar a Sandbox**: Fazer a instância deixar de poder agir. É cessação, mesmo quando o provedor apaga a instância no mesmo ato.
+
+**Cessação comprovada** (`ceased`): Prova de que a instância não age mais, por leitura direta. A de uma invocação é de Execução.
+
+**Ausência comprovada** (`absent`): Leitura direta que não encontra a instância original, feita na Conta de origem.
+
+**Limpeza**: O pedido, da Factory, de apagar o que sobrou de uma Sandbox depois da cessação comprovada. É um só, e nada espera por ele. Não inclui branch remota nem Imagem.
+
 **Declaração de ambiente** (`declaration`): O conjunto de arquivos que descreve o ambiente das Sandboxes pesadas. Em Recursos é só conteúdo: arquivos e um digest. De onde veio, e em que revisão, é assunto de Engenharia.
 
 **Contrato de ambiente** (`contract`): A lista fechada do que toda Imagem precisa prover para servir de Sandbox pesada.

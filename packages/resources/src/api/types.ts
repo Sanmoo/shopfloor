@@ -6,6 +6,10 @@ export type ReasonCode =
   | "no-slot"
   | "withheld"
   | "not-configured"
+  | "use-open"
+  | "preservation-open"
+  | "creation-uncertain"
+  | "cessation-unconfirmed"
   | "creating"
   | "previous-not-ceased"
   | "provider-silent"
@@ -14,6 +18,7 @@ export type ReasonCode =
   | "other-account"
   | "key-refused"
   | "provider-failure"
+  | "not-operable"
   | "invalid-request";
 /** One preparation of one image: `preparation` is its number, from 1. */
 export type ImagePreparation = { readonly image: string; readonly preparation: number };
