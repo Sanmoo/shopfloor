@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
+import type { Epoch } from "@factory/administration/api/epoch";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { ReservedReferences } from "@factory/administration/api/reserved-references";
 import type { TrustSource } from "@factory/administration/api/trust-source";
@@ -62,7 +64,9 @@ export type Deps = {
   log: Log;
   /** `of('definition')`. */
   github: GitHub;
+  epoch: Epoch;
   operatingCondition: OperatingCondition;
+  configurationHold: ConfigurationHold;
   trustSource: TrustSource;
   reservedReferences: ReservedReferences;
   /** By the name of the module. The ones that are also in `liveBindings` are asked last. */
@@ -81,8 +85,6 @@ export type DefinitionModule = {
   definitionBinding: DefinitionBinding;
   definitionContent: DefinitionContent;
   modelQueue: ModelQueue;
-  /** Of the module itself, and not a contract: how its tests apply a version. */
-  internal: Pick<ReturnType<typeof createAppliedVersion>, "promote">;
 };
 
 export async function createDefinition(
@@ -99,7 +101,7 @@ export async function createDefinition(
   using opening = new DisposableStack();
   const database = opening.adopt(open(databaseIn(directory), steps), (opened) => opened.close());
   const contents = adapters.contents ?? (await openContents(join(directory, "contents")));
-  const { versions, installation } = recordsIn(database);
+  const { versions, installation, records } = recordsIn(database);
   const keptVersions = createKeptVersions({
     versions,
     contents,
@@ -110,13 +112,13 @@ export async function createDefinition(
   });
   const { load, copyFolder } = keptVersions;
   const now = () => textOf(clock.now());
-  const { applied, modelQueue, definitionBinding, promote } = createAppliedVersion({
+  // The position of the module, which is the order in which who needs more than one takes them.
+  const whileUnchanged = createMutex(2);
+  const { applied, modelQueue, definitionBinding } = createAppliedVersion({
     installation,
     load,
     sha256,
-    // The position of the module, which is the order in which who needs more than one takes them.
-    whileUnchanged: createMutex(2),
-    now,
+    whileUnchanged,
   });
   const candidates = createCandidates({
     ...deps,
@@ -136,6 +138,8 @@ export async function createDefinition(
       candidates,
       keptVersions,
       installation,
+      records,
+      whileUnchanged,
       now,
       elapsed: () => clock.elapsed(),
     }),
@@ -149,7 +153,6 @@ export async function createDefinition(
       copyFolder,
     },
     modelQueue,
-    internal: { promote },
     async recover() {
       await rm(incoming, { recursive: true, force: true });
       await keptVersions.recover();

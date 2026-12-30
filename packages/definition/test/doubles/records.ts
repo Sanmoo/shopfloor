@@ -1,5 +1,12 @@
 import type { DefinitionVersion } from "../../src/api/types.ts";
-import type { InstallationRepository, VersionRepository } from "../../src/application/ports.ts";
+import type {
+  Answer,
+  Conflict,
+  InstallationRepository,
+  Receipt,
+  TechnicalRecords,
+  VersionRepository,
+} from "../../src/application/ports.ts";
 import type { Application, SourceReading } from "../../src/domain/installation.ts";
 import type { KeptVersion } from "../../src/domain/version.ts";
 import { reach, type Writes } from "./writes.ts";
@@ -27,16 +34,17 @@ export function versionsInMemory(
   };
 }
 
-/** `applications`: the history, from the oldest. */
+/** `applications`: the history, from the oldest. `receipts`: by the identity of the command. */
 export type KeptInstallation = {
   applications: readonly Application[];
   source: SourceReading | null;
+  readonly receipts: Map<string, { readonly input: string; readonly answer: Answer }>;
 };
 
 export function installationInMemory(
   state: KeptInstallation,
   writes: Writes,
-): InstallationRepository {
+): { readonly installation: InstallationRepository; readonly records: TechnicalRecords } {
   const current = () => {
     const version = state.applications.at(-1)?.version;
     return {
@@ -45,20 +53,38 @@ export function installationInMemory(
       source: state.source,
     };
   };
+  function received<A extends Answer>({ id, input }: Receipt): A | Conflict | undefined {
+    reach(writes);
+    const known = state.receipts.get(id);
+    if (known === undefined) return undefined;
+    return known.input === JSON.stringify(input) ? (known.answer as A) : { kind: "conflict" };
+  }
+  function commit<A extends Answer>(receipt: Receipt, work: () => A): A | Conflict {
+    const known = received<A>(receipt);
+    if (known) return known;
+    const answer = work();
+    state.receipts.set(receipt.id, { input: JSON.stringify(receipt.input), answer });
+    writes.done += 1;
+    return answer;
+  }
   return {
-    find() {
-      reach(writes);
-      return current();
+    installation: {
+      find() {
+        reach(writes);
+        return current();
+      },
+      update: (decide, receipt) =>
+        commit(receipt, () => {
+          const { application, answer } = decide(current());
+          state.applications = [...state.applications, application];
+          return answer;
+        }),
+      observe(decide) {
+        reach(writes);
+        state.source = decide(current());
+        writes.done += 1;
+      },
     },
-    update(decide) {
-      reach(writes);
-      state.applications = [...state.applications, decide(current())];
-      writes.done += 1;
-    },
-    observe(decide) {
-      reach(writes);
-      state.source = decide(current());
-      writes.done += 1;
-    },
+    records: { received, keep: (receipt, answer) => commit(receipt, () => answer) },
   };
 }

@@ -18,6 +18,8 @@
 
 **Participante da validação** (`CandidateValidation`): contexto que responde somente pelas regras da candidata sob sua competência e pelos usos vivos que governa. Não é o Validador da Configuração de Administração, embora alguns contextos implementem os dois contratos.
 
+**Promoção** (`apply`): ato que torna uma candidata inteira a Definição aplicada. Não existe promoção parcial de alvos, processos, agentes ou filas.
+
 **Versão vinculada** (`LiveBindings`): versão da Definição que uma Unidade não encerrada ainda usa. Quem a fixa e a solta é o dono da Unidade.
 _Avoid_: vínculo, que é de Condução
 

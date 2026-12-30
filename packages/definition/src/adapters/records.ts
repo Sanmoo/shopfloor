@@ -1,7 +1,14 @@
-import { receiptsTable } from "@factory/shared/receipts";
-import type { Database, Reader, Step } from "@factory/shared/sqlite";
+import { once, received, receiptsTable } from "@factory/shared/receipts";
+import type { Connection, Database, Reader, Step } from "@factory/shared/sqlite";
 import type { Applied } from "../api/definition-binding.ts";
-import type { InstallationRepository, VersionRepository } from "../application/ports.ts";
+import type {
+  Answer,
+  Conflict,
+  InstallationRepository,
+  Receipt,
+  TechnicalRecords,
+  VersionRepository,
+} from "../application/ports.ts";
 import type { Installation, SourceReading } from "../domain/installation.ts";
 import type { KeptVersion } from "../domain/version.ts";
 
@@ -60,8 +67,12 @@ function installationIn(db: Reader): Installation {
 export function recordsIn(database: Database): {
   readonly versions: VersionRepository;
   readonly installation: InstallationRepository;
+  readonly records: TechnicalRecords;
 } {
   const { read } = database;
+  /** One transaction: what `work` does, and the receipt. */
+  const commit = <A extends Answer>(receipt: Receipt, work: (db: Connection) => A) =>
+    database.transaction<Answer>((db) => once(db, receipt, () => work(db))) as A | Conflict;
   return {
     versions: {
       find(version) {
@@ -98,9 +109,9 @@ export function recordsIn(database: Database): {
     },
     installation: {
       find: () => installationIn(read),
-      update: (decide) =>
-        database.transaction((db) => {
-          const application = decide(installationIn(db));
+      update: (decide, receipt) =>
+        commit(receipt, (db) => {
+          const { application, answer } = decide(installationIn(db));
           const { number, version, previous, configurationRevision, author, at } = application;
           db.run("UPDATE installation SET applied = ?", version);
           db.run(
@@ -112,6 +123,7 @@ export function recordsIn(database: Database): {
             author,
             at,
           );
+          return answer;
         }),
       observe: (decide) =>
         database.transaction((db) => {
@@ -126,6 +138,10 @@ export function recordsIn(database: Database): {
             lastReadAt,
           );
         }),
+    },
+    records: {
+      received: (receipt) => received(read, receipt),
+      keep: (receipt, answer) => commit(receipt, () => answer),
     },
   };
 }

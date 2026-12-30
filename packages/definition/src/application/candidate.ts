@@ -35,6 +35,12 @@ export type Judged = {
   readonly repaired: boolean;
 };
 
+type Asked = {
+  readonly deadlineAt: string;
+  /** After the others answered, and before whoever sees the live uses is asked. */
+  readonly beforeLiveUses?: () => Promise<void>;
+};
+
 /** Finds a candidate and says whether it serves: the same for who only wants to know and for who applies it. */
 export function createCandidates(deps: {
   readonly versions: VersionRepository;
@@ -104,7 +110,22 @@ export function createCandidates(deps: {
     } satisfies Candidate;
   }
 
+  /** What the other modules say. Whoever sees the live uses is asked last. */
+  async function ask({ kept, offer }: LoadedVersion, { deadlineAt, beforeLiveUses }: Asked) {
+    const askAll = async (seesLiveUses: boolean) =>
+      await Promise.all(
+        Object.entries(candidateValidation)
+          .filter(([name]) => Object.hasOwn(deps.liveBindings, name) === seesLiveUses)
+          .map(([, module]) => module.validate({ candidate: kept.version, offer, deadlineAt })),
+      );
+    const slow = await askAll(false);
+    await beforeLiveUses?.();
+    return [...slow, ...(await askAll(true))];
+  }
+
   return {
+    open,
+
     async tip(search: Search & { readonly branch: string }) {
       const tip = await source.tip(search);
       note(search.source, tip);
@@ -114,13 +135,12 @@ export function createCandidates(deps: {
     /** `references`: the reserved ones. `applied`: null, there is none that can be read. */
     async judge(
       search: CommitSearch,
-      given: {
+      given: Asked & {
         readonly references: readonly string[];
         readonly applied: LoadedVersion | null;
-        readonly deadlineAt: string;
       },
     ): Promise<Judged> {
-      const { references, applied, deadlineAt } = given;
+      const { references, applied } = given;
       const isKept = versions.find(versionOf(search.source, search.commit)) !== undefined;
       const candidate = await (isKept ? open(search) : fetch(search));
       const unread = { changes: null, repaired: false };
@@ -145,15 +165,7 @@ export function createCandidates(deps: {
         return { kind: "refused", changes, diagnostics: inOrder(text), repaired };
       }
 
-      const { kept, offer } = await candidate.keep();
-      /** Whoever sees the live uses is only asked after the others, which may take long. */
-      const ask = async (seesLiveUses: boolean) =>
-        await Promise.all(
-          Object.entries(candidateValidation)
-            .filter(([name]) => Object.hasOwn(deps.liveBindings, name) === seesLiveUses)
-            .map(([, module]) => module.validate({ candidate: kept.version, offer, deadlineAt })),
-        );
-      const answers = [...(await ask(false)), ...(await ask(true))];
+      const answers = await ask(await candidate.keep(), given);
       const said = answers.map(({ kind }) => kind);
       const findings = answers.flatMap((answer) => answer.findings).map(locate);
       const judged = { changes, diagnostics: inOrder([...text, ...findings]), repaired };

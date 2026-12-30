@@ -35,9 +35,17 @@ test("a version enters with its files, and an application with its line in the h
   installation.observe((current) => readingAfter(current, reading));
   for (const { version } of kept) {
     const act = { version, configurationRevision: 7, author: "ops", at };
-    installation.update((current) => applicationAfter(current, act));
+    const receipt = { id: version, at, author: "ops", act: "apply", input: {} };
+    const apply = () =>
+      installation.update(
+        (current) => ({ application: applicationAfter(current, act), answer: { kind: "applied" } }),
+        receipt,
+      );
+    expect(apply()).toEqual({ kind: "applied" });
+    // The same command has no second effect.
+    expect(apply()).toEqual({ kind: "applied" });
   }
-  expect(transaction).toHaveBeenCalledTimes(5);
+  expect(transaction).toHaveBeenCalledTimes(7);
   expect(installation.find()).toEqual({
     applied: { version: kept[1]!.version, commit: "2" },
     applications: 2,

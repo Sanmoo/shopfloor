@@ -10,9 +10,10 @@ import { notRead } from "../../src/domain/diagnostic.ts";
 import { changed, example } from "../domain/example.ts";
 import { definitionFor } from "./definition.ts";
 
-const [c1, c2] = ["1".repeat(40), "2".repeat(40)] as const;
+const [c1, c2, c3] = ["1".repeat(40), "2".repeat(40), "3".repeat(40)] as const;
 const first: DefinitionVersion = `acme/factory-definition@${c1}`;
 const second: DefinitionVersion = `acme/factory-definition@${c2}`;
+const third: DefinitionVersion = `acme/factory-definition@${c3}`;
 
 const next = changed(
   "factory.yaml",
@@ -71,14 +72,25 @@ const errors: Diagnostic[] = [
 const missing = notRead("O `git` não leu a fonte: not our ref.", "Confira o commit.").problem;
 const undecided: Diagnostic = { ...missing, message: "O alvo `shop` não respondeu." };
 
-const nothing = { base: first, changes: null, repaired: false } as const;
-const serves = { commit: c2, base: first, changes: changesOf("false", "true"), repaired: false };
+const refused = { version: second, base: first, changes: null, diagnostics: errors } as const;
+const valid = { base: first, changes: changesOf("false", "true"), diagnostics: [] } as const;
 const expected: Readonly<Record<Situation, Expected & { readonly commit: string }>> = {
-  next: { commit: c2, check: { ...serves, kind: "valid", diagnostics: [] } },
+  first: {
+    commit: c1,
+    apply: { kind: "applied", version: first, base: null, changes: null, diagnostics: [] },
+  },
+  next: {
+    commit: c2,
+    check: { ...valid, kind: "valid", commit: c2, repaired: false },
+    apply: { ...valid, kind: "applied", version: second },
+  },
   wrong: {
     commit: c2,
-    check: { ...nothing, kind: "refused", commit: c2, version: second, diagnostics: errors },
+    check: { ...refused, kind: "refused", commit: c2, repaired: false },
+    apply: { ...refused, kind: "refused" },
   },
+  applied: { commit: c1, apply: { kind: "nothing-to-apply" } },
+  broken: { commit: c1, apply: { kind: "restored" } },
   damaged: {
     commit: c1,
     check: {
@@ -92,14 +104,35 @@ const expected: Readonly<Record<Situation, Expected & { readonly commit: string 
   },
   missing: {
     commit: c2,
-    check: { ...nothing, kind: "inconclusive", commit: c2, diagnostics: [missing] },
+    check: {
+      kind: "inconclusive",
+      commit: c2,
+      base: first,
+      changes: null,
+      diagnostics: [missing],
+      repaired: false,
+    },
+    apply: { kind: "inconclusive", diagnostics: [missing] },
   },
   undecided: {
     commit: c2,
-    check: { ...serves, kind: "inconclusive", diagnostics: [undecided] },
+    check: {
+      ...valid,
+      kind: "inconclusive",
+      commit: c2,
+      diagnostics: [undecided],
+      repaired: false,
+    },
   },
-  "not-configured": { commit: c2, check: { kind: "no-configuration" } },
-  stopping: { commit: c2, check: { kind: "not-now" } },
+  bound: { commit: c2, apply: { kind: "superseded", cause: "binding" } },
+  promoted: { commit: c2, apply: { kind: "superseded", cause: "definition" } },
+  reconfigured: { commit: c2, apply: { kind: "superseded", cause: "configuration" } },
+  "not-configured": {
+    commit: c2,
+    check: { kind: "no-configuration" },
+    apply: { kind: "no-configuration" },
+  },
+  stopping: { commit: c2, check: { kind: "not-now" }, apply: { kind: "not-now" } },
 };
 
 definitionApplicationContractTests("stand-in", async () => {
@@ -110,6 +143,7 @@ definitionApplicationContractTests("stand-in", async () => {
       const { commit, ...said } = expected[situation];
       application.tip = commit;
       application.expected.set(commit, said);
+      if (situation !== "first") application.applied = first;
       return { commit, ...said };
     },
     applied: async () => application.applied,
@@ -119,10 +153,25 @@ definitionApplicationContractTests("stand-in", async () => {
 definitionApplicationContractTests("real", async (t) => {
   const { module, restart, keep, apply, damage, state, commits, neighbors } =
     await definitionFor(t);
-  const { candidateValidation, operatingCondition, trustSource } = neighbors;
+  const { candidateValidation, liveBindings, operatingCondition } = neighbors;
+  const { trustSource, reservedReferences } = neighbors;
+  const configured = trustSource.values;
+  /** What happens once, when who sees the live uses is asked. */
+  const atTheEnd = (event: () => unknown) => () => {
+    const { steering } = candidateValidation;
+    const { answerTo } = steering;
+    steering.answerTo = async (request) => {
+      steering.answerTo = answerTo;
+      await event();
+      return await answerTo(request);
+    };
+  };
   const situations: Readonly<Record<Situation, () => unknown>> = {
+    first: () => {},
     next: () => (state.tips = { trunk: c2 }),
     wrong: () => (commits[c2] = wrong),
+    applied: () => {},
+    broken: () => damage(first, "prompts/build.md"),
     async damaged() {
       await keep(second, next);
       await apply(second);
@@ -134,15 +183,23 @@ definitionApplicationContractTests("real", async (t) => {
         kind: "inconclusive",
         findings: [undecided],
       })),
+    bound: atTheEnd(() => liveBindings.steering.bind("acme/app#41 (w1)", first)),
+    promoted: atTheEnd(async () => {
+      commits[c3] = example;
+      await apply(third);
+    }),
+    reconfigured: atTheEnd(() => (reservedReferences.values = { references: ["another"] })),
     "not-configured": () => (trustSource.values = null),
     stopping: () => (operatingCondition.isStopping = true),
   };
   return {
     open: async () => (await restart()).definitionApplication,
     async prepare(situation) {
-      await keep(first, example);
-      await apply(first);
-      commits[c2] = next;
+      state.problem = null;
+      trustSource.values = configured;
+      operatingCondition.isStopping = false;
+      Object.assign(commits, { [c1]: example, [c2]: next });
+      if (situation !== "first") await apply(first);
       await situations[situation]();
       return expected[situation];
     },

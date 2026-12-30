@@ -1,3 +1,5 @@
+import { configurationHoldStandIn } from "@factory/administration/api-test/configuration-hold";
+import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { reservedReferencesStandIn } from "@factory/administration/api-test/reserved-references";
 import { trustSourceStandIn } from "@factory/administration/api-test/trust-source";
@@ -11,6 +13,8 @@ export function neighborsOf(source: string) {
   const reservedReferences = reservedReferencesStandIn();
   reservedReferences.values = { references: ["github-app.pem"] };
   return {
+    epoch: epochStandIn(),
+    configurationHold: configurationHoldStandIn(),
     operatingCondition: operatingConditionStandIn(),
     trustSource,
     reservedReferences,

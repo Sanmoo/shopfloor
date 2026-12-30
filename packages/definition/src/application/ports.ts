@@ -44,6 +44,24 @@ export type Contents = {
   copyTo(path: string, content: Uint8Array, isExecutable: boolean): Promise<void>;
 };
 
+export type Answer = { readonly kind: string };
+export type Conflict = { readonly kind: "conflict" };
+/** A command of the team. The same identity gets the same answer, and has no second effect. */
+export type Receipt = {
+  readonly id: string;
+  readonly at: string;
+  readonly author: string;
+  readonly act: string;
+  readonly input: object;
+};
+
+export type TechnicalRecords = {
+  /** The answer already given to this command. */
+  received<A extends Answer>(receipt: Receipt): A | Conflict | undefined;
+  /** Keeps an answer that changes no aggregate, as a refusal. */
+  keep<A extends Answer>(receipt: Receipt, answer: A): A | Conflict;
+};
+
 export type VersionRepository = {
   find(version: DefinitionVersion): KeptVersion | undefined;
   /** One transaction. Throws if it already exists. */
@@ -54,8 +72,11 @@ export type VersionRepository = {
 
 export type InstallationRepository = {
   find(): Installation;
-  /** One transaction: the version becomes the applied one, and the history gets its line. */
-  update(decide: (current: Installation) => Application): void;
+  /** One transaction: the version becomes the applied one, the history gets its line, and the command, its answer. */
+  update<A extends Answer>(
+    decide: (current: Installation) => { readonly application: Application; readonly answer: A },
+    receipt: Receipt,
+  ): A | Conflict;
   /** One transaction: how the source was found takes the place of the last time. */
   observe(decide: (current: Installation) => SourceReading): void;
 };

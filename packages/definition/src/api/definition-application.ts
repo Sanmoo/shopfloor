@@ -12,7 +12,34 @@ export type DefinitionApplication = {
     | (Checked & { readonly kind: "refused"; readonly version: DefinitionVersion })
     | NotTried
   >;
+  /** The team's confirmation of that commit. The same `command.id` with the same commit gives the recorded answer and tries nothing again. */
+  apply(request: { readonly command: Command; readonly commit: string }): Promise<
+    | {
+        readonly kind: "applied";
+        readonly version: DefinitionVersion;
+        readonly base: DefinitionVersion | null;
+        readonly changes: readonly Change[] | null;
+        readonly diagnostics: readonly Diagnostic[];
+      }
+    | { readonly kind: "restored" | "nothing-to-apply" }
+    | {
+        readonly kind: "refused";
+        readonly version: DefinitionVersion;
+        readonly base: DefinitionVersion | null;
+        readonly changes: readonly Change[] | null;
+        readonly diagnostics: readonly Diagnostic[];
+      }
+    | {
+        readonly kind: "superseded";
+        readonly cause: "binding" | "definition" | "configuration";
+      }
+    | { readonly kind: "inconclusive"; readonly diagnostics: readonly Diagnostic[] }
+    | NotTried
+    | { readonly kind: "conflict" | "stale-epoch" }
+  >;
 };
+/** As in every module: `id` is `<epoch>-<UUID>`, made by the CLI. */
+export type Command = { readonly id: string; readonly author: string };
 /** `commit`: all 40 digits, to be shown for the confirmation. `base`: the version applied now. */
 export type Checked = {
   readonly commit: string | null;
