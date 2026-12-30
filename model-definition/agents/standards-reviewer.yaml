@@ -1,0 +1,4 @@
+# Não tem ferramenta de edição: relata, e quem corrige é o Builder.
+description: Reports where the change breaks the documented standards of the repository.
+models: [sonnet]
+tools: [read, bash]
