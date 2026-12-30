@@ -430,7 +430,7 @@ A marca diz o que foi pedido: a versão, o número do acontecimento, o instante 
 
 **Defeito**
 
-1. **Ninguém captura uma exceção de outro módulo.** Um adaptador traduz a exceção de biblioteca que o contrato dele prevê. Qualquer outra sobe até o laço, o servidor da CLI ou Consultas, que a registram no `log`.
+1. **Ninguém captura uma exceção de outro módulo.** Um adaptador traduz a exceção de biblioteca que o contrato dele prevê. Qualquer outra sobe até o laço, o servidor da CLI ou Consultas, que a registram no `log`. **Há uma exceção só:** Recursos captura a falha de `slot-changes` e a registra no `log`, porque perder esse aviso só custa tempo.
 2. **A mesma operação é repetida** pela série dela. A contagem e o próximo instante ficam na tabela `failures` do banco do módulo e sobrevivem à queda. As outras operações continuam, inclusive as do mesmo objeto.
 3. **Se a quinta repetição falha,** em qualquer série, a falha fica esgotada, e o laço chama `exhausted`, se o módulo a informou. Chama de novo a cada falha seguinte; se ela mesma falha, repete pela série, e essa falha do aviso não aparece nas consultas. Um módulo pode ter o próprio código para uma operação.
 4. **A operação continua** no intervalo `afterwards` da série, e uma vez a cada partida. Quando avança, a linha some. Não há ato do time. Com `stopsWhenExhausted`, `plan` continua a pedi-la, e o laço a segura até `renew` ou a partida. Na partida, uma resposta `{ waitSeconds }` conserva a tentativa até a operação poder rodar.
