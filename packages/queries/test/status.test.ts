@@ -1,11 +1,18 @@
 import type { ControllerState } from "@factory/administration/api/installation-view";
 import type { Declared } from "@factory/administration/api/configuration-view";
 import { describe, expect, test } from "vitest";
-import { c1, facts, installation, stopped, table } from "./queries.ts";
+import {
+  c1,
+  facts,
+  installation,
+  nothingWaits as nothing,
+  stopped,
+  table,
+  waiting,
+} from "./queries.ts";
 
-const waiting = ["O quê", "Situação", "Desde"];
-const nothing = table("Espera uma pessoa", waiting, [], { empty: "Nada espera uma pessoa." });
-const start = (controller: string) => facts(null, { Release: "0.1.0", Controlador: controller });
+const start = (controller: string) =>
+  facts(null, { Release: "0.1.0", Controlador: controller, Vagas: "0 de 1" });
 const appliedNow = `acme/factory-definition@${c1}, desde 2026-12-26 07:00 -03:00`;
 const inForce = facts("Instalação", { Configuração: "revisão 2", Definição: appliedNow });
 
@@ -79,7 +86,7 @@ describe("without a Controller", () => {
     installationView.controller = controller;
     const { view } = await views().status();
     const next = { Controlador: ["factory run"] };
-    const begin = facts(null, { Release: "0.1.0", Controlador: said }, next);
+    const begin = facts(null, { Release: "0.1.0", Controlador: said, Vagas: "0 de 1" }, next);
     expect(view).toEqual({ complete: true, blocks: [stopped, begin, nothing, inForce] });
   });
 
@@ -95,6 +102,7 @@ describe("without a Controller", () => {
       Release: "0.1.0",
       Controlador: "nunca partiu",
       Registros: "encerrados desde 2026-12-26 15:00 -03:00",
+      Vagas: "0 de 1",
     });
     expect(view.blocks).toEqual([stopped, begin, nothing, inForce]);
   });
@@ -203,5 +211,111 @@ describe("the Definition waits for a person", () => {
         facts("Instalação", { Configuração: "revisão 2", Definição: current }),
       ],
     });
+  });
+});
+
+describe("Resources", () => {
+  const reason = (text: string) => ({ code: "use-open", text }) as const;
+  const slot = {
+    owner: { type: "work", unit: "W1" },
+    provider: "main",
+    since: "2026-12-26T09:51:00.000Z",
+  } as const;
+  const defect = {
+    object: "resource/S1",
+    operation: "end",
+    times: 6,
+    firstAt: "2026-12-26T10:00:00.000Z",
+    nextAt: "2026-12-26T10:15:00.000Z",
+    message: "Error: broken",
+    exhausted: true,
+  };
+
+  test("the slots that are taken, and what each one misses", async () => {
+    const { slotOccupation, views } = installation();
+    const missing = [reason("Execução ainda usa a Sandbox."), reason("Falta guardar.")];
+    slotOccupation.kept = {
+      total: { limit: 1, taken: 2 },
+      slots: [
+        { ...slot, state: "granted", waiting: [] },
+        { ...slot, state: "ending", waiting: missing },
+      ],
+    };
+    const { view } = await views().status();
+    const now = "rodando desde 2026-12-25 22:12 -03:00";
+    expect(view).toEqual({
+      complete: true,
+      blocks: [
+        facts(null, { Release: "0.1.0", Controlador: now, Vagas: "2 de 1" }),
+        nothing,
+        table(
+          "Vagas ocupadas",
+          ["Para quem", "Provedor", "Situação", "Desde", "O que falta para soltar"],
+          [
+            ["W1", "main", "em uso", "2026-12-26 06:51 -03:00", "—"],
+            [
+              "W1",
+              "main",
+              "em encerramento",
+              "2026-12-26 06:51 -03:00",
+              "Execução ainda usa a Sandbox. Falta guardar.",
+            ],
+          ],
+        ),
+        inForce,
+      ],
+    });
+  });
+
+  type Contracts = ReturnType<typeof installation>;
+  const issue: Contracts["resourceAttention"]["kept"][number] = {
+    code: "sandbox-creation-blocked",
+    owner: null,
+    message: "m",
+    action: "a",
+    since: slot.since,
+    target: null,
+  };
+  const unreadable = [{ what: "a Sandbox", id: "S1" }];
+  test.for<{ name: string; given: (contracts: Contracts) => void; said: string | null }>([
+    {
+      name: "one that only the team solves",
+      given: ({ resourceAttention }) => (resourceAttention.kept = [issue]),
+      said: "1 problema na Instalação",
+    },
+    {
+      name: "a damaged record",
+      given: ({ resourceFailures }) => (resourceFailures.kept = { failures: [], unreadable }),
+      said: "1 problema na Instalação",
+    },
+    {
+      name: "a defect that the Factory still repeats",
+      given: ({ administrationFailures }) =>
+        (administrationFailures.kept = [{ ...defect, exhausted: false }]),
+      said: null,
+    },
+    {
+      name: "all of them, also with the records closed",
+      given({ administrationFailures, installationView, resourceAttention, resourceFailures }) {
+        installationView.closedAt = "2026-12-26T18:00:00.000Z";
+        administrationFailures.kept = [defect];
+        resourceAttention.kept = [issue];
+        resourceFailures.kept = { failures: [defect, { ...defect, exhausted: false }], unreadable };
+      },
+      said: "4 problemas na Instalação",
+    },
+  ])("the problems: $name", async ({ given, said }) => {
+    const contracts = installation();
+    given(contracts);
+    const { view } = await contracts.views().status();
+    const rows = said === null ? [] : [["Problemas", said, "—"]];
+    expect(view.complete).toBe(true);
+    expect(view.blocks.slice(1)).toEqual([
+      table("Espera uma pessoa", waiting, rows, {
+        empty: "Nada espera uma pessoa.",
+        next: ["factory problem"],
+      }),
+      inForce,
+    ]);
   });
 });

@@ -6,6 +6,7 @@ import type { InstallationControl } from "@factory/administration/api/installati
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Change, NotApplied, Problem, Waiting } from "@factory/administration/api/types";
 import type { Block, Listed } from "@factory/queries/api/types";
+import type { ResourceActs } from "@factory/resources/api/resource-acts";
 import { argumentsOf } from "./ready-line.ts";
 import { linesToCopy, note } from "./terminal.ts";
 import type { ExitCode, Opened, Reply } from "./types.ts";
@@ -279,6 +280,26 @@ export function replyToReopen(
       return reply(0, "Os registros foram reabertos. Para continuar: `factory run`.");
     case "controller-running":
       return controllerRunning;
+    case "conflict":
+    case "stale-epoch":
+      return answer;
+  }
+}
+
+export function replyToVerify(
+  answer: Answer<ResourceActs["verifyAgain"]>,
+  resource: string,
+): Reply | NotApplied {
+  switch (answer.kind) {
+    case "accepted":
+      return reply(
+        0,
+        "A Factory vai ler o provedor de novo. O que não se resolver continua em `factory problem`.",
+      );
+    case "already-settled":
+      return reply(0, "Isso já está resolvido.");
+    case "unknown-resource":
+      return reply(2, `Não existe o Recurso ${resource}.`);
     case "conflict":
     case "stale-epoch":
       return answer;

@@ -33,6 +33,8 @@ const casesOf = (ask: (views: Views) => Promise<Listed>) => ({
 
 export const viewsContractTests = contractTests<Views, ViewsSetup>("views", "provided", {
   status: casesOf((views) => views.status()),
+  problems: casesOf((views) => views.problems()),
+  images: casesOf((views) => views.images()),
   definition: casesOf((views) => views.definition()),
   definitionHistory: casesOf((views) => views.definitionHistory({ limit: 50 })),
   configuration: casesOf((views) => views.configuration()),
@@ -51,6 +53,8 @@ export function viewsStandIn(): Views & { shown: Partial<Record<keyof Views, Vie
   return {
     shown,
     status: read("status"),
+    problems: read("problems"),
+    images: read("images"),
     definition: read("definition"),
     definitionHistory: read("definitionHistory"),
     configuration: read("configuration"),

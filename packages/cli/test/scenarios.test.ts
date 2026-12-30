@@ -18,6 +18,9 @@ test.for([
   { line: "factory definition --history", needs: "read" },
   { line: "factory definition check", needs: "act", seconds: 130 },
   { line: "factory definition apply 1c0e", needs: "act", seconds: 130 },
+  { line: "factory problem", needs: "read" },
+  { line: "factory image", needs: "read" },
+  { line: "factory resource 5c1e verify", needs: "act" },
 ])("`$line` opens the Installation once, for `$needs`", async ({ line, needs, seconds = 30 }) => {
   const { asked, run } = installation();
   await run(line);

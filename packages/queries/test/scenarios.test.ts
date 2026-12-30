@@ -11,7 +11,7 @@ test("another time zone: the next view uses it, and what another context wrote s
   };
   const shown = async () => (await views().status()).view.blocks;
   const startAt = (instant: string) =>
-    facts(null, { Release: "0.1.0", Controlador: `parando desde ${instant}` });
+    facts(null, { Release: "0.1.0", Controlador: `parando desde ${instant}`, Vagas: "0 de 1" });
 
   const before = await shown();
   timeZone.values = { timeZone: "UTC" };

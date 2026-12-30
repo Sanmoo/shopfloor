@@ -6,7 +6,7 @@ import type { Block, Listed } from "./api/types.ts";
 import { note } from "./blocks.ts";
 
 /** A name: what would be here is of this context, which did not answer. */
-export type Part = Block | "Administração" | "Definição";
+export type Part = Block | "Administração" | "Definição" | "Recursos";
 
 /** What every view knows, besides what it reads. */
 export type Common = {
@@ -67,11 +67,16 @@ export function screensOver({
       ];
 
       const blocks = parts.flatMap((part, index) => {
-        if (typeof part !== "string") return part;
+        if (typeof part !== "string") {
+          const isLeftOut = part.kind === "table" && part.rows.length === 0 && part.empty === null;
+          return isLeftOut ? [] : part;
+        }
         // One warning tells everything that lacks of the same context.
         return parts.indexOf(part) === index ? unavailable(part) : [];
       });
-      const complete = parts.every((part) => typeof part !== "string");
+      const complete = parts.every(
+        (part) => typeof part !== "string" && !(part.kind === "note" && part.tone === "bad"),
+      );
       return { kind: "read", view: { complete, blocks } };
     };
 }

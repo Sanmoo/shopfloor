@@ -6,10 +6,13 @@ factory setup       Cria o que falta na pasta da Instalação
 factory run         Inicia o Controlador
 factory stop        Manda o Controlador parar, guardando o progresso
 factory status      Mostra o que espera uma pessoa, o que anda e o que está na fila
+factory problem     Mostra o que parou na Factory e como resolver
 factory config      Mostra a Configuração vigente; as revisões dela; confere o \`config.yaml\`, sem aplicar; aplica o \`config.yaml\`
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
+factory image       Lista as Imagens
+factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 
 Para ver as linhas de um: \`factory help config\`.
 `;
@@ -29,6 +32,8 @@ factory definition --history [--limit <n>]  As aplicações
 factory definition check [commit]           Confere um commit, ou a ponta da branch
 factory definition apply <commit>           Aplica um commit
 `;
+const ofResource =
+  "factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox\n";
 const ofSetup = "factory setup  Cria o que falta na pasta da Instalação\n";
 const ofQuota = "factory quota  Mostra a cota do GitHub e as janelas fechadas\n";
 const ofStop = "factory stop  Manda o Controlador parar, guardando o progresso\n";
@@ -118,6 +123,13 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: "factory definition --history --limit 1001", problem: notALimit("1001") },
     { line: "factory definition --history --limit=-1", problem: notALimit("-1") },
     { line: "factory definition --history --limit 5x", problem: notALimit("5x") },
+    {
+      line: "factory resource verify",
+      problem: "Falta a identidade do Recurso.",
+      help: ofResource,
+    },
+    { line: "factory resource 5c1e check", problem: "Não entendi `check`.", help: ofResource },
+    { line: "factory resource 5c1e verify 9d2a", problem: "Não entendi `9d2a`.", help: ofResource },
   ])("`$line`", async ({ line, problem, help }) => {
     const { asked, run } = installation();
     const err = `${problem}\n\n${help ?? (line.startsWith("factory definition") ? ofDefinition : general)}`;
@@ -127,6 +139,9 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
 
   test.for([
     { line: "factory records", help: ofRecords },
+    { line: "factory resource", help: ofResource },
+    { line: "factory resource 5c1e", help: ofResource },
+    { line: `factory resource --id ${id} 5c1e`, help: ofResource },
     // Half of a line that the CLI wrote: another problem would hide what is missing.
     { line: `factory records --id ${id}`, help: ofRecords },
     { line: `factory config --id ${id}`, help: ofConfig },

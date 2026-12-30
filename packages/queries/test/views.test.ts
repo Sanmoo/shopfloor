@@ -2,18 +2,46 @@ import { describe, expect, test } from "vitest";
 import { viewsContractTests, viewsStandIn } from "../api-test/views.ts";
 import type { Block, Listed, View } from "../src/api/types.ts";
 import type { Views } from "../src/api/views.ts";
-import { c1, cause, facts, failing, installation, note, table, unavailable } from "./queries.ts";
+import {
+  c1,
+  cause,
+  facts,
+  failing,
+  installation,
+  note,
+  nothingWaits,
+  unavailable,
+} from "./queries.ts";
 
-/** What each view reads, besides what all of them do. `status` reads two contexts. */
+/** What each view reads, besides what all of them do, and whose it is. */
 const own = {
-  definition: "definition-status.status",
-  definitionHistory: "definition-status.history",
-  configuration: "configuration-view.view",
-  configurationHistory: "configuration-view.revisions",
-  quota: "provider-usage.view",
-} as const satisfies Record<Exclude<keyof Views, "status">, string>;
-const ofOneContext = Object.keys(own) as (keyof typeof own)[];
-const names = ["status", ...ofOneContext] as const;
+  status: [
+    ["configuration-view.view", "Administração"],
+    ["definition-status.status", "Definição"],
+    ["slot-occupation.read", "Recursos"],
+    ["resource-attention.list", "Recursos"],
+    ["resource-failures.list", "Recursos"],
+    ["administration-failures.list", "Administração"],
+  ],
+  problems: [
+    ["resource-attention.list", "Recursos"],
+    ["resource-failures.list", "Recursos"],
+    ["administration-failures.list", "Administração"],
+  ],
+  images: [
+    ["image-list.list", "Recursos"],
+    ["resource-failures.list", "Recursos"],
+  ],
+  definition: [["definition-status.status", "Definição"]],
+  definitionHistory: [["definition-status.history", "Definição"]],
+  configuration: [["configuration-view.view", "Administração"]],
+  configurationHistory: [["configuration-view.revisions", "Administração"]],
+  quota: [["provider-usage.view", "Administração"]],
+} as const satisfies Record<keyof Views, readonly (readonly [keyof typeof failing, string])[]>;
+const names = Object.keys(own) as (keyof Views)[];
+const readings = names.flatMap((name) =>
+  own[name].map(([reading, context]) => ({ name, reading, context })),
+);
 const ask = (views: Views, name: keyof Views): Promise<Listed> =>
   name === "definitionHistory" ? views[name]({ limit: 50 }) : views[name]();
 
@@ -31,17 +59,11 @@ viewsContractTests("stand-in", async () => {
 
 viewsContractTests("real", async () => {
   const { views } = installation();
-  const { providerUsage } = failing["provider-usage.view"];
-  const { configurationView } = failing["configuration-view.view"];
-  const withoutDefinition = views(failing["definition-status.status"]);
+  // Only one of the readings of each view does not answer.
+  const broken = names.map((name) => [name, () => ask(views(failing[own[name][0][0]]), name)]);
   return {
     whole: () => views(),
-    // `status` reads both contexts: only one of them does not answer.
-    broken: () => ({
-      ...views({ providerUsage, configurationView }),
-      definition: () => withoutDefinition.definition(),
-      definitionHistory: (request) => withoutDefinition.definitionHistory(request),
-    }),
+    broken: () => Object.fromEntries(broken) as Views,
   };
 });
 
@@ -53,39 +75,51 @@ describe("a reading that does not answer is told in its place, and never seems t
         .replaceAll("2026-12-25 22:12 -03:00", "2026-12-26 01:12 UTC")
         .replaceAll("2026-12-26 07:00 -03:00", "2026-12-26 10:00 UTC"),
     ) as Block[];
-  const start = facts(null, {
+  const start = {
     Release: "0.1.0",
     Controlador: "rodando desde 2026-12-25 22:12 -03:00",
-  });
+  };
+  const slots = { Vagas: "0 de 1" };
 
-  test.for(ofOneContext)("%s, without its own", async (name) => {
-    const { logged, views } = installation();
-    const { view } = await ask(views(failing[own[name]]), name);
-    const context = name.startsWith("definition") ? "Definição" : "Administração";
-    expect(view).toEqual({ complete: false, blocks: [unavailable(context)] });
-    expect(logged).toEqual([inLog(own[name])]);
-  });
+  // Neither «Nada parou.» nor «Nenhuma Imagem.»: something may be in what did not answer.
+  test.for(readings.filter(({ name }) => name !== "status"))(
+    "$name, without $reading",
+    async ({ name, reading, context }) => {
+      const { logged, views } = installation();
+      const { view } = await ask(views(failing[reading]), name);
+      expect(view).toEqual({ complete: false, blocks: [unavailable(context)] });
+      expect(logged).toEqual([inLog(reading)]);
+    },
+  );
 
-  test.for([
-    {
-      name: "definition-status.status",
-      context: "Definição",
-      rest: { Configuração: "revisão 2" },
+  const whole = {
+    start: facts(null, { ...start, ...slots }),
+    rest: {
+      Configuração: "revisão 2",
+      Definição: `acme/factory-definition@${c1}, desde 2026-12-26 07:00 -03:00`,
     },
-    {
-      name: "configuration-view.view",
-      context: "Administração",
-      rest: { Definição: `acme/factory-definition@${c1}, desde 2026-12-26 07:00 -03:00` },
+  };
+  const { Configuração, Definição } = whole.rest;
+  /** What `status` still shows. */
+  const shown: Partial<Record<keyof typeof failing, readonly Block[]>> = {
+    "configuration-view.view": [facts("Instalação", { Definição })],
+    "definition-status.status": [facts("Instalação", { Configuração })],
+  };
+  test.for(readings.filter(({ name }) => name === "status"))(
+    "status, without $reading",
+    async ({ reading, context }) => {
+      const { logged, views } = installation();
+      const { view } = await views(failing[reading]).status();
+      const rest = shown[reading] ?? [facts("Instalação", whole.rest)];
+      // Only without the slots it may say that nothing waits.
+      const blocks =
+        reading === "slot-occupation.read"
+          ? [facts(null, start), nothingWaits, unavailable(context), ...rest]
+          : [whole.start, unavailable(context), ...rest];
+      expect(view).toEqual({ complete: false, blocks });
+      expect(logged).toEqual([inLog(reading)]);
     },
-  ] as const)("status, without $name", async ({ name, context, rest }) => {
-    const { logged, views } = installation();
-    const { view } = await views(failing[name]).status();
-    // It does not say that nothing waits.
-    const waiting = table("Espera uma pessoa", ["O quê", "Situação", "Desde"], []);
-    const blocks = [start, waiting, unavailable(context), facts("Instalação", rest)];
-    expect(view).toEqual({ complete: false, blocks });
-    expect(logged).toEqual([inLog(name)]);
-  });
+  );
 
   test.for(names)("%s, without the time zone, in UTC", async (name) => {
     const { logged, views } = installation();
@@ -100,7 +134,7 @@ describe("a reading that does not answer is told in its place, and never seems t
     const { view: whole } = await ask(views(), name);
     installationView.controller = { state: "stopped", end: null, at: null };
     const { view } = await ask(views(failing["installation-view.view"]), name);
-    const rest = whole.blocks.slice(name === "status" ? 1 : 0);
+    const rest = name === "status" ? [facts(null, slots), ...whole.blocks.slice(1)] : whole.blocks;
     expect(view).toEqual({ complete: false, blocks: [unavailable(), ...rest] });
     expect(logged).toEqual([inLog("installation-view.view")]);
   });
@@ -108,16 +142,11 @@ describe("a reading that does not answer is told in its place, and never seems t
   test("without anything, it warns once of each context", async () => {
     const { logged, views } = installation();
     const { view } = await views(Object.assign({}, ...Object.values(failing))).status();
-    const waiting = table("Espera uma pessoa", ["O quê", "Situação", "Desde"], []);
-    const blocks = [unavailable(), waiting, unavailable("Definição")];
+    const blocks = [unavailable(), unavailable("Definição"), unavailable("Recursos")];
     expect(view).toEqual({ complete: false, blocks });
-    const readings = [
-      "installation-view.view",
-      "time-zone.current",
-      "configuration-view.view",
-      "definition-status.status",
-    ];
-    expect(logged).toEqual(readings.map(inLog));
+    const ofStatus = own.status.map(([reading]) => reading);
+    const all = ["installation-view.view", "time-zone.current", ...ofStatus];
+    expect(logged).toEqual(all.map(inLog));
   });
 });
 
@@ -127,7 +156,11 @@ test("before the first Configuration, the instants are in UTC", async () => {
   const { view } = await views().status();
   expect(view.complete).toBe(true);
   expect(view.blocks[0]).toEqual(
-    facts(null, { Release: "0.1.0", Controlador: "rodando desde 2026-12-26 01:12 UTC" }),
+    facts(null, {
+      Release: "0.1.0",
+      Controlador: "rodando desde 2026-12-26 01:12 UTC",
+      Vagas: "0 de 1",
+    }),
   );
 });
 

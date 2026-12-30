@@ -5,6 +5,13 @@ const cell = (text: string): Cell => ({ text, link: null });
 
 export const note = (text: string): Block => ({ kind: "note", tone: "plain", text });
 
+/** Of a record that cannot be read: a view that has it is not whole. */
+export const damaged = (text = ""): Block => ({
+  kind: "note",
+  tone: "bad",
+  text: `${text}Siga «Registro estragado», no guia de instalação.`,
+});
+
 export const lineToCopy = (text: string): Block => ({ kind: "text", heading: null, text });
 
 /** `next`: below the item. */
@@ -18,19 +25,19 @@ export const facts = (
 });
 
 /** A cell that is null is shown as absent. `empty`: null leaves out a table without rows. `next`: the line below each row, in the same
- *  order. */
+ *  order. null: that row has none. */
 export const table = (
   heading: string | null,
   columns: readonly string[],
   rows: readonly (readonly (string | null)[])[],
-  { empty = null, next = [] }: { empty?: string | null; next?: readonly string[] } = {},
+  { empty = null, next = [] }: { empty?: string | null; next?: readonly (string | null)[] } = {},
 ): Block => ({
   kind: "table",
   heading,
   columns,
   rows: rows.map((cells, index) => ({
     cells: cells.map((text) => cell(text ?? "—")),
-    next: next.slice(index, index + 1),
+    next: [next[index] ?? []].flat(),
   })),
   empty,
 });

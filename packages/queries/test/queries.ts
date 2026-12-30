@@ -1,8 +1,13 @@
+import { administrationFailuresStandIn } from "@factory/administration/api-test/administration-failures";
 import { configurationViewStandIn } from "@factory/administration/api-test/configuration-view";
 import { installationViewStandIn } from "@factory/administration/api-test/installation-view";
 import { providerUsageStandIn } from "@factory/administration/api-test/provider-usage";
 import { timeZoneStandIn } from "@factory/administration/api-test/time-zone";
 import { definitionStatusStandIn } from "@factory/definition/api-test/definition-status";
+import { imageListStandIn } from "@factory/resources/api-test/image-list";
+import { resourceAttentionStandIn } from "@factory/resources/api-test/resource-attention";
+import { resourceFailuresStandIn } from "@factory/resources/api-test/resource-failures";
+import { slotOccupationStandIn } from "@factory/resources/api-test/slot-occupation";
 import type { Block, Cell } from "../src/api/types.ts";
 import { createQueries } from "../src/module.ts";
 
@@ -14,11 +19,16 @@ export const c2 = "2".repeat(40);
 /** An Installation whose Controller runs, in São Paulo. `views`: with what `broken` puts in the place of a contract. */
 export function installation() {
   const contracts = {
+    administrationFailures: administrationFailuresStandIn(),
     installationView: installationViewStandIn(),
     configurationView: configurationViewStandIn(),
     providerUsage: providerUsageStandIn(),
     timeZone: timeZoneStandIn(),
     definitionStatus: definitionStatusStandIn(),
+    slotOccupation: slotOccupationStandIn(),
+    imageList: imageListStandIn(),
+    resourceAttention: resourceAttentionStandIn(),
+    resourceFailures: resourceFailuresStandIn(),
   };
   contracts.installationView.controller = {
     state: "running",
@@ -66,6 +76,11 @@ export const failing = {
   "definition-status.status": { definitionStatus: { status: fail, history: fail } },
   "definition-status.history": { definitionStatus: { status: fail, history: fail } },
   "provider-usage.view": { providerUsage: { view: fail } },
+  "administration-failures.list": { administrationFailures: { list: fail } },
+  "slot-occupation.read": { slotOccupation: { read: fail } },
+  "image-list.list": { imageList: { list: fail } },
+  "resource-attention.list": { resourceAttention: { list: fail } },
+  "resource-failures.list": { resourceFailures: { list: fail } },
 } satisfies Record<string, Partial<Deps>>;
 
 const cell = (text: string): Cell => ({ text, link: null });
@@ -91,19 +106,25 @@ export const facts = (
     next: next[label] ?? [],
   })),
 });
-/** `next`: the line below each row. */
+export const damaged = (text: string): Block => ({ kind: "note", tone: "bad", text });
+/** `next`: the line below each row, or none. */
 export const table = (
   heading: string | null,
   columns: readonly string[],
   rows: readonly (readonly string[])[],
-  { empty = null, next = [] }: { empty?: string | null; next?: readonly string[] } = {},
+  { empty = null, next = [] }: { empty?: string | null; next?: readonly (string | null)[] } = {},
 ): Block => ({
   kind: "table",
   heading,
   columns,
   rows: rows.map((cells, index) => ({
     cells: cells.map(cell),
-    next: next.slice(index, index + 1),
+    next: [next[index] ?? []].flat(),
   })),
   empty,
+});
+
+export const waiting = ["O quê", "Situação", "Desde"];
+export const nothingWaits = table("Espera uma pessoa", waiting, [], {
+  empty: "Nada espera uma pessoa.",
 });

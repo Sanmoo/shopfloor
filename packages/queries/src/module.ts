@@ -1,12 +1,19 @@
+import type { AdministrationFailures } from "@factory/administration/api/administration-failures";
 import type { ConfigurationView } from "@factory/administration/api/configuration-view";
 import type { InstallationView } from "@factory/administration/api/installation-view";
 import type { ProviderUsage } from "@factory/administration/api/provider-usage";
 import type { TimeZone } from "@factory/administration/api/time-zone";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
+import type { ImageList } from "@factory/resources/api/image-list";
+import type { ResourceAttention } from "@factory/resources/api/resource-attention";
+import type { ResourceFailures } from "@factory/resources/api/resource-failures";
+import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import type { Log } from "@factory/shared/log";
 import type { Views } from "./api/views.ts";
 import { configuration, configurationHistory } from "./configuration.ts";
 import { definition, definitionHistory } from "./definition.ts";
+import { images } from "./images.ts";
+import { problems } from "./problems.ts";
 import { quota } from "./quota.ts";
 import { readingWith, screensOver } from "./screen.ts";
 import { status } from "./status.ts";
@@ -15,21 +22,41 @@ import { status } from "./status.ts";
 export function createQueries(deps: {
   readonly log: Log;
   readonly installationView: InstallationView;
+  readonly administrationFailures: AdministrationFailures;
   readonly configurationView: ConfigurationView;
   readonly definitionStatus: DefinitionStatus;
   readonly providerUsage: ProviderUsage;
   readonly timeZone: TimeZone;
+  readonly slotOccupation: SlotOccupation;
+  readonly imageList: ImageList;
+  readonly resourceAttention: ResourceAttention;
+  readonly resourceFailures: ResourceFailures;
 }): { readonly views: Views } {
   const { log, configurationView, definitionStatus, providerUsage } = deps;
+  const { administrationFailures, slotOccupation, imageList, resourceAttention } = deps;
   const read = readingWith(log);
   const screen = screensOver({ ...deps, read });
   const configurationNow = () => read("configuration-view.view", () => configurationView.view());
   const revisions = () => read("configuration-view.revisions", () => configurationView.revisions());
   const definitionNow = () => read("definition-status.status", () => definitionStatus.status());
+  const slots = () => read("slot-occupation.read", () => slotOccupation.read());
+  const kept = () => read("image-list.list", () => imageList.list());
+  const ofResources = () => read("resource-failures.list", () => deps.resourceFailures.list());
+  const found = () =>
+    Promise.all([
+      read("resource-attention.list", () => resourceAttention.list()),
+      ofResources(),
+      read("administration-failures.list", () => administrationFailures.list()),
+    ]);
   const usage = () => read("provider-usage.view", () => providerUsage.view());
   return {
     views: {
-      status: screen(() => Promise.all([configurationNow(), definitionNow()]), status),
+      status: screen(
+        () => Promise.all([configurationNow(), definitionNow(), slots(), found()]),
+        status,
+      ),
+      problems: screen(found, problems),
+      images: screen(() => Promise.all([kept(), ofResources()]), images),
       definition: screen(definitionNow, definition),
       definitionHistory({ limit }) {
         const applications = () =>

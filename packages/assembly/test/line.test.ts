@@ -6,14 +6,14 @@ import { viewsStandIn } from "@factory/queries/api-test/views";
 import { expect, test } from "vitest";
 import { callController } from "../src/client.ts";
 import { example, installationFor } from "./installation.ts";
-import { installedFor } from "./installed.ts";
+import { fasterBy, installedFor } from "./installed.ts";
 
 test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);
   const answered: string[] = [];
-  const code = await live({}, async (administration, definition) => {
+  const code = await live({}, async (administration, definition, resources) => {
     const views = viewsStandIn();
-    const all = Object.entries({ ...administration, ...definition, views }).flatMap(
+    const all = Object.entries({ ...administration, ...definition, ...resources, views }).flatMap(
       ([subject, contract]) => {
         const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
         return Object.keys(contract).map((operation) => `${words}.${operation}`);
@@ -39,10 +39,13 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "installation-control.closeRecords",
     "installation-control.reopenRecords",
     "installation-control.stop",
+    "resource-acts.verifyAgain",
     "views.configuration",
     "views.configurationHistory",
     "views.definition",
     "views.definitionHistory",
+    "views.images",
+    "views.problems",
     "views.quota",
     "views.status",
   ]);
@@ -52,7 +55,7 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
 const identity = /^Identidade do comando: 1-[0-9a-f-]{36}\n$/;
 
 test("without a Controller, each line runs in a process of its own", async (t) => {
-  const { root, run } = await installedFor(t);
+  const { root, run } = await installedFor(t, { isNew: true });
   const setup = await run("factory setup").ended();
   expect(setup).toMatchObject({ code: 0, err: "" });
   expect(setup.out).toContain(`Criado em \`${root}\`: credentials.\nJá existia: config.yaml.\n`);
@@ -68,16 +71,31 @@ test("without a Controller, each line runs in a process of its own", async (t) =
 });
 
 test("with a Controller, it answers each line, until the one that stops it", async (t) => {
-  const { run } = await installedFor(t);
-  const controller = run("factory run");
+  const { line, run } = await installedFor(t);
+  const controller = run("factory run", { before: fasterBy(10) });
   await controller.hasSaid("controller-started");
+  expect(await line("factory config apply")).toMatchObject({ code: 0 });
   const status = await run("factory status").ended();
   expect(status).toMatchObject({ code: 0, err: "" });
   expect(status.out).toContain(" 0.1.0\n");
+  expect(status.out).toMatch(/\nVagas +0 de 1\n/);
   const stopped = await run("factory stop").ended();
   expect(stopped).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(stopped.out).toMatch(/^A parada começou\. /);
-  expect(await controller.ended()).toMatchObject({ code: 0, out: "" });
+  const { code, out, lines } = await controller.ended();
+  expect({ code, out }).toEqual({ code: 0, out: "" });
+  // Resources tells of the free slot, once of the Configuration and once of the stop, and nobody is there to receive it.
+  const logged = lines.map((entry) => JSON.parse(entry) as { code: string; module: string });
+  expect(logged.map(({ module, code }) => `${module} ${code}`)).toEqual([
+    "assembly controller-starting",
+    "assembly controller-started",
+    "resources slot-changes-failed",
+    "resources slot-changes-failed",
+  ]);
+  const after = (await line("factory status")) as { code: number; out: string };
+  expect(after.code).toBe(0);
+  expect(after.out).toMatch(/\nControlador +parado desde /);
+  expect(after.out).not.toContain("Recursos");
 });
 
 test("a long view goes out whole", async (t) => {
@@ -115,16 +133,8 @@ test("with a Controller that is stuck, nothing is sent", async (t) => {
   await controller.hasSaid("controller-started");
   controller.send("SIGSTOP");
 
-  // The same clock, a hundred times faster.
-  const before = `
-    import timers from "node:timers/promises";
-    import { syncBuiltinESMExports } from "node:module";
-    const wait = timers.setTimeout;
-    timers.setTimeout = (ms, ...others) => wait(ms / 100, ...others);
-    syncBuiltinESMExports();
-  `;
   for (const line of ["factory stop", "factory status"]) {
-    expect(await run(line, { before }).ended()).toMatchObject({
+    expect(await run(line, { before: fasterBy(100) }).ended()).toMatchObject({
       code: 3,
       out: "",
       err: `O Controlador está com a Instalação (processo ${controller.pid}), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.\n`,
