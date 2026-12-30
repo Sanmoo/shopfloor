@@ -20,10 +20,11 @@ const options = {
 } as const;
 
 /** The line, without `factory`. */
-export const written = ({ noun, act, option }: Line, { id, commit, limit }: Typed) =>
+export const written = ({ noun, act, option }: Line, { id, reference, commit, limit }: Typed) =>
   [
     noun,
     id === null ? [] : ["--id", id],
+    reference === null ? [] : argumentsOf([reference]),
     act ?? [],
     option ? `--${option}` : [],
     limit === null ? [] : ["--limit", limit],
@@ -54,9 +55,9 @@ const generalHelp = (): readonly Block[] => [
 
 const helpOf = (ofNoun: readonly Line[]) =>
   help(
-    ofNoun.map((line) => [
-      [written(line, { id: null, commit: null, limit: null }), line.takes ?? []].flat().join(" "),
-      line.help.charAt(0).toUpperCase() + line.help.slice(1),
+    ofNoun.map(({ noun, reference = [], act, option, takes = [], help: phrase }) => [
+      [noun, reference, act ?? [], option ? `--${option}` : [], takes].flat().join(" "),
+      phrase.charAt(0).toUpperCase() + phrase.slice(1),
     ]),
   );
 
@@ -161,25 +162,41 @@ function lineOf(
   return { line, allowed };
 }
 
+/** The value that a line does not have. */
+function lacking(
+  ofNoun: readonly Line[],
+  line: Line | undefined,
+  { reference, commit }: Pick<Typed, "reference" | "commit">,
+): string | undefined {
+  // What is in its place is the act.
+  if (ofNoun.some(({ act }) => act !== null && act === reference)) {
+    return "Falta a identidade do Recurso.";
+  }
+  return line?.takes === "<commit>" && commit === null ? "Falta o commit." : undefined;
+}
+
 function readNoun(
   noun: string,
-  words: readonly string[],
+  typed: readonly string[],
   found: readonly Option[],
   isHelp: boolean,
 ): Read {
   const ofNoun = lines.filter((line) => line.noun === noun);
+  const references = ofNoun.some(({ reference }) => reference) ? typed.slice(0, 1) : [];
+  const [reference = null] = references;
+  const words = typed.slice(references.length);
   const { line, allowed } = lineOf(ofNoun, words[0], found);
   const blocks = ofNoun.length === 0 ? generalHelp() : [helpOf(ofNoun)];
 
   const problem = wrongWord(noun, words, ofNoun, line) ?? wrongOption(found, allowed);
   if (problem !== undefined) return { kind: "invalid", blocks: [note(problem), ...blocks] };
   if (isHelp) return { kind: "help", blocks };
+  const [commit = null] = commitIn(words, line);
+  const missing = lacking(ofNoun, line, { reference, commit });
+  if (missing !== undefined) return { kind: "invalid", blocks: [note(missing), ...blocks] };
   // The act is missing.
   if (!line) return { kind: "invalid", blocks };
-  const [commit = null] = commitIn(words, line);
-  if (line.takes === "<commit>" && commit === null) {
-    return { kind: "invalid", blocks: [note("Falta o commit."), ...blocks] };
-  }
   const valueOf = (option: string) => found.find(({ name }) => name === option)?.value ?? null;
-  return { kind: "line", line, typed: { id: valueOf("id"), commit, limit: valueOf("limit") } };
+  const options = { id: valueOf("id"), limit: valueOf("limit") };
+  return { kind: "line", line, typed: { ...options, reference, commit } };
 }

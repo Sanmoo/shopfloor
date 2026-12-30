@@ -50,7 +50,7 @@ function linesOf(block: Exclude<Block, { kind: "note" }>): readonly string[] {
       ]);
     }
     case "text":
-      return indented(visible(block.text).split("\n"));
+      return indented(visible(block.text).trimEnd().split("\n"));
   }
 }
 

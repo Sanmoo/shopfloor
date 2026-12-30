@@ -15,6 +15,7 @@
     "@factory/administration": "*",
     "@factory/definition": "*",
     "@factory/queries": "*",
+    "@factory/resources": "*",
     "@factory/shared": "*"
   },
   "devDependencies": {

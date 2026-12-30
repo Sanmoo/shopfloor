@@ -4,6 +4,8 @@ import { installation } from "./cli.ts";
 
 const lines = [
   { line: "factory status", name: "status" },
+  { line: "factory problem", name: "problems" },
+  { line: "factory image", name: "images" },
   { line: "factory config", name: "configuration" },
   { line: "factory config --history", name: "configurationHistory" },
   { line: "factory quota", name: "quota" },

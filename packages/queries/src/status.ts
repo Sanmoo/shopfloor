@@ -2,7 +2,9 @@ import type { ConfigurationView } from "@factory/administration/api/configuratio
 import type { ControllerState } from "@factory/administration/api/installation-view";
 import type { Waiting } from "@factory/administration/api/types";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
+import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import { facts, table } from "./blocks.ts";
+import { howMany, notAnswered, type Found } from "./problems.ts";
 import type { Common, Part } from "./screen.ts";
 
 function stateOf(controller: ControllerState, show: Common["show"]): string {
@@ -51,9 +53,12 @@ const tableOfStop = (waiting: readonly Waiting[]) =>
     }),
   );
 
+const slotsOf = ({ total }: Slots) => ["Vagas", `${total.taken} de ${total.limit}`] as const;
+
 /** Of the Installation itself. */
-function startOf({ installation, show }: Common): readonly Part[] {
-  if (!installation) return [];
+function startOf([, , slots]: Answers, { installation, show }: Common): readonly Part[] {
+  const capacity = slots ? [slotsOf(slots)] : [];
+  if (!installation) return capacity.length === 0 ? [] : [facts(null, capacity)];
   const { release, controller, closedAt } = installation;
   const canStart = controller.state === "stopped" && closedAt === null;
   return [
@@ -61,6 +66,7 @@ function startOf({ installation, show }: Common): readonly Part[] {
       ["Release", release],
       ["Controlador", stateOf(controller, show), canStart ? ["factory run"] : []],
       ...(closedAt === null ? [] : [["Registros", `encerrados desde ${show(closedAt)}`] as const]),
+      ...capacity,
     ]),
     ...(controller.state === "stopping" ? [tableOfStop(controller.waiting)] : []),
   ];
@@ -68,6 +74,8 @@ function startOf({ installation, show }: Common): readonly Part[] {
 
 type Configuration = Awaited<ReturnType<ConfigurationView["view"]>>;
 type Definition = Awaited<ReturnType<DefinitionStatus["status"]>>;
+type Slots = Awaited<ReturnType<SlotOccupation["read"]>>;
+type Answers = readonly [Configuration | null, Definition | null, Slots | null, Found];
 
 const revisionOf = ({ revision }: Configuration) =>
   revision ? `revisão ${revision.number}` : "nenhuma";
@@ -103,10 +111,15 @@ function waitingOfDefinition({ applied, source }: Definition): readonly Row[] {
   ];
 }
 
-type Answers = readonly [Configuration | null, Definition | null];
+function waitingOfProblems(found: Found): readonly Row[] {
+  const count = howMany(found);
+  if (count === 0) return [];
+  const situation = `${count} ${count === 1 ? "problema" : "problemas"} na Instalação`;
+  return [{ what: "Problemas", situation, next: "factory problem" }];
+}
 
 function waitingIn(
-  [configuration, definition]: Answers,
+  [configuration, definition, , found]: Answers,
   { installation }: Common,
 ): readonly Part[] {
   const rows = [
@@ -114,7 +127,12 @@ function waitingIn(
     ...(definition ? waitingOfDefinition(definition) : []),
   ];
   // Closed records refuse the lines that would solve it.
-  const waiting = installation?.closedAt ? [] : rows;
+  const waiting = [...(installation?.closedAt ? [] : rows), ...waitingOfProblems(found)];
+  const missing: readonly Part[] = [
+    ...(configuration ? [] : ["Administração" as const]),
+    ...(definition ? [] : ["Definição" as const]),
+    ...notAnswered(found),
+  ];
   return [
     table(
       "Espera uma pessoa",
@@ -122,12 +140,33 @@ function waitingIn(
       waiting.map(({ what, situation }) => [what, situation, null]),
       {
         // Something may wait in what did not answer.
-        empty: configuration && definition ? "Nada espera uma pessoa." : null,
+        empty: missing.length === 0 ? "Nada espera uma pessoa." : null,
         next: waiting.map(({ next }) => next),
       },
     ),
-    ...(configuration ? [] : ["Administração" as const]),
-    ...(definition ? [] : ["Definição" as const]),
+    ...missing,
+  ];
+}
+
+const stateOfSlot: Record<Slots["slots"][number]["state"], string> = {
+  granted: "em uso",
+  ending: "em encerramento",
+};
+
+function takenIn([, , slots]: Answers, { show }: Common): readonly Part[] {
+  if (!slots) return ["Recursos"];
+  return [
+    table(
+      "Vagas ocupadas",
+      ["Para quem", "Provedor", "Situação", "Desde", "O que falta para soltar"],
+      slots.slots.map(({ owner, provider, state, since, waiting }) => [
+        owner.unit,
+        provider,
+        stateOfSlot[state],
+        show(since),
+        waiting.map(({ text }) => text).join(" ") || null,
+      ]),
+    ),
   ];
 }
 
@@ -140,7 +179,8 @@ function inForceIn([configuration, definition]: Answers, common: Common): readon
 }
 
 export const status = (answers: Answers, common: Common): readonly Part[] => [
-  ...startOf(common),
+  ...startOf(answers, common),
   ...waitingIn(answers, common),
+  ...takenIn(answers, common),
   ...inForceIn(answers, common),
 ];

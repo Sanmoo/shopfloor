@@ -6,6 +6,7 @@ import type { Problem } from "@factory/administration/api/types";
 import type { DefinitionApplication } from "@factory/definition/api/definition-application";
 import type { Block } from "@factory/queries/api/types";
 import type { Views } from "@factory/queries/api/views";
+import type { ResourceActs } from "@factory/resources/api/resource-acts";
 
 /** What a line asks of the Installation. The assembly checks it against the situation of the records, before opening a database. */
 export type Need = "read" | "act" | "records" | "check-configuration" | "apply-configuration";
@@ -16,6 +17,7 @@ export type Contracts = {
   readonly configurationApplication: ConfigurationApplication;
   readonly definitionApplication: DefinitionApplication;
   readonly installationControl: InstallationControl;
+  readonly resourceActs: ResourceActs;
 };
 
 export type Opened =

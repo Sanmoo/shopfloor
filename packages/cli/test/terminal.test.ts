@@ -53,8 +53,8 @@ w2              espera a revisão https://a.example/88  —`,
     text: "FILA\nNada.",
   },
   {
-    name: "a text, whole and indented",
-    block: { kind: "text", heading: "Resultado", text: "one\r\n\n\ttwo" },
+    name: "a text, whole and indented, without the line breaks of its end",
+    block: { kind: "text", heading: "Resultado", text: "one\r\n\n\ttwo\n" },
     text: "RESULTADO\n  one\n\n  \ttwo",
   },
   {

@@ -15,4 +15,9 @@ test("the `config.yaml` of the installation guide is accepted as it is written t
     code: 0,
     out: expect.stringContaining("O `config.yaml` pode ser aplicado.") as string,
   });
+  expect(await line("factory config apply")).toMatchObject({ code: 0 });
+  expect(await line("factory status")).toMatchObject({
+    code: 0,
+    out: expect.stringMatching(/\nVagas +0 de 1\n/) as string,
+  });
 });

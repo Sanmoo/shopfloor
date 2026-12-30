@@ -152,18 +152,25 @@ export const modules = {
         resourceChanges: { execution: missing("Execution"), engineering: missing("Engineering") },
       }),
     );
-    const { installationView, configurationView, providerUsage, timeZone } = created;
+    const { administrationFailures, installationView, configurationView } = created;
+    const { providerUsage, timeZone } = created;
     const { definitionStatus } = ofDefinition;
+    const { slotOccupation, imageList, resourceAttention, resourceFailures } = ofResources;
     const log = logOf("queries");
     const queries = {
       ...withoutLife,
       ...createQueries({
         log,
+        administrationFailures,
         installationView,
         configurationView,
         definitionStatus,
         providerUsage,
         timeZone,
+        slotOccupation,
+        imageList,
+        resourceAttention,
+        resourceFailures,
       }),
     };
     return {

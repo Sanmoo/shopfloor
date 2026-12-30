@@ -6,6 +6,7 @@ import {
   replyToClose,
   replyToReopen,
   replyToStop,
+  replyToVerify,
   replyToView,
 } from "./replies.ts";
 import type { Contracts, Need, Reply } from "./types.ts";
@@ -13,6 +14,7 @@ import type { Contracts, Need, Reply } from "./types.ts";
 /** What was typed besides the words of the line. */
 export type Typed = {
   readonly id: string | null;
+  readonly reference: string | null;
   readonly commit: string | null;
   /** From 1 to 1000. */
   readonly limit: string | null;
@@ -32,6 +34,8 @@ export type Line = {
   readonly noun: string;
   /** null: the noun is the whole line. */
   readonly act: string | null;
+  /** What comes before the act, as the help shows. It cannot be missing, in any line of the noun. */
+  readonly reference?: "<identidade>";
   /** What makes it another line. The one without it comes first. */
   readonly option?: "history";
   /** What comes after it, as the help shows. Only a `<commit>` cannot be missing. */
@@ -81,6 +85,15 @@ export const lines: readonly Line[] = [
     needs: "read",
     function: "views.status",
     ask: async ({ views }) => replyToView(await views.status()),
+  },
+  {
+    noun: "problem",
+    act: null,
+    help: "Mostra o que parou na Factory e como resolver",
+    kind: "reading",
+    needs: "read",
+    function: "views.problems",
+    ask: async ({ views }) => replyToView(await views.problems()),
   },
   {
     noun: "config",
@@ -196,6 +209,29 @@ export const lines: readonly Line[] = [
       // Without one, the line is not valid.
       const commit = typed.commit!;
       return replyToDefinitionApply(await definitionApplication.apply({ command, commit }), commit);
+    },
+  },
+  {
+    noun: "image",
+    act: null,
+    help: "Lista as Imagens",
+    kind: "reading",
+    needs: "read",
+    function: "views.images",
+    ask: async ({ views }) => replyToView(await views.images()),
+  },
+  {
+    noun: "resource",
+    reference: "<identidade>",
+    act: "verify",
+    help: "Lê de novo, no provedor, a situação de uma Sandbox",
+    kind: "with-identity",
+    needs: "act",
+    function: "resource-acts.verifyAgain",
+    async ask({ resourceActs }, command, typed) {
+      // Without one, the line is not valid.
+      const resource = typed.reference!;
+      return replyToVerify(await resourceActs.verifyAgain({ command, resource }), resource);
     },
   },
 ];

@@ -442,7 +442,8 @@ test("a view over a database that does not open tells the cause, and is not whol
     expect(error).toContain(`records/administration/records.db: ${damaged}`);
     return `${String(module)} ${String(code)}`;
   });
-  expect(causes).toEqual(Array.from({ length: 3 }, () => "queries reading-failed"));
+  // The slots also depend on the Configuration.
+  expect(causes).toEqual(Array.from({ length: 5 }, () => "queries reading-failed"));
 });
 
 test("who receives the contracts of a module that does not open is created, and only its calls throw", async (t) => {

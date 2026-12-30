@@ -85,6 +85,16 @@ const otherRelease = (line: string) =>
 const defect = (message: string) => `Defeito da CLI: ${message}.\n`;
 const notExposed = defect("the Controller gave no answer: not-exposed");
 
+test("the line to repeat has what was typed before the act", async () => {
+  const { run } = installation();
+  const verifyAgain = () => Promise.reject(new NoAnswer("dropped"));
+  const said = await run("factory resource 5c1e verify", {
+    contracts: { resourceActs: { verifyAgain } },
+  });
+  expect(said).toMatchObject({ kind: "done", code: 4, out: "" });
+  expect(withSameId(said.err)).toContain(`\n\n  factory resource --id ${id} 5c1e verify\n`);
+});
+
 describe("an act that has an identity", () => {
   /** `sent`: what a person had already seen each time that the act was called. */
   const failing = (operation: keyof InstallationControl, error: Error) => {

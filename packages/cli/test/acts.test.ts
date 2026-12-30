@@ -51,7 +51,7 @@ describe("what a context answers goes to the standard output, with its code", ()
   test.for<{
     line: string;
     name: string;
-    given?: (installation: Installation) => void;
+    given?: (installation: Installation) => unknown;
     code?: number;
     out: string;
   }>([
@@ -237,9 +237,42 @@ retrospective  ainda não respondeu  —                                        
       out: conflict,
     },
     { line: `factory records --id ${old} reopen`, name: "stale-epoch", code: 2, out: staleEpoch },
+    {
+      line: "factory resource 5c1e verify",
+      name: "accepted",
+      given: ({ resourceActs }) => resourceActs.resources.set("5c1e", "open"),
+      out: "A Factory vai ler o provedor de novo. O que não se resolver continua em `factory problem`.\n",
+    },
+    {
+      line: "factory resource 5c1e verify",
+      name: "already-settled",
+      given: ({ resourceActs }) => resourceActs.resources.set("5c1e", "over"),
+      out: "Isso já está resolvido.\n",
+    },
+    {
+      line: "factory resource 5c1e verify",
+      name: "unknown-resource",
+      code: 2,
+      out: "Não existe o Recurso 5c1e.\n",
+    },
+    {
+      line: `factory resource --id ${id} 5c1e verify`,
+      name: "conflict",
+      given: async ({ resourceActs }) => {
+        await resourceActs.verifyAgain({ command: { id, author: "ops" }, resource: "9d2a" });
+      },
+      code: 2,
+      out: conflict,
+    },
+    {
+      line: `factory resource 5c1e verify --id ${old}`,
+      name: "stale-epoch",
+      code: 2,
+      out: staleEpoch,
+    },
   ])("`$line`: $name", async ({ line, given, code = 0, out }) => {
     const one = installation();
-    given?.(one);
+    await given?.(one);
     expect(await one.run(line)).toMatchObject({ kind: "done", code, out });
     expect(one.state.stillOpen).toBe(0);
   });
