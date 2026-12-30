@@ -2,7 +2,7 @@ import { receiptsTable } from "@factory/shared/receipts";
 import type { Database, Reader, Step } from "@factory/shared/sqlite";
 import type { Applied } from "../api/definition-binding.ts";
 import type { InstallationRepository, VersionRepository } from "../application/ports.ts";
-import type { Installation } from "../domain/installation.ts";
+import type { Installation, SourceReading } from "../domain/installation.ts";
 import type { KeptVersion } from "../domain/version.ts";
 
 /** `installation`: `applied`, and the last time that the source was read. `last_read_at`: the last time that it worked. */
@@ -49,7 +49,12 @@ function installationIn(db: Reader): Installation {
     Installation,
     "applications"
   >;
-  return { applied: applied ?? null, applications };
+  const source = db.one(
+    `SELECT source, tried_at AS triedAt, read_commit AS "commit", problem, last_read_at AS lastReadAt
+       FROM installation
+      WHERE source IS NOT NULL`,
+  ) as SourceReading | undefined;
+  return { applied: applied ?? null, applications, source: source ?? null };
 }
 
 export function recordsIn(database: Database): {
@@ -106,6 +111,19 @@ export function recordsIn(database: Database): {
             configurationRevision,
             author,
             at,
+          );
+        }),
+      observe: (decide) =>
+        database.transaction((db) => {
+          const { source, triedAt, commit, problem, lastReadAt } = decide(installationIn(db));
+          db.run(
+            `UPDATE installation SET source = ?, tried_at = ?, read_commit = ?, problem = ?,
+                                     last_read_at = ?`,
+            source,
+            triedAt,
+            commit,
+            problem,
+            lastReadAt,
           );
         }),
     },

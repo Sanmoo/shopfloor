@@ -2,7 +2,9 @@ import type {
   Agent,
   AgentStep,
   ChooseStep,
+  Diagnostic,
   EndStep,
+  Finding,
   McpServer,
   Named,
   Profile,
@@ -51,4 +53,12 @@ export type Content = {
   /** The components that have an error, as `agents/builder` or `profiles.sonnet`, and a list that could not be read, as `profiles`.
    *  They exist, and are not in the lists above. */
   readonly broken: ReadonlySet<string>;
+};
+
+export type Reading = {
+  /** null: without a `factory.yaml` that this Release reads, nothing else was read. */
+  readonly content: Content | null;
+  readonly diagnostics: readonly Diagnostic[];
+  /** Finds in the files what someone else found in the content. */
+  readonly locate: (finding: Finding) => Diagnostic;
 };

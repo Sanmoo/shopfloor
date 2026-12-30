@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Diagnostic, DiagnosticCode, Finding, Named } from "../api/types.ts";
 import { type Capabilities, futureCapabilities, futureIn } from "../domain/capabilities.ts";
-import type { Content } from "../domain/content.ts";
+import type { Content, Reading } from "../domain/content.ts";
 import { errorIn, inOrder, isInside, pathOf } from "../domain/diagnostic.ts";
 import { isName } from "../domain/names.ts";
 import * as factorySchemas from "./factory-schemas.ts";
@@ -12,14 +12,6 @@ import { type Place, readHeader, readYaml, type Yaml } from "./yaml.ts";
 
 /** Every file of the Definition, by its path. */
 export type Files = ReadonlyMap<string, Uint8Array>;
-
-export type Reading = {
-  /** null: without a `factory.yaml` that this Release reads, nothing else was read. */
-  readonly content: Content | null;
-  readonly diagnostics: readonly Diagnostic[];
-  /** Finds in the files what someone else found in the content. */
-  readonly locate: (finding: Finding) => Diagnostic;
-};
 
 type Issue = z.core.$ZodIssue;
 type Located = { readonly finding: Finding; readonly at: keyof Place };

@@ -19,14 +19,14 @@ definitionContentContractTests("stand-in", async (t) => {
 });
 
 definitionContentContractTests("real", async (t) => {
-  const { restart, keep, apply, damage, repair } = await definitionFor(t);
+  const { restart, keep, apply, damage, check } = await definitionFor(t);
   return {
     open: async () => (await restart()).definitionContent,
     keep: ({ version, prompts }) =>
       keep(version, withFile("prompts/build.md", { content: prompts["build"]! })),
     apply,
     damage,
-    repair,
+    repair: check,
     into: await temporaryFolder(t),
   };
 });

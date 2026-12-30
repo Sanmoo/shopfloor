@@ -2,7 +2,7 @@ import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, test, vi } from "vitest";
 import { recordsIn, steps } from "../../src/adapters/records.ts";
 import type { DefinitionVersion } from "../../src/api/types.ts";
-import { applicationAfter } from "../../src/domain/installation.ts";
+import { applicationAfter, readingAfter } from "../../src/domain/installation.ts";
 
 test("a version enters with its files, and an application with its line in the history", (t) => {
   const memory = memoryDatabase(steps);
@@ -28,17 +28,20 @@ test("a version enters with its files, and an application with its line in the h
   expect(transaction).toHaveBeenCalledTimes(2);
   expect(versions.find(kept[0]!.version)).toEqual(kept[0]);
   expect(versions.digests()).toEqual(new Set(["shared", "of 1", "of 2"]));
-  expect(installation.find()).toEqual({ applied: null, applications: 0 });
+  expect(installation.find()).toEqual({ applied: null, applications: 0, source: null });
 
   const at = "2026-12-26T10:00:00.000Z";
+  const reading = { source: repository, triedAt: at, commit: "2", problem: null };
+  installation.observe((current) => readingAfter(current, reading));
   for (const { version } of kept) {
     const act = { version, configurationRevision: 7, author: "ops", at };
     installation.update((current) => applicationAfter(current, act));
   }
-  expect(transaction).toHaveBeenCalledTimes(4);
+  expect(transaction).toHaveBeenCalledTimes(5);
   expect(installation.find()).toEqual({
     applied: { version: kept[1]!.version, commit: "2" },
     applications: 2,
+    source: { ...reading, lastReadAt: at },
   });
   const line = { configuration_revision: 7, author: "ops", at };
   expect(database.read.all("SELECT * FROM applications")).toEqual([
