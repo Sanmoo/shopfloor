@@ -9,3 +9,7 @@
 **Ciclo** (`cycle`): A vida de um Trabalho num Ticket, da admissão ao encerramento. Um Ticket tem no máximo uma Unidade aberta; cada admissão abre um ciclo.
 
 **Vínculo** (`binding`): O que a entrada fixa para o Trabalho e não muda mais, como a versão da Definição e o nome da label.
+
+**Publicação**: Comentário da Factory no Ticket, reconhecido pela conta e pelo marcador.
+
+**Reivindicação** (`claim`): Publicação que a Factory põe no Ticket ao admitir um Trabalho, com o `wN` dele. O estado do Trabalho nunca é lido dela. Uma sem registro na Instalação prova que o Ticket já teve Trabalho em outra Release ou Instalação.
