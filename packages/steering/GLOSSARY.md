@@ -10,6 +10,8 @@
 
 **Vínculo** (`binding`): O que a entrada fixa para o Trabalho e não muda mais, como a versão da Definição e o nome da label.
 
+**Efeito no Ticket** (`effect`): Escrita da Factory no tracker sobre um Ticket, com intenção registrada antes e confirmação por leitura.
+
 **Publicação**: Comentário da Factory no Ticket, reconhecido pela conta e pelo marcador.
 
 **Reivindicação** (`claim`): Publicação que a Factory põe no Ticket ao admitir um Trabalho, com o `wN` dele. O estado do Trabalho nunca é lido dela. Uma sem registro na Instalação prova que o Ticket já teve Trabalho em outra Release ou Instalação.

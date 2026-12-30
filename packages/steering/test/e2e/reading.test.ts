@@ -306,6 +306,7 @@ test("what is known of the sources survives a restart, also of one that nobody f
     is_observed: 1,
     observation: 3,
     owes: 0,
+    next_effect: null,
   });
   expect(database.read.all("SELECT name, number, trouble FROM sources")).toEqual([
     { name: "b-issues", number: 2, trouble: "null" },

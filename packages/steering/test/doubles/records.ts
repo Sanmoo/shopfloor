@@ -1,6 +1,7 @@
 import type { CycleRecords, TicketRepository } from "../../src/application/ports.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import type { Source } from "../../src/domain/source.ts";
+import { nextEffectAt } from "../../src/domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../../src/domain/ticket/ticket.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -8,6 +9,8 @@ import { reach, type Writes } from "./writes.ts";
 export type Kept = {
   readonly tickets: Map<string, Ticket>;
   readonly damaged: Set<string>;
+  /** How many identities were drawn. */
+  drawn: number;
   cycle: Cycle;
   sources: readonly Source[];
 };
@@ -15,6 +18,7 @@ export type Kept = {
 export const nothingKept = (): Kept => ({
   tickets: new Map(),
   damaged: new Set(),
+  drawn: 0,
   cycle: noCycle,
   sources: [],
 });
@@ -40,7 +44,10 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
       reach(writes);
       const ticket = tickets.get(id);
       if (ticket === undefined || damaged.has(id)) throw new Error(`${id} cannot be read`);
-      save(id, decide(ticket));
+      save(
+        id,
+        decide(ticket, () => `marker${String((kept.drawn += 1)).padStart(6, "0")}`),
+      );
     },
     observed() {
       reach(writes);
@@ -53,6 +60,10 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
       return [...tickets]
         .filter(([, ticket]) => owesFollow(ticket))
         .map(([id, { observations }]) => ({ id, observations }));
+    },
+    withEffects() {
+      reach(writes);
+      return [...tickets].filter(([, ticket]) => nextEffectAt(ticket) !== null).map(([id]) => id);
     },
   };
 }

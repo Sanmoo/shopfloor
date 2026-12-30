@@ -63,6 +63,10 @@ test("each source finds the tickets with its own label, whatever the case, and o
     asksToEnter: true,
     open: null,
     followed: 0,
+    effects: [],
+    publications: [],
+    hadToClose: false,
+    commentsReadTo: null,
   });
 
   // Without the label it is not observed any more, and with it again it is the same ticket.

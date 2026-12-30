@@ -1,5 +1,6 @@
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
+import type { Comment } from "../domain/ticket/publication.ts";
 import type { Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
 
@@ -9,11 +10,14 @@ export type TicketRepository = {
   /** Throws if the ticket exists. */
   create(id: string, ticket: Ticket): void;
   /** Throws if the ticket does not exist, or if its record is damaged. */
-  update(id: string, decide: (current: Ticket) => Ticket): void;
+  /** `draw`: 12 characters that the Installation never drew, recorded in the same transaction. */
+  update(id: string, decide: (current: Ticket, draw: () => string) => Ticket): void;
   /** Without the damaged ones. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
   /** The ones whose last observation is still to be followed, with its number. Also the damaged ones. */
   owing(): readonly { readonly id: string; readonly observations: number }[];
+  /** The ones with an effect that has another step to come. Also the damaged ones. */
+  withEffects(): readonly string[];
 };
 
 /** What belongs to no ticket. */
@@ -64,9 +68,30 @@ export type Batch = {
   readonly isQuotaLow: boolean | null;
 };
 
+/** An issue. `name`: `owner/name`, as it is now. */
+export type Place = { readonly name: string; readonly number: number };
+/** What the reading is for. */
+export type Purpose = "periodic" | "verification" | "reconciliation";
+/** `close`: as completed. */
+export type Write =
+  | { readonly kind: "comment"; readonly body: string }
+  | { readonly kind: "remove-label"; readonly label: string }
+  | { readonly kind: "close" };
+export type Sent =
+  /** GitHub says that it is so. Only a reading confirms it. */
+  | { readonly kind: "accepted" }
+  /** Nobody knows whether it is there. */
+  | { readonly kind: "uncertain" }
+  /** Nothing happened, and to try again would hear the same. */
+  | { readonly kind: "refused"; readonly message: string }
+  /** Nothing happened. */
+  | { readonly kind: "withheld" }
+  | Refusal;
+
 export type Tracker = {
   /** Asks at least once, also without sources and tickets: only so the quota is known again. */
   readBatch(request: {
+    readonly purpose: Purpose;
     readonly sources: readonly SourceToRead[];
     readonly nodes: readonly string[];
     readonly signal: AbortSignal;
@@ -77,6 +102,25 @@ export type Tracker = {
     readonly number: number;
     readonly signal: AbortSignal;
   }): Promise<{ readonly kind: "gone"; readonly sentAt: string } | Refusal>;
+  /** Up to 100, the oldest first, from the ones written at `from` on: that one, and older ones that were edited, may come again. */
+  readComments(
+    request: Place & {
+      readonly from: string | null;
+      readonly purpose: Purpose;
+      readonly signal: AbortSignal;
+    },
+  ): Promise<
+    | { readonly kind: "read"; readonly comments: readonly Comment[]; readonly hasMore: boolean }
+    | Refusal
+  >;
+  /** `confirm` is called at the last moment, and only if everything else is ready. */
+  send(
+    request: Place & {
+      readonly write: Write;
+      readonly confirm: () => Promise<boolean>;
+      readonly signal: AbortSignal;
+    },
+  ): Promise<Sent>;
   cycleEnded(cycle: {
     readonly startedAt: string;
     readonly endedAt: string;

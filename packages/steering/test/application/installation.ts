@@ -9,7 +9,10 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Plan } from "@factory/shared/work-loop";
 import { createAuthorization } from "../../src/application/authorization.ts";
 import { createObserve } from "../../src/application/observe.ts";
+import { createSend, createTryAgain } from "../../src/application/send.ts";
 import { createWork } from "../../src/application/work.ts";
+import type { Intention } from "../../src/domain/ticket/effect.ts";
+import { owing } from "../../src/domain/ticket/effects.ts";
 import type { Ticket } from "../../src/domain/ticket/ticket.ts";
 import { type Issue, newWorld, trackerIn } from "../doubles/github.ts";
 import { cycleInMemory, nothingKept, ticketsInMemory } from "../doubles/records.ts";
@@ -45,7 +48,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   const writes = endless();
   const kept = nothingKept();
   const world = newWorld();
-  const tracker = trackerIn(world, clock);
+  const tracker = trackerIn(world, clock, writes);
   const operatingCondition = operatingConditionStandIn();
   const pollingCadence = pollingCadenceStandIn();
   pollingCadence.values = { seconds: 60 };
@@ -73,7 +76,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       definitionContent,
       now,
     });
-    const work = createWork({ tickets, records, observe });
+    const send = createSend({ tickets, tracker, operatingCondition, now });
+    const work = createWork({ tickets, records, observe, send });
     const planOf = (object: string): Plan => work.plan(object, clock.now());
     return {
       stopping,
@@ -87,12 +91,24 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       /** What the loop does in one look at the tickets. Answers with what it did. */
       follow: async () => {
         const done: string[][] = [];
-        for (const object of work.objects().filter((one) => one !== "github-cycle"))
+        for (const object of work.objects().filter((one) => one.startsWith("ticket/")))
           for (const operation of planOf(object).due) {
             await operation.run(stopping.signal);
             done.push([object, operation.name, operation.mark]);
           }
         return done;
+      },
+      tryAgain: createTryAgain({ tickets, now }),
+      /** What a decision of the Factory owes to the ticket. */
+      owe: (id: string, ...intentions: readonly Intention[]) =>
+        tickets.update(id, (ticket, draw) => owing(ticket, intentions, { draw, now: now() })),
+      /** What the loop does in one look at the effects, one after the other. Answers for how long each one waits. */
+      send: async () => {
+        const waits: (number | null)[] = [];
+        for (const object of work.objects().filter((one) => one.startsWith("ticket-effects/")))
+          for (const operation of planOf(object).due)
+            waits.push((await operation.run(stopping.signal))?.waitSeconds ?? null);
+        return waits;
       },
     };
   }

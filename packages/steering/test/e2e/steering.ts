@@ -13,7 +13,9 @@ import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { memoryDatabase, type Row } from "@factory/shared/sqlite";
 import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
-import { columnsOf, steps } from "../../src/adapters/records.ts";
+import { columnsOf, steps, ticketsIn } from "../../src/adapters/records.ts";
+import type { Intention } from "../../src/domain/ticket/effect.ts";
+import { owing } from "../../src/domain/ticket/effects.ts";
 import type { Ticket } from "../../src/domain/ticket/ticket.ts";
 import { createSteering, type Deps, type Lifecycle, type Module } from "../../src/module.ts";
 import { at, definitionOf, idOf, label } from "../application/installation.ts";
@@ -31,7 +33,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
   const logged: Record<string, unknown>[] = [];
   const log = (entry: Record<string, unknown>) => void logged.push(entry);
   const world = newWorld();
-  const provider = gitHubFake({ clock, worlds: { steering: worldOf(world) } });
+  const provider = gitHubFake({ clock, worlds: { steering: worldOf(world, clock) } });
   const privateKeyPath = join(folder, "app.pem");
   await writeFile(privateKeyPath, pem, { mode: 0o600 });
   const limiter = await openRateLimiter({ file: join(folder, "limits.json"), clock, log });
@@ -162,6 +164,13 @@ export async function steeringFor(
       );
       return id;
     },
+    /** What a decision of the Factory owes to the ticket: nobody decides it yet. */
+    owe: (issue: Issue, ...intentions: readonly Intention[]) => {
+      const now = textOf(clock.now());
+      ticketsIn(database, clock).update(idOf(issue), (ticket, draw) =>
+        owing(ticket, intentions, { draw, now }),
+      );
+    },
     /** What is true at the end of every case: nothing broke, and each column is the one of its document. */
     expectSound: () => {
       expect(provider.problems).toEqual([]);
@@ -170,7 +179,9 @@ export async function steeringFor(
       for (const { ticket, columns } of kept) expect(columns).toEqual(columnsOf(ticket));
       const tables = ["tickets", "sources", "cycle"];
       const records = tables.map((name) => database.read.all(`SELECT * FROM ${name}`));
-      expect(inspect([records, logged], { depth: 20 })).not.toContain(token);
+      const said = place.world.issues.map(({ comments }) => comments);
+      const all = inspect([records, logged, said], { depth: 20, maxStringLength: null });
+      expect(all).not.toContain(token);
     },
   };
 }

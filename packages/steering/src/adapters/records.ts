@@ -1,10 +1,12 @@
+import { randomInt } from "node:crypto";
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database, Row, Step } from "@factory/shared/sqlite";
-import { failuresTable, forget } from "@factory/shared/work-loop";
+import { failuresTable } from "@factory/shared/work-loop";
 import type { CycleRecords, TicketRepository } from "../application/ports.ts";
 import { type Cycle, noCycle } from "../domain/cycle.ts";
 import type { Source } from "../domain/source.ts";
+import { nextEffectAt } from "../domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../domain/ticket/ticket.ts";
 import type { Trouble } from "../domain/trouble.ts";
 
@@ -12,7 +14,8 @@ import type { Trouble } from "../domain/trouble.ts";
  * What is outside `tickets.document` has to be found in SQL, or to survive a damaged document.
  * `source`: the number of the repository. `reference`: in lower case, because GitHub does not tell the case apart.
  * `definition`: the version that `open_unit` is bound to. `observation`: the number of the last one that was recorded.
- * `owes`: the last observation is still to be followed.
+ * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
+ * `identities`: what was drawn, and may not be drawn again.
  * `sources.name`: in the Definition, or null after it left. `declared`: the repository as the Definition writes it.
  * `sources.trouble`, `cycle.trouble` and `cycle.unread`: in JSON.
  */
@@ -27,7 +30,13 @@ export const steps: readonly Step[] = [
      definition TEXT,
      is_observed INTEGER NOT NULL,
      observation INTEGER NOT NULL,
-     owes INTEGER NOT NULL
+     owes INTEGER NOT NULL,
+     next_effect TEXT
+   ) STRICT;
+   CREATE TABLE identities (
+     type TEXT NOT NULL,
+     text TEXT NOT NULL,
+     PRIMARY KEY (type, text)
    ) STRICT;
    CREATE TABLE sources (
      position INTEGER PRIMARY KEY,
@@ -62,17 +71,29 @@ export const columnsOf = (ticket: Ticket) => ({
   is_observed: Number(isObserved(ticket)),
   observation: ticket.observations,
   owes: Number(owesFollow(ticket)),
+  next_effect: nextEffectAt(ticket),
 });
 
-export function ticketsIn(database: Database, clock: Clock): TicketRepository {
-  const tickets = documentRepository<Ticket, never>({
+const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+const randomMarker = () =>
+  Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join("");
+
+/** `random`: only a test gives another one. */
+export function ticketsIn(
+  database: Database,
+  clock: Clock,
+  random: () => string = randomMarker,
+): TicketRepository {
+  const tickets = documentRepository<Ticket, { readonly kind: "drawn"; readonly text: string }>({
     database,
     clock,
     table: "tickets",
     columns: columnsOf,
-    // No act on a ticket has a record of the module yet, so nobody calls it. The first one does not compile with this.
-    apply: forget,
+    apply: (db, { text }) => void db.run("INSERT INTO identities VALUES ('marker', ?)", text),
   });
+  const isTaken = (text: string) =>
+    database.read.one("SELECT 1 FROM identities WHERE type = 'marker' AND text = ?", text) !==
+    undefined;
   return {
     find(id) {
       const [found] = tickets.where("id = ?", id);
@@ -80,7 +101,17 @@ export function ticketsIn(database: Database, clock: Clock): TicketRepository {
     },
     create: (id, aggregate) => void tickets.create(id, { aggregate, answer }),
     update: (id, decide) =>
-      void tickets.update(id, (current) => ({ aggregate: decide(current), answer })),
+      void tickets.update(id, (current) => {
+        const drawn: string[] = [];
+        const draw = () => {
+          let text = random();
+          while (drawn.includes(text) || isTaken(text)) text = random();
+          drawn.push(text);
+          return text;
+        };
+        const aggregate = decide(current, draw);
+        return { aggregate, answer, records: drawn.map((text) => ({ kind: "drawn", text })) };
+      }),
     observed: () =>
       tickets
         .where("is_observed = 1 ORDER BY id")
@@ -89,6 +120,10 @@ export function ticketsIn(database: Database, clock: Clock): TicketRepository {
       database.read
         .all("SELECT id, observation FROM tickets WHERE owes = 1 ORDER BY id")
         .map(({ id, observation }) => ({ id: String(id), observations: Number(observation) })),
+    withEffects: () =>
+      database.read
+        .all("SELECT id FROM tickets WHERE next_effect IS NOT NULL ORDER BY id")
+        .map(({ id }) => String(id)),
   };
 }
 

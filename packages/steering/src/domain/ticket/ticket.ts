@@ -1,3 +1,4 @@
+import type { Effect } from "./effect.ts";
 import { authorizationOf, type Fact, hasLabel, latest, type Observation } from "./observation.ts";
 
 /** What the team sees of it. `reference`: `owner/name#41`, with the name that the repository has now. */
@@ -37,6 +38,14 @@ export type Ticket = {
   readonly open: OpenUnit | null;
   /** The number of the last observation that the work loop took on. */
   readonly followed: number;
+  /** The ones that are not over. */
+  readonly effects: readonly Effect[];
+  /** The identity of every comment that the Factory ever had to write here. */
+  readonly publications: readonly string[];
+  /** Whether the Factory ever had to close it. */
+  readonly hadToClose: boolean;
+  /** When the newest comment that the Factory read was written, by the clock of GitHub. null: it read none. */
+  readonly commentsReadTo: string | null;
 };
 
 /** Neither part ever changes. `issue`: digits, which may not fit in 32 bits. */
@@ -84,6 +93,10 @@ export const newTicket = (
   asksToEnter: asks(observation, label),
   open: null,
   followed: 0,
+  effects: [],
+  publications: [],
+  hadToClose: false,
+  commentsReadTo: null,
 });
 
 /** `ticket` itself when there is nothing to record: the reading is not newer, or it shows what is already there. */

@@ -20,6 +20,7 @@ import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
 import { createTracker } from "./adapters/tracker.ts";
 import { createAuthorization } from "./application/authorization.ts";
 import { createObserve } from "./application/observe.ts";
+import { createSend } from "./application/send.ts";
 import { createWork } from "./application/work.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -76,15 +77,19 @@ export async function createSteering(
   const database = open(databaseIn(directory), steps);
   const tickets = ticketsIn(database, clock);
   const records = cycleIn(database);
+  const tracker = createTracker({ github, log });
+  const now = () => textOf(clock.now());
+  const { operatingCondition } = administration;
   const observe = createObserve({
     ...administration,
     ...definition,
     tickets,
     records,
-    tracker: createTracker({ github, log }),
-    now: () => textOf(clock.now()),
+    tracker,
+    now,
   });
-  const work = createWork({ tickets, records, observe });
+  const send = createSend({ tickets, tracker, operatingCondition, now });
+  const work = createWork({ tickets, records, observe, send });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
     installationChanges: {
