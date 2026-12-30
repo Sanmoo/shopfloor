@@ -1,0 +1,176 @@
+import { generateKeyPairSync } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { inspect } from "node:util";
+import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
+import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
+import { textOf } from "@factory/shared/clock";
+import { controlledClock } from "@factory/shared/controlled-clock";
+import { createGitHub } from "@factory/shared/github";
+import { gitHubFake } from "@factory/shared/github-fake";
+import { openRateLimiter } from "@factory/shared/rate-limiter";
+import { memoryDatabase, type Row } from "@factory/shared/sqlite";
+import { failures } from "@factory/shared/work-loop";
+import { expect, type TestContext, vi } from "vitest";
+import { columnsOf, steps } from "../../src/adapters/records.ts";
+import type { Ticket } from "../../src/domain/ticket/ticket.ts";
+import { createSteering, type Deps, type Lifecycle, type Module } from "../../src/module.ts";
+import { at, definitionOf, idOf, label } from "../application/installation.ts";
+import { type Issue, newWorld, worldOf } from "../doubles/github.ts";
+import { temporaryFolder } from "../folder.ts";
+
+const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+const pem = key.export({ type: "pkcs8", format: "pem" });
+/** What the token of `github-fake` has, and nothing else. */
+const token = "x".repeat(36);
+
+/** What the module needs, with the real mechanisms over `github-fake`. At 10:00, with a cadence of 60 s. */
+export async function surroundings(folder: string, labels: Readonly<Record<string, string>>) {
+  const clock = controlledClock(at("10:00:00"));
+  const logged: Record<string, unknown>[] = [];
+  const log = (entry: Record<string, unknown>) => void logged.push(entry);
+  const world = newWorld();
+  const provider = gitHubFake({ clock, worlds: { steering: worldOf(world) } });
+  const privateKeyPath = join(folder, "app.pem");
+  await writeFile(privateKeyPath, pem, { mode: 0o600 });
+  const limiter = await openRateLimiter({ file: join(folder, "limits.json"), clock, log });
+  const account = async () => ({ kind: "known", appId: 1, privateKeyPath }) as const;
+  const github = createGitHub({ limiter, clock, account, send: provider.send }).of("steering");
+
+  const operatingCondition = operatingConditionStandIn();
+  const pollingCadence = pollingCadenceStandIn();
+  pollingCadence.values = { seconds: 60 };
+  const definitionContent = definitionContentStandIn();
+  /** The team applies another version. */
+  const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
+    const definition = definitionOf(digit, wanted);
+    definitionContent.keep(definition);
+    definitionContent.apply(definition.version);
+  };
+  apply("1", labels);
+  const deps: Deps = {
+    directory: join(folder, "steering"),
+    off: [],
+    clock,
+    log,
+    github,
+    administration: { operatingCondition, pollingCadence },
+    definition: { definitionContent },
+  };
+  return {
+    clock,
+    logged,
+    world,
+    provider,
+    limiter,
+    deps,
+    apply,
+    operatingCondition,
+    pollingCadence,
+  };
+}
+
+type Kept = { readonly id: string; readonly ticket: Ticket; readonly columns: object };
+const keptIn = ({ id, document, ...columns }: Row): Kept => ({
+  id: String(id),
+  ticket: JSON.parse(String(document)) as Ticket,
+  columns,
+});
+
+/** The real module, over a database in memory and `github-fake`. */
+export async function steeringFor(
+  t: TestContext,
+  labels: Readonly<Record<string, string>> = { "acme/a": label },
+) {
+  const place = await surroundings(await temporaryFolder(t), labels);
+  const { clock, provider, logged } = place;
+  const memory = memoryDatabase(steps);
+  /** Sees and changes the records from outside the module. */
+  const database = memory.open();
+  const create = () => createSteering(place.deps, { openDatabase: () => memory.open() });
+  let asked = 0;
+  let module: Module & Lifecycle = await create();
+  await module.recover();
+  const leave = async () => {
+    await module.stop();
+    module.close();
+  };
+  t.onTestFinished(async () => {
+    await leave();
+    database.close();
+    memory.discard();
+  });
+
+  const find = (id: string) => {
+    const row = database.read.one("SELECT * FROM tickets WHERE id = ?", id);
+    return row && keptIn(row);
+  };
+  const cycle = () =>
+    vi.waitFor(
+      () => {
+        const now = textOf(clock.now());
+        const row = database.read.one("SELECT started_at, ended_at FROM cycle");
+        expect(row).toEqual({ started_at: now, ended_at: now });
+      },
+      { interval: 1, timeout: 5_000 },
+    );
+
+  return {
+    ...place,
+    database,
+    module: () => module,
+    /** Over the same records, as a new Controller. */
+    restart: async () => {
+      await leave();
+      module = await create();
+      await module.recover();
+      return module;
+    },
+    /** Lets the cycle of now end: it does real I/O. */
+    cycle,
+    /** One cycle after another, a minute apart. */
+    cycles: async (count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        await clock.advance(60_000);
+        await cycle();
+      }
+    },
+    /** What the module asked GitHub for since the last time, without the token and the identity. */
+    asked: () => {
+      const calls = provider.calls.filter(({ module: from }) => from !== null);
+      return calls.slice(asked, (asked = calls.length));
+    },
+    ticketOf: (issue: Issue) => find(idOf(issue))?.ticket,
+    /** The unit that an entry would open: nobody opens one yet. */
+    admit: (issue: Issue) => {
+      const id = idOf(issue);
+      const { ticket } = find(id)!;
+      const binding = { definition: "acme/factory-definition@1", label };
+      const open = { unit: `unit of ${id}`, binding, withdrawal: null };
+      const { open_unit, definition, is_observed, owes } = columnsOf({ ...ticket, open });
+      database.transaction((db) =>
+        db.run(
+          "UPDATE tickets SET document = ?, open_unit = ?, definition = ?, is_observed = ?, owes = ? WHERE id = ?",
+          JSON.stringify({ ...ticket, open }),
+          open_unit,
+          definition,
+          is_observed,
+          owes,
+          id,
+        ),
+      );
+      return id;
+    },
+    /** What is true at the end of every case: nothing broke, and each column is the one of its document. */
+    expectSound: () => {
+      expect(provider.problems).toEqual([]);
+      expect(failures(database)).toEqual([]);
+      const kept = database.read.all("SELECT * FROM tickets").map(keptIn);
+      for (const { ticket, columns } of kept) expect(columns).toEqual(columnsOf(ticket));
+      const tables = ["tickets", "sources", "cycle"];
+      const records = tables.map((name) => database.read.all(`SELECT * FROM ${name}`));
+      expect(inspect([records, logged], { depth: 20 })).not.toContain(token);
+    },
+  };
+}

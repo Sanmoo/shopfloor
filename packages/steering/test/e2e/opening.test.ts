@@ -1,48 +1,45 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { type Database, openDatabase } from "@factory/shared/sqlite";
-import { expect, test } from "vitest";
-import { steps } from "../../src/adapters/records.ts";
+import { readdir, stat } from "node:fs/promises";
+import { expect, test, vi } from "vitest";
 import { createRecords, createSteering, migrateRecords, recordsVersion } from "../../src/module.ts";
+import { at, idOf, label } from "../application/installation.ts";
+import { temporaryFolder } from "../folder.ts";
+import { surroundings } from "./steering.ts";
 
-test("the records in a file open again, with what was there", async (t) => {
-  const folder = await mkdtemp(join(tmpdir(), "steering-"));
-  t.onTestFinished(() => rm(folder, { recursive: true }));
-  const directory = join(folder, "steering");
+test("the records in a file open again, and go on from where they were", async (t) => {
+  const folder = await temporaryFolder(t);
+  const { deps, world, clock, provider, logged } = await surroundings(folder, { "acme/a": label });
+  const { directory } = deps;
   createRecords(directory);
   expect((await stat(directory)).mode & 0o777).toBe(0o700);
   migrateRecords(directory);
   expect(recordsVersion(directory)).toEqual({ found: 1, expected: 1 });
+  const id = idOf(world.open(world.create("acme/a", 1), 41, label));
+  const asked = () => provider.calls.filter(({ module }) => module !== null);
 
-  const outside = <T>(work: (database: Database) => T): T => {
-    using closing = new DisposableStack();
-    const path = join(directory, "records.db");
-    return work(closing.adopt(openDatabase(path, steps), (database) => database.close()));
-  };
-  const ticket = {
-    id: "github:777:41",
-    document: "{}",
-    source: "app",
-    reference: "acme/app#41",
-    open_unit: null,
-    definition: null,
-    is_observed: 0,
-    observation: 1,
-  };
-  const names = Object.keys(ticket);
-  const insert = `INSERT INTO tickets (${names.join()}) VALUES (${names.map(() => "?").join()})`;
-  outside((database) => database.transaction((db) => db.run(insert, ...Object.values(ticket))));
-
-  for (const _ of ["first", "again"]) {
-    const module = await createSteering({ directory, off: [] });
+  // The first cycle finds the ticket, and then reads it. The one after the restart already knows it.
+  for (const [seconds, calls] of [
+    [0, 2],
+    [60, 3],
+  ] as const) {
+    const module = await createSteering(deps);
     await module.recover();
     module.start();
-    expect(await module.installationChanges.changed()).toEqual({ kind: "noted" });
+    await clock.advance(0);
+    await clock.advance(seconds * 1000);
+    await vi.waitFor(() => expect(asked()).toHaveLength(calls));
+    expect(() => module.authorization(id)).toThrow(`no open unit can be read in the ticket ${id}`);
     await module.stop();
     module.close();
     // SQLite leaves other files while somebody has it open.
     expect(await readdir(directory)).toEqual(["records.db"]);
   }
-  expect(outside(({ read }) => read.all("SELECT * FROM tickets"))).toEqual([ticket]);
+  expect(
+    asked().map(({ at: instant, request }) => [instant, request.includes("nodes(ids")]),
+  ).toEqual([
+    [at("10:00:00"), false],
+    [at("10:00:00"), true],
+    [at("10:01:00"), true],
+  ]);
+  expect(provider.problems).toEqual([]);
+  expect(logged).toEqual([]);
 });

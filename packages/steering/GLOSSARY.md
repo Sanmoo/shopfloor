@@ -7,3 +7,5 @@
 **Label de admissão**: A label que autoriza a implementação. O nome é da Definição, por fonte.
 
 **Ciclo** (`cycle`): A vida de um Trabalho num Ticket, da admissão ao encerramento. Um Ticket tem no máximo uma Unidade aberta; cada admissão abre um ciclo.
+
+**Vínculo** (`binding`): O que a entrada fixa para o Trabalho e não muda mais, como a versão da Definição e o nome da label.
