@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@factory/administration": "*",
+    "@factory/definition": "*",
     "@factory/queries": "*",
     "@factory/shared": "*"
   },

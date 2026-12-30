@@ -11,12 +11,14 @@ import { installedFor } from "./installed.ts";
 test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);
   const answered: string[] = [];
-  const code = await live({}, async (administration) => {
+  const code = await live({}, async (administration, definition) => {
     const views = viewsStandIn();
-    const all = Object.entries({ ...administration, views }).flatMap(([subject, contract]) => {
-      const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-      return Object.keys(contract).map((operation) => `${words}.${operation}`);
-    });
+    const all = Object.entries({ ...administration, ...definition, views }).flatMap(
+      ([subject, contract]) => {
+        const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+        return Object.keys(contract).map((operation) => `${words}.${operation}`);
+      },
+    );
     for (const name of all) {
       // An act without its argument breaks before it does anything.
       const call = callController({ socket, release: "0.1.0", clock, seconds: 30 }, name);
@@ -31,12 +33,16 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
   expect(answered.toSorted()).toEqual([
     "configuration-application.apply",
     "configuration-application.check",
+    "definition-application.apply",
+    "definition-application.check",
     "epoch.current",
     "installation-control.closeRecords",
     "installation-control.reopenRecords",
     "installation-control.stop",
     "views.configuration",
     "views.configurationHistory",
+    "views.definition",
+    "views.definitionHistory",
     "views.quota",
     "views.status",
   ]);

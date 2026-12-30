@@ -143,13 +143,44 @@ describe("an act that has an identity", () => {
   });
 });
 
+describe("an act over a commit", () => {
+  const failing = (error: Error) => {
+    const { definitionApplication, run } = installation();
+    const fail = () => Promise.reject(error);
+    const contracts = {
+      definitionApplication: { ...definitionApplication, check: fail, apply: fail },
+    };
+    return (args: string[]) => run(args, { contracts });
+  };
+  const late = new NoAnswer("timed-out");
+  const unknown = "A CLI não sabe se o comando valeu: não houve resposta em 130 s.";
+
+  test("`check` has no identity: the same line serves", async () => {
+    const err = `${unknown} Repita a mesma linha: ela não duplica o efeito.\n`;
+    const done = { kind: "done", code: 4, out: "", err };
+    expect(await failing(late)(["definition", "check"])).toEqual(done);
+  });
+
+  test.for([
+    { args: ["1c0e"], shown: "1c0e" },
+    { args: ["it's; rm"], shown: String.raw`'it'\''s; rm'` },
+    { args: ["--", "-1"], shown: "-- -1" },
+  ])("`apply` repeats the commit $shown as it was typed", async ({ args, shown }) => {
+    const { err, ...rest } = await failing(late)(["definition", "apply", ...args]);
+    expect(rest).toEqual({ kind: "done", code: 4, out: "" });
+    const repeat = `factory definition --id ${id} apply ${shown}`;
+    const lines = `${unknown} Para repetir sem duplicar o efeito:\n\n  ${repeat}\n`;
+    expect(withSameId(err)).toBe(identity + lines);
+  });
+});
+
 describe("a line that changes nothing", () => {
   const failing = (line: string, error: Error) => {
     const { configurationApplication, views, run } = installation();
     const fail = () => Promise.reject(error);
     return run(line, {
       contracts: {
-        views: { ...views, status: fail, configurationHistory: fail },
+        views: { ...views, status: fail, configurationHistory: fail, definitionHistory: fail },
         configurationApplication: { ...configurationApplication, check: fail },
       },
     });
@@ -163,12 +194,14 @@ describe("a line that changes nothing", () => {
     expect(await failing(line, error)).toEqual({ kind: "done", code: 3, out: "", err });
   });
 
-  test("the Controller is of another Release", async () => {
-    const line = "config --history";
-    const done = { kind: "done", code: 2, out: "", err: otherRelease(line) };
-    const error = new NoAnswer("other-release", "0.2.0");
-    expect(await failing(`factory ${line}`, error)).toEqual(done);
-  });
+  test.for(["config --history", "definition --history --limit 5"])(
+    "the Controller is of another Release: `%s`",
+    async (line) => {
+      const done = { kind: "done", code: 2, out: "", err: otherRelease(line) };
+      const error = new NoAnswer("other-release", "0.2.0");
+      expect(await failing(`factory ${line}`, error)).toEqual(done);
+    },
+  );
 
   test("the Controller does not know the function: it is a defect", async () => {
     const done = { kind: "done", code: 1, out: "", err: notExposed };

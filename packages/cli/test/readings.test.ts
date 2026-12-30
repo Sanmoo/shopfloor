@@ -7,6 +7,8 @@ const lines = [
   { line: "factory config", name: "configuration" },
   { line: "factory config --history", name: "configurationHistory" },
   { line: "factory quota", name: "quota" },
+  { line: "factory definition", name: "definition" },
+  { line: "factory definition --history", name: "definitionHistory" },
 ] as const;
 
 test.for(lines)("`$line` shows its view", async ({ line, name }) => {
@@ -39,4 +41,23 @@ test("without records, only `factory status` has an answer", async () => {
       name === "status" ? { code: 0, out: text, err: "" } : { code: 2, out: "", err: text };
     expect(await run(line, { opened })).toEqual({ kind: "done", ...said });
   }
+});
+
+test("the history of the Definition goes with the limit that was typed, or with 50", async () => {
+  const { views, run } = installation();
+  const limits: number[] = [];
+  const contracts = {
+    views: {
+      ...views,
+      async definitionHistory({ limit }: { limit: number }) {
+        limits.push(limit);
+        return { kind: "read", view: { complete: true, blocks: [] } } as const;
+      },
+    },
+  };
+  for (const option of ["", " --limit 1", " --limit=1000"]) {
+    const line = `factory definition --history${option}`;
+    expect(await run(line, { contracts })).toMatchObject({ code: 0, err: "" });
+  }
+  expect(limits).toEqual([50, 1, 1000]);
 });

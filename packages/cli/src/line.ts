@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import type { Block } from "@factory/queries/api/types";
-import { lines, type Line } from "./commands.ts";
+import { lines, type Line, type Typed } from "./commands.ts";
+import { argumentsOf } from "./ready-line.ts";
 import { note } from "./terminal.ts";
 
 export type Read =
@@ -8,19 +9,28 @@ export type Read =
   | { readonly kind: "help"; readonly blocks: readonly Block[] }
   /** `blocks`: what is wrong, and the help of the noun. */
   | { readonly kind: "invalid"; readonly blocks: readonly Block[] }
-  /** `id`: the one that was typed. */
-  | { readonly kind: "line"; readonly line: Line; readonly id: string | null };
+  | { readonly kind: "line"; readonly line: Line; readonly typed: Typed };
 
 const options = {
   help: { type: "boolean" },
   version: { type: "boolean" },
   history: { type: "boolean" },
   id: { type: "string" },
+  limit: { type: "string" },
 } as const;
 
 /** The line, without `factory`. */
-export const written = ({ noun, act, option }: Line, id: string | null) =>
-  [noun, id === null ? [] : ["--id", id], act ?? [], option ? `--${option}` : []].flat().join(" ");
+export const written = ({ noun, act, option }: Line, { id, commit, limit }: Typed) =>
+  [
+    noun,
+    id === null ? [] : ["--id", id],
+    act ?? [],
+    option ? `--${option}` : [],
+    limit === null ? [] : ["--limit", limit],
+    commit === null ? [] : argumentsOf([commit]),
+  ]
+    .flat()
+    .join(" ");
 
 const help = (items: readonly (readonly [line: string, phrase: string])[]): Block => ({
   kind: "facts",
@@ -45,7 +55,7 @@ const generalHelp = (): readonly Block[] => [
 const helpOf = (ofNoun: readonly Line[]) =>
   help(
     ofNoun.map((line) => [
-      written(line, null),
+      [written(line, { id: null, commit: null, limit: null }), line.takes ?? []].flat().join(" "),
       line.help.charAt(0).toUpperCase() + line.help.slice(1),
     ]),
   );
@@ -57,15 +67,25 @@ type Option = {
   readonly inlineValue?: boolean | undefined;
 };
 
-const identityForm = /^\d+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const example = "1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11";
+/** Of the options that have a value. `what`: what it has to be. */
+const forms = new Map([
+  [
+    "id",
+    {
+      form: /^\d+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+      what: "a identidade de um comando. Use uma como `1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11`.",
+    },
+  ],
+  ["limit", { form: /^([1-9]\d{0,2}|1000)$/, what: "um número de 1 a 1000. Use um como `50`." }],
+]);
 
-function wrongIdentity({ rawName, value, inlineValue }: Option): string | undefined {
+function wrongValue({ name, rawName, value, inlineValue }: Option): string | undefined {
+  const expected = forms.get(name);
+  if (!expected) return undefined;
   // Without `=`, what begins with `-` is the next option.
   if (!value || (!inlineValue && value.startsWith("-")))
     return `\`${rawName}\` precisa de um valor.`;
-  if (identityForm.test(value)) return undefined;
-  return `\`${value}\` não é a identidade de um comando. Use uma como \`${example}\`.`;
+  return expected.form.test(value) ? undefined : `\`${value}\` não é ${expected.what}`;
 }
 
 /** What is wrong with the options, when only the ones in `allowed` belong to the line. */
@@ -76,11 +96,15 @@ function wrongOption(found: readonly Option[], allowed: readonly string[]): stri
     if (found.findIndex((other) => other.name === name) < index) {
       return `\`${rawName}\` aparece mais de uma vez.`;
     }
-    const problem = name === "id" ? wrongIdentity(option) : undefined;
+    const problem = wrongValue(option);
     if (problem !== undefined) return problem;
   }
   return undefined;
 }
+
+/** What comes after the act, in a line that takes a commit. */
+const commitIn = (words: readonly string[], line: Line | undefined) =>
+  line?.takes?.includes("commit") ? words.slice(1, 2) : [];
 
 /** What is wrong with the words. `line`: the one that they name. */
 function wrongWord(
@@ -90,7 +114,7 @@ function wrongWord(
   line: Line | undefined,
 ): string | undefined {
   if (ofNoun.length === 0) return `Não existe \`factory ${noun}\`.`;
-  const left = words[line ? 1 : 0];
+  const left = words[(line ? 1 : 0) + commitIn(words, line).length];
   return left === undefined ? undefined : `Não entendi \`${left}\`.`;
 }
 
@@ -132,6 +156,7 @@ function lineOf(
     "help",
     ...((line ? [line] : ofNoun).some(hasIdentity) ? ["id"] : []),
     ...named.flatMap(({ option }) => option ?? []),
+    ...(line?.takes === "[--limit <n>]" ? ["limit"] : []),
   ];
   return { line, allowed };
 }
@@ -151,5 +176,10 @@ function readNoun(
   if (isHelp) return { kind: "help", blocks };
   // The act is missing.
   if (!line) return { kind: "invalid", blocks };
-  return { kind: "line", line, id: found.find(({ name }) => name === "id")?.value ?? null };
+  const [commit = null] = commitIn(words, line);
+  if (line.takes === "<commit>" && commit === null) {
+    return { kind: "invalid", blocks: [note("Falta o commit."), ...blocks] };
+  }
+  const valueOf = (option: string) => found.find(({ name }) => name === option)?.value ?? null;
+  return { kind: "line", line, typed: { id: valueOf("id"), commit, limit: valueOf("limit") } };
 }

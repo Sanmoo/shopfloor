@@ -1,4 +1,5 @@
 import type { Command, NotApplied } from "@factory/administration/api/types";
+import { replyToDefinitionApply, replyToDefinitionCheck } from "./definition-replies.ts";
 import {
   replyToApply,
   replyToCheck,
@@ -9,9 +10,19 @@ import {
 } from "./replies.ts";
 import type { Contracts, Need, Reply } from "./types.ts";
 
+/** What was typed besides the words of the line. */
+export type Typed = {
+  readonly id: string | null;
+  readonly commit: string | null;
+  /** From 1 to 1000. */
+  readonly limit: string | null;
+};
+
 /** What the line calls after `open`. */
 type Called = {
   readonly needs: Need;
+  /** The deadline of each call through the socket. Without it, 30. */
+  readonly seconds?: number;
   /** '<subject>.<function>' */
   readonly function: string;
 };
@@ -23,6 +34,8 @@ export type Line = {
   readonly act: string | null;
   /** What makes it another line. The one without it comes first. */
   readonly option?: "history";
+  /** What comes after it, as the help shows. Only a `<commit>` cannot be missing. */
+  readonly takes?: "[commit]" | "<commit>" | "[--limit <n>]";
   /** The phrase of the help. After the first line of a noun, it goes on from that one. */
   readonly help: string;
 } & (
@@ -31,13 +44,21 @@ export type Line = {
   | (Called & {
       /** Changes nothing: without an answer, nothing is unknown. */
       readonly kind: "reading";
-      ask(contracts: Contracts): Promise<Reply>;
+      ask(contracts: Contracts, typed: Typed): Promise<Reply>;
+    })
+  | (Called & {
+      /** An act that may be repeated as it is. */
+      readonly kind: "without-identity";
+      ask(contracts: Contracts, typed: Typed): Promise<Reply>;
     })
   | (Called & {
       readonly kind: "with-identity";
-      ask(contracts: Contracts, command: Command): Promise<Reply | NotApplied>;
+      ask(contracts: Contracts, command: Command, typed: Typed): Promise<Reply | NotApplied>;
     })
 );
+
+/** The Definition is read from GitHub or from another repository. */
+const throughNetwork = 130;
 
 export const lines: readonly Line[] = [
   { noun: "setup", act: null, help: "Cria o que falta na pasta da Instalação", kind: "setup" },
@@ -128,5 +149,53 @@ export const lines: readonly Line[] = [
     function: "installation-control.reopenRecords",
     ask: async ({ installationControl }, command) =>
       replyToReopen(await installationControl.reopenRecords({ command })),
+  },
+  {
+    noun: "definition",
+    act: null,
+    help: "Mostra a Definição aplicada",
+    kind: "reading",
+    needs: "read",
+    function: "views.definition",
+    ask: async ({ views }) => replyToView(await views.definition()),
+  },
+  {
+    noun: "definition",
+    act: null,
+    option: "history",
+    takes: "[--limit <n>]",
+    help: "as aplicações",
+    kind: "reading",
+    needs: "read",
+    function: "views.definitionHistory",
+    ask: async ({ views }, { limit }) =>
+      replyToView(await views.definitionHistory({ limit: Number(limit ?? 50) })),
+  },
+  {
+    noun: "definition",
+    act: "check",
+    takes: "[commit]",
+    help: "confere um commit, ou a ponta da branch",
+    kind: "without-identity",
+    needs: "act",
+    seconds: throughNetwork,
+    function: "definition-application.check",
+    ask: async ({ definitionApplication }, { commit }) =>
+      replyToDefinitionCheck(await definitionApplication.check({ commit })),
+  },
+  {
+    noun: "definition",
+    act: "apply",
+    takes: "<commit>",
+    help: "aplica um commit",
+    kind: "with-identity",
+    needs: "act",
+    seconds: throughNetwork,
+    function: "definition-application.apply",
+    async ask({ definitionApplication }, command, typed) {
+      // Without one, the line is not valid.
+      const commit = typed.commit!;
+      return replyToDefinitionApply(await definitionApplication.apply({ command, commit }), commit);
+    },
   },
 ];

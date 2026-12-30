@@ -14,10 +14,14 @@ test.for([
   { line: "factory stop", needs: "act" },
   { line: "factory records close", needs: "records" },
   { line: "factory records reopen", needs: "records" },
-])("`$line` opens the Installation once, for `$needs`", async ({ line, needs }) => {
+  { line: "factory definition", needs: "read" },
+  { line: "factory definition --history", needs: "read" },
+  { line: "factory definition check", needs: "act", seconds: 130 },
+  { line: "factory definition apply 1c0e", needs: "act", seconds: 130 },
+])("`$line` opens the Installation once, for `$needs`", async ({ line, needs, seconds = 30 }) => {
   const { asked, run } = installation();
   await run(line);
-  expect(asked).toEqual([{ needs, seconds: 30 }]);
+  expect(asked).toEqual([{ needs, seconds }]);
 });
 
 test("an act goes with the user of the system, and with one identity of the Epoch or the one that was typed", async () => {
@@ -140,4 +144,31 @@ test("a Controller that is stuck: a reading and an act say it, and no act seems 
   for (const line of ["factory status", "factory stop"]) {
     expect(await run(line, { opened })).toEqual({ kind: "done", code: 3, out: "", err });
   }
+});
+
+test("the first Definition: the tip of the branch is checked, and the team confirms the whole commit", async () => {
+  const { definitionApplication, run } = installation();
+  const commit = "8b1f".repeat(10);
+  const version = `acme/factory-definition@${commit}` as const;
+  const first = { base: null, changes: null, diagnostics: [] };
+  definitionApplication.tip = commit;
+  definitionApplication.expected.set(commit, {
+    check: { kind: "valid", commit, ...first, repaired: false },
+    apply: { kind: "applied", version, ...first },
+  });
+
+  const checked = await run("factory definition check");
+  expect(checked).toEqual({
+    kind: "done",
+    code: 0,
+    out: `O commit ${commit} pode ser aplicado.\n\nÉ a primeira Definição desta Instalação.\n\nPara aplicar: \`factory definition apply ${commit}\`.\n`,
+    err: "",
+  });
+  const short = await run(`factory definition apply ${commit.slice(0, 7)}`);
+  expect(short).toMatchObject({ code: 2, out: "Use o commit inteiro, com 40 dígitos.\n" });
+  expect(definitionApplication.applied).toBeNull();
+
+  const [, line] = /`(factory definition apply .*)`/.exec(checked.out)!;
+  expect(await run(line!)).toMatchObject({ code: 0 });
+  expect(definitionApplication.applied).toBe(version);
 });

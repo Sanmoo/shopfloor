@@ -2,6 +2,7 @@ import { configurationApplicationStandIn } from "@factory/administration/api-tes
 import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { installationControlStandIn } from "@factory/administration/api-test/installation-control";
 import { installationPreparationStandIn } from "@factory/administration/api-test/installation-preparation";
+import { definitionApplicationStandIn } from "@factory/definition/api-test/definition-application";
 import { viewsStandIn } from "@factory/queries/api-test/views";
 import { runCli, type CliDeps, type Contracts, type Opened } from "../src/module.ts";
 
@@ -9,11 +10,13 @@ import { runCli, type CliDeps, type Contracts, type Opened } from "../src/module
 export function installation() {
   const configurationApplication = configurationApplicationStandIn();
   const installationControl = installationControlStandIn();
+  const definitionApplication = definitionApplicationStandIn();
   const views = viewsStandIn();
   const contracts: Contracts = {
     epoch: epochStandIn(),
     views,
     configurationApplication,
+    definitionApplication,
     installationControl,
   };
   /** What `open` was asked, and how many of them are still open. */
@@ -49,5 +52,14 @@ export function installation() {
     });
     return { ...ended, ...said };
   }
-  return { configurationApplication, installationControl, views, asked, state, said, run };
+  return {
+    configurationApplication,
+    definitionApplication,
+    installationControl,
+    views,
+    asked,
+    state,
+    said,
+    run,
+  };
 }

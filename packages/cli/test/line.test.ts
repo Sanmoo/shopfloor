@@ -2,13 +2,14 @@ import { describe, expect, test } from "vitest";
 import { installation } from "./cli.ts";
 
 const general = `\
-factory setup    Cria o que falta na pasta da Instalação
-factory run      Inicia o Controlador
-factory stop     Manda o Controlador parar, guardando o progresso
-factory status   Mostra o que espera uma pessoa, o que anda e o que está na fila
-factory config   Mostra a Configuração vigente; as revisões dela; confere o \`config.yaml\`, sem aplicar; aplica o \`config.yaml\`
-factory quota    Mostra a cota do GitHub e as janelas fechadas
-factory records  Encerra os registros, antes de trocar de Release; reabre os registros
+factory setup       Cria o que falta na pasta da Instalação
+factory run         Inicia o Controlador
+factory stop        Manda o Controlador parar, guardando o progresso
+factory status      Mostra o que espera uma pessoa, o que anda e o que está na fila
+factory config      Mostra a Configuração vigente; as revisões dela; confere o \`config.yaml\`, sem aplicar; aplica o \`config.yaml\`
+factory quota       Mostra a cota do GitHub e as janelas fechadas
+factory records     Encerra os registros, antes de trocar de Release; reabre os registros
+factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 
 Para ver as linhas de um: \`factory help config\`.
 `;
@@ -21,6 +22,12 @@ factory config apply      Aplica o \`config.yaml\`
 const ofRecords = `\
 factory records close   Encerra os registros, antes de trocar de Release
 factory records reopen  Reabre os registros
+`;
+const ofDefinition = `\
+factory definition                          Mostra a Definição aplicada
+factory definition --history [--limit <n>]  As aplicações
+factory definition check [commit]           Confere um commit, ou a ponta da branch
+factory definition apply <commit>           Aplica um commit
 `;
 const ofSetup = "factory setup  Cria o que falta na pasta da Instalação\n";
 const ofQuota = "factory quota  Mostra a cota do GitHub e as janelas fechadas\n";
@@ -36,6 +43,7 @@ test.for([
   { line: "factory help records close", out: ofRecords },
   { line: "factory config --history --help", out: ofConfig },
   { line: "factory stop --help", out: ofStop },
+  { line: "factory definition apply --help", out: ofDefinition },
   { line: "factory --version", out: "0.1.0\n" },
 ])("`$line` only writes, and ends with 0", async ({ line, out }) => {
   const { asked, run } = installation();
@@ -50,6 +58,8 @@ test("`factory run` is of the assembly, and the CLI says nothing", async () => {
 });
 
 const id = "1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11";
+const notALimit = (value: string) =>
+  `\`${value}\` não é um número de 1 a 1000. Use um como \`50\`.`;
 const notAnIdentity = (value: string) =>
   `\`${value}\` não é a identidade de um comando. Use uma como \`${id}\`.`;
 
@@ -91,9 +101,26 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: "factory stop --id 9f3a", problem: notAnIdentity("9f3a"), help: ofStop },
     { line: `factory stop --id ${id}0`, problem: notAnIdentity(`${id}0`), help: ofStop },
     { line: `factory stop --id x${id}`, problem: notAnIdentity(`x${id}`), help: ofStop },
-  ])("`$line`", async ({ line, problem, help = general }) => {
+    { line: "factory definition 9f3a", problem: "Não entendi `9f3a`." },
+    { line: "factory definition check 9f3a 1c0e", problem: "Não entendi `1c0e`." },
+    { line: "factory definition apply", problem: "Falta o commit." },
+    { line: `factory definition --id ${id} apply`, problem: "Falta o commit." },
+    { line: `factory definition check --id ${id}`, problem: "`--id` não vale aqui." },
+    { line: "factory definition --limit 5", problem: "`--limit` não vale aqui." },
+    { line: "factory definition check --limit 5", problem: "`--limit` não vale aqui." },
+    {
+      line: "factory config --history --limit 5",
+      problem: "`--limit` não vale aqui.",
+      help: ofConfig,
+    },
+    { line: "factory definition --history --limit", problem: "`--limit` precisa de um valor." },
+    { line: "factory definition --history --limit 0", problem: notALimit("0") },
+    { line: "factory definition --history --limit 1001", problem: notALimit("1001") },
+    { line: "factory definition --history --limit=-1", problem: notALimit("-1") },
+    { line: "factory definition --history --limit 5x", problem: notALimit("5x") },
+  ])("`$line`", async ({ line, problem, help }) => {
     const { asked, run } = installation();
-    const err = `${problem}\n\n${help}`;
+    const err = `${problem}\n\n${help ?? (line.startsWith("factory definition") ? ofDefinition : general)}`;
     expect(await run(line)).toEqual({ kind: "done", code: 2, out: "", err });
     expect(asked).toEqual([]);
   });
