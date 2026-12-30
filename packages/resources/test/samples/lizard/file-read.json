@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/sandboxes/gasp-manage-xymm/files?path=%2Ftmp%2Fprova.txt"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/octet-stream"
+    },
+    "body": "prova\n"
+  }
+}

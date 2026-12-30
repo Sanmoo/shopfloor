@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/projects/[projectId]/snapshots"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": [
+      {
+        "id": "snap-9aca44bc3a2b5564ef5999b1",
+        "name": "factory-lizard-proofs-35925ef0-a8a0-45c5-9b28-f178d327f707",
+        "region": "us-east-1",
+        "workspaceId": "[workspaceId]",
+        "projectId": "[projectId]",
+        "sourceSandboxId": "aware-unveil-uw4z",
+        "status": "ready",
+        "poolSize": 1,
+        "purpose": "snapshot",
+        "error": null,
+        "createdAt": 1798582107436,
+        "cpus": 2,
+        "memoryMb": 4096,
+        "createdBy": "[createdBy]",
+        "scope": "project",
+        "sourceVolume": false,
+        "accountWide": false,
+        "withMemory": false,
+        "readyCount": 1
+      }
+    ]
+  }
+}
