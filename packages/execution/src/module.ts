@@ -6,10 +6,13 @@ import type { OperatingCondition } from "@factory/administration/api/operating-c
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { SafeStop } from "@factory/administration/api/safe-stop";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import type { ModelQueue } from "@factory/definition/api/model-queue";
 import type { AccessGrants } from "@factory/resources/api/access-grants";
 import type { ResourceChanges } from "@factory/resources/api/resource-changes";
+import type { Images } from "@factory/resources/api/images";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
+import type { Sandboxes } from "@factory/resources/api/sandboxes";
 import { textOf, type Clock } from "@factory/shared/clock";
 import { openContentStore } from "@factory/shared/files";
 import type { Log } from "@factory/shared/log";
@@ -30,6 +33,8 @@ import { agentSessions } from "./adapters/agent-process/sessions.ts";
 import { release } from "./adapters/agent-process/space.ts";
 import { modelCatalog } from "./adapters/pi/catalog.ts";
 import { recordsIn, runsIn, steps } from "./adapters/records.ts";
+import type { AdvanceAuthorization } from "./api/advance-authorization.ts";
+import type { ChangeAroundActivity } from "./api/change-around-activity.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
@@ -39,9 +44,11 @@ import { createCandidateValidation } from "./application/candidate-validation.ts
 import { createCease } from "./application/cease.ts";
 import type { Supervisors } from "./application/ports.ts";
 import { createParticipation } from "./application/participation.ts";
+import { createProvideEnvironment } from "./application/provide-environment.ts";
 import { recover } from "./application/recover.ts";
 import { createRunOrders } from "./application/run-orders.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
+import { createWork } from "./application/work.ts";
 
 /** Whether this machine can isolate an agent: one text for each refusal. None: it can. */
 export const machineChecks = (): Promise<readonly string[]> => checkIsolation();
@@ -75,9 +82,14 @@ export type Deps = {
   log: Log;
   operatingCondition: OperatingCondition;
   definitionContent: DefinitionContent;
+  modelQueue: ModelQueue;
+  images: Images;
+  sandboxes: Sandboxes;
   sandboxOperation: SandboxOperation;
   sandboxSituation: SandboxSituation;
   accessGrants: AccessGrants;
+  advanceAuthorization: { steering: AdvanceAuthorization };
+  changeAroundActivity: { engineering: ChangeAroundActivity };
 };
 
 export type Adapters = {
@@ -118,7 +130,7 @@ export async function createExecution(
   const supervisors: Supervisors = new Map();
   const newId = () => randomUUID();
   const now = () => textOf(clock.now());
-  const { objects, plan } = createCease({
+  const cease = createCease({
     ...deps,
     runs,
     supervisors,
@@ -130,10 +142,17 @@ export async function createExecution(
     now,
     sleep: (ms, signal) => clock.sleep(ms, signal),
   });
+  const work = createWork({ ...deps, runs, newId, now });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
-  const wake = () => loop?.wake();
+  /** Without an object: something new to do with any of them. */
+  const wake = (object?: string) => loop?.wake(object);
+  const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
-    ...createRunOrders({ ...deps, runs, records, supervisors, now, wake }),
+    ...orders,
+    runControl: {
+      ...orders.runControl,
+      provideEnvironment: createProvideEnvironment({ ...deps, runs, wake }),
+    },
     ...createParticipation({ ...deps, runs, records, supervisors, newId, now, wake }),
     workRuns: createWorkRuns({
       ...deps,
@@ -142,6 +161,7 @@ export async function createExecution(
       bytesOf: (text) => Buffer.byteLength(text),
       newId,
       now,
+      wake,
     }),
     candidateValidation: createCandidateValidation({
       ...deps,
@@ -151,7 +171,13 @@ export async function createExecution(
     }),
     recover: () => recover({ runs, sessions, folders }),
     start() {
-      loop = startWorkLoop({ objects, plan, database, clock, log });
+      loop = startWorkLoop({
+        objects: () => [...cease.objects(), ...work.objects()],
+        plan: (object) => ({ due: [...cease.plan(object).due, ...work.plan(object).due] }),
+        database,
+        clock,
+        log,
+      });
     },
     stop: async () => await loop?.stop(),
     close: () => database.close(),

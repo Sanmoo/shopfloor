@@ -19,6 +19,10 @@ export type RunControlSetup = {
     /** Whether it is recorded that the agent has to end. */
     hasToEnd: (run: string) => Promise<boolean>;
   } | null;
+  /** The run started, and needs an environment. Answers the need. */
+  needEnvironment: (run: string) => Promise<string>;
+  /** The allocation that the run took does not serve any more: it is released, and the run needs another one. Answers the new need. */
+  release: (run: string) => Promise<string>;
 };
 
 const run = "r1";
@@ -150,19 +154,101 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
         },
       },
     },
+    provideEnvironment: {
+      taken: {
+        "the same need with the same allocation, always, also in a stop and after a restart":
+          async (setup) => {
+            const need = await setup.needEnvironment(run);
+            const control = await setup.open();
+            const answers = await Promise.all([
+              control.provideEnvironment({ run, need, allocation: "a1" }),
+              control.provideEnvironment({ run, need, allocation: "a1" }),
+            ]);
+            assert.deepEqual(answers, [{ kind: "taken" }, { kind: "taken" }]);
+            await setup.stop();
+            assert.deepEqual(await control.provideEnvironment({ run, need, allocation: "a1" }), {
+              kind: "taken",
+            });
+            return await (await setup.open()).provideEnvironment({ run, need, allocation: "a1" });
+          },
+        "after it was released, and the next need gets another one": async (setup) => {
+          const need = await setup.needEnvironment(run);
+          await (await setup.open()).provideEnvironment({ run, need, allocation: "a1" });
+          const next = await setup.release(run);
+          assert.notEqual(next, need);
+          const control = await setup.open();
+          const again = await control.provideEnvironment({ run, need, allocation: "a1" });
+          assert.equal(again.kind, "taken");
+          return await control.provideEnvironment({ run, need: next, allocation: "a2" });
+        },
+        "at a level that lets nothing begin": async ({ needEnvironment, open }) => {
+          const need = await needEnvironment(run);
+          const control = await open();
+          await control.setLevel({ run, version: 1, level: "interrupted" });
+          return await control.provideEnvironment({ run, need, allocation: "a1" });
+        },
+      },
+      "not-needed": {
+        "two allocations at the same time: only one is taken, also after a restart": async (
+          setup,
+        ) => {
+          const need = await setup.needEnvironment(run);
+          const control = await setup.open();
+          const [one, other] = await Promise.all([
+            control.provideEnvironment({ run, need, allocation: "a1" }),
+            control.provideEnvironment({ run, need, allocation: "a2" }),
+          ]);
+          assert.equal(one.kind, "taken");
+          assert.equal(other.kind, "not-needed");
+          return await (await setup.open()).provideEnvironment({ run, need, allocation: "a2" });
+        },
+        "a need that is not the one of now, which stays open": async (setup) => {
+          const need = await setup.needEnvironment(run);
+          const control = await setup.open();
+          const another = { run, need: "another", allocation: "a1" };
+          const answer = await control.provideEnvironment(another);
+          const taken = await control.provideEnvironment({ run, need, allocation: "a2" });
+          assert.equal(taken.kind, "taken");
+          return answer;
+        },
+        "the end of the run was asked for, also in a stop": async (setup) => {
+          const need = await setup.needEnvironment(run);
+          const control = await setup.open();
+          await control.setLevel({ run, version: 1, level: "ended" });
+          await setup.stop();
+          return await control.provideEnvironment({ run, need, allocation: "a1" });
+        },
+      },
+      withheld: {
+        "in a stop: nothing is recorded, and it is taken after the next start": async (setup) => {
+          const need = await setup.needEnvironment(run);
+          const control = await setup.open();
+          await setup.stop();
+          const answer = await control.provideEnvironment({ run, need, allocation: "a1" });
+          const again = await setup.open();
+          const other = await again.provideEnvironment({ run, need, allocation: "a2" });
+          assert.equal(other.kind, "taken");
+          return answer;
+        },
+      },
+    },
   },
 );
 
 const fromTheLoosest: readonly Level[] = ["free", "suspended", "interrupted", "ended"];
 
-/** `levels`: the one that holds for each run. */
+/** `levels`: the one that holds for each run. `needs`: the open one of each run that started, or null. */
 export function runControlStandIn(): RunControl & {
   isStopping: boolean;
   readonly levels: Map<string, LevelOrder>;
+  readonly needs: Map<string, string | null>;
 } {
+  /** Each need, with the allocation that it got. */
+  const provided = new Set<string>();
   return {
     isStopping: false,
     levels: new Map(),
+    needs: new Map(),
     async setLevel({ run, version, level }) {
       const current = this.levels.get(run) ?? { version: 0, level: "free" };
       if (current.level === "ended" || version <= current.version) return { kind: "not-newer" };
@@ -170,6 +256,19 @@ export function runControlStandIn(): RunControl & {
       if (this.isStopping && !isStricter) return { kind: "withheld" };
       this.levels.set(run, { version, level });
       return { kind: "set" };
+    },
+    async provideEnvironment({ run, need, allocation }) {
+      const open = this.needs.get(run);
+      if (open === undefined) throw new Error(`the run ${run} never started`);
+      const pair = JSON.stringify([run, need, allocation]);
+      if (provided.has(pair)) return { kind: "taken" };
+      if (open !== need) return { kind: "not-needed" };
+      const isOver = this.levels.get(run)?.level === "ended";
+      if (!isOver && this.isStopping) return { kind: "withheld" };
+      this.needs.set(run, null);
+      if (isOver) return { kind: "not-needed" };
+      provided.add(pair);
+      return { kind: "taken" };
     },
   };
 }

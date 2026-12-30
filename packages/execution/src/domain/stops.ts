@@ -1,5 +1,13 @@
-import type { Fact, Position, Spent, StopAct, StopCause, StopCode } from "../api/types.ts";
-import type { Occurrence, Run } from "./run.ts";
+import type {
+  Fact,
+  Position,
+  Spent,
+  StopAct,
+  StopCause,
+  StopCode,
+  StopDetails,
+} from "../api/types.ts";
+import { type Occurrence, type Run, unreadableDefinition } from "./run.ts";
 
 /** What a change of the run takes from outside. */
 export type Moment = { readonly now: string; readonly newId: () => string };
@@ -28,7 +36,7 @@ const causeOf = (
   code: StopCode,
   fact: Fact,
   acts: readonly StopAct[],
-  known: Partial<Pick<StopCause, "attempts" | "spent" | "limits">>,
+  known: Partial<Pick<StopCause, "attempts" | "spent" | "limits" | "details">>,
 ): StopCause => ({
   code,
   fact,
@@ -36,13 +44,23 @@ const causeOf = (
   attempts: null,
   spent: null,
   limits: null,
+  details: null,
   ...known,
   profiles: [],
-  details: null,
 });
 
-/** `position` null: of the whole run. A second cause goes to the stop that is already open there. */
-function stopWith(run: Run, position: Position | null, cause: StopCause, moment: Moment): Run {
+/**
+ * `position` null: of the whole run. A second cause goes to the stop that is already open there. The stop says why nothing goes on, and
+ * no delay does. When the requester asked for the end of the run, nothing stops any more.
+ */
+function stopWith(before: Run, position: Position | null, cause: StopCause, moment: Moment): Run {
+  if (before.level.level === "ended") return before;
+  const run = {
+    ...before,
+    occurrences: before.occurrences.map((each) =>
+      position === null || each.position === position ? { ...each, delay: null } : each,
+    ),
+  };
   const open = run.stops.find((stop) => stop.position === position);
   if (open) {
     const causes = [...open.causes.filter(({ code }) => code !== cause.code), cause];
@@ -88,3 +106,57 @@ export function stopForLimit(
   });
   return stopWith(run, isOfRun ? null : position, cause, moment);
 }
+
+/** The attempt failed for good, and another one would do the same. */
+export const stopForFailure = (
+  run: Run,
+  { position, attempt, limits }: Occurrence,
+  fact: Fact,
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf("failed", fact, ["grantAttempt"], {
+      attempts: { used: attempt, limit: limits.attempts },
+    }),
+    moment,
+  );
+
+/** What the activity needs cannot be prepared until somebody fixes it. The attempt goes on. */
+export const stopForPreparation = (
+  run: Run,
+  position: Position,
+  fact: Fact,
+  details: StopDetails | null,
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf("preparation-blocked", fact, ["checkAgain"], { details }),
+    moment,
+  );
+
+/** The applied Definition does not have the agent. No profile was tried. */
+export const stopForMissingAgent = (
+  run: Run,
+  position: Position,
+  agent: string,
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf(
+      "queue-exhausted",
+      { code: "agent-missing", text: `A Definição aplicada não tem o agente ${agent}.` },
+      ["restartQueue"],
+      {},
+    ),
+    moment,
+  );
+
+/** The copy was damaged after the start. What the run did stays. */
+export const stopForUnreadableProcess = (run: Run, moment: Moment): Run =>
+  stopWith(run, null, unreadableDefinition, moment);

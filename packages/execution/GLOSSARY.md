@@ -51,3 +51,5 @@ _Avoid_: timeout, sozinho
 **Limite individual** (`limits`): O máximo de Tentativas, de tempo ou de consumo de uma Ocorrência.
 
 **Consumo** (`spent`): O custo, em dólares, das mensagens de modelo de uma Ocorrência, estimado a preço de catálogo. Nunca é fatura.
+
+**Atraso de início**: Um intervalo em que uma Ocorrência devida não pôde começar nem continuar, com o motivo. Não é Espera nem Parada.

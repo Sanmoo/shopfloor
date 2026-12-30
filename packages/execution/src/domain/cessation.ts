@@ -8,7 +8,7 @@ import { stopForAttempts, stopForLimit, type LimitCode, type Moment } from "./st
 const secondsUnmarked = 60;
 const secondsToAbandon = 600;
 
-const vanished: Fact = { code: "sandbox-vanished", text: "O ambiente sumiu." };
+export const vanished: Fact = { code: "sandbox-vanished", text: "O ambiente sumiu." };
 
 /** What each cause does to the attempt. null: it goes on, and another invocation serves it. */
 const effects: Readonly<
@@ -50,7 +50,7 @@ const changeInvocation = (
   invocations: run.invocations.map((each) => (each.id === id ? change(each) : each)),
 });
 
-const changeOccurrence = (
+export const changeOccurrence = (
   run: Run,
   position: Position,
   change: (occurrence: Occurrence) => Occurrence,
@@ -185,13 +185,10 @@ function applyCause(run: Run, position: Position, end: RequiredEnd, moment: Mome
   const effect = effects[end.cause];
   if (effect === null || (end.cause === "not-started" && !end.failsAttempt)) return run;
   if ("fails" in effect) return failAttempt(run, position, effect.fails, moment);
-  return isEnding(run) ? run : stopForLimit(run, at(run, position), effect.stops, moment);
+  return stopForLimit(run, at(run, position), effect.stops, moment);
 }
 
-/** The requester asked for the end of the run: nothing stops any more, and nothing else begins. */
-const isEnding = ({ level }: Run) => level.level === "ended";
-
-const at = ({ occurrences }: Run, position: Position) =>
+export const at = ({ occurrences }: Run, position: Position) =>
   occurrences.find((each) => each.position === position) as Occurrence;
 
 /** The open attempt ends without a result, and the next one begins alone, if there is one. */
@@ -199,7 +196,7 @@ export function failAttempt(run: Run, position: Position, fact: Fact, moment: Mo
   const occurrence = at(run, position);
   if (!occurrence.isAttemptOpen) return run;
   const failed = changeOccurrence(run, position, (each) => ({ ...each, isAttemptOpen: false }));
-  return isEnding(run) || occurrence.attempt < occurrence.limits.attempts
+  return occurrence.attempt < occurrence.limits.attempts
     ? failed
     : stopForAttempts(failed, occurrence, fact, moment);
 }

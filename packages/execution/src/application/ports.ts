@@ -15,6 +15,8 @@ export type RunRepository = {
     decide: (current: Run, restriction: Restriction) => Run,
     records?: readonly RunRecord[],
   ): void;
+  /** The one that `update` reads. */
+  restriction(): Restriction;
   /** The ones that are not final. Never throws because of a damaged record. */
   open(): readonly FoundRun[];
   /** The same, of the ones with an invocation whose end is not recorded. Also a damaged one: its document does not have to say it. */

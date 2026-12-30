@@ -5,6 +5,7 @@ import type { WorkRuns } from "../api/work-runs.ts";
 import { isSameContent, requestProblem } from "../domain/request.ts";
 import { firstProgress, newRun, unreadableProcess } from "../domain/run.ts";
 import type { RunRepository, TechnicalRecords } from "./ports.ts";
+import { objectsOf } from "./work.ts";
 
 export function createWorkRuns({
   runs,
@@ -14,6 +15,7 @@ export function createWorkRuns({
   bytesOf,
   newId,
   now,
+  wake,
 }: {
   readonly runs: RunRepository;
   readonly records: TechnicalRecords;
@@ -23,6 +25,8 @@ export function createWorkRuns({
   readonly bytesOf: (text: string) => number;
   readonly newId: () => string;
   readonly now: () => string;
+  /** There is something to do with this object. */
+  readonly wake: (object: string) => void;
 }): WorkRuns {
   return {
     async implement(request) {
@@ -45,7 +49,9 @@ export function createWorkRuns({
       const progress = definition
         ? firstProgress(definition.processes[process]!)
         : { occurrences: [], decisions: [], end: null, stops: [unreadableProcess(newId(), now())] };
-      runs.create(run, newRun(request, early, progress));
+      const first = newRun(request, early, progress);
+      runs.create(run, first);
+      objectsOf(run, first).forEach(wake);
       return { kind: "accepted" };
     },
   };
