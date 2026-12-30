@@ -28,6 +28,8 @@ export type ResourceRepository = Repository<Resource> & {
   ofRequest(request: string): Resource | undefined;
   /** Of one allocation. Throws when one of them is damaged. */
   ofSlot(slot: string): readonly Resource[];
+  /** Throws when one of them is damaged. */
+  ofOwner(owner: Owner): readonly Resource[];
   /** The identities of the ones that still have something to do. */
   pending(): readonly string[];
   /** The identities that the providers gave to all of them. */

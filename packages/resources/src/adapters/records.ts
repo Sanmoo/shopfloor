@@ -143,6 +143,10 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
       read
         .all("SELECT id FROM resources WHERE slot = ?", slot)
         .map(({ id }) => resources.find(String(id))!),
+    ofOwner: ({ type, unit }) =>
+      read
+        .all("SELECT id FROM resources WHERE owner_type = ? AND owner_unit = ?", type, unit)
+        .map(({ id }) => resources.find(String(id))!),
     pending: () =>
       read.all("SELECT id FROM resources WHERE is_pending = 1").map(({ id }) => String(id)),
     instances: () =>

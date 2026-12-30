@@ -37,6 +37,7 @@ const requested: Resource = {
   provider: "main",
   openProtections: ["use", "preservation"],
   episodes: { open: null, closed: [] },
+  discards: [],
   creation: null,
   instance: null,
   isUsed: false,

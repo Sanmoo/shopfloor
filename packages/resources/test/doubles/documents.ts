@@ -50,6 +50,7 @@ export function resourcesInMemory(kept: Map<string, Resource>, writes: Writes): 
     }),
     ofRequest: (request) => all().find((resource) => resource.request.id === request),
     ofSlot: (slot) => all().filter(({ request }) => request.slot === slot),
+    ofOwner: ({ unit }) => all().filter(({ request }) => request.owner.unit === unit),
     pending: () =>
       all()
         .filter(isPending)

@@ -29,6 +29,7 @@ import { transfersIn } from "./adapters/transfers.ts";
 import { createWithin } from "./adapters/within.ts";
 import type { AccessGrants } from "./api/access-grants.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
+import type { PreservationDiscard } from "./api/preservation-discard.ts";
 import type { ResourceChanges } from "./api/resource-changes.ts";
 import type { SandboxOperation } from "./api/sandbox-operation.ts";
 import type { SandboxPreservation } from "./api/sandbox-preservation.ts";
@@ -39,6 +40,7 @@ import type { Slots } from "./api/slots.ts";
 import { createAccessGrants } from "./application/access-grants.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
+import { createPreservationDiscard } from "./application/preservation-discard.ts";
 import { createResourceWork, objectOf } from "./application/resource-work.ts";
 import { createSandboxOperation } from "./application/sandbox-operation.ts";
 import type { SandboxProvider } from "./application/sandbox-provider.ts";
@@ -97,6 +99,7 @@ export type Adapters = {
 export type ResourcesModule = {
   accessGrants: AccessGrants;
   declarationCheck: DeclarationCheck;
+  preservationDiscard: PreservationDiscard;
   sandboxes: Sandboxes;
   sandboxOperation: SandboxOperation;
   sandboxPreservation: SandboxPreservation;
@@ -157,6 +160,7 @@ export async function createResources(
       credentialFiles,
     }),
     declarationCheck,
+    preservationDiscard: createPreservationDiscard({ ...records, now, wake }),
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
     sandboxOperation: createSandboxOperation({
       ...records,
