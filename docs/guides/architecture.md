@@ -58,15 +58,15 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | Monorepo              | npm workspaces, com `install-strategy=linked` no `.npmrc`; o Turborepo escolhe e executa as tarefas                                                                         |
 | Tipos                 | TypeScript 7, `tsc --noEmit`, incremental, com `composite`, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` e `erasableSyntaxOnly` |
 | Linter e formatador   | oxlint com regras de tipos; oxfmt                                                                                                                                           |
-| Testes                | Vitest. O Cucumber só no E2E da solução                                                                                                                                     |
+| Testes                | Vitest. Os cenários são em Gherkin: o parser e as expressões são os do Cucumber, e quem roda é o Vitest                                                                     |
 | Banco                 | SQLite, pelo `node:sqlite`, com SQL escrito à mão. Sem ORM                                                                                                                  |
 | Dados que vêm de fora | `zod`: arquivos do time, respostas de provedores, mensagens do processo de agente e texto produzido na Sandbox. O registro do próprio módulo não é dado de fora             |
 | HTTP e Git            | `fetch` do Node; o programa `git` da máquina. O programa `gh` não é usado                                                                                                   |
-| Só em desenvolvimento | Turborepo, jscpd, commitlint, git-cliff, Stryker, `graphql`, `@octokit/graphql-schema`                                                                                      |
+| Só em desenvolvimento | Turborepo, jscpd, commitlint, git-cliff, Stryker, `graphql`, `@octokit/graphql-schema`, `@cucumber/gherkin`, `@cucumber/cucumber-expressions`                               |
 
 - Todo import relativo leva `.ts`; entre partes, o import é pelo nome do pacote. `enum`, `namespace` com código, propriedade declarada no construtor, alias em `import` e decorator são proibidos.
 - O Node recusa `.ts` de dentro de `node_modules`: o código da Factory nunca é copiado para lá.
-- As versões exatas ficam no lockfile. TypeScript, oxlint, oxfmt, Turborepo, Vitest, Cucumber, Pi e a ponte só mudam por PR próprio.
+- As versões exatas ficam no lockfile. TypeScript, oxlint, oxfmt, Turborepo, Vitest, os dois pacotes do Cucumber, Pi e a ponte só mudam por PR próprio.
 - Não há framework web nem injeção de dependências. Uma biblioteca fora desta tabela pertence a um contexto só, fica atrás de um adaptador dele e está na spec dele.
 - A única parte em outra linguagem é o programa em Go que verifica e opera a Sandbox, em `packages/resources/src/adapters/sandbox-program/`. Quem o traz é Recursos.
 
@@ -150,7 +150,7 @@ O `package.json` tem esta forma. Aqui, só com parte das dependências:
 - `domain/` e `application/` só usam a linguagem: nem relógio, temporizador, sorteio, rede, `process`, `node:*` ou biblioteca. `Date` é proibido por inteiro ali, também como tipo; conta com instantes usa `Temporal`, sem `Temporal.Now`.
 - **Em todo o `packages/`,** `globalThis`, `Date`, `Temporal.Now`, `performance`, temporizadores e `AbortSignal.timeout` só existem em `test/`, `shared/clock/` e `shared/command/`. A exceção é `factory.mjs`, em «Quem impõe as fronteiras». Um módulo recebe o relógio da montagem.
 - **Rede.** `fetch`, `WebSocket`, `node:http`, `node:https`, `node:net` e `node:tls` são proibidos em Definição, Execução, Engenharia e Condução, fora de `test/`.
-- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard e a `undici` em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/github-fake/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
+- **Bibliotecas:** `zod` em `adapters/` e `module.ts` de todo contexto, e em `cli/`; `yaml` em Administração e Definição; o SDK da Lizard e a `undici` em Recursos; o Pi e a ponte em Execução; `graphql` e `@octokit/graphql-schema` só em `shared/github-fake/`; `@cucumber/gherkin` e `@cucumber/cucumber-expressions` só em `shared/scenarios/`; o Vitest, dentro de `src/`, só em `shared/contract-tests/` e `shared/scenarios/`. Um teste pode usar qualquer biblioteca de desenvolvimento que a parte declara.
 - `shared` expõe um caminho por mecanismo: `"./*": "./src/*/index.ts"`. Um mecanismo pode importar `node:*` e outro mecanismo, e os testes dele ficam em `packages/shared/test/<mecanismo>/`. `retry/` e `display-time/` são cálculo puro: nem relógio, `node:*`, biblioteca nem outro mecanismo.
 - Não há ciclo entre arquivos, nem só de tipos.
 
@@ -221,7 +221,7 @@ safeStopContractTests("real", setup, {
 - **O compilador exige** um grupo por função e por `kind`. Além disso, cada promessa pede o seu caso: repetir com a mesma identidade, sem segundo efeito, e com outro conteúdo; reabrir depois da resposta; dois pedidos ao mesmo tempo, quando só um obtém; o mais novo antes do atrasado; no limite e logo depois; ausente e expirado.
 - **Um `kind` entra** no tipo e nos casos no PR do passo que consegue produzi-lo.
 - O que se espera de quem chama é provado nos testes de quem chama. Um caso já é teste de quem implementa: não se escreve outro para a mesma promessa.
-- Casos e cenários com `git` real podem rodar juntos, cada um na própria pasta, dentro de um `describe.concurrent`.
+- Casos com `git` real podem rodar juntos, cada um na própria pasta, dentro de um `describe.concurrent`. Cenários em Gherkin, não.
 
 **Regras do substituto.** Passa em todos os casos, sem dispensa. Numa situação que nenhum caso cobre, lança erro, e não inventa resposta. O conteúdo que o contrato só transporta vem do teste do consumidor. O estado dele vive fora do consumidor, para o teste de queda recriar o consumidor sobre ele. Um consumidor não escreve outro substituto; pode embrulhá-lo para lançar ou atrasar, nunca para trocar a resposta.
 
@@ -379,7 +379,7 @@ Os nomes das interfaces, dos `kind` de `TechnicalRecord` e dos arquivos são do 
 
 Um mecanismo só entra em `shared/` quando dois módulos já precisam dele e uma cópia errada perde dados, repete uma ação ou para um Trabalho; ou quando só funciona se houver um único. Na dúvida, fica no módulo. Ficam fora: barramento de eventos, Outbox ou Inbox comum, ciclo de consulta comum, cache e o sorteio dos marcadores.
 
-Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock`. **Antes de usar um, leia `packages/shared/src/<mecanismo>/index.ts`:** os tipos e o comentário de cada função estão lá. Este guia diz só o que cada um garante. Os três últimos da tabela são só de teste.
+Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock`. **Antes de usar um, leia `packages/shared/src/<mecanismo>/index.ts`:** os tipos e o comentário de cada função estão lá. Este guia diz só o que cada um garante. Os quatro últimos da tabela são só de teste.
 
 | Mecanismo             | O que faz                                                                      |
 | --------------------- | ------------------------------------------------------------------------------ |
@@ -399,6 +399,7 @@ Quem usa um mecanismo o importa pelo nome do pacote, como `@factory/shared/clock
 | `controlled-clock`    | Relógio que o teste move                                                       |
 | `contract-tests`      | Testes de contrato                                                             |
 | `github-fake`         | GitHub falso, também para o `git`                                              |
+| `scenarios`           | Roda um `.feature` como testes do Vitest                                       |
 
 ### Banco: `sqlite/`
 

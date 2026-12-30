@@ -30,7 +30,7 @@
 
   O resultado do `ci` fica fora: vale o check.
 
-- **Fluxo completo:** o PR que completa um fluxo de ponta a ponta traz o cenário principal dele, com a marca `@principal`.
+- **Fluxo completo:** o PR que completa um fluxo de ponta a ponta traz o cenário principal dele, em `packages/assembly/test/main/`.
 - **Conflito com a `main`:** rebase, `test:ci` de novo e `git push --force-with-lease` na própria branch. Sem conflito, a branch não é atualizada.
 - **Controles** são os arquivos que decidem se uma mudança passa: o `package.json` da raiz, o `turbo.json`, o `vitest.config.ts`, o `.npmrc`, a configuração do linter, dos tipos e do commitlint, os scripts de aceite que já existem, o `AGENTS.md`, `docs/agents/` e `.factory/`. **Um PR só altera um controle, ou `.github/`, se o ticket pede,** com uma frase que diz isso. Senão, quem revisa devolve o PR. O `package.json` de uma parte não é controle.
 - **O código do produto, em `packages/`, sempre tem teste.** Uma ferramenta de desenvolvimento só tem quando um erro nela aprovaria tudo em silêncio. Mudou outra, uma regra do linter ou dos tipos, ou uma versão: mostre no PR que funciona e que a regra ainda acusa, com um arquivo temporário.
