@@ -4,7 +4,7 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import type { GitHub } from "@factory/shared/github";
 import { createMutex } from "@factory/shared/mutex";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import { expect, test, vi } from "vitest";
+import { expect, test, type TestContext, vi } from "vitest";
 import { sampleDefinition } from "../../api-test/definition-content.ts";
 import { steps } from "../../src/adapters/records.ts";
 import type { DefinitionVersion } from "../../src/api/types.ts";
@@ -14,7 +14,8 @@ import {
   migrateRecords,
   recordsVersion,
 } from "../../src/module.ts";
-import { changed, example } from "../domain/example.ts";
+import { judgeLiveUses } from "../application/installation.ts";
+import { changed, example, type ExampleFiles } from "../domain/example.ts";
 import { temporaryFolder } from "../folder.ts";
 import { neighborsOf } from "../neighbors.ts";
 import { damageContent, definitionFor } from "./definition.ts";
@@ -24,18 +25,108 @@ const first: DefinitionVersion = `acme/factory-definition@${"1".repeat(40)}`;
 const second: DefinitionVersion = `acme/factory-definition@${"2".repeat(40)}`;
 const prompt = "prompts/build.md";
 
-test("a start removes what a fall left, and nothing else", async (t) => {
-  const { directory, restart, keep } = await definitionFor(t);
-  await keep(first, example);
-  const contents = join(directory, "contents");
-  const kept = await readdir(contents);
-  await writeFile(join(contents, "0".repeat(64)), "of a version that was not kept");
-  await mkdir(join(directory, "incoming", "commit-1", "objects"), { recursive: true });
+/** The real module, with its source in a local repository, which the `git` of the machine reads. */
+async function definitionOverGit(t: TestContext) {
+  const repository = join(await temporaryFolder(t), "source");
+  await mkdir(repository);
+  await git(repository, ["init", "--quiet", "--bare"]);
+  const place = await definitionFor(t, repository);
+  return {
+    ...place,
+    repository,
+    commit: async (files: ExampleFiles) => {
+      const commit = await commitFiles(repository, files);
+      return { commit, version: `${repository}@${commit}` as DefinitionVersion };
+    },
+  };
+}
 
-  const { definitionContent } = await restart();
-  expect((await readdir(contents)).toSorted()).toEqual(kept.toSorted());
+test("from the first Definition to the third, with one that a running unit does not let in", async (t) => {
+  const place = await definitionOverGit(t);
+  const { repository, commit, clock, neighbors, module, apply } = place;
+  const { definitionApplication, definitionStatus } = module();
+  const c1 = await commit(example);
+  const { "agents/builder.yaml": builder, ...others } = example;
+  const c2 = await commit(
+    changed("processes/standard.yaml", "agent: builder", "agent: implementer", {
+      ...others,
+      "agents/implementer.yaml": builder!,
+    }),
+  );
+  const c3 = await commit(changed("skills/tdd/SKILL.md", "Escreva", "Sempre escreva"));
+
+  const checked = await definitionApplication.check({ commit: c1.commit });
+  expect(checked).toMatchObject({ kind: "valid", base: null });
+  expect(await apply(c1.version)).toMatchObject({ kind: "applied", version: c1.version });
+  neighbors.liveBindings.steering.bind("W1", c1.version);
+  judgeLiveUses(place, { W1: "builder" });
+
+  await clock.advance(60_000);
+  expect(await apply(c2.version)).toMatchObject({
+    kind: "refused",
+    diagnostics: [{ code: "agent-in-use", affected: ["W1"] }],
+  });
+  await clock.advance(60_000);
+  expect(await apply(c3.version)).toMatchObject({
+    kind: "applied",
+    base: c1.version,
+    changes: [{ path: "skills/tdd/SKILL.md", change: "changed" }],
+  });
+
+  const [at0, at2] = ["2026-12-26T10:00:00.000Z", "2026-12-26T10:02:00.000Z"];
+  expect(await definitionStatus.status()).toEqual({
+    kind: "read",
+    applied: { ...c3, appliedAt: at2, author: "ops", intact: true },
+    source: {
+      source: repository,
+      triedAt: at2,
+      commit: c3.commit,
+      problem: null,
+      lastReadAt: at2,
+    },
+  });
+  const line = { configurationRevision: 1, author: "ops" };
+  expect(await definitionStatus.history({ limit: 20 })).toEqual({
+    kind: "read",
+    entries: [
+      { ...line, number: 2, version: c3.version, previous: c1.version, recordedAt: at2 },
+      { ...line, number: 1, version: c1.version, previous: null, recordedAt: at0 },
+    ],
+  });
+});
+
+test("a fall while a version is kept leaves nothing of it, and the same command applies it", async (t) => {
+  const { directory, memory, commit, module, restart, apply } = await definitionOverGit(t);
+  const c1 = await commit(example);
+  const c2 = await commit(changed(prompt, "Implemente", "Faça"));
+  await apply(c1.version);
+  const contents = join(directory, "contents");
+  const kept = (await readdir(contents)).toSorted();
+
+  const database = memory.open();
+  t.onTestFinished(() => database.close());
+  database.transaction((db) =>
+    db.run(`CREATE TRIGGER fall BEFORE INSERT ON version_files
+              BEGIN SELECT RAISE(ABORT, 'the process fell'); END`),
+  );
+  const request = { command: { id: "1-aa", author: "ops" }, commit: c2.commit };
+  await expect(module().definitionApplication.apply(request)).rejects.toThrow("the process fell");
+  expect(await readdir(contents)).toHaveLength(kept.length + 1);
+  // The adapter removes its folder also when who reads it fails: only a real fall leaves one.
+  const incoming = join(directory, "incoming");
+  await mkdir(join(incoming, "commit-1", "objects"), { recursive: true });
+  database.transaction((db) => db.run("DROP TRIGGER fall"));
+
+  const { definitionApplication, definitionContent } = await restart();
+  expect((await readdir(contents)).toSorted()).toEqual(kept);
   expect(await readdir(directory)).not.toContain("incoming");
-  expect(await definitionContent.read({ version: first })).toMatchObject({ kind: "read" });
+  const { version } = c1;
+  expect(await definitionContent.applied()).toEqual({ kind: "applied", version });
+  expect(await definitionApplication.apply(request)).toMatchObject({
+    kind: "applied",
+    version: c2.version,
+    base: version,
+  });
 });
 
 test("two versions share what is the same, and a damaged file goes to the log with its place", async (t) => {
