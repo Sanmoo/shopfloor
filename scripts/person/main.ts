@@ -7,6 +7,7 @@ import { lizardProofs } from "./0.1/lizard-proofs.ts";
 import { personToken } from "./0.1/person-token.ts";
 import { recordsKey } from "./0.1/records-key.ts";
 import { repositories } from "./0.1/repositories.ts";
+import { subscription } from "./0.1/subscription.ts";
 import { type Part, runParts } from "./run-parts.ts";
 import { GaveUp } from "./terminal.ts";
 
@@ -24,6 +25,7 @@ const stages = new Map<string, readonly Part[]>([
       githubProofs,
       lizardProofs,
       lizardAdapter,
+      subscription,
     ],
   ],
 ]);
