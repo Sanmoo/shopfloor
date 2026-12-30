@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { usedFunctions } from "@factory/cli/module";
@@ -56,6 +56,8 @@ test("without a Controller, each line runs in a process of its own", async (t) =
   const setup = await run("factory setup").ended();
   expect(setup).toMatchObject({ code: 0, err: "" });
   expect(setup.out).toContain(`Criado em \`${root}\`: credentials.\nJá existia: config.yaml.\n`);
+  // What it compiled stays there, and the next ones open sooner.
+  expect(await readdir(join(root, "releases/0.1.0"))).toContain(".compile-cache");
   const applied = await run("factory config apply").ended();
   expect(applied).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(applied.out).toMatch(/^Aplicado\. A Configuração vigente é a revisão 1\.\n/);
