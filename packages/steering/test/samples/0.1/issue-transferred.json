@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor-proofs/issues/10"
+  },
+  "status": 301,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4994",
+    "x-ratelimit-reset": "1798583681",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "6"
+  },
+  "body": {
+    "message": "Moved Permanently",
+    "url": "https://api.github.com/repos/Sanmoo/shopfloor-acceptance-definition/issues/1",
+    "documentation_url": "https://docs.github.com/rest/guides/best-practices-for-using-the-rest-api#follow-redirects"
+  }
+}

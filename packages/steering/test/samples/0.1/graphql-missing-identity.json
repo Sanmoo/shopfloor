@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/graphql",
+    "body": {
+      "query": "query Batch($tickets: [ID!]!, $labels: [String!], $s0: ID!) {\n  rateLimit { cost }\n  s0: node(id: $s0) { ...Source }\n  tickets: nodes(ids: $tickets) { ...Ticket }\n}\nfragment Source on Repository {\n  databaseId nameWithOwner isArchived hasIssuesEnabled\n  issues(first: 100, states: OPEN, labels: $labels) {\n    nodes { id number createdAt }\n    pageInfo { hasNextPage endCursor }\n  }\n}\nfragment Ticket on Issue {\n  id databaseId number title url state lastEditedAt\n  repository { databaseId nameWithOwner }\n  labels(first: 100) { nodes { name } }\n  subIssuesSummary { total }\n  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {\n    nodes {\n      state\n      author { __typename login }\n      repository { databaseId nameWithOwner }\n    }\n  }\n}",
+      "variables": {
+        "tickets": ["I_kwDOWlz__88AAAABt0lblA"],
+        "labels": ["github-proofs"],
+        "s0": "R_kgDOWlz__w"
+      }
+    }
+  },
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4987",
+    "x-ratelimit-reset": "1798583688",
+    "x-ratelimit-resource": "graphql",
+    "x-ratelimit-used": "13"
+  },
+  "body": {
+    "data": {
+      "rateLimit": {
+        "cost": 1
+      },
+      "s0": {
+        "databaseId": 1516044287,
+        "nameWithOwner": "Sanmoo/shopfloor-proofs",
+        "isArchived": false,
+        "hasIssuesEnabled": true,
+        "issues": {
+          "nodes": [
+            {
+              "id": "I_kwDOWlz__88AAAABt0lBDw",
+              "number": 5,
+              "createdAt": "2026-12-29T21:35:13Z"
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yOVQyMTozNToxM1rPAAAAAbdJQQ8="
+          }
+        }
+      },
+      "tickets": [null]
+    },
+    "errors": [
+      {
+        "type": "NOT_FOUND",
+        "path": ["tickets", 0],
+        "locations": [
+          {
+            "line": 4,
+            "column": 3
+          }
+        ],
+        "message": "Could not resolve to a node with the global id of 'I_kwDOWlz__88AAAABt0lblA'."
+      }
+    ]
+  }
+}

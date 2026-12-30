@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor-proofs/issues/12"
+  },
+  "status": 410,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4990",
+    "x-ratelimit-reset": "1798583681",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "10"
+  },
+  "body": {
+    "message": "Issues are disabled for this repo",
+    "documentation_url": "https://docs.github.com/v3/issues/",
+    "status": "410"
+  }
+}
