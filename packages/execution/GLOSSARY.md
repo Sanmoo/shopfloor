@@ -1,5 +1,16 @@
 # Execução
 
+**Execução do processo** (`run`): Uma realização de um processo vinculado, por uma das suas entradas, a pedido de um Solicitante. Escrever o nome inteiro: «Execução», sozinha, é o contexto.
+
+**Solicitante**: O contexto que pediu a Execução do processo e decide o que o desfecho dela significa. Na 0.1, Condução.
+
+**Unidade** (`unit`): Referência opaca ao que o Solicitante está realizando. Para Condução, um Trabalho. Execução não interpreta a referência.
+
+**Nível de controle** (`level`): O quanto o Solicitante deixa a Execução do processo avançar: livre, suspensa, interrompida ou encerrada.
+
+**Reserva de saldo** (`reserve`): O total de tempo e de consumo que o Solicitante entrega a uma Execução do processo, com versão.
+_Avoid_: orçamento; reserva, sozinha
+
 **Harness**: Runtime em que os agentes da Definição rodam: o Pi. As ferramentas executam no ambiente, não no Harness.
 _Avoid_: chamar de Harness o Claude Code que atende um provider do Pi por ponte
 

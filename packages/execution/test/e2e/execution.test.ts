@@ -1,0 +1,41 @@
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { expect, test } from "vitest";
+import {
+  createExecution,
+  createRecords,
+  migrateRecords,
+  recordsVersion,
+} from "../../src/module.ts";
+
+test("the records in a file open again, with what was set before", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "execution-"));
+  t.onTestFinished(() => rm(folder, { recursive: true }));
+  const directory = join(folder, "execution");
+  createRecords(directory);
+  expect((await stat(directory)).mode & 0o777).toBe(0o700);
+  migrateRecords(directory);
+  expect(recordsVersion(directory)).toEqual({ found: 1, expected: 1 });
+
+  const open = async () => {
+    const module = await createExecution({
+      directory,
+      operatingCondition: operatingConditionStandIn(),
+    });
+    await module.recover();
+    module.start();
+    return module;
+  };
+  const order = { run: "r1", version: 1, level: "suspended" } as const;
+  const before = await open();
+  expect(await before.runControl.setLevel(order)).toEqual({ kind: "set" });
+  await before.stop();
+  before.close();
+  await expect(before.runControl.setLevel(order)).rejects.toThrow("database is not open");
+
+  const after = await open();
+  t.onTestFinished(() => after.close());
+  expect(await after.runControl.setLevel(order)).toEqual({ kind: "not-newer" });
+});
