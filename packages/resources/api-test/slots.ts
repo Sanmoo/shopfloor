@@ -194,7 +194,8 @@ export const slotsContractTests = contractTests<Slots, SlotsSetup>("slots", "pro
 /** `limit`: how many slots there are from now on. null: there is no Configuration. */
 export type SlotsControls = { limit: number | null; isStopping: boolean };
 
-const texts: Readonly<Record<Reason["code"], string>> = {
+type Unavailable = Extract<Reason["code"], "no-slot" | "withheld" | "not-configured">;
+const texts: Readonly<Record<Unavailable, string>> = {
   "no-slot": "Todas as Vagas estão ocupadas.",
   withheld: "A Instalação está parando.",
   "not-configured": "A Instalação não tem Configuração vigente.",
@@ -202,7 +203,7 @@ const texts: Readonly<Record<Reason["code"], string>> = {
 
 export function slotsStandIn(limit: number): Slots & SlotsControls {
   const kept = new Map<string, { readonly unit: string; readonly state: "granted" | "ended" }>();
-  const unavailable = (code: Reason["code"]) =>
+  const unavailable = (code: Unavailable) =>
     ({ kind: "unavailable", reason: { code, text: texts[code] } }) as const;
   return {
     limit,

@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ConfigurationHold } from "@factory/administration/api/configuration-hold";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
+import { type Clock, textOf } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import {
   createDatabase,
@@ -11,11 +13,19 @@ import {
   openDatabase,
   type Database,
 } from "@factory/shared/sqlite";
-import { executionCapacityIn, steps } from "./adapters/records.ts";
+import { startWorkLoop } from "@factory/shared/work-loop";
+import { credentialFilesIn } from "./adapters/credential-files.ts";
+import { createLizard } from "./adapters/lizard/provider.ts";
+import { executionCapacityIn, imagesIn, markIn, resourcesIn, steps } from "./adapters/records.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
+import type { Sandboxes } from "./api/sandboxes.ts";
 import type { SlotChanges } from "./api/slot-changes.ts";
 import type { Slots } from "./api/slots.ts";
+import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
+import { createResourceWork, objectOf } from "./application/resource-work.ts";
+import type { SandboxProvider } from "./application/sandbox-provider.ts";
+import { createSandboxes } from "./application/sandboxes.ts";
 import { createSlots } from "./application/slots.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -43,6 +53,11 @@ export type Lifecycle = {
 export type Deps = {
   /** `records/resources`. */
   directory: string;
+  /** The folder of the credential files. */
+  credentials: string;
+  /** The folder that has `linux-amd64/factory-sandbox`. */
+  sandboxPrograms: string;
+  clock: Clock;
   log: Log;
   operatingCondition: OperatingCondition;
   configurationHold: ConfigurationHold;
@@ -51,33 +66,74 @@ export type Deps = {
   slotChanges: SlotChanges;
 };
 
-export type Adapters = { openDatabase(): Database };
+export type Adapters = {
+  openDatabase(): Database;
+  providers: { lizard: SandboxProvider };
+  credentialFiles: CredentialFiles;
+};
 
-export type ResourcesModule = { declarationCheck: DeclarationCheck; slots: Slots };
+export type ResourcesModule = {
+  declarationCheck: DeclarationCheck;
+  sandboxes: Sandboxes;
+  slots: Slots;
+};
 
 export async function createResources(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<ResourcesModule & Lifecycle> {
-  const { directory, log } = deps;
-  const open = adapters.openDatabase ?? (() => openDatabase(databaseIn(directory), steps));
+  const { directory, credentials, sandboxPrograms, clock, log } = deps;
+  const {
+    openDatabase: open = () => openDatabase(databaseIn(directory), steps),
+    credentialFiles = credentialFilesIn(credentials, log),
+  } = adapters;
   const database = open();
+  // Last of all: it changes the whole process until `close`, and after it nothing may fail here.
+  const { lizard } = adapters.providers ?? {
+    lizard: createLizard({
+      clock,
+      log,
+      program: join(sandboxPrograms, "linux-amd64/factory-sandbox"),
+    }),
+  };
+  const records = {
+    capacity: executionCapacityIn(database),
+    images: imagesIn(database, clock),
+    resources: resourcesIn(database, clock),
+  };
+  const work = createResourceWork({
+    ...deps,
+    ...records,
+    credentialFiles,
+    providers: { lizard },
+    mark: () => markIn(database),
+    now: () => textOf(clock.now()),
+    reportSilence: (resource, detail) => log({ code: "sandbox-silent", resource, detail }),
+  });
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
     declarationCheck,
+    sandboxes: createSandboxes({
+      ...deps,
+      ...records,
+      newId: randomUUID,
+      wake: (id) => loop?.wake(objectOf(id)),
+    }),
     slots: createSlots({
       ...deps,
-      capacity: executionCapacityIn(database),
+      ...records,
       reportLostHint: (error) => log({ code: "slot-changes-failed", error }),
     }),
     async recover() {
-      // Every act ends in its own call: a fall leaves nothing by halves.
+      // What a fall left is in the records, and the loop goes on from there.
     },
     start() {
-      // The same: nothing stays pending for a loop.
+      loop = startWorkLoop({ ...work, database, clock, log });
     },
-    async stop() {
-      // The same.
+    stop: async () => await loop?.stop(),
+    close() {
+      lizard.close().catch((error: unknown) => log({ code: "provider-close-failed", error }));
+      database.close();
     },
-    close: () => database.close(),
   };
 }

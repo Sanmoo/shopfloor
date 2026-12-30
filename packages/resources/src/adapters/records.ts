@@ -1,10 +1,21 @@
-import type { Database, Reader, Step } from "@factory/shared/sqlite";
-import type { Answer, ExecutionCapacityRepository } from "../application/repositories.ts";
+import type { Clock } from "@factory/shared/clock";
+import { documentRepository } from "@factory/shared/document-repository";
+import type { Database, Reader, SQLInputValue, Step } from "@factory/shared/sqlite";
+import { failuresTable, forget } from "@factory/shared/work-loop";
+import type {
+  Answer,
+  ExecutionCapacityRepository,
+  Repository,
+  ResourceRepository,
+} from "../application/repositories.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
+import type { Image } from "../domain/image.ts";
+import { isOpen, type Resource } from "../domain/resource.ts";
 
 /** `installation.mark`: 12 hexadecimal digits, drawn when the records are born. In the name of everything that is created in a provider. */
 export const steps: readonly Step[] = [
-  `CREATE TABLE installation (
+  `${failuresTable}
+   CREATE TABLE installation (
      id INTEGER PRIMARY KEY CHECK (id = 1),
      mark TEXT NOT NULL
    ) STRICT;
@@ -18,7 +29,21 @@ export const steps: readonly Step[] = [
      CHECK (state = 'ended' OR provider IS NOT NULL)
    ) STRICT;
    CREATE UNIQUE INDEX one_allocation_in_force ON allocations (owner_type, owner_unit)
-     WHERE state <> 'ended';`,
+     WHERE state <> 'ended';
+   CREATE TABLE images (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL
+   ) STRICT;
+   CREATE TABLE resources (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     request TEXT NOT NULL UNIQUE,
+     owner_type TEXT NOT NULL,
+     owner_unit TEXT NOT NULL,
+     is_open INTEGER NOT NULL
+   ) STRICT;
+   CREATE UNIQUE INDEX one_open_resource ON resources (owner_type, owner_unit)
+     WHERE is_open = 1;`,
 ];
 
 function capacityIn(db: Reader, id: string): ExecutionCapacity {
@@ -51,5 +76,44 @@ export function executionCapacityIn(database: Database): ExecutionCapacityReposi
         }
         return answer;
       }) as A,
+  };
+}
+
+export const markIn = (database: Database): string =>
+  String(database.read.one("SELECT mark FROM installation")!["mark"]);
+
+const documentsIn = <Aggregate>(
+  database: Database,
+  clock: Clock,
+  table: string,
+  columns: (aggregate: Aggregate) => Readonly<Record<string, SQLInputValue>>,
+) =>
+  // The module has no other records yet, so nobody calls `apply`. The first one does not compile with this.
+  documentRepository<Aggregate, never>({ database, clock, table, columns, apply: forget });
+
+export const imagesIn = (database: Database, clock: Clock): Repository<Image> =>
+  documentsIn<Image>(database, clock, "images", () => ({}));
+
+export function resourcesIn(database: Database, clock: Clock): ResourceRepository {
+  const { read } = database;
+  const resources = documentsIn<Resource>(database, clock, "resources", (resource) => ({
+    request: resource.request.id,
+    owner_type: resource.request.owner.type,
+    owner_unit: resource.request.owner.unit,
+    is_open: Number(isOpen(resource)),
+  }));
+  return {
+    ...resources,
+    ofRequest(request) {
+      const found = read.one("SELECT id FROM resources WHERE request = ?", request);
+      return found && resources.find(String(found["id"]));
+    },
+    open: () => read.all("SELECT id FROM resources WHERE is_open = 1").map(({ id }) => String(id)),
+    hasOpen: ({ type, unit }) =>
+      read.one(
+        "SELECT id FROM resources WHERE is_open = 1 AND owner_type = ? AND owner_unit = ?",
+        type,
+        unit,
+      ) !== undefined,
   };
 }

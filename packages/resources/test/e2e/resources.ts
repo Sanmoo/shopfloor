@@ -1,31 +1,79 @@
+import { inspect } from "node:util";
+import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Log } from "@factory/shared/log";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import type { TestContext } from "vitest";
-import { steps } from "../../src/adapters/records.ts";
+import { expect, type TestContext } from "vitest";
+import { imagesIn, steps } from "../../src/adapters/records.ts";
 import { createResources, type Lifecycle, type ResourcesModule } from "../../src/module.ts";
+import { markedKey, providerWorld } from "../doubles/provider-world.ts";
 import { neighborsOf } from "../neighbors.ts";
 
-/** The real module, over a database in memory. */
+const tables = ["installation", "allocations", "images", "resources", "failures"];
+
+/** The real module, over a database in memory and an account of a provider. */
 export function resourcesFor(t: TestContext) {
   const memory = memoryDatabase(steps);
+  /** What a test puts in the records, or looks for there. */
+  const records = memory.open();
   const neighbors = neighborsOf();
+  const clock = controlledClock("2026-12-28T10:00:00.000Z");
+  const world = providerWorld(clock);
+  /** The key files, by their names. */
+  const keys = new Map([["lizard-key", markedKey]]);
   const logged: Parameters<Log>[0][] = [];
+  const answers: unknown[] = [];
   let module: (ResourcesModule & Lifecycle) | undefined;
-  t.onTestFinished(() => {
+  async function close() {
+    await module?.stop();
     module?.close();
+  }
+  t.onTestFinished(async () => {
+    await close();
+    const kept = tables.map((table) => records.read.all(`SELECT * FROM ${table}`));
+    records.close();
     memory.discard();
+    const written = inspect([kept, logged, answers, world.received], { depth: Infinity });
+    expect(written).not.toContain(markedKey);
+    expect(logged.filter(({ code }) => code === "operation-failed")).toEqual([]);
   });
   return {
     neighbors,
+    clock,
+    world,
+    keys,
     logged,
+    records,
+    images: imagesIn(records, clock),
     /** Again over the same records, as a new Controller. */
     open: async () => {
-      module?.close();
+      await close();
       module = await createResources(
-        { directory: "/nowhere", log: (entry) => void logged.push(entry), ...neighbors },
-        { openDatabase: () => memory.open() },
+        {
+          directory: "/nowhere",
+          credentials: "/nowhere",
+          sandboxPrograms: "/nowhere",
+          clock,
+          log: (entry) => void logged.push(entry),
+          ...neighbors,
+        },
+        {
+          openDatabase: () => memory.open(),
+          providers: { lizard: world.provider },
+          credentialFiles: { key: async (reference) => keys.get(reference) ?? null },
+        },
       );
-      return module;
+      await module.recover();
+      module.start();
+      const { sandboxes } = module;
+      return Object.assign(module, {
+        sandboxes: {
+          async request(request: Parameters<typeof sandboxes.request>[0]) {
+            const answer = await sandboxes.request(request);
+            answers.push(answer);
+            return answer;
+          },
+        },
+      });
     },
   };
 }
