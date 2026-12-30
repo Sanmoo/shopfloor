@@ -1,12 +1,13 @@
 import type { ControllerState } from "@factory/administration/api/installation-view";
 import type { Declared } from "@factory/administration/api/configuration-view";
 import { describe, expect, test } from "vitest";
-import { facts, installation, stopped, table } from "./queries.ts";
+import { c1, facts, installation, stopped, table } from "./queries.ts";
 
 const waiting = ["O quê", "Situação", "Desde"];
 const nothing = table("Espera uma pessoa", waiting, [], { empty: "Nada espera uma pessoa." });
 const start = (controller: string) => facts(null, { Release: "0.1.0", Controlador: controller });
-const revision = facts("Instalação", { Configuração: "revisão 2" });
+const appliedNow = `acme/factory-definition@${c1}, desde 2026-12-26 07:00 -03:00`;
+const inForce = facts("Instalação", { Configuração: "revisão 2", Definição: appliedNow });
 
 test("nothing waits for a person", async () => {
   const { views } = installation();
@@ -14,7 +15,7 @@ test("nothing waits for a person", async () => {
     kind: "read",
     view: {
       complete: true,
-      blocks: [start("rodando desde 2026-12-25 22:12 -03:00"), nothing, revision],
+      blocks: [start("rodando desde 2026-12-25 22:12 -03:00"), nothing, inForce],
     },
   });
 });
@@ -57,7 +58,7 @@ test("the stop in course, with who did not confirm", async () => {
         ],
       ),
       nothing,
-      revision,
+      inForce,
     ],
   });
 });
@@ -79,12 +80,13 @@ describe("without a Controller", () => {
     const { view } = await views().status();
     const next = { Controlador: ["factory run"] };
     const begin = facts(null, { Release: "0.1.0", Controlador: said }, next);
-    expect(view).toEqual({ complete: true, blocks: [stopped, begin, nothing, revision] });
+    expect(view).toEqual({ complete: true, blocks: [stopped, begin, nothing, inForce] });
   });
 
   test("with the records closed, no line that they refuse", async () => {
-    const { configurationView, installationView, views } = installation();
+    const { configurationView, definitionStatus, installationView, views } = installation();
     installationView.controller = { state: "stopped", end: null, at: null };
+    definitionStatus.applied = { ...definitionStatus.applied!, intact: false };
     installationView.closedAt = "2026-12-26T18:00:00.000Z";
     const declared: Declared = { state: "not-applied", changes: [] };
     configurationView.viewed = { ...configurationView.viewed, declared };
@@ -94,7 +96,7 @@ describe("without a Controller", () => {
       Controlador: "nunca partiu",
       Registros: "encerrados desde 2026-12-26 15:00 -03:00",
     });
-    expect(view.blocks).toEqual([stopped, begin, nothing, revision]);
+    expect(view.blocks).toEqual([stopped, begin, nothing, inForce]);
   });
 });
 
@@ -133,7 +135,73 @@ describe("the Configuration waits for a person", () => {
         empty: "Nada espera uma pessoa.",
         next: ["factory config check"],
       }),
-      facts("Instalação", { Configuração: hasRevision ? "revisão 2" : "nenhuma" }),
+      facts("Instalação", {
+        Configuração: hasRevision ? "revisão 2" : "nenhuma",
+        Definição: appliedNow,
+      }),
     ]);
+  });
+});
+
+describe("the Definition waits for a person", () => {
+  const source = {
+    source: "acme/factory-definition",
+    triedAt: "2026-12-26T11:00:00.000Z",
+    commit: null,
+    problem: "O `git` não terminou em 60 segundos.",
+    lastReadAt: null,
+  };
+  const check = "factory definition check";
+  const none = ["não há Definição aplicada", check];
+  const unread = ["a fonte da Definição não pode ser lida", "factory definition"];
+
+  test.for<{
+    name: string;
+    given: (contracts: ReturnType<typeof installation>["definitionStatus"]) => void;
+    said: string[][];
+    current?: string;
+  }>([
+    {
+      name: "nobody applied one",
+      given: (status) => (status.applied = null),
+      said: [none],
+      current: "nenhuma",
+    },
+    {
+      name: "the source cannot be read",
+      given: (status) => (status.source = source),
+      said: [unread],
+    },
+    {
+      name: "nobody applied one, and the source cannot be read",
+      given: (status) => Object.assign(status, { applied: null, source }),
+      said: [none, unread],
+      current: "nenhuma",
+    },
+    {
+      name: "a damaged copy",
+      given: (status) => (status.applied = { ...status.applied!, intact: false }),
+      said: [["a cópia da Definição aplicada está estragada", `${check} ${c1}`]],
+    },
+  ])("$name", async ({ given, said, current = appliedNow }) => {
+    const { configurationView, definitionStatus, views } = installation();
+    given(definitionStatus);
+    // It comes after the Configuration.
+    const declared: Declared = { state: "not-applied", changes: [] };
+    configurationView.viewed = { ...configurationView.viewed, declared };
+    const { view } = await views().status();
+    const rows = [
+      ["Configuração", "o `config.yaml` não foi aplicado", "—"],
+      ...said.map(([situation]) => ["Definição", situation!, "—"]),
+    ];
+    const next = ["factory config check", ...said.map(([, line]) => line!)];
+    expect(view).toEqual({
+      complete: true,
+      blocks: [
+        start("rodando desde 2026-12-25 22:12 -03:00"),
+        table("Espera uma pessoa", waiting, rows, { empty: "Nada espera uma pessoa.", next }),
+        facts("Instalação", { Configuração: "revisão 2", Definição: current }),
+      ],
+    });
   });
 });

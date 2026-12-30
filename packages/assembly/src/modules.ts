@@ -120,6 +120,7 @@ export const modules = {
       }),
     );
     const { installationView, configurationView, providerUsage, timeZone } = created;
+    const { definitionStatus } = ofDefinition;
     const log = logOf("queries");
     const queries = {
       ...withoutLife,
@@ -127,6 +128,7 @@ export const modules = {
         log,
         installationView,
         configurationView,
+        definitionStatus,
         providerUsage,
         timeZone,
       }),

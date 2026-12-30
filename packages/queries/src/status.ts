@@ -1,6 +1,7 @@
 import type { ConfigurationView } from "@factory/administration/api/configuration-view";
 import type { ControllerState } from "@factory/administration/api/installation-view";
 import type { Waiting } from "@factory/administration/api/types";
+import type { DefinitionStatus } from "@factory/definition/api/definition-status";
 import { facts, table } from "./blocks.ts";
 import type { Common, Part } from "./screen.ts";
 
@@ -65,25 +66,81 @@ function startOf({ installation, show }: Common): readonly Part[] {
   ];
 }
 
-export function status(
-  configuration: Awaited<ReturnType<ConfigurationView["view"]>> | null,
-  common: Common,
-): readonly Part[] {
-  const start = startOf(common);
-  if (!configuration) return [...start, null];
+type Configuration = Awaited<ReturnType<ConfigurationView["view"]>>;
+type Definition = Awaited<ReturnType<DefinitionStatus["status"]>>;
 
-  const { revision, declared } = configuration;
+const revisionOf = ({ revision }: Configuration) =>
+  revision ? `revisão ${revision.number}` : "nenhuma";
+const versionOf = ({ applied }: Definition, { show }: Common) =>
+  applied ? `${applied.version}, desde ${show(applied.appliedAt)}` : "nenhuma";
+
+/** `next`: the line that solves it, or that tells more. */
+type Row = { readonly what: string; readonly situation: string; readonly next: string };
+
+function waitingOfConfiguration({ declared }: Configuration): readonly Row[] {
+  // Without a revision, the file is never `applied`.
+  if (declared.state === "applied") return [];
   const problem = declared.state === "unreadable" ? "não pode ser lido" : "não foi aplicado";
-  // Without a revision, the file is never `applied`. Closed records do not take another Configuration.
-  const waits = declared.state !== "applied" && !common.installation?.closedAt;
+  const situation = `o \`config.yaml\` ${problem}`;
+  return [{ what: "Configuração", situation, next: "factory config check" }];
+}
+
+function waitingOfDefinition({ applied, source }: Definition): readonly Row[] {
+  const waiting = (situation: string, next: string) => ({ what: "Definição", situation, next });
   return [
-    ...start,
+    ...(applied ? [] : [waiting("não há Definição aplicada", "factory definition check")]),
+    ...(source?.problem
+      ? [waiting("a fonte da Definição não pode ser lida", "factory definition")]
+      : []),
+    ...(applied?.intact === false
+      ? [
+          waiting(
+            "a cópia da Definição aplicada está estragada",
+            `factory definition check ${applied.commit}`,
+          ),
+        ]
+      : []),
+  ];
+}
+
+type Answers = readonly [Configuration | null, Definition | null];
+
+function waitingIn(
+  [configuration, definition]: Answers,
+  { installation }: Common,
+): readonly Part[] {
+  const rows = [
+    ...(configuration ? waitingOfConfiguration(configuration) : []),
+    ...(definition ? waitingOfDefinition(definition) : []),
+  ];
+  // Closed records refuse the lines that would solve it.
+  const waiting = installation?.closedAt ? [] : rows;
+  return [
     table(
       "Espera uma pessoa",
       ["O quê", "Situação", "Desde"],
-      waits ? [["Configuração", `o \`config.yaml\` ${problem}`, null]] : [],
-      { empty: "Nada espera uma pessoa.", next: ["factory config check"] },
+      waiting.map(({ what, situation }) => [what, situation, null]),
+      {
+        // Something may wait in what did not answer.
+        empty: configuration && definition ? "Nada espera uma pessoa." : null,
+        next: waiting.map(({ next }) => next),
+      },
     ),
-    facts("Instalação", [["Configuração", revision ? `revisão ${revision.number}` : "nenhuma"]]),
+    ...(configuration ? [] : ["Administração" as const]),
+    ...(definition ? [] : ["Definição" as const]),
   ];
 }
+
+function inForceIn([configuration, definition]: Answers, common: Common): readonly Part[] {
+  const items = [
+    ...(configuration ? [["Configuração", revisionOf(configuration)] as const] : []),
+    ...(definition ? [["Definição", versionOf(definition, common)] as const] : []),
+  ];
+  return items.length === 0 ? [] : [facts("Instalação", items)];
+}
+
+export const status = (answers: Answers, common: Common): readonly Part[] => [
+  ...startOf(common),
+  ...waitingIn(answers, common),
+  ...inForceIn(answers, common),
+];
