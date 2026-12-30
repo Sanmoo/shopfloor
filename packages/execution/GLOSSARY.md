@@ -6,6 +6,14 @@
 
 **Unidade** (`unit`): Referência opaca ao que o Solicitante está realizando. Para Condução, um Trabalho. Execução não interpreta a referência.
 
+**Caminho**: A sequência de passos percorridos, com cada decisão de condição.
+
+**Ocorrência**: Uma passagem por uma atividade num ponto do Caminho.
+
+**Resultado aceito**: A saída de uma Tentativa que passou pela Conferência e pelo contrato da atividade. É imutável.
+
+**Saída declarada**: Um dos fins que o processo declara. Conclui a Execução do processo, com ou sem pedido de intervenção.
+
 **Nível de controle** (`level`): O quanto o Solicitante deixa a Execução do processo avançar: livre, suspensa, interrompida ou encerrada.
 
 **Reserva de saldo** (`reserve`): O total de tempo e de consumo que o Solicitante entrega a uma Execução do processo, com versão.
