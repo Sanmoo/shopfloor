@@ -31,11 +31,11 @@ test.for<{ opened: Exclude<Opened, { kind: "open" | "declared" }>; code?: number
   },
   {
     opened: { kind: "unreadable", file: "records/state.json", reason: "ele não existe" },
-    err: "`records/state.json` não pode ser lido: ele não existe. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.",
+    err: "O Controlador já está parado. `records/state.json` não pode ser lido: ele não existe. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.",
   },
   {
     opened: { kind: "database", file: "records/a/records.db", reason: "ele está vazio" },
-    err: "O banco `records/a/records.db` não abre: ele está vazio. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.",
+    err: "O Controlador já está parado. O banco `records/a/records.db` não abre: ele está vazio. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.",
   },
   {
     opened: { kind: "machine-refused", reasons: ["Falta `git`.", "Falta `flock`."] },

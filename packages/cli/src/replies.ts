@@ -14,6 +14,8 @@ export type Answer<Operation extends (...request: never[]) => Promise<unknown>> 
   ReturnType<Operation>
 >;
 
+export const alreadyStopped = "O Controlador já está parado.";
+
 export const reply = (code: ExitCode, text: string, ...blocks: readonly Block[]): Reply => ({
   code,
   blocks: [note(text), ...blocks],
@@ -205,7 +207,7 @@ export function replyToStop(answer: Answer<InstallationControl["stop"]>): Reply 
         "A parada começou. O Controlador sai quando nada mais estiver rodando e o progresso estiver guardado. Veja o que falta: `factory status`.",
       );
     case "not-running":
-      return reply(0, "O Controlador já está parado.");
+      return reply(0, alreadyStopped);
     case "conflict":
     case "stale-epoch":
       return answer;

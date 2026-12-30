@@ -1,6 +1,6 @@
 import { showInstant } from "@factory/shared/display-time";
 import { programOf } from "./ready-line.ts";
-import { reply } from "./replies.ts";
+import { alreadyStopped, reply } from "./replies.ts";
 import { linesToCopy } from "./terminal.ts";
 import { NoAnswer, type Opened, type Reply } from "./types.ts";
 
@@ -23,11 +23,14 @@ export function recordsRefused(
   }
 }
 
-/** Why the line was not even asked. */
+/** Why the line was not even asked. `noun`: the one of the line. */
 export function notOpened(
   opened: Exclude<Opened, { kind: "open" | "declared" }>,
   root: string,
+  noun: string,
 ): Reply {
+  // Only who has the lock finds the records damaged: there is no Controller.
+  const stopped = noun === "stop" ? `${alreadyStopped} ` : "";
   switch (opened.kind) {
     case "machine-refused":
       return reply(2, opened.reasons.join("\n"));
@@ -49,8 +52,9 @@ export function notOpened(
     }
     case "own-closed":
     case "other-open":
-    case "unreadable":
       return reply(2, recordsRefused(opened, root));
+    case "unreadable":
+      return reply(2, stopped + recordsRefused(opened, root));
     case "other-closed": {
       const { release, archiveAs } = opened;
       return reply(
@@ -61,7 +65,7 @@ export function notOpened(
     case "database":
       return reply(
         2,
-        `O banco \`${opened.file}\` não abre: ${opened.reason}. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.`,
+        `${stopped}O banco \`${opened.file}\` não abre: ${opened.reason}. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.`,
       );
     case "storage-failed": {
       const text = `A CLI não conseguiu ler ou gravar na pasta da Instalação: ${opened.reason}.`;
