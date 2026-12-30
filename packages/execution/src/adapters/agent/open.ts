@@ -1,27 +1,29 @@
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import {
-  type AssistantMessage,
-  InMemoryModelsStore,
-  type ModelThinkingLevel,
-} from "@earendil-works/pi-ai";
+import { InMemoryModelsStore, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   createAgentSession,
+  createCodemodeExtension,
   DefaultResourceLoader,
   type ExtensionFactory,
   ModelRuntime,
-  type SessionEntry,
   SessionManager,
   SettingsManager,
+  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { Clock } from "@factory/shared/clock";
+import type { Value } from "../../api/types.ts";
 import type { AgentHost, AgentOrder, TurnEnd, TurnMessage } from "../../application/agent-port.ts";
 import { classifyFailure } from "../pi/failure.ts";
 import type { Agent } from "./channel.ts";
-import { counter, door } from "./door.ts";
+import { counter, door, lastAnswer } from "./door.ts";
+import { deliveryTool, factoryTools } from "./factory-tools.ts";
 import { textFor } from "./text.ts";
 import { redirectedTools } from "./tools.ts";
+
+/** The tool of Pi that runs a script of the agent, without files, network or processes. */
+const scriptTool = "codemode";
 
 type Base = {
   /** The folder of Pi. It is also the home folder of the process. */
@@ -44,8 +46,14 @@ export const openAgent =
     const sessionManager = openSession(join(sessions, "activity"), order);
     const count = counter(host, sessionManager, { provider, model });
     const calls = new Map<string, string>();
-    const tools = redirectedTools({ host, workingDirectory: cwd, home: pi, calls });
-    const isOffered = ({ name }: { name: string }) => agent.tools.some((tool) => tool === name);
+    let delivered: Value | undefined;
+    const deliver = (output: Value) => void (delivered = output);
+    const tools = [
+      ...redirectedTools({ host, workingDirectory: cwd, home: pi, calls }),
+      ...factoryTools({ host, calls, order, deliver }),
+    ];
+    const names: readonly string[] = [...agent.tools, deliveryTool];
+    const isOffered = ({ name }: ToolDefinition) => names.includes(name);
     const stopping = new AbortController();
 
     const settingsManager = settingsFor(order.retries);
@@ -54,7 +62,12 @@ export const openAgent =
       agentDir: pi,
       settingsManager,
       noExtensions: true,
-      extensionFactories: [...extensions, door({ host, count, stopping: stopping.signal, calls })],
+      extensionFactories: [
+        ...extensions,
+        // With models, a script would spend without asking the host.
+        createCodemodeExtension({ models: false }),
+        door({ host, count, stopping: stopping.signal, calls, toolOutputs: order.toolOutputs }),
+      ],
       // On equal names, Pi keeps the first one.
       additionalSkillPaths: [...agent.skills, join(cwd, ".agents/skills"), join(cwd, ".pi/skills")],
       // As `systemPrompt`, Pi would read the file of the repository that has this text as its name.
@@ -94,10 +107,12 @@ export const openAgent =
 
     async function take(message: TurnMessage): Promise<TurnEnd> {
       const { text, expand } = textFor(message, resourceLoader.getSkills().skills);
+      delivered = undefined;
       await session.prompt(text, { expandPromptTemplates: expand });
       await count();
+      if (delivered !== undefined) return { kind: "delivered", output: delivered };
       if (stopping.signal.aborted) return { kind: "stopped" };
-      const last = sessionManager.getEntries().findLast(isAnswer)?.message;
+      const last = lastAnswer(sessionManager);
       return last?.stopReason === "error"
         ? { kind: "provider-failed", ...classifyFailure(last, clock.now()) }
         : { kind: "nothing-delivered" };
@@ -129,6 +144,7 @@ const settingsFor = (retries: number) =>
     {
       // It would spend tokens, and leave in the session an entry that `readSession` refuses.
       cacheWarming: "off",
+      defaultTools: [`+${scriptTool}`],
       retry: {
         enabled: retries > 0,
         maxRetries: retries,
@@ -153,13 +169,13 @@ async function chooseModel(session: AgentSession, { profile }: AgentOrder): Prom
 function differenceFrom(
   { agent, profile }: AgentOrder,
   session: AgentSession,
-  redirected: readonly unknown[],
+  ours: readonly unknown[],
 ): string | null {
   const { provider, model, reasoning } = profile.profile;
   const asked = {
     model: `${provider}/${model}`,
     reasoning,
-    tools: agent.tools.toSorted(),
+    tools: [...agent.tools, deliveryTool, scriptTool].toSorted(),
   };
   const opened = {
     model: `${session.model?.provider}/${session.model?.id}`,
@@ -168,7 +184,9 @@ function differenceFrom(
       .getActiveToolNames()
       // One of Pi would act in the copy, in this machine.
       .map((name) =>
-        redirected.includes(session.getToolDefinition(name)) ? name : `${name}, original do Pi`,
+        name === scriptTool || ours.includes(session.getToolDefinition(name))
+          ? name
+          : `${name}, original do Pi`,
       )
       .toSorted(),
   };
@@ -176,8 +194,3 @@ function differenceFrom(
     ? null
     : `O Pi não abriu como foi pedido.\nPedido: ${JSON.stringify(asked)}\nAberto: ${JSON.stringify(opened)}`;
 }
-
-const isAnswer = (
-  entry: SessionEntry,
-): entry is Extract<SessionEntry, { type: "message" }> & { message: AssistantMessage } =>
-  entry.type === "message" && entry.message.role === "assistant";

@@ -162,7 +162,7 @@ test.for([
   });
 });
 
-test("a long output begins by what was lost, also when the command did not end well", async () => {
+test("a long output begins by what was lost, also in a script and when the command did not end well", async () => {
   const { use, host } = await readyPi();
   const answer = { output: Buffer.from("line\n".repeat(26_000)), dropped: 70_000 };
   const notice =
@@ -171,6 +171,9 @@ test("a long output begins by what was lost, also when the command did not end w
   const finished = await use("bash", { command: "npm test" });
   expect(finished.text.startsWith(notice)).toBe(true);
   expect(finished.text).toContain("[Showing lines 24001-26000 of 26000. Full output: ");
+  const code = `text((await tools.bash({ command: "npm test" })).output.slice(0, ${notice.length}));`;
+  const { content } = await use("codemode", { code });
+  expect(content.at(-1)).toEqual({ type: "text", text: notice });
   host.run = async () => ({ kind: "timed-out", seconds: 90, ...answer });
   expect((await use("bash", { command: "npm test" })).text.startsWith(notice)).toBe(true);
 });

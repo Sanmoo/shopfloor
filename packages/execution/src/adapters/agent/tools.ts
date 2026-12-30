@@ -126,7 +126,13 @@ function hostBash(host: AgentHost, workingDirectory: string, call: string) {
       const result = await bash.execute(...given);
       // Pi only keeps the end of a long output: the notice comes after its cut.
       const [{ text }] = result.content as [TextContent];
-      return { ...result, content: [{ type: "text", text: notice + text }] };
+      const structured = result.structuredContent as { output: string };
+      return {
+        ...result,
+        content: [{ type: "text", text: notice + text }],
+        // What a script reads.
+        structuredContent: { ...structured, output: notice + structured.output },
+      };
     } catch (error) {
       throw new Error(notice + (error as Error).message, { cause: error });
     }

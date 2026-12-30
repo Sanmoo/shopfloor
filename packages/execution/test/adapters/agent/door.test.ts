@@ -1,7 +1,7 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { begin, readyPi } from "./pi.ts";
+import { begin, orderFor, readyPi } from "./pi.ts";
 
 const aboutCalls = (asked: readonly string[]) =>
   asked.filter((what) => !what.startsWith("counted"));
@@ -137,6 +137,79 @@ test("tells what Pi spent to summarize a long session, before the turn ends", as
   // The summary does not say its model, and still has a price.
   const known = { costMicroUsd: expect.any(Number) };
   expect(counted).toMatchObject([known, known, known]);
+});
+
+test("a script only has the tools of the agent, and each call asks the Controller", async () => {
+  const agent = { ...orderFor("").agent, tools: ["bash" as const] };
+  const { use, host, asked } = await readyPi({ agent });
+  const { ...usual } = host;
+  host.beginCall = async (call) => {
+    const begun = await usual.beginCall(call);
+    return begun.kind === "begun" && begun.call === "i1/3"
+      ? { kind: "refused", text: "This task has to end now." }
+      : begun;
+  };
+  const code = `const lines = [ALL_TOOLS.map(({ name }) => name).join(" ")];
+    lines.push((await tools.bash({ command: "a" })).output);
+    for (const name of ["bash", "read"]) {
+      try { await tools[name]({ command: "b" }); } catch (error) { lines.push(error.message.split(". ")[0]); }
+    }
+    lines.push(typeof models);
+    text(lines.join("; "));`;
+  const { content } = await use("codemode", { code });
+  expect(content.at(-1)).toEqual({
+    type: "text",
+    text: "bash deliverResult; done; This task has to end now.; tools.read does not exist; undefined",
+  });
+  expect(aboutCalls(asked)).toEqual([
+    "begin i1/1 codemode",
+    "begin i1/2 bash in a script",
+    "run i1/2 a null",
+    "end i1/2",
+    "begin i1/3 bash in a script",
+    "end i1/1",
+  ]);
+});
+
+test("a script ends only after the commands that it left running", async () => {
+  const { turn, host, asked, faux } = await readyPi();
+  const { ...usual } = host;
+  const runs = Promise.withResolvers<void>();
+  const interrupted = Promise.withResolvers<void>();
+  host.run = async (request) => {
+    await usual.run(request);
+    runs.resolve();
+    await interrupted.promise;
+    return { kind: "interrupted", output: Buffer.from(""), dropped: 0 };
+  };
+  host.readFile = async () => {
+    await runs.promise;
+    return { kind: "read", content: Buffer.from("content") };
+  };
+  // The Controller takes some time to interrupt it.
+  const cancelled = Promise.withResolvers<void>();
+  host.cancelCall = async (call) => {
+    await usual.cancelCall(call);
+    cancelled.resolve();
+  };
+  const code = `tools.bash({ command: "sleep 60" }); await tools.read({ path: "a.ts" });`;
+  const end = turn([[fauxToolCall("codemode", { code })]]);
+  await cancelled.promise;
+  // Enough for the next request, if nothing held it.
+  for (let turns = 0; turns < 100; turns += 1) await new Promise(setImmediate);
+  expect(faux.state.callCount).toBe(1);
+  interrupted.resolve();
+  await end;
+  expect(aboutCalls(asked)).toEqual([
+    "begin i1/1 codemode",
+    "begin i1/2 bash in a script",
+    "run i1/2 sleep 60 null",
+    "begin i1/3 read in a script",
+    "end i1/3",
+    "cancel i1/2",
+    "end i1/2",
+    "end i1/1",
+  ]);
 });
 
 test("a long command makes no request to the model", async () => {
