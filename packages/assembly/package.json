@@ -11,6 +11,7 @@
   "dependencies": {
     "@factory/administration": "*",
     "@factory/cli": "*",
+    "@factory/definition": "*",
     "@factory/queries": "*",
     "@factory/shared": "*"
   },

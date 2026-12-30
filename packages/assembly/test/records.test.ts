@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi, type TestContext } from "vitest";
 import { modules } from "../src/modules.ts";
+import type { ModuleRecords } from "../src/records.ts";
 import { contentOf, example, installationFor } from "./installation.ts";
 
 // The real disk, whose process may fall: after `last` steps, nothing else reaches it.
@@ -33,16 +34,15 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...real, ...mocked };
 });
 
-const { administration } = modules.records;
 /** The process may also fall before the database of a module. */
+const fallingIn = (module: ModuleRecords) => ({
+  ...module,
+  createRecords: (directory: string) =>
+    disk.step(`create ${directory}`, () => module.createRecords(directory)),
+});
+const { administration, definition } = modules.records;
 const falling = {
-  records: {
-    administration: {
-      ...administration,
-      createRecords: (directory: string) =>
-        disk.step(`create ${directory}`, () => administration.createRecords(directory)),
-    },
-  },
+  records: { administration: fallingIn(administration), definition: fallingIn(definition) },
 };
 
 type Installation = Awaited<ReturnType<typeof installationFor>>;
@@ -59,7 +59,7 @@ async function startAndFall(
   return { code, steps: disk.steps };
 }
 
-const newRecords = ["administration/records.db", "state.json"];
+const newRecords = ["administration/records.db", "definition/records.db", "state.json"];
 
 test("new records, with a fall at every step, and the start that comes after it", async (t) => {
   const { code, steps } = await startAndFall(await installationFor(t), "0.1.0");
@@ -180,11 +180,16 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "create records.new",
     "create records.new/administration",
     "sync records.new/administration",
+    "create records.new/definition",
+    "sync records.new/definition",
     "write records.new/a copy",
     "move records.new/a copy records.new/state.json",
     "sync records.new",
     "move records.new records",
     `sync ${installation.root}`,
+    "create records/definition/contents",
+    "sync records/definition",
+    "remove records/definition/incoming",
     "remove run/controller.sock",
   ]);
 });
