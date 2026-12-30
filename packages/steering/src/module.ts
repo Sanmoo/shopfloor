@@ -1,6 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
+import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { PollingCadence } from "@factory/administration/api/polling-cadence";
+import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import { textOf, type Clock } from "@factory/shared/clock";
+import type { GitHub } from "@factory/shared/github";
+import type { Log } from "@factory/shared/log";
 import {
   createDatabase,
   databaseVersion,
@@ -9,7 +15,12 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
-import { steps } from "./adapters/records.ts";
+import { startWorkLoop } from "@factory/shared/work-loop";
+import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
+import { createTracker } from "./adapters/tracker.ts";
+import { createAuthorization } from "./application/authorization.ts";
+import { createObserve } from "./application/observe.ts";
+import { createWork } from "./application/work.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
 
@@ -40,6 +51,12 @@ export type Deps = {
   /** `records/steering`. */
   directory: string;
   off: readonly Off[];
+  clock: Clock;
+  log: Log;
+  /** `of("steering")`. */
+  github: GitHub;
+  administration: { operatingCondition: OperatingCondition; pollingCadence: PollingCadence };
+  definition: { definitionContent: DefinitionContent };
 };
 
 export type Adapters = {
@@ -48,26 +65,44 @@ export type Adapters = {
 
 export type Module = {
   installationChanges: InstallationChanges;
+  /** Not a contract: the ones that answer who asks for an authorization will call it. */
+  authorization: ReturnType<typeof createAuthorization>;
 };
 
 export async function createSteering(
-  { directory }: Deps,
+  { directory, clock, log, github, administration, definition }: Deps,
   { openDatabase: open = openDatabase }: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
   const database = open(databaseIn(directory), steps);
+  const tickets = ticketsIn(database, clock);
+  const records = cycleIn(database);
+  const observe = createObserve({
+    ...administration,
+    ...definition,
+    tickets,
+    records,
+    tracker: createTracker({ github, log }),
+    now: () => textOf(clock.now()),
+  });
+  const work = createWork({ tickets, records, observe });
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
     installationChanges: {
-      // Nothing here depends on the Installation yet.
-      changed: async () => ({ kind: "noted" }),
+      // Every operation reads what it needs when it runs.
+      async changed() {
+        loop?.wake();
+        return { kind: "noted" };
+      },
     },
+    authorization: createAuthorization({ tickets, records }),
     async recover() {
       // A fall leaves nothing outside the database.
     },
     start() {
-      // Nothing stays pending for a loop yet.
+      loop = startWorkLoop({ ...work, database, clock, log });
     },
     async stop() {
-      // The same.
+      await loop?.stop();
     },
     close: () => database.close(),
   };

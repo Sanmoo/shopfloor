@@ -1,21 +1,162 @@
-import type { Step } from "@factory/shared/sqlite";
-import { failuresTable } from "@factory/shared/work-loop";
+import type { Clock } from "@factory/shared/clock";
+import { documentRepository } from "@factory/shared/document-repository";
+import type { Database, Row, Step } from "@factory/shared/sqlite";
+import { failuresTable, forget } from "@factory/shared/work-loop";
+import type { CycleRecords, TicketRepository } from "../application/ports.ts";
+import { type Cycle, noCycle } from "../domain/cycle.ts";
+import type { Source } from "../domain/source.ts";
+import { isObserved, owesFollow, type Ticket } from "../domain/ticket/ticket.ts";
+import type { Trouble } from "../domain/trouble.ts";
 
 /**
  * What is outside `tickets.document` has to be found in SQL, or to survive a damaged document.
- * `reference`: in lower case, because GitHub does not tell the case apart. `definition`: the version that `open_unit` is bound to.
- * `observation`: the number of the last one that was recorded.
+ * `source`: the number of the repository. `reference`: in lower case, because GitHub does not tell the case apart.
+ * `definition`: the version that `open_unit` is bound to. `observation`: the number of the last one that was recorded.
+ * `owes`: the last observation is still to be followed.
+ * `sources.name`: in the Definition, or null after it left. `declared`: the repository as the Definition writes it.
+ * `sources.trouble`, `cycle.trouble` and `cycle.unread`: in JSON.
  */
 export const steps: readonly Step[] = [
   `${failuresTable}
    CREATE TABLE tickets (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
-     source TEXT NOT NULL,
+     source INTEGER NOT NULL,
      reference TEXT NOT NULL,
      open_unit TEXT,
      definition TEXT,
      is_observed INTEGER NOT NULL,
-     observation INTEGER NOT NULL
+     observation INTEGER NOT NULL,
+     owes INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE sources (
+     position INTEGER PRIMARY KEY,
+     name TEXT,
+     declared TEXT NOT NULL,
+     label TEXT NOT NULL,
+     number INTEGER,
+     node TEXT,
+     current_name TEXT,
+     has_issues INTEGER,
+     is_to_find INTEGER NOT NULL,
+     trouble TEXT NOT NULL
+   ) STRICT;
+   CREATE TABLE cycle (
+     id INTEGER PRIMARY KEY CHECK (id = 1),
+     started_at TEXT,
+     ended_at TEXT,
+     definition TEXT,
+     trouble TEXT NOT NULL,
+     unread TEXT NOT NULL,
+     is_discovery_suspended INTEGER NOT NULL
    ) STRICT;`,
 ];
+
+const answer = { kind: "kept" };
+
+export const columnsOf = (ticket: Ticket) => ({
+  source: ticket.source,
+  reference: ticket.page.reference.toLowerCase(),
+  open_unit: ticket.open && ticket.open.unit,
+  definition: ticket.open && ticket.open.binding.definition,
+  is_observed: Number(isObserved(ticket)),
+  observation: ticket.observations,
+  owes: Number(owesFollow(ticket)),
+});
+
+export function ticketsIn(database: Database, clock: Clock): TicketRepository {
+  const tickets = documentRepository<Ticket, never>({
+    database,
+    clock,
+    table: "tickets",
+    columns: columnsOf,
+    // No act on a ticket has a record of the module yet, so nobody calls it. The first one does not compile with this.
+    apply: forget,
+  });
+  return {
+    find(id) {
+      const [found] = tickets.where("id = ?", id);
+      return found && ("damaged" in found ? "damaged" : found.aggregate);
+    },
+    create: (id, aggregate) => void tickets.create(id, { aggregate, answer }),
+    update: (id, decide) =>
+      void tickets.update(id, (current) => ({ aggregate: decide(current), answer })),
+    observed: () =>
+      tickets
+        .where("is_observed = 1 ORDER BY id")
+        .flatMap((found) => ("damaged" in found ? [] : { id: found.id, ticket: found.aggregate })),
+    owing: () =>
+      database.read
+        .all("SELECT id, observation FROM tickets WHERE owes = 1 ORDER BY id")
+        .map(({ id, observation }) => ({ id: String(id), observations: Number(observation) })),
+  };
+}
+
+const parse = <T>(text: unknown): T => JSON.parse(String(text)) as T;
+
+const sourceIn = (row: Row): Source => ({
+  name: row["name"] as string | null,
+  declared: String(row["declared"]),
+  label: String(row["label"]),
+  found:
+    row["number"] === null
+      ? null
+      : {
+          number: Number(row["number"]),
+          node: String(row["node"]),
+          name: String(row["current_name"]),
+          hasIssues: row["has_issues"] === 1,
+        },
+  isToFind: row["is_to_find"] === 1,
+  trouble: parse<Trouble | null>(row["trouble"]),
+});
+
+const valuesOf = ({ name, declared, label, found, isToFind, trouble }: Source) => [
+  name,
+  declared,
+  label,
+  ...(found
+    ? [found.number, found.node, found.name, Number(found.hasIssues)]
+    : [null, null, null, null]),
+  Number(isToFind),
+  JSON.stringify(trouble),
+];
+
+export function cycleIn(database: Database): CycleRecords {
+  return {
+    cycle() {
+      const row = database.read.one("SELECT * FROM cycle");
+      if (row === undefined) return noCycle;
+      return {
+        startedAt: row["started_at"],
+        endedAt: row["ended_at"],
+        definition: row["definition"],
+        trouble: parse(row["trouble"]),
+        unread: parse(row["unread"]),
+        isDiscoverySuspended: row["is_discovery_suspended"] === 1,
+      } as Cycle;
+    },
+    saveCycle(cycle, sources) {
+      database.transaction((db) => {
+        db.run(
+          "INSERT OR REPLACE INTO cycle VALUES (1, ?, ?, ?, ?, ?, ?)",
+          cycle.startedAt,
+          cycle.endedAt,
+          cycle.definition,
+          JSON.stringify(cycle.trouble),
+          JSON.stringify(cycle.unread),
+          Number(cycle.isDiscoverySuspended),
+        );
+        if (sources === undefined) return;
+        db.run("DELETE FROM sources");
+        for (const [position, source] of sources.entries())
+          db.run(
+            "INSERT INTO sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            position,
+            ...valuesOf(source),
+          );
+      });
+    },
+    sources: () => database.read.all("SELECT * FROM sources ORDER BY position").map(sourceIn),
+  };
+}
