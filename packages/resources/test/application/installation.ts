@@ -5,6 +5,7 @@ import { expect, onTestFinished, vi } from "vitest";
 import type { ResourceChanges } from "../../src/api/resource-changes.ts";
 import { transfersIn } from "../../src/adapters/transfers.ts";
 import { createWithin } from "../../src/adapters/within.ts";
+import { createPreservationDiscard } from "../../src/application/preservation-discard.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
 import { createSandboxOperation } from "../../src/application/sandbox-operation.ts";
 import { createSandboxPreservation } from "../../src/application/sandbox-preservation.ts";
@@ -120,6 +121,7 @@ export function installation() {
         reportSilence,
       }),
       preservation: createSandboxPreservation({ ...deps, now, wake }),
+      discards: createPreservationDiscard({ ...deps, now, wake }),
       situation: createSandboxSituation({ ...deps, look: work.look, wake }),
       recover: work.beginReadings,
       slots: createSlots({ ...deps, slotEnd, wake }),
