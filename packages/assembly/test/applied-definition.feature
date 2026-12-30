@@ -65,3 +65,10 @@ Funcionalidade: Da Configuração à Definição aplicada
     Então a Configuração é recusada, e a resposta traz:
       | O `config.yaml` não pode ser aplicado. Nada mudou. |
       | A Definição `repositório@c1` cita `claude-login`, que passaria a ser da própria Factory. |
+
+  Cenário: Uma Definição que manda dados para onde o alvo não permite não serve
+    Dado que o `config.yaml` aponta para o repositório da Definição, em que o alvo só permite mandar dados para `openai-codex`
+    Quando o time digita `factory config apply`
+    E o time digita `factory definition check`
+    Então a Definição é recusada, e a resposta traz:
+      | O agente `builder` usa `claude-bridge`, que o alvo `shop` não permite. |

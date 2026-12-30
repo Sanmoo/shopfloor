@@ -3,6 +3,7 @@ import * as administration from "@factory/administration/module";
 import { usedFunctions } from "@factory/cli/module";
 import * as definition from "@factory/definition/module";
 import { createQueries } from "@factory/queries/module";
+import * as resources from "@factory/resources/module";
 import type { Clock } from "@factory/shared/clock";
 import { createGitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
@@ -43,15 +44,18 @@ export type Modules = {
 };
 
 // A new module enters in three places: here, in the questions that it answers, and in `create`.
-const records = { administration, definition };
+const records = { administration, definition, resources };
+
+/** Compiled, beside `factory.mjs`. In a worktree it does not exist: only the construction of an image reads it. */
+const sandboxPrograms = join(import.meta.dirname, "../../../sandbox-program");
 
 /** Who has to answer each question of Administration and of Definition. */
 type RequiredParticipant = {
-  configurationValidation: "definition";
-  installationChanges: "definition";
-  safeStop: never;
-  recordsClosure: "definition";
-  candidateValidation: never;
+  configurationValidation: "definition" | "resources";
+  installationChanges: "definition" | "resources";
+  safeStop: "resources";
+  recordsClosure: "definition" | "resources";
+  candidateValidation: "resources";
   liveBindings: never;
 };
 type Participants = {
@@ -60,6 +64,11 @@ type Participants = {
     (administration.Deps & definition.Deps)[Question][string]
   >;
 };
+
+/** In the place of what a module gives that this Release does not have yet. It never answers. */
+const missing = (module: string) => ({
+  changed: () => Promise.reject(new Error(`this Release does not have ${module}`)),
+});
 
 /** Of who has no database nor loop: nothing happens at any stage. */
 const withoutLife: administration.Lifecycle = {
@@ -80,13 +89,20 @@ export const modules = {
     const participants: Participants = {
       configurationValidation: {
         definition: { validate: (asked) => ofDefinition.configurationValidation.validate(asked) },
+        resources: { validate: (asked) => ofResources.configurationValidation.validate(asked) },
       },
       installationChanges: {
         definition: { changed: () => ofDefinition.installationChanges.changed() },
+        resources: { changed: () => ofResources.installationChanges.changed() },
       },
-      safeStop: {},
-      recordsClosure: { definition: { check: () => ofDefinition.recordsClosure.check() } },
-      candidateValidation: {},
+      safeStop: { resources: { check: () => ofResources.safeStop.check() } },
+      recordsClosure: {
+        definition: { check: () => ofDefinition.recordsClosure.check() },
+        resources: { check: () => ofResources.recordsClosure.check() },
+      },
+      candidateValidation: {
+        resources: { validate: (asked) => ofResources.candidateValidation.validate(asked) },
+      },
       liveBindings: {},
     };
 
@@ -119,6 +135,23 @@ export const modules = {
         reservedReferences: created.reservedReferences,
       }),
     );
+    const ofResources = await open("resources", () =>
+      resources.createResources({
+        directory: folderOf("resources"),
+        credentials: join(root, "credentials"),
+        sandboxPrograms,
+        clock,
+        log: logOf("resources"),
+        operatingCondition: created.operatingCondition,
+        configurationHold: created.configurationHold,
+        sandboxProviders: created.sandboxProviders,
+        reservedReferences: created.reservedReferences,
+        epoch: created.epoch,
+        definitionContent: ofDefinition.definitionContent,
+        slotChanges: missing("Steering"),
+        resourceChanges: { execution: missing("Execution"), engineering: missing("Engineering") },
+      }),
+    );
     const { installationView, configurationView, providerUsage, timeZone } = created;
     const { definitionStatus } = ofDefinition;
     const log = logOf("queries");
@@ -133,9 +166,11 @@ export const modules = {
         timeZone,
       }),
     };
-    return { administration: created, definition: ofDefinition, queries } satisfies Record<
-      keyof typeof records | "queries",
-      administration.Lifecycle
-    >;
+    return {
+      administration: created,
+      definition: ofDefinition,
+      resources: ofResources,
+      queries,
+    } satisfies Record<keyof typeof records | "queries", administration.Lifecycle>;
   },
 } satisfies Modules;

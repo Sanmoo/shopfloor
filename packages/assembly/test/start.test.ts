@@ -221,7 +221,8 @@ test("Administration works over the files of this Installation", async (t) => {
     {
       kind: "read",
       release: "0.1.0",
-      controller: { state: "running", since: "2026-12-24T10:00:00.000Z" },
+      // The stop of the first one took one more round.
+      controller: { state: "running", since: "2026-12-24T10:00:02.000Z" },
       closedAt: null,
     },
     {
@@ -238,8 +239,11 @@ test("Administration works over the files of this Installation", async (t) => {
     return () => {};
   };
   const context = { root, release: "0.1.0", mode: "cli", clock, logOf, exit: () => {} } as const;
-  const { administration, definition } = await modules.create(context, (_name, create) => create());
+  const { administration, definition, resources } = await modules.create(context, (_name, create) =>
+    create(),
+  );
   expect(await administration.providerUsage.view()).toEqual({ kind: "windows-only", windows });
+  resources.close();
   definition.close();
   administration.close();
   expect(logs).toContain("administration");

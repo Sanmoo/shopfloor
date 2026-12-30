@@ -87,16 +87,17 @@ export async function installationFor(t: TestContext) {
   type Created = Awaited<ReturnType<typeof modules.create>>;
   let administration: Created["administration"];
   let definition: Created["definition"];
+  let resources: Created["resources"];
   const ofTheRelease: Modules = {
     ...modules,
     async create(context, open) {
       const created = await modules.create(context, open);
-      ({ administration, definition } = created);
+      ({ administration, definition, resources } = created);
       return created;
     },
   };
 
-  /** `started`: it attends the CLI. `stop`: the signal of the host, as soon as it can. `onStop`: the Controller began to listen to that
+  /** `started`: it attends the CLI. `stop`: the signal of the host, as soon as it can, until the stop is confirmed. `onStop`: the Controller began to listen to that
    *  signal. `onCrash`: receives how to throw what nobody catches. */
   function start(
     change: {
@@ -108,7 +109,9 @@ export async function installationFor(t: TestContext) {
     } = {},
   ) {
     const { release = "0.1.0" } = change;
+    const chosen = { ...ofTheRelease, ...change.modules };
     let listener: (() => void) | undefined;
+    let isConfirmed = false;
     const installation = openInstallation({ root, release, clock });
     const code = runController(
       {
@@ -123,14 +126,28 @@ export async function installationFor(t: TestContext) {
         },
         onCrash: change.onCrash ?? (() => {}),
       },
-      { ...ofTheRelease, ...change.modules },
+      {
+        ...chosen,
+        create(context, open) {
+          const exit = (result: "confirmed") => {
+            isConfirmed = true;
+            context.exit(result);
+          };
+          return chosen.create({ ...context, exit }, open);
+        },
+      },
     );
     const hasStarted = () => existsSync(socket) && listener;
     const started = async () => {
       const found = await vi.waitUntil(hasStarted, { interval: 1, timeout: 5000 });
       return found as () => void;
     };
-    return { code, started, stop: async () => (await started())() };
+    const stop = async () => {
+      (await started())();
+      // Who has a part in the stop is only asked in the round after the one that tells it.
+      while (!isConfirmed && !t.signal.aborted) await clock.advance(2000);
+    };
+    return { code, started, stop };
   }
 
   return {
@@ -187,15 +204,20 @@ export async function installationFor(t: TestContext) {
       work: (
         administration: Created["administration"],
         definition: Created["definition"],
+        resources: Created["resources"],
       ) => Promise<unknown> = async () => {},
     ) => {
       const { code, started, stop } = start(change);
+      let worked: Promise<unknown> | undefined;
       const run = async () => {
         await started();
-        await work(administration, definition);
+        worked = work(administration, definition, resources);
+        await worked;
         await stop();
       };
       await Promise.race([code, run()]);
+      // The Controller may have ended in the middle of it, and what it still had to check counts.
+      await worked;
       return await code;
     },
   };
