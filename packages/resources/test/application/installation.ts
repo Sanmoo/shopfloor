@@ -6,6 +6,10 @@ import type { ResourceChanges } from "../../src/api/resource-changes.ts";
 import { transfersIn } from "../../src/adapters/transfers.ts";
 import { createWithin } from "../../src/adapters/within.ts";
 import { createPreservationDiscard } from "../../src/application/preservation-discard.ts";
+import { sha256 } from "../../src/adapters/construction-files.ts";
+import { createReadObject } from "../../src/application/image-object.ts";
+import { createCarried, createImageWork } from "../../src/application/image-work.ts";
+import { createImages } from "../../src/application/images.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
 import { createSandboxOperation } from "../../src/application/sandbox-operation.ts";
 import { createSandboxPreservation } from "../../src/application/sandbox-preservation.ts";
@@ -15,11 +19,13 @@ import { createSlotEnd } from "../../src/application/slot-end.ts";
 import { createSlots } from "../../src/application/slots.ts";
 import type { Allocation } from "../../src/domain/execution-capacity.ts";
 import type { Image } from "../../src/domain/image.ts";
-import { type Fact, factOf, type Informed, type Resource } from "../../src/domain/resource.ts";
-import { documentsInMemory, resourcesInMemory } from "../doubles/documents.ts";
+import type { Informed } from "../../src/domain/informed.ts";
+import { type Fact, factOf, type Resource } from "../../src/domain/resource.ts";
+import { imagesInMemory, resourcesInMemory } from "../doubles/documents.ts";
 import { executionCapacityInMemory } from "../doubles/execution-capacity.ts";
 import { markedKey, providerWorld } from "../doubles/provider-world.ts";
 import { endless } from "../doubles/writes.ts";
+import { readyImage } from "../image.ts";
 import { neighborsOf } from "../neighbors.ts";
 
 export const owner = { type: "work", unit: "W1" } as const;
@@ -41,9 +47,7 @@ export function installation() {
   const allocations = new Map<string, Allocation>([
     ["s1", { id: "s1", owner, provider: "main", state: "granted" }],
   ]);
-  const images = new Map<string, Image>([
-    ["m1", { provider: "main", preparation: { number: 1, snapshot: "snap-1" } }],
-  ]);
+  const images = new Map<string, Image>([["m1", readyImage()]]);
   const kept = new Map<string, Resource>();
   const writes = endless();
   const neighbors = neighborsOf();
@@ -51,6 +55,10 @@ export function installation() {
   const world = providerWorld(clock);
   const keys = new Map([["lizard-key", markedKey]]);
   const silences: string[] = [];
+  /** Each time that a request of an image woke the loop. */
+  const woken: string[] = [];
+  /** Why each step of an image was given up. */
+  const stops: string[] = [];
   /** What each module finds in the records when a notice arrives there. */
   const heard: Record<Informed, (Fact | null)[]> = { execution: [], engineering: [] };
   const hears = (name: Informed): ResourceChanges => ({
@@ -62,7 +70,8 @@ export function installation() {
   });
   let ids = 0;
   onTestFinished(() => {
-    expect(inspect([kept, world.received], { depth: Infinity })).not.toContain(markedKey);
+    const written = [kept, images, world.received, world.saved, stops];
+    expect(inspect(written, { depth: Infinity })).not.toContain(markedKey);
     // Every machine that still runs has its record, which is open, and holds its slot.
     for (const { resource, state } of world.instances.values()) {
       const { request, outcome } = kept.get(resource)!;
@@ -79,7 +88,7 @@ export function installation() {
       ...neighbors,
       resourceChanges: { execution: hears("execution"), engineering: hears("engineering") },
       capacity: executionCapacityInMemory(allocations, writes),
-      images: documentsInMemory(images, writes),
+      images: imagesInMemory(images, writes),
       resources: resourcesInMemory(kept, writes),
     };
     const now = () => textOf(clock.now());
@@ -107,17 +116,53 @@ export function installation() {
       within: createWithin(clock),
       reportSilence,
     });
-    const all = () => work.objects().flatMap((object) => work.plan(object).due);
+    /** The loop of this process stops. */
+    const stopping = new AbortController();
+    const transfers = transfersIn("/nowhere");
+    const shared = {
+      ...deps,
+      constructionFiles: {
+        factoryPart: async () => ({ addition: "", contract: "contract", program: "program" }),
+        contract: async () => ["tmp", "docker", "workspace", "shell", "bash", "git"],
+        pack: async () => {},
+      },
+      declarations: new Map(),
+      carried: createCarried(deps),
+      readObject: createReadObject(work.reachAccount),
+    };
+    const imageWork = createImageWork({
+      ...shared,
+      linkOf: work.linkOf,
+      reachAccount: work.reachAccount,
+      // The clock does not wait for the disk.
+      transfers: { ...transfers, using: (use) => use("/nowhere/context") },
+      mark: () => "0123456789ab",
+      newId: () => `S${(ids += 1)}`,
+      now,
+      reportStop: (_image, detail) => void stops.push(detail),
+    });
+    const ofImages = () =>
+      imageWork
+        .objects()
+        .flatMap((object) => imageWork.plan(object).due.map((o) => ({ ...o, object })))
+        .map((operation) => ({ ...operation, run: () => operation.run(stopping.signal) }));
+    const all = () => [
+      ...work.objects().flatMap((object) => work.plan(object).due.map((o) => ({ ...o, object }))),
+      ...ofImages(),
+    ];
     const isNotice = ({ name }: { readonly name: string }) => name.startsWith("tell-");
     const notices = () => all().filter(isNotice);
     const due = () => all().filter((operation) => !isNotice(operation));
     return {
       sandboxes,
+      stopping,
+      images: createImages({ ...shared, sha256, wake: (id) => void woken.push(id) }),
+      declarations: shared.declarations,
       // No operation that passes through the disk is made with these doubles.
       operation: createSandboxOperation({
         ...deps,
         link: work.link,
-        transfers: transfersIn("/nowhere"),
+        transfers,
         reportSilence,
       }),
       preservation: createSandboxPreservation({ ...deps, now, wake }),
@@ -140,9 +185,11 @@ export function installation() {
   }
   return {
     silences,
+    stops,
+    woken,
     heard,
     allocations,
-    images,
+    prepared: images,
     kept,
     writes,
     neighbors,
@@ -166,8 +213,8 @@ export async function requested() {
 export const endSlot = ({ allocations }: Place) => {
   allocations.set("s1", { ...allocations.get("s1")!, state: "ending" });
 };
-export const changeImage = ({ images }: Place) => {
-  images.set("m1", { provider: "main", preparation: { number: 2, snapshot: "snap-2" } });
+export const changeImage = ({ prepared }: Place) => {
+  prepared.set("m1", readyImage(2));
 };
 export const stopInstallation = ({ neighbors }: Place) => {
   neighbors.operatingCondition.isStopping = true;

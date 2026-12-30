@@ -53,6 +53,8 @@ export type SandboxProvider = {
     resource: string,
     program: "installed" | "uploaded",
   ): SandboxLink;
+  /** What `sh` runs inside the instance that constructs, all in one command. What it needs is in `/build/context`. It fails if any part of it fails. */
+  readonly script: string;
   /** Keeps the files of the instance as `object`, a name that was never used. */
   save(
     access: Access,

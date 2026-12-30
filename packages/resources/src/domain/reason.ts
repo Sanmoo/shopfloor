@@ -1,5 +1,15 @@
 import type { Reason, ReasonCode } from "../api/types.ts";
 
+/** Why something that was asked of a provider does not go on now. */
+export type Waiting = Extract<
+  ReasonCode,
+  | "withheld"
+  | "provider-silent"
+  | "provider-limit"
+  | "key-missing"
+  | "other-account"
+  | "key-refused"
+>;
 type OfProvider = Extract<ReasonCode, "key-missing" | "other-account" | "key-refused">;
 
 const texts: Readonly<Record<ReasonCode, string>> = {
@@ -10,6 +20,8 @@ const texts: Readonly<Record<ReasonCode, string>> = {
   "preservation-open": "O progresso ainda não está salvo.",
   "creation-uncertain": "O provedor não confirmou se a Sandbox foi criada.",
   "cessation-unconfirmed": "O provedor não confirmou o fim da Sandbox.",
+  constructing: "A imagem está sendo construída.",
+  verifying: "A imagem está sendo verificada.",
   creating: "A Sandbox está sendo criada.",
   "previous-not-ceased": "A Sandbox anterior deste Dono ainda não teve o fim confirmado.",
   "provider-silent": "O provedor não respondeu.",

@@ -5,14 +5,17 @@ import { failuresTable, forget } from "@factory/shared/work-loop";
 import type {
   Answer,
   ExecutionCapacityRepository,
+  ImageRepository,
   Repository,
   ResourceRepository,
 } from "../application/repositories.ts";
+import { objectOfImage } from "../application/image-work.ts";
 import { objectOf, objectOfSlot } from "../application/resource-work.ts";
 import { isPending } from "../domain/ending.ts";
 import type { Allocation, Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
 import type { Grant } from "../domain/grant.ts";
 import type { Image } from "../domain/image.ts";
+import { isUnsettled } from "../domain/preparation.ts";
 import { isOpen, type Resource } from "../domain/resource.ts";
 
 /** `installation.mark`: 12 hexadecimal digits, drawn when the records are born. In the name of everything that is created in a provider. */
@@ -35,12 +38,13 @@ export const steps: readonly Step[] = [
      WHERE state <> 'ended';
    CREATE TABLE images (
      id TEXT PRIMARY KEY,
-     document TEXT NOT NULL
+     document TEXT NOT NULL,
+     is_pending INTEGER NOT NULL
    ) STRICT;
    CREATE TABLE resources (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
-     request TEXT NOT NULL UNIQUE,
+     request TEXT UNIQUE,
      owner_type TEXT NOT NULL,
      owner_unit TEXT NOT NULL,
      slot TEXT NOT NULL,
@@ -107,34 +111,60 @@ const documentsIn = <Aggregate>(
   // The module has no other records yet, so nobody calls `apply`. The first one does not compile with this.
   documentRepository<Aggregate, never>({ database, clock, table, columns, apply: forget });
 
-export const imagesIn = (database: Database, clock: Clock): Repository<Image> =>
-  documentsIn<Image>(database, clock, "images", () => ({}));
+/** The documents of the work loop. `object`: the name that one has there. */
+function pendingDocumentsIn<Aggregate>(
+  database: Database,
+  clock: Clock,
+  table: string,
+  object: (id: string) => string,
+  isPending: (aggregate: Aggregate) => boolean,
+  columns: (aggregate: Aggregate) => Readonly<Record<string, SQLInputValue>>,
+): Repository<Aggregate> & { pending(): readonly string[] } {
+  const documents = documentsIn<Aggregate>(database, clock, table, (aggregate) => ({
+    ...columns(aggregate),
+    is_pending: Number(isPending(aggregate)),
+  }));
+  return {
+    ...documents,
+    update: (id, decide) =>
+      documents.update(id, (current) => {
+        const decided = decide(current);
+        // With nothing left to do, what failed before does not matter any more.
+        const records = isPending(decided.aggregate)
+          ? []
+          : [{ kind: "forget", object: object(id) } as const];
+        return { ...decided, records };
+      }),
+    pending: () =>
+      database.read.all(`SELECT id FROM ${table} WHERE is_pending = 1`).map(({ id }) => String(id)),
+  };
+}
+
+export const imagesIn = (database: Database, clock: Clock): ImageRepository =>
+  pendingDocumentsIn<Image>(database, clock, "images", objectOfImage, isUnsettled, () => ({}));
 
 export const grantsIn = (database: Database, clock: Clock): Repository<Grant> =>
   documentsIn<Grant>(database, clock, "grants", ({ isOpen }) => ({ is_open: Number(isOpen) }));
 
 export function resourcesIn(database: Database, clock: Clock): ResourceRepository {
   const { read } = database;
-  const resources = documentsIn<Resource>(database, clock, "resources", (resource) => ({
-    request: resource.request.id,
-    owner_type: resource.request.owner.type,
-    owner_unit: resource.request.owner.unit,
-    slot: resource.request.slot,
-    instance: resource.instance,
-    is_open: Number(isOpen(resource)),
-    is_pending: Number(isPending(resource)),
-  }));
+  const resources = pendingDocumentsIn<Resource>(
+    database,
+    clock,
+    "resources",
+    objectOf,
+    isPending,
+    (resource) => ({
+      request: resource.request.id,
+      owner_type: resource.request.owner.type,
+      owner_unit: resource.request.owner.unit,
+      slot: resource.request.slot,
+      instance: resource.instance,
+      is_open: Number(isOpen(resource)),
+    }),
+  );
   return {
     ...resources,
-    update: (id, decide) =>
-      resources.update(id, (current) => {
-        const decided = decide(current);
-        // With nothing left to do, what failed before does not matter any more.
-        const records = isPending(decided.aggregate)
-          ? []
-          : [{ kind: "forget", object: objectOf(id) } as const];
-        return { ...decided, records };
-      }),
     ofRequest(request) {
       const found = read.one("SELECT id FROM resources WHERE request = ?", request);
       return found && resources.find(String(found["id"]));
@@ -147,8 +177,6 @@ export function resourcesIn(database: Database, clock: Clock): ResourceRepositor
       read
         .all("SELECT id FROM resources WHERE owner_type = ? AND owner_unit = ?", type, unit)
         .map(({ id }) => resources.find(String(id))!),
-    pending: () =>
-      read.all("SELECT id FROM resources WHERE is_pending = 1").map(({ id }) => String(id)),
     instances: () =>
       read
         .all("SELECT instance FROM resources WHERE instance IS NOT NULL")

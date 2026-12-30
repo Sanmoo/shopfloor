@@ -1,6 +1,7 @@
 import { expect, test, type TestContext } from "vitest";
 import type { Resource } from "../../src/domain/resource.ts";
 import { markedKey } from "../doubles/provider-world.ts";
+import { readyImage } from "../image.ts";
 import { resourcesFor } from "./resources.ts";
 
 const owner = { type: "work", unit: "W1" } as const;
@@ -14,7 +15,7 @@ const hour = 60 * minute;
 async function offered(t: TestContext) {
   const place = resourcesFor(t);
   place.images.create("m1", {
-    aggregate: { provider: "main", preparation: { number: 1, snapshot: "snap-1" } },
+    aggregate: readyImage(),
     answer: { kind: "ready" },
   });
   const module = await place.open();

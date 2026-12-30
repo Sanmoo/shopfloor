@@ -1,5 +1,6 @@
 import type { Owner } from "../api/types.ts";
 import type { Decision, ExecutionCapacity } from "../domain/execution-capacity.ts";
+import type { Image } from "../domain/image.ts";
 import type { Resource } from "../domain/resource.ts";
 
 export type Answer = { readonly kind: string };
@@ -21,6 +22,11 @@ export type Repository<Aggregate> = {
   create<A extends Answer>(id: string, decided: Decided<Aggregate, A>): A;
   /** One transaction: loads, applies `decide`, saves. Throws if it does not exist. */
   update<A extends Answer>(id: string, decide: (current: Aggregate) => Decided<Aggregate, A>): A;
+};
+
+export type ImageRepository = Repository<Image> & {
+  /** The identities of the ones that still have something to do. */
+  pending(): readonly string[];
 };
 
 /** To create throws also when the request has another one, or the owner has another one open. A damaged record counts as open. */

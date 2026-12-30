@@ -6,11 +6,12 @@ import {
   sendCreation,
 } from "../../src/domain/resource.ts";
 import { settleCreation } from "../../src/domain/uncertain-creation.ts";
+import { readyImage } from "../image.ts";
 
 const owner = { type: "work", unit: "W1" } as const;
 const facts = {
   capacity: [{ id: "s1", owner, provider: "main", state: "granted" }],
-  image: { provider: "main", preparation: { number: 1, snapshot: "snap-1" } },
+  image: readyImage(),
 } as const;
 const request = { id: "r2", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
 const requested = register("S2", request, {

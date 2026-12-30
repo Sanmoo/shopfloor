@@ -43,3 +43,22 @@ _Avoid_: ambiente, sozinho; container; confinamento
 **Declaração de ambiente** (`declaration`): O conjunto de arquivos que descreve o ambiente das Sandboxes pesadas. Em Recursos é só conteúdo: arquivos e um digest. De onde veio, e em que revisão, é assunto de Engenharia.
 
 **Contrato de ambiente** (`contract`): A lista fechada do que toda Imagem precisa prover para servir de Sandbox pesada.
+
+**Acréscimo da Factory**: O que a Release acrescenta ao resultado da Declaração, para um tipo de integração, para conseguir operar a Sandbox. Inclui o programa que opera a Sandbox, e não só o verificador. Não leva segredo.
+
+**Parte da Factory**: O Acréscimo de um tipo de integração mais a versão do Contrato de ambiente. Para um mesmo tipo, só muda com a Release.
+
+**Receita**: A Declaração mais a Parte da Factory do tipo do Provedor, identificada pelo digest das duas. É conteúdo, não origem.
+
+**Imagem** (`image`): O que a Factory mantém preparado de uma Receita num Provedor de Sandbox. Há uma por par de Provedor e Receita.
+
+**Preparação da Imagem** (`preparation`): Uma tentativa, numerada, de produzir no provedor o conteúdo de uma Imagem: a construção e a verificação. Escrever por extenso, ou «Preparação» com maiúscula. «Preparar» sozinho é de Engenharia e de Administração.
+
+**Preparação vigente**: A de maior número de uma Imagem. A situação da Imagem é a dela.
+
+**Construção** (`construct`): A execução da Declaração, com o Acréscimo, fora da máquina da Instalação.
+_Avoid_: build
+
+**Verificação** (`verify`): A conferência do Contrato de ambiente dentro de uma instância nascida do conteúdo construído.
+
+**Instância auxiliar**: Sandbox que Recursos cria só para construir ou verificar. Nunca é oferecida ao Dono.

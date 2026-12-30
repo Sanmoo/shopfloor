@@ -11,21 +11,24 @@ import {
   dismiss,
   giveUpOpening,
   isDismissable,
+  isSpent,
   maySendEnd,
   passLook,
   readsInstance,
+  retire,
   secondsToTry,
   sendEnd,
 } from "../domain/ending.ts";
-import type { Image } from "../domain/image.ts";
+import type { Account } from "../domain/image.ts";
+import type { Informed } from "../domain/informed.ts";
 import { beginReading, seeAlive, vanish } from "../domain/life.ts";
 import { beginLooks, beginLooksLater, isLookDue, type Looks } from "../domain/looks.ts";
+import type { Waiting } from "../domain/reason.ts";
 import {
   awaitsCreation,
   begunOpening,
   concludeCreation,
   factOf,
-  type Informed,
   isInForce,
   isOpen,
   isOpening,
@@ -33,14 +36,13 @@ import {
   type Resource,
   sendCreation,
   untoldOf,
-  type Waiting,
 } from "../domain/resource.ts";
 import { settleCreation } from "../domain/uncertain-creation.ts";
 import { change as changeIn } from "./change.ts";
 import type { CredentialFiles } from "./credential-files.ts";
 import type {
   ExecutionCapacityRepository,
-  Repository,
+  ImageRepository,
   ResourceRepository,
 } from "./repositories.ts";
 import type { SandboxLink } from "./sandbox-link.ts";
@@ -59,7 +61,10 @@ export type Within = <Answer>(
   work: () => Promise<Answer>,
 ) => Promise<Answer | undefined>;
 type Plan = { readonly due: readonly Operation[]; readonly next?: Temporal.Instant };
-type Reached = { readonly provider: SandboxProvider; readonly access: Access };
+export type Reached = { readonly provider: SandboxProvider; readonly access: Access };
+
+/** What was created in a provider, or is about to be. `creation`: the account where it was born. */
+type Placed = { readonly provider: string; readonly creation: Account | null };
 
 const ofResource = "resource/";
 const ofSlot = "slot/";
@@ -71,11 +76,11 @@ const accountProblems = {
   refused: "key-refused",
   failed: "provider-silent",
 } as const;
-type Unreached = "key-missing" | (typeof accountProblems)[keyof typeof accountProblems];
+export type Unreached = "key-missing" | (typeof accountProblems)[keyof typeof accountProblems];
 
 export function createResourceWork(deps: {
   readonly capacity: ExecutionCapacityRepository;
-  readonly images: Repository<Image>;
+  readonly images: ImageRepository;
   readonly resources: ResourceRepository;
   readonly credentialFiles: CredentialFiles;
   readonly operatingCondition: OperatingCondition;
@@ -98,6 +103,9 @@ export function createResourceWork(deps: {
   readonly look: (id: string) => Promise<void>;
   /** The program inside, reached with the key of now. Null: the file of the key is missing or not private. */
   readonly link: (id: string) => Promise<SandboxLink | null>;
+  readonly linkOf: (reached: Reached, id: string, instance: string) => SandboxLink;
+  /** The provider and the key of now, with the proof that the key is of that account. Before everything that is sent, and before a reading that proves something. */
+  readonly reachAccount: (placed: Placed) => Promise<Reached | Unreached>;
 } {
   const { capacity, images, resources, credentialFiles, operatingCondition, slotEnd, now } = deps;
 
@@ -115,35 +123,35 @@ export function createResourceWork(deps: {
     return { waitSeconds: 60 };
   }
 
-  async function configured({ provider: name }: Resource) {
+  async function configured({ provider: name }: Placed) {
     const current = await deps.sandboxProviders.current();
     const all = current.kind === "configured" ? current.providers : [];
     return all.find((provider) => provider.name === name);
   }
 
   /** The provider as the Configuration has it now, and its key, read for this act. Once it was created, in the account where it was born. */
-  async function reach(resource: Resource): Promise<Reached | "key-missing"> {
-    const found = await configured(resource);
+  async function reach(placed: Placed): Promise<Reached | "key-missing"> {
+    const found = await configured(placed);
     if (!found) {
-      throw new Error(`the provider ${resource.provider} has a sandbox, and is not configured`);
+      throw new Error(`the provider ${placed.provider} has a sandbox, and is not configured`);
     }
     const { type, size } = found;
-    const { project, region } = resource.creation ?? found;
+    const { project, region } = placed.creation ?? found;
     const key = await credentialFiles.key(found.key);
     if (key === null) return "key-missing";
     return { provider: deps.providers[type], access: { key, project, region, size } };
   }
 
   /** The same, with the proof that the key is of that account. Before everything that is sent, and before a reading that proves something. */
-  async function reachAccount(resource: Resource): Promise<Reached | Unreached> {
-    const reached = await reach(resource);
+  async function reachAccount(placed: Placed): Promise<Reached | Unreached> {
+    const reached = await reach(placed);
     if (typeof reached === "string") return reached;
     const account = await reached.provider.account(reached.access);
     if (account !== "reached") return accountProblems[account];
     // The team may have taken the key away, or changed it, while the provider answered.
-    const after = await reach(resource);
+    const after = await reach(placed);
     if (typeof after === "string") return after;
-    return after.access.key === reached.access.key ? reached : await reachAccount(resource);
+    return after.access.key === reached.access.key ? reached : await reachAccount(placed);
   }
 
   async function create(id: string) {
@@ -169,8 +177,8 @@ export function createResourceWork(deps: {
       resource: id,
       mark,
       owner: request.owner,
-      auxiliary: false,
-      from: { snapshot: sending.snapshot },
+      auxiliary: resource.auxiliary !== null,
+      from: sending.from,
     });
 
     // The instance may exist: the record of what was sent stays, and from now on it is only looked for.
@@ -182,9 +190,11 @@ export function createResourceWork(deps: {
     return answer.kind === "refused" && answer.cause === "limit" ? { waitSeconds: 60 } : undefined;
   }
 
-  /** The program of the image, inside the instance. */
-  const linkOf = ({ provider, access }: Reached, id: string, instance: string) =>
-    provider.link(access, instance, id, "installed");
+  /** The program inside the instance. The one that constructs does not come from an image, which would have it. */
+  function linkOf({ provider, access }: Reached, id: string, instance: string) {
+    const isUploaded = resources.find(id)!.auxiliary === "construct";
+    return provider.link(access, instance, id, isUploaded ? "uploaded" : "installed");
+  }
 
   async function open(id: string, instance: string) {
     const again = { waitSeconds: 2 };
@@ -342,12 +352,20 @@ export function createResourceWork(deps: {
     return { ...work, due: [...noticesOf(resource), ...work.due] };
   }
 
+  /** Asked only of an auxiliary one. */
+  const isNeeded = ({ id, request }: Resource) =>
+    images.find(request.image.image)?.preparation.auxiliary === id;
+
   function planOfWork(resource: Resource): Plan {
     const { id, request, instance } = resource;
     const slot = capacity.find(request.slot);
     if (!isInForce(slot, request) && isDismissable(resource)) {
       const run = async () => change(id, (current) => dismiss(current, now()));
       return { due: [{ name: "dismiss", mark: id, run }] };
+    }
+    if (isSpent(resource, isNeeded(resource))) {
+      const run = async () => change(id, (current) => retire(current, now()));
+      return { due: [{ name: "retire", mark: id, run }] };
     }
     if (isOpen(resource)) return planOfLife(resource);
     if (instance === null || !awaitsCleaning(resource)) return { due: [] };
@@ -358,7 +376,7 @@ export function createResourceWork(deps: {
   function planOfLife(resource: Resource): Plan {
     const { id, request, instance, looks, ending } = resource;
     if (awaitsCreation(resource)) {
-      return { due: [{ name: "create", mark: request.id, run: () => create(id) }] };
+      return { due: [{ name: "create", mark: request.id ?? id, run: () => create(id) }] };
     }
     if (instance === null) return planOfLooks(looks!, "settle", () => settle(id));
     if (isOpening(resource)) {
@@ -397,6 +415,8 @@ export function createResourceWork(deps: {
         }
       }
     },
+    linkOf,
+    reachAccount,
     async link(id) {
       const resource = resources.find(id)!;
       const reached = await reach(resource);

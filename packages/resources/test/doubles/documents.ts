@@ -1,5 +1,11 @@
-import type { Repository, ResourceRepository } from "../../src/application/repositories.ts";
+import type {
+  ImageRepository,
+  Repository,
+  ResourceRepository,
+} from "../../src/application/repositories.ts";
 import { isPending } from "../../src/domain/ending.ts";
+import type { Image } from "../../src/domain/image.ts";
+import { isUnsettled } from "../../src/domain/preparation.ts";
 import { isOpen, type Resource } from "../../src/domain/resource.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -34,6 +40,14 @@ export function documentsInMemory<Aggregate>(
   };
 }
 
+export const imagesInMemory = (kept: Map<string, Image>, writes: Writes): ImageRepository => ({
+  ...documentsInMemory(kept, writes),
+  pending() {
+    reach(writes);
+    return [...kept].filter(([, image]) => isUnsettled(image)).map(([id]) => id);
+  },
+});
+
 export function resourcesInMemory(kept: Map<string, Resource>, writes: Writes): ResourceRepository {
   const all = () => {
     reach(writes);
@@ -44,7 +58,7 @@ export function resourcesInMemory(kept: Map<string, Resource>, writes: Writes): 
     ...documentsInMemory(kept, writes, () => {
       const resources = [...kept.values()];
       const owners = resources.filter(isOpen).map(({ request }) => request.owner.unit);
-      if (!isUnique(resources.map(({ request }) => request.id)) || !isUnique(owners)) {
+      if (!isUnique(resources.flatMap(({ request }) => request.id ?? [])) || !isUnique(owners)) {
         throw new Error("a request, or an owner, has two resources");
       }
     }),

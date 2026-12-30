@@ -3,18 +3,17 @@ import type { OperatingCondition } from "@factory/administration/api/operating-c
 import type { SandboxProviders } from "@factory/administration/api/sandbox-providers";
 import type { Sandboxes } from "../api/sandboxes.ts";
 import { release } from "../domain/ending.ts";
-import type { Image } from "../domain/image.ts";
 import { answerTo, register, type SandboxAnswer, type SandboxRequest } from "../domain/resource.ts";
 import { change } from "./change.ts";
 import type {
   ExecutionCapacityRepository,
-  Repository,
+  ImageRepository,
   ResourceRepository,
 } from "./repositories.ts";
 
 export function createSandboxes(deps: {
   readonly capacity: ExecutionCapacityRepository;
-  readonly images: Repository<Image>;
+  readonly images: ImageRepository;
   readonly resources: ResourceRepository;
   readonly configurationHold: ConfigurationHold;
   readonly operatingCondition: OperatingCondition;

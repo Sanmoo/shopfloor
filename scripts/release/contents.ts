@@ -18,8 +18,8 @@ export const contents: Contents = {
   ],
   notCopied: [
     "packages/shared/src/{controlled-clock,contract-tests,github-fake,scenarios}/**",
-    // The program goes compiled.
-    "packages/resources/src/adapters/sandbox-program/**",
+    // The program goes compiled. The module reads the contract, which is part of what identifies an image.
+    "packages/resources/src/adapters/sandbox-program/!(contract.json){,/**}",
   ],
   made: ["factory.mjs", "release.json", "sandbox-program/linux-amd64/factory-sandbox"],
   /** Names of packages that the parts need in production, and that the archive must not have. The team installs them. */

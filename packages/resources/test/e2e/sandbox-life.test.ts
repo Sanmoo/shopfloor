@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { readyImage } from "../image.ts";
 import { resourcesFor } from "./resources.ts";
 
 const owner = { type: "work", unit: "W1" } as const;
@@ -7,7 +8,7 @@ const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 }
 test("the sandbox of a work, from the slot to `ready`", async (t) => {
   const { clock, world, records, logged, images, open } = resourcesFor(t);
   images.create("m1", {
-    aggregate: { provider: "main", preparation: { number: 1, snapshot: "snap-1" } },
+    aggregate: readyImage(),
     answer: { kind: "ready" },
   });
   const module = await open();
