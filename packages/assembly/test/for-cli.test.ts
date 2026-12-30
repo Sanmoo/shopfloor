@@ -79,6 +79,8 @@ const allShown = {
 };
 const noRecords =
   "Esta Instalação ainda não tem registros. Rode `factory config apply` para criá-los.";
+const unreadable =
+  "`records/state.json` não pode ser lido: o conteúdo dele não tem a forma esperada. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.";
 const canStart = "O `config.yaml` serve a esta Release. Para partir: `factory run`.";
 const canCreate =
   "O `config.yaml` pode ser aplicado. Para criar os registros: `factory config apply`.";
@@ -161,9 +163,10 @@ const accepted: {
     state: { format: 2 },
     release: "0.1.0",
     start: 2,
-    says: refusedBecause(
-      "`records/state.json` não pode ser lido: o conteúdo dele não tem a forma esperada. A Factory não toca nos registros. Siga «Registro estragado», no guia de instalação.",
-    ),
+    says: {
+      ...refusedBecause(unreadable),
+      "factory stop": { code: 2, err: `O Controlador já está parado. ${unreadable}` },
+    },
   },
 ];
 
@@ -411,6 +414,21 @@ describe.for([
       await expect(contracts[lost[0]]![lost[1]]!()).rejects.toThrow(`${file}: ${reason}`);
     });
     expect(await contentOf(join(root, "records"))).toEqual(before);
+  });
+});
+
+test.for([
+  { line: "factory stop", start: "O Controlador já está parado. " },
+  { line: "factory records close", start: "" },
+])("`$line` over a damaged database", async ({ line, start }, t) => {
+  const installation = await installationFor(t);
+  await recordsOf(installation, {}, modules);
+  await writeFile(join(installation.root, "records/administration/records.db"), "not a database");
+  expect(await installation.line(line)).toEqual({
+    kind: "done",
+    code: 2,
+    out: "",
+    err: `${start}O banco \`records/administration/records.db\` não abre: ${damaged}. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.\n`,
   });
 });
 

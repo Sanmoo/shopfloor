@@ -81,9 +81,9 @@ async function answered(
   if (opened.kind === "declared") return say(deps, "out", replyToDeclared(opened));
   // In a new Installation, it is what `factory status` has to say.
   if (opened.kind === "no-records" && line.noun === "status") {
-    return say(deps, "out", { ...notOpened(opened, root), code: 0 });
+    return say(deps, "out", { ...notOpened(opened, root, line.noun), code: 0 });
   }
-  if (opened.kind !== "open") return say(deps, "err", notOpened(opened, root));
+  if (opened.kind !== "open") return say(deps, "err", notOpened(opened, root, line.noun));
   const { contracts } = opened;
   try {
     if (line.kind !== "with-identity") {
