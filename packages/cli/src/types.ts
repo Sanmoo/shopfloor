@@ -3,6 +3,7 @@ import type { Epoch } from "@factory/administration/api/epoch";
 import type { InstallationControl } from "@factory/administration/api/installation-control";
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Problem } from "@factory/administration/api/types";
+import type { DefinitionApplication } from "@factory/definition/api/definition-application";
 import type { Block } from "@factory/queries/api/types";
 import type { Views } from "@factory/queries/api/views";
 
@@ -13,6 +14,7 @@ export type Contracts = {
   readonly views: Views;
   readonly epoch: Epoch;
   readonly configurationApplication: ConfigurationApplication;
+  readonly definitionApplication: DefinitionApplication;
   readonly installationControl: InstallationControl;
 };
 

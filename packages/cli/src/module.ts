@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lines, type Line } from "./commands.ts";
+import { lines, type Line, type Typed } from "./commands.ts";
 import {
   defect,
   nothingSent,
@@ -18,9 +18,6 @@ export type { CliDeps, Contracts, ExitCode, Need, Opened } from "./types.ts";
 export { recordsRefused } from "./failures.ts";
 export { configurationNotRead, rootTooLong } from "./replies.ts";
 export { NoAnswer } from "./types.ts";
-
-/** The deadline of each call through the socket. */
-const seconds = 30;
 
 /** `out`: what a context answered, and what the line only asked to read. `err`: everything else that is of the CLI. */
 function say(deps: CliDeps, where: "out" | "err", { code, blocks }: Reply): ExitCode {
@@ -42,23 +39,27 @@ export async function runCli(
     case "invalid":
       return done(say(deps, "err", { code: 2, blocks: read.blocks }));
     case "line": {
-      const { line, id } = read;
+      const { line, typed } = read;
       if (line.kind === "run") return { kind: "run" };
       const broken = (error: unknown) => say(deps, "err", defect(error));
-      return done(await answered(line, id, deps).catch(broken));
+      return done(await answered(line, typed, deps).catch(broken));
     }
   }
 }
 
+const secondsOf = (line: Line) => ("function" in line && line.seconds) || 30;
+
 async function answered(
   line: Exclude<Line, { kind: "run" }>,
-  typedId: string | null,
+  typed: Typed,
   deps: CliDeps,
 ): Promise<ExitCode> {
   const { root, release, author, preparation } = deps;
-  const typed = written(line, typedId);
-  const failed = (error: unknown, whenUnknown: Unknown) =>
-    say(deps, "err", notAnswered(error, { typed, root, release, seconds, whenUnknown }));
+  const seconds = secondsOf(line);
+  const failed = (error: unknown, whenUnknown: Unknown) => {
+    const asked = { typed: written(line, typed), root, release, seconds };
+    return say(deps, "err", notAnswered(error, { ...asked, whenUnknown }));
+  };
 
   /** `ask` calls a context. */
   async function told(ask: () => Promise<Reply>, whenUnknown: Unknown): Promise<ExitCode> {
@@ -85,9 +86,12 @@ async function answered(
   if (opened.kind !== "open") return say(deps, "err", notOpened(opened, root));
   const { contracts } = opened;
   try {
-    if (line.kind === "reading") return await told(() => line.ask(contracts), readingFailed);
+    if (line.kind !== "with-identity") {
+      const whenUnknown = line.kind === "reading" ? readingFailed : unknownResult();
+      return await told(() => line.ask(contracts, typed), whenUnknown);
+    }
 
-    let id = typedId;
+    let { id } = typed;
     if (id === null) {
       try {
         const { epoch } = await contracts.epoch.current();
@@ -100,11 +104,11 @@ async function answered(
     }
     const command = { id, author };
     const ask = async () =>
-      replyToCommand(await line.ask(contracts, command), {
+      replyToCommand(await line.ask(contracts, command, typed), {
         id: command.id,
-        isTyped: typedId !== null,
+        isTyped: typed.id !== null,
       });
-    return await told(ask, unknownResult(`factory ${written(line, id)}`));
+    return await told(ask, unknownResult(`factory ${written(line, { ...typed, id })}`));
   } finally {
     // What was answered holds, and so does its code.
     await opened.close().catch((error: unknown) => say(deps, "err", defect(error)));

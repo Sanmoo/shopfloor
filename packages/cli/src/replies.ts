@@ -10,7 +10,7 @@ import { argumentsOf } from "./ready-line.ts";
 import { linesToCopy, note } from "./terminal.ts";
 import type { ExitCode, Opened, Reply } from "./types.ts";
 
-type Answer<Operation extends (...request: never[]) => Promise<unknown>> = Awaited<
+export type Answer<Operation extends (...request: never[]) => Promise<unknown>> = Awaited<
   ReturnType<Operation>
 >;
 
@@ -20,12 +20,13 @@ export const reply = (code: ExitCode, text: string, ...blocks: readonly Block[])
 });
 
 /** null: absent. Without rows, it is left out. */
-const table = (
+export const table = (
   columns: readonly string[],
   rows: readonly (readonly (string | null)[])[],
+  heading: string | null = null,
 ): Block => ({
   kind: "table",
-  heading: null,
+  heading,
   columns,
   rows: rows.map((cells) => ({
     cells: cells.map((text) => ({ text: text ?? "—", link: null })),
@@ -40,15 +41,24 @@ const tableOfChanges = (changes: readonly Change[]) =>
     changes.map(({ path, before, after }) => [path, before, after]),
   );
 
-const tableOfProblems = (problems: readonly Problem[]) =>
+/** `where`: null, it is of no place. */
+export const tableOfProblems = <Found extends Pick<Problem, "message" | "fix" | "affected">>(
+  problems: readonly Found[],
+  where: (problem: Found) => string | null,
+  heading: string | null = null,
+) =>
   table(
     ["Onde", "Problema", "Como corrigir"],
-    problems.map(({ path, line, message, fix, affected }) => [
-      path ?? (line === null ? null : `config.yaml:${line}`),
-      message,
-      affected.length === 0 ? fix : `${fix} Afeta: ${affected.join(", ")}.`,
-    ]),
+    problems.map((problem) => {
+      const { message, fix, affected } = problem;
+      const whole = affected.length === 0 ? fix : `${fix} Afeta: ${affected.join(", ")}.`;
+      return [where(problem), message, whole];
+    }),
+    heading,
   );
+
+const inConfiguration = ({ path, line }: Problem) =>
+  path ?? (line === null ? null : `config.yaml:${line}`);
 
 /** 3: some part of it did not answer, and its place says so. */
 export const replyToView = ({ view: { complete, blocks } }: Listed): Reply => ({
@@ -95,7 +105,7 @@ function notAccepted(answer: NotAccepted): Reply {
       return reply(
         2,
         "O `config.yaml` não pode ser aplicado. Nada mudou.",
-        tableOfProblems(answer.problems),
+        tableOfProblems(answer.problems, inConfiguration),
         tableOfChanges(answer.changes),
       );
     case "missing":
