@@ -14,6 +14,8 @@ export function programInMemory(clock: Clock, resource: string, bootSeconds: num
     isOutOfReach: false,
     /** When each `hello` arrived. */
     hellos: [] as string[],
+    /** The identities of the commands that arrived. */
+    commands: [] as string[],
     /** The provider starts the machine again: it has its disk, and nobody started the program. */
     restartMachine: () => void (startedAt = null),
   };
@@ -29,7 +31,12 @@ export function programInMemory(clock: Clock, resource: string, bootSeconds: num
       if (clock.elapsed() - startedAt < bootSeconds * 1000) return { kind: "running" };
       return { kind: "ready", version: "0.1.0", resource };
     },
-    run: unasked,
+    async run({ id }) {
+      if (program.isOutOfReach) return unreachable;
+      program.commands.push(id);
+      const output = { stdout: new Uint8Array(), stderr: new Uint8Array() };
+      return { kind: "finished", exitCode: 0, ...output, omittedStdout: 0, omittedStderr: 0 };
+    },
     interrupt: unasked,
     read: unasked,
     write: unasked,

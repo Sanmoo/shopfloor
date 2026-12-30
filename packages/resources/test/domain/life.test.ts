@@ -20,6 +20,7 @@ const operable: Resource = {
   creation: { at: at("11:00:00"), project: "prj_123", region: "us-east-1" },
   instance: "i-7",
   isUsed: true,
+  contents: [],
   openingSince: at("11:00:03"),
   isReady: true,
   isOffered: true,

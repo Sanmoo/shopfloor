@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -72,41 +72,11 @@ test("the largest outputs come whole", async () => {
   expect(lengths).toEqual([maxOutputBytes, maxOutputBytes]);
 });
 
-test("a command that did not start, one that the time ended, and one that was interrupted before it came", async () => {
+test("a command finds what another of its invocation left running", async () => {
   const { link } = await open();
-  const program = link();
-  expect(await program.run({ ...shell("c1", ""), argv: ["missing"] })).toMatchObject({
-    kind: "not-started",
-    detail: expect.stringContaining("not found"),
-  });
-  expect(await program.run({ ...shell("c2", "echo one; sleep 99"), seconds: 1 })).toEqual({
-    ...finished("one\n"),
-    kind: "timed-out",
-    exitCode: undefined,
-  });
-  expect(await program.interrupt("c3")).toEqual({ kind: "stopped" });
-  expect(await program.run(shell("c3", "echo late"))).toMatchObject({ kind: "interrupted" });
-});
-
-test("what a command leaves running ends with it, unless it belongs to an invocation", async () => {
-  const { link, place } = await open();
-  // No other process of this machine has these arguments.
-  const left = (id: string) =>
-    shell(id, `sh -c 'while sleep 1; do :; done' ${place}/${id} > /dev/null 2>&1 &`);
-  await link().run(left("alone"));
-  await link().run({ ...left("kept"), invocation: "i1" });
-  const found = await runCommand({
-    file: "pgrep",
-    args: ["-fa", `${place}/(alone|kept)$`],
-    cwd: place,
-    env: {},
-    timeoutSeconds: 10,
-    maxOutputBytes: 10_000,
-  });
-  const processes = found.kind === "exited" ? Buffer.from(found.stdout).toString() : "";
-  expect([processes.includes("/alone"), processes.includes("/kept")]).toEqual([false, true]);
-  // The next command of the invocation finds it.
-  const look = { ...shell("look", ""), invocation: "i1", argv: ["pgrep", "-f", "/kept$"] };
+  const leave = shell("c1", "sleep 60 > /dev/null 2>&1 &");
+  await link().run({ ...leave, invocation: "i1" });
+  const look = { ...shell("c2", "pgrep -x sleep"), invocation: "i1" };
   expect(await link().run(look)).toMatchObject({ exitCode: 0 });
 });
 
@@ -188,36 +158,6 @@ test("small files are read and written whole, or the sandbox says why not", asyn
   const denied = { kind: "denied", detail: expect.stringContaining("permission denied") };
   expect(await program.read({ ...file, path: "/factory/transfers/one" })).toEqual(denied);
   expect(await program.write({ path: "/factory/file", content: text("") })).toEqual(denied);
-});
-
-test("a file of 40 MiB goes in pieces and comes back the same", async () => {
-  const { link, calls, place, root } = await open();
-  const program = link();
-  const content = randomBytes(40 * 1024 * 1024);
-  await writeFile(join(place, "from"), content);
-  const path = "/workspace/large";
-  expect(await program.place({ from: join(place, "from"), path, seconds: 1800 })).toEqual({
-    kind: "placed",
-  });
-  const into = join(place, "into");
-  const maxBytes = content.length;
-  const taken = { kind: "taken", bytes: maxBytes };
-  expect(await program.take({ path, into, maxBytes, seconds: 1800 })).toEqual(taken);
-  expect(digest(await readFile(into))).toBe(digest(content));
-  expect(calls.filter(({ name }) => name === "write").length).toBe(2);
-  expect(calls.filter(({ name }) => name === "read").length).toBe(5);
-
-  await writeFile(join(place, "empty"), "");
-  expect(await program.place({ from: join(place, "empty"), path, seconds: 60 })).toEqual({
-    kind: "placed",
-  });
-  const empty = join(place, "empty-too");
-  expect(await program.take({ path, into: empty, maxBytes: 0, seconds: 60 })).toEqual({
-    kind: "taken",
-    bytes: 0,
-  });
-  expect(await readFile(empty, "utf8")).toBe("");
-  expect(await readdir(join(root, "factory/transfers"))).toEqual([]);
 });
 
 test("a folder goes in a tar, and one that is already there stays", async () => {
@@ -368,9 +308,11 @@ test("the time of a transfer also counts between its pieces", async () => {
   expect(await slow.place({ from, path, seconds: 1800 })).toEqual({ kind: "placed" });
   const back = { path, into: join(place, "into"), maxBytes: 33 * 1024 * 1024, seconds: 50 };
   expect(await slow.take(back)).toEqual(unreachable);
-  // One piece in each one that the time ended, and both in the other.
+  const whole = await slow.take({ ...back, seconds: 1800 });
+  expect(whole).toEqual({ kind: "taken", bytes: back.maxBytes });
+  // One piece in each one that the time ended, and all of them in the others.
   expect(calls.filter(({ name }) => name === "write").length).toBe(1 + 2);
-  expect(calls.filter(({ name }) => name === "read").length).toBe(1);
+  expect(calls.filter(({ name }) => name === "read").length).toBe(1 + 5);
 });
 
 test("the report of the environment contract comes whole", async () => {

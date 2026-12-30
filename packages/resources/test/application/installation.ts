@@ -3,8 +3,10 @@ import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, onTestFinished, vi } from "vitest";
 import type { ResourceChanges } from "../../src/api/resource-changes.ts";
+import { transfersIn } from "../../src/adapters/transfers.ts";
 import { createWithin } from "../../src/adapters/within.ts";
 import { createResourceWork } from "../../src/application/resource-work.ts";
+import { createSandboxOperation } from "../../src/application/sandbox-operation.ts";
 import { createSandboxPreservation } from "../../src/application/sandbox-preservation.ts";
 import { createSandboxSituation } from "../../src/application/sandbox-situation.ts";
 import { createSandboxes } from "../../src/application/sandboxes.ts";
@@ -22,6 +24,15 @@ import { neighborsOf } from "../neighbors.ts";
 export const owner = { type: "work", unit: "W1" } as const;
 export const s1 = { id: "s1", owner };
 export const r1 = { id: "r1", owner, slot: "s1", image: { image: "m1", preparation: 1 } };
+export const c1 = {
+  resource: "S1",
+  id: "c1",
+  invocation: null,
+  argv: ["true"],
+  cwd: "/workspace",
+  seconds: 60,
+  maxOutputBytes: 1000,
+};
 export const waits = (code: string) => ({ kind: "wait", reason: { code } });
 
 /** W1 has the slot `s1`, and the preparation 1 of the image `m1` is ready. */
@@ -79,6 +90,7 @@ export function installation() {
       now,
       wake,
     });
+    const reportSilence = (_resource: string, detail: string) => void silences.push(detail);
     const work = createResourceWork({
       ...deps,
       slotEnd,
@@ -87,7 +99,7 @@ export function installation() {
       mark: () => "0123456789ab",
       now,
       within: createWithin(clock),
-      reportSilence: (_resource, detail) => void silences.push(detail),
+      reportSilence,
     });
     const all = () => work.objects().flatMap((object) => work.plan(object).due);
     const isNotice = ({ name }: { readonly name: string }) => name.startsWith("tell-");
@@ -95,6 +107,13 @@ export function installation() {
     const due = () => all().filter((operation) => !isNotice(operation));
     return {
       sandboxes,
+      // No operation that passes through the disk is made with these doubles.
+      operation: createSandboxOperation({
+        ...deps,
+        link: work.link,
+        transfers: transfersIn("/nowhere"),
+        reportSilence,
+      }),
       preservation: createSandboxPreservation({ ...deps, now, wake }),
       situation: createSandboxSituation({ ...deps, look: work.look, wake }),
       recover: work.beginReadings,

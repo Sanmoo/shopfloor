@@ -52,6 +52,7 @@ test("a request with nothing in the way: the resource, with both protections and
       creation: null,
       instance: null,
       isUsed: false,
+      contents: [],
       openingSince: null,
       isReady: false,
       isOffered: false,
