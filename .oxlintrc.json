@@ -36,6 +36,7 @@
     "unicorn/no-abusive-eslint-disable": "error",
     // Vitest approves a run with them.
     "vitest/no-disabled-tests": "error",
+    "vitest/no-standalone-expect": ["error", { "additionalTestBlockFunctions": ["scenarios"] }],
     "vitest/warn-todo": "error"
   },
 
@@ -77,7 +78,9 @@
               { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/shared/(contract-tests|controlled-clock|github-fake)$" },
+              {
+                "regex": "^@factory/shared/(contract-tests|controlled-clock|github-fake|scenarios)$"
+              },
               { "regex": "^@factory/[a-z-]+/module$" },
               { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
@@ -99,7 +102,9 @@
               { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks|http|https|net|tls)(/|$)" },
-              { "regex": "^@factory/shared/(contract-tests|controlled-clock|github-fake)$" },
+              {
+                "regex": "^@factory/shared/(contract-tests|controlled-clock|github-fake|scenarios)$"
+              },
               { "regex": "^@factory/[a-z-]+/module$" },
               { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
@@ -150,7 +155,9 @@
               { "regex": "/sqlite(/index\\.ts)?$", "importNames": ["memoryDatabase"] },
               { "regex": "^@factory/[a-z-]+/api/", "allowTypeImports": true },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/shared/(contract-tests|controlled-clock|github-fake)$" },
+              {
+                "regex": "^@factory/shared/(contract-tests|controlled-clock|github-fake|scenarios)$"
+              },
               { "regex": "/(api-test|test|adapters/agent)/|^(\\.\\.?/)+agent/" }
             ]
           }
@@ -172,7 +179,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake|scenarios)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -193,7 +200,7 @@
               },
               { "regex": "^node:(timers|perf_hooks)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake|scenarios)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -215,7 +222,7 @@
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite)(/|$)" },
               { "regex": "^(graphql|@octokit/graphql-schema)(/|$)" },
-              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake|scenarios)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]
@@ -236,7 +243,7 @@
               },
               { "regex": "/sqlite/", "importNames": ["memoryDatabase"] },
               { "regex": "^node:(sqlite|timers|perf_hooks)(/|$)" },
-              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake)/" },
+              { "regex": "^@factory/|/(contract-tests|controlled-clock|github-fake|scenarios)/" },
               { "group": ["!../*/index.ts"] },
               { "regex": "^\\.\\./[a-z-]+/" }
             ]

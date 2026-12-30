@@ -17,7 +17,7 @@ export const contents: Contents = {
     "model-definition/**",
   ],
   notCopied: [
-    "packages/shared/src/{controlled-clock,contract-tests,github-fake}/**",
+    "packages/shared/src/{controlled-clock,contract-tests,github-fake,scenarios}/**",
     // The program goes compiled.
     "packages/resources/src/adapters/sandbox-program/**",
   ],
