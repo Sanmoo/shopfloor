@@ -1,7 +1,10 @@
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { gunzipSync } from "node:zlib";
 import { controlledClock } from "@factory/shared/controlled-clock";
@@ -84,10 +87,13 @@ export async function lizard() {
     () => {},
     (line) => lines.push(line),
   );
-  const program = async () => Buffer.from("the program");
+  const folder = await mkdtemp(join(tmpdir(), "resources-lizard-"));
+  const program = join(folder, "factory-sandbox");
+  await writeFile(program, "the program");
   const provider = createLizard({ clock, log, program, apiUrl });
   onTestFinished(async () => {
     await provider.close();
+    await rm(folder, { recursive: true });
     server.closeAllConnections();
     server.close();
   });
