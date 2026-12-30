@@ -76,7 +76,15 @@ As Releases ficam em <https://github.com/Sanmoo/shopfloor/releases>. A primeira 
    tar -xzf factory-0.1.0.tar.gz
    ```
 
-5. Escolha esta Release como a que está em uso. É o que o link `factory` diz.
+5. **Só para quem usa a assinatura da Anthropic:** instale o Claude Code, com a Factory parada. Ele não vem na Release, por causa da licença dele, e ocupa cerca de 330 MB. Cada Release nova pede o comando de novo.
+
+   ```sh
+   (cd releases/0.1.0 && npm ci --omit=dev)
+   ```
+
+   Sem ele, a Factory funciona. Só não começa um agente que o usa, e a mensagem traz este comando. Esta Release ainda não chama agentes: isto pode esperar a que chamar.
+
+6. Escolha esta Release como a que está em uso. É o que o link `factory` diz.
 
    ```sh
    ln -sfn releases/0.1.0/factory.mjs factory
@@ -345,7 +353,7 @@ Daí em diante:
    Os registros estão encerrados. O Controlador não parte mais com eles.
    ```
 
-3. Baixe a Release nova para a pasta da Instalação, como em [Baixar e extrair](#baixar-e-extrair). Confira, extraia e aponte o link para ela.
+3. Baixe a Release nova para a pasta da Instalação, como em [Baixar e extrair](#baixar-e-extrair). Confira, extraia e aponte o link para ela. Se você usa a assinatura da Anthropic, instale também o Claude Code, como no passo 5 de lá.
 
    ```sh
    cd ~/factory
