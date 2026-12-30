@@ -19,6 +19,7 @@ const files = [
   "packages/shared/src/contract-tests/index.ts",
   "packages/shared/src/controlled-clock/index.ts",
   "packages/shared/src/github-fake/index.ts",
+  "packages/shared/src/scenarios/index.ts",
   "scripts/person/package.json",
 ];
 
