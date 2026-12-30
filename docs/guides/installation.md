@@ -491,22 +491,24 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 
 ### Antes, veja se não é outra coisa
 
-- **Disco cheio não é registro estragado.** Nada se perdeu. A mensagem é «A CLI não conseguiu ler ou gravar na pasta da Instalação», ou o registro do Controlador tem uma linha `storage-failed`. Libere espaço e inicie de novo. Se o systemd desistiu, rode antes `systemctl --user reset-failed factory.service`.
+- **Disco cheio não é registro estragado.** Nada se perdeu. A mensagem é «A CLI não conseguiu ler ou gravar na pasta da Instalação», ou o registro do Controlador tem uma linha `storage-failed`. Olhe o `reason` dela. Com `malformed` ou `not a database`, o banco está estragado: siga este capítulo. Com outro texto, os registros estão inteiros. Quase sempre é o disco cheio, que também aparece como `disk I/O error`: confira com `df -h ~/factory`, libere espaço e inicie de novo. Se o systemd desistiu, rode antes `systemctl --user reset-failed factory.service`.
 - **Uma cópia estragada da Definição também não é.** `factory status` a mostra, com a linha que a conserta.
 
 ### Começar uma Instalação nova
 
 Os passos 2 a 5 e o 9 são sobre o trabalho com Tickets, que ainda não está nesta Release. Até lá, pule-os.
 
-1. Pare o Controlador. Se a resposta manda seguir este capítulo, como esta, ele não está rodando: siga.
+1. Pare o Controlador.
 
    ```sh
    factory stop
    ```
 
    ```text
-   O banco `records/administration/records.db` não abre: ele está estragado. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.
+   O Controlador já está parado. O banco `records/administration/records.db` não abre: ele está estragado. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.
    ```
+
+   Se a resposta é outra, veja se `factory status` diz «O Controlador está parado.»: basta para seguir.
 
 2. Exporte os commits que interessam. Ainda não está nesta Release.
 3. Copie, pela Lizard, o que só existe numa Sandbox, ou aceite perdê-lo.
