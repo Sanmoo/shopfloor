@@ -93,10 +93,12 @@ export async function runProofs(
     }
     result = clean(result);
     console.log(`  ${result}`);
-    rows.push(`| ${[proof.name, result, proof.otherwise].map(cell).join(" | ")} |`);
+    rows.push(rowOf(proof.name, result, proof.otherwise));
   }
   return rows;
 }
+
+export const rowOf = (...cells: readonly string[]): string => `| ${cells.map(cell).join(" | ")} |`;
 
 const cell = (text: string): string => text.replaceAll(/\s+/g, " ").replaceAll("|", "\\|");
 
@@ -115,8 +117,7 @@ export async function publish(
       "| --- | --- | --- |",
       ...rows,
       "",
-      "| Amostra pedida | |",
-      "| --- | --- |",
+      ...(wanted.length === 0 ? [] : ["| Amostra pedida | |", "| --- | --- |"]),
       ...wanted.map(
         (name) => `| \`${name}\` | ${isKept(name) ? "gravada" : "não consegui provocar"} |`,
       ),
@@ -127,10 +128,10 @@ export async function publish(
   for (const [index, comment] of comments.entries())
     writeFileSync(join(folder, `${index + 1}.md`), comment);
   console.log(`
-O resultado e as amostras estão em ${folder}. Cada arquivo vira um comentário na issue ${destination.issue}, que é
+O que vai ser publicado está em ${folder}. Cada arquivo vira um comentário na issue ${destination.issue}, que é
 pública: olhe se há algo que não pode aparecer.`);
   if (!(await confirm(`Publicar ${comments.length} comentários?`)))
-    throw new Error(`nada foi publicado, e as amostras continuam em ${folder}`);
+    throw new Error(`nada foi publicado, e os arquivos continuam em ${folder}`);
   for (const [index, comment] of comments.entries())
     try {
       await gh(["issue", "comment", ...addressOf(destination), "--body-file", "-"], comment);
