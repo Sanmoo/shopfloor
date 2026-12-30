@@ -446,9 +446,9 @@ describe("who carries the step", () => {
 test("a restart before the files arrive: the auxiliary waits for who asks again, and serves", async () => {
   const place = await constructing();
   const another = { ...place, ...place.create() };
-  expect(another.due()).toEqual([]);
+  expect(await another.round()).toEqual([{ waitSeconds: 60 }]);
   expect(await another.images.obtain(i1)).toMatchObject(waits("constructing"));
-  expect(names(another)).toEqual(["advance"]);
+  expect(place.woken).toHaveLength(2);
   await until(another, () => imageOf(place).preparation.state === "ready");
   expect(place.world.instances.size).toBe(2);
 });

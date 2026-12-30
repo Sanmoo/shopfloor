@@ -274,7 +274,9 @@ export function createImageWork(deps: {
     async function constructIn(reached: Reached): Promise<Again> {
       const link = deps.linkOf(reached, auxiliary, instance);
       if (images.find(id)!.preparation.constructingSince === null) {
-        const files = declarations.get(id)!;
+        const files = declarations.get(id);
+        // A fall lost them, and they come when somebody asks again. A stop does not wait for that.
+        if (files === undefined) return { waitSeconds: 60 };
         const placed = await deps.transfers.using(async (from) => {
           await constructionFiles.pack(files, from);
           return await link.unpack({ from, path: "/build/context", seconds: uploadSeconds });
@@ -439,9 +441,11 @@ export function createImageWork(deps: {
       return [{ name: "settle", mark, run }];
     }
     if (state !== "under-way" || deps.carried(image) === null) return [];
-    if (step === "construct" && constructingSince === null && !declarations.has(id)) return [];
     if (auxiliary === null) {
-      return isClear(preparation) ? [{ name: "register", mark, run: () => register(id) }] : [];
+      const isMissing = step === "construct" && constructingSince === null && !declarations.has(id);
+      return !isMissing && isClear(preparation)
+        ? [{ name: "register", mark, run: () => register(id) }]
+        : [];
     }
     if (!isOperable(resources.find(auxiliary)!)) return [];
     return [{ name: "advance", mark, run: (signal) => advanceUntil(id, auxiliary, signal) }];
