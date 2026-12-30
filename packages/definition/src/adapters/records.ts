@@ -9,7 +9,7 @@ import type {
   TechnicalRecords,
   VersionRepository,
 } from "../application/ports.ts";
-import type { Installation, SourceReading } from "../domain/installation.ts";
+import type { Application, Installation, SourceReading } from "../domain/installation.ts";
 import type { KeptVersion } from "../domain/version.ts";
 
 /** `installation`: `applied`, and the last time that the source was read. `last_read_at`: the last time that it worked. */
@@ -109,6 +109,14 @@ export function recordsIn(database: Database): {
     },
     installation: {
       find: () => installationIn(read),
+      history: (limit) =>
+        read.all(
+          `SELECT number, version, previous, configuration_revision AS configurationRevision, author, at
+             FROM applications
+            ORDER BY number DESC
+            LIMIT ?`,
+          limit,
+        ) as Application[],
       update: (decide, receipt) =>
         commit(receipt, (db) => {
           const { application, answer } = decide(installationIn(db));

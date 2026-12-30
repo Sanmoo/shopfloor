@@ -15,8 +15,7 @@ import { sourceInMemory, type SourceState } from "../doubles/source.ts";
 import { temporaryFolder } from "../folder.ts";
 import { neighborsOf } from "../neighbors.ts";
 
-const source = "acme/factory-definition";
-const commitOf = (version: DefinitionVersion) => version.slice(source.length + 1);
+const commitOf = (version: DefinitionVersion) => version.slice(-40);
 
 /** Changes one byte of what is kept in `directory` with this content. */
 export async function damageContent(directory: string, content: string | Uint8Array) {
@@ -27,15 +26,15 @@ export async function damageContent(directory: string, content: string | Uint8Ar
   return file;
 }
 
-/** The real module, over a temporary folder and a database in memory. Its source is the double. */
-export async function definitionFor(t: TestContext) {
+/** The real module, over a temporary folder and a database in memory. Its source is the double, or a local `repository`. */
+export async function definitionFor(t: TestContext, repository?: string) {
   const directory = join(await temporaryFolder(t), "definition");
   await mkdir(directory);
   const clock = controlledClock("2026-12-26T10:00:00.000Z");
   const memory = memoryDatabase(steps);
   const commits: Record<string, ExampleFiles> = {};
   const state: SourceState = { tips: {}, commits, problem: null, wait: async () => {} };
-  const neighbors = neighborsOf(source);
+  const neighbors = neighborsOf(repository ?? "acme/factory-definition");
   /** The lines of the log. */
   const logged: string[] = [];
   const log = createLog(
@@ -46,9 +45,12 @@ export async function definitionFor(t: TestContext) {
   );
   const create = () =>
     createDefinition(
-      // The double of the source takes the place of who would ask it.
+      // Nobody asks it: the source is never there.
       { directory, clock, log, github: {} as GitHub, ...neighbors },
-      { openDatabase: () => memory.open(), source: sourceInMemory(state) },
+      {
+        openDatabase: () => memory.open(),
+        ...(repository === undefined ? { source: sourceInMemory(state) } : {}),
+      },
     );
   let module: DefinitionModule & Lifecycle = await create();
   t.onTestFinished(() => {
@@ -63,6 +65,7 @@ export async function definitionFor(t: TestContext) {
 
   return {
     directory,
+    clock,
     memory,
     state,
     commits,

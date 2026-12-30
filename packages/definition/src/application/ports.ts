@@ -72,6 +72,8 @@ export type VersionRepository = {
 
 export type InstallationRepository = {
   find(): Installation;
+  /** The last ones, newest first. */
+  history(limit: number): readonly Application[];
   /** One transaction: the version becomes the applied one, the history gets its line, and the command, its answer. */
   update<A extends Answer>(
     decide: (current: Installation) => { readonly application: Application; readonly answer: A },

@@ -51,9 +51,9 @@ test("a version enters with its files, and an application with its line in the h
     applications: 2,
     source: { ...reading, lastReadAt: at },
   });
-  const line = { configuration_revision: 7, author: "ops", at };
-  expect(database.read.all("SELECT * FROM applications")).toEqual([
-    { ...line, number: 1, version: kept[0]!.version, previous: null },
+  const line = { configurationRevision: 7, author: "ops", at };
+  expect(installation.history(2)).toEqual([
     { ...line, number: 2, version: kept[1]!.version, previous: kept[0]!.version },
+    { ...line, number: 1, version: kept[0]!.version, previous: null },
   ]);
 });
