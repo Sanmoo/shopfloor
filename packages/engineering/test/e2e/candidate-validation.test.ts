@@ -123,6 +123,17 @@ test.for(["shop", "api"])(
   },
 );
 
+test("a public repository is seen by everybody, and only serves with the App in it", async (t) => {
+  const { state, validate, expectNothingLeft } = await begin(t);
+  const [shopNow, apiNow] = state.repositories;
+  shopNow!.hasApp = null;
+  apiNow!.hasApp = "public";
+  const { kind, findings } = await validate();
+  const paths = findings.map(({ path }) => path);
+  expect([kind, paths]).toEqual(["incompatible", ["targets.shop.repository"]]);
+  await expectNothingLeft();
+});
+
 test("the access that the team has just given is seen, because the token is renewed before the query", async (t) => {
   const { clock, provider, validate } = await begin(t);
   await validate();

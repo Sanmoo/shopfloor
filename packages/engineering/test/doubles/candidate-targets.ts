@@ -7,6 +7,7 @@ export type CandidateState = {
     string,
     | {
         isArchived?: boolean;
+        hasApp?: boolean | NotRead;
         /** What each one has in the folder. */
         branches: Record<string, FolderRead>;
       }
@@ -24,8 +25,14 @@ export function candidateTargetsIn({
         const one = repositories[name];
         if (one === undefined) return { kind: "missing" } as const;
         if ("kind" in one) return one;
-        const { isArchived = false } = one;
-        return { kind: "found", name, isArchived, hasBranch: branch in one.branches } as const;
+        const { isArchived = false, hasApp = true } = one;
+        return {
+          kind: "found",
+          name,
+          isArchived,
+          hasApp,
+          hasBranch: branch in one.branches,
+        } as const;
       });
       return { permissions, repositories: found };
     },
