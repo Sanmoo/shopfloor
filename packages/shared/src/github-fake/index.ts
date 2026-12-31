@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { appendFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { textOf, type Clock } from "../clock/index.ts";
@@ -82,6 +82,8 @@ async function createRepository(): Promise<string> {
   });
   if (outcome.kind !== "exited" || outcome.code !== 0)
     throw new Error(`git init: ${JSON.stringify(outcome)}`);
+  // GitHub lets who asks leave the contents out.
+  await appendFile(join(path, "config"), "[uploadpack]\n\tallowFilter = true\n");
   return path;
 }
 
