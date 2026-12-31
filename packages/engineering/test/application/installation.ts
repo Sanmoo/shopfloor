@@ -1,10 +1,14 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
+import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createCopies } from "../../src/application/copies.ts";
+import { createInTurn } from "../../src/application/in-turn.ts";
+import { createPrepare } from "../../src/application/prepare.ts";
+import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
@@ -15,8 +19,14 @@ import {
   type DefinitionState,
 } from "../doubles/files.ts";
 import { type GitHubState, targetsIn } from "../doubles/github.ts";
-import { answersInMemory, changesInMemory, repositoriesInMemory } from "../doubles/records.ts";
+import {
+  answersInMemory,
+  type AnswerState,
+  changesInMemory,
+  repositoriesInMemory,
+} from "../doubles/records.ts";
 import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
+import { type SandboxState, workspaceInMemory } from "../doubles/workspace.ts";
 import { endless } from "../doubles/writes.ts";
 
 const dockerfile = (tag: number) => ({ ".factory/Dockerfile": `FROM debian:${tag}\n` });
@@ -25,6 +35,9 @@ const graph: Graph = new Map([
   ["a2", { parents: ["a1"], files: dockerfile(2) }],
   ["empty", { parents: ["a1"], files: { "code.txt": "x" } }],
   ["wrong", { parents: ["a1"], files: { ".factory/link": null, ".factory/setup.sh": "x" } }],
+  // What an agent makes from it. The other one is of a history of its own.
+  ["c1", { parents: ["a1"], files: { "pay.ts": "1" } }],
+  ["x1", { parents: [], files: { "pay.ts": "x" } }],
   // The history of the target was written again.
   ["b1", { parents: [], files: dockerfile(3) }],
 ]);
@@ -49,6 +62,10 @@ export function installation() {
     environment: { from: "target" },
     identity: null,
     startCommit: null,
+    versions: [],
+    loose: [],
+    occurrences: [],
+    sandboxes: [],
     endedAt: null,
   };
   const changes = new Map([
@@ -62,8 +79,14 @@ export function installation() {
     wait: async () => {},
     copies: 0,
     reading: null,
+    checking: null,
+    bundling: null,
+    bundles: new Map(),
   };
-  const answers = new Map<string, string>();
+  const answers: AnswerState = { declared: new Map(), ready: new Map() };
+  const sandboxes = new Map<string, SandboxState>();
+  const sandboxSituation = sandboxSituationStandIn();
+  let ids = 0;
   const definition: DefinitionState = new Map();
   const operatingCondition = operatingConditionStandIn();
 
@@ -71,12 +94,13 @@ export function installation() {
   function create() {
     const stopping = new AbortController();
     const doubles = {
-      changes: changesInMemory(changes, writes),
+      changes: changesInMemory(changes, answers, writes),
       records: repositoriesInMemory(records, writes),
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
       committedFiles: committedFilesInMemory(graph, local),
       definitionFiles: definitionFilesInMemory(definition),
+      workspace: workspaceInMemory(graph, local, sandboxes, writes),
     };
     const copies = createCopies({
       ...doubles,
@@ -96,6 +120,15 @@ export function installation() {
       bringTarget,
       declarationCheck: declarationCheckStandIn(),
     });
+    const prepare = createPrepare({
+      ...doubles,
+      bringTarget,
+      sandboxSituation,
+      inTurn: createInTurn(),
+      threeSteps: createThreeSteps(clock, stopping.signal),
+      newId: () => `command-${(ids += 1)}`,
+      stopping: stopping.signal,
+    });
     /** What the loop does in one look. */
     async function work() {
       const plans = copies.objects().map((object) => copies.plan(object, clock.now()));
@@ -110,6 +143,8 @@ export function installation() {
     return {
       bringTarget,
       effectiveDeclaration,
+      prepare,
+      stop: () => stopping.abort(),
       work,
       /** The next try of the copy, which is not before this. */
       next: () => copies.objects().map((object) => copies.plan(object, clock.now()).next),
@@ -125,6 +160,8 @@ export function installation() {
     records,
     local,
     answers,
+    sandboxes,
+    sandboxSituation,
     definition,
     operatingCondition,
     create,

@@ -1,3 +1,4 @@
+import type { Fact } from "./fact.ts";
 import type { RepositoryIdentity } from "./repository.ts";
 
 /** What the unit takes from its target. */
@@ -20,7 +21,42 @@ export type Registration = {
   readonly footer: string;
 };
 
-/** Only the last three change, once each. */
+/** A commit that an occurrence left, and that the Installation keeps. */
+export type Point = {
+  readonly commit: string;
+  /** The Factory made it, with work that was not committed. */
+  readonly isEmergency: boolean;
+  /** Why no sandbox ever gets it. null: it is good. */
+  readonly refusal: "content-changed" | "unrelated-history" | null;
+};
+/** What a sandbox took with it. */
+export type Loss = {
+  readonly commits: readonly string[];
+  /** There may be more, and nobody knows what. */
+  readonly isDataMissing: boolean;
+  readonly hasStash: boolean;
+  /** The folders of the Git repositories that were inside the code. */
+  readonly nested: readonly string[];
+};
+export type OccurrenceId = { readonly run: string; readonly position: string };
+/** An occurrence that was prepared, and is not over. */
+export type OpenOccurrence = OccurrenceId & {
+  readonly mayModify: boolean;
+  /** Where it began: the current version of then or, without one, where the unit starts. */
+  readonly entry: string;
+  /** From the oldest to the newest. */
+  readonly points: readonly Point[];
+  readonly losses: readonly Loss[];
+};
+/** What the sandbox got for an occurrence, and what the agent has to know about it. */
+export type Delivery = { readonly commit: string; readonly recovery: readonly Fact[] };
+/** `filling`: `command` puts the code there, and may still be running. Nobody works in it yet. */
+export type SandboxCode = { readonly sandbox: string } & (
+  | { readonly kind: "filling"; readonly command: string }
+  | ({ readonly kind: "prepared" } & OccurrenceId & Delivery)
+);
+
+/** What is above `identity` never changes. */
 export type Change = Omit<Target, "branchPrefix"> & {
   readonly asked: Registration;
   readonly branch: string;
@@ -28,6 +64,12 @@ export type Change = Omit<Target, "branchPrefix"> & {
   readonly identity: RepositoryIdentity | null;
   /** Of the target, where the unit starts. null: its code was not in a sandbox yet. */
   readonly startCommit: string | null;
+  /** The promoted ones, from the first to the current. */
+  readonly versions: readonly { readonly tip: string }[];
+  /** Commits that are kept, and are not in the versions nor in the points of an open occurrence. */
+  readonly loose: readonly string[];
+  readonly occurrences: readonly OpenOccurrence[];
+  readonly sandboxes: readonly SandboxCode[];
   /** null: the unit did not end. */
   readonly endedAt: string | null;
 };
@@ -71,6 +113,10 @@ export function newChange(
       environment,
       identity: null,
       startCommit: null,
+      versions: [],
+      loose: [],
+      occurrences: [],
+      sandboxes: [],
       endedAt: null,
     },
   };
