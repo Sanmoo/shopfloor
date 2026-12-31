@@ -11,6 +11,8 @@ export type Kept = {
   readonly damaged: Set<string>;
   /** How many identities were drawn. */
   drawn: number;
+  /** The units that were opened. */
+  readonly units: string[];
   cycle: Cycle;
   sources: readonly Source[];
 };
@@ -19,6 +21,7 @@ export const nothingKept = (): Kept => ({
   tickets: new Map(),
   damaged: new Set(),
   drawn: 0,
+  units: [],
   cycle: noCycle,
   sources: [],
 });
@@ -30,6 +33,13 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
     writes.done += 1;
     writes.ofTickets += 1;
   };
+  const draw = () => `marker${String((kept.drawn += 1)).padStart(6, "0")}`;
+  function change(id: string, decide: (current: Ticket) => Ticket) {
+    reach(writes);
+    const ticket = tickets.get(id);
+    if (ticket === undefined || damaged.has(id)) throw new Error(`${id} cannot be read`);
+    save(id, decide(ticket));
+  }
   return {
     find(id) {
       reach(writes);
@@ -40,19 +50,29 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
       if (tickets.has(id)) throw new Error(`${id} already exists`);
       save(id, ticket);
     },
-    update(id, decide) {
+    update: (id, decide) => change(id, (ticket) => decide(ticket, draw)),
+    admit(id, decide) {
+      change(id, (ticket) => {
+        const sequence = kept.units.length + 1;
+        const unit = `${String(sequence).padStart(8, "0")}-0000-4000-8000-000000000000`;
+        kept.units.push(unit);
+        return decide(ticket, { unit, sequence, draw });
+      });
+    },
+    knowsUnit(unit) {
       reach(writes);
-      const ticket = tickets.get(id);
-      if (ticket === undefined || damaged.has(id)) throw new Error(`${id} cannot be read`);
-      save(
-        id,
-        decide(ticket, () => `marker${String((kept.drawn += 1)).padStart(6, "0")}`),
-      );
+      return kept.units.includes(unit);
+    },
+    mentioned() {
+      reach(writes);
+      if (damaged.size > 0) return null;
+      return new Set([...tickets.values()].flatMap(({ open }) => open?.request.digest ?? []));
     },
     observed() {
       reach(writes);
       return [...tickets]
         .filter(([id, ticket]) => isObserved(ticket) && !damaged.has(id))
+        .toSorted(([one], [other]) => (one < other ? -1 : 1))
         .map(([id, ticket]) => ({ id, ticket }));
     },
     owing() {

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { noCycle, readingOf } from "../../src/domain/cycle.ts";
 import type { Item } from "../../src/domain/ticket/observation.ts";
-import { newTicket, observed, type Ticket } from "../../src/domain/ticket/ticket.ts";
+import { leftOut, newTicket, observed, type Ticket } from "../../src/domain/ticket/ticket.ts";
+import { openUnit } from "../open-unit.ts";
 
 const at = (time: string) => `2026-12-26T${time}.000Z`;
 const now = at("10:10:00");
@@ -25,11 +26,10 @@ const seen = (time: string, item: Item = good) => ({
   page,
 });
 const identity = { source: 1, node: "I_1", number: 41, createdAt: at("09:00:00") };
-const binding = { definition: "acme/factory-definition@1", label };
 /** With an open unit, and a reading of 10:00. */
 const kept: Ticket = {
   ...newTicket(identity, seen("10:00:00"), label),
-  open: { unit: "9f3a1c2e", binding, withdrawal: null },
+  open: openUnit("9f3a1c2e", { label }),
 };
 const without: Item = { ...good, labels: [] };
 const how = { label, now };
@@ -83,6 +83,27 @@ test.for<[string, Item, string | null, boolean]>([
   ["of a source that is not in the Definition", good, null, false],
 ])("whether it asks to enter: %s", ([, item, wanted, asksToEnter]) => {
   expect(newTicket(identity, seen("10:00:00", item), wanted).asksToEnter).toBe(asksToEnter);
+});
+
+test("who stops asking to enter leaves behind what was said of it", () => {
+  const evaluation = {
+    observation: 1,
+    definition: "D1",
+    cycle: null,
+    at: now,
+    refusals: [],
+    waits: null,
+    trouble: null,
+  };
+  const refused = { ...kept, open: null, evaluation };
+  expect(observed(refused, seen("10:01:00", without), how).evaluation).toBeNull();
+  expect(leftOut(refused)).toMatchObject({ asksToEnter: false, evaluation: null });
+  const { evaluation: still } = observed(
+    refused,
+    seen("10:01:00", { ...good, labels: ["go"] }),
+    how,
+  );
+  expect(still).toBe(evaluation);
 });
 
 test("a ticket whose source nobody reads is not known", () => {

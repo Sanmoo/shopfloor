@@ -161,7 +161,7 @@ const types = {
 A Factory assumiu este Ticket.
 
 - O pedido foi lido em 2026-12-24 10:00 UTC. O que for escrito ou editado depois disso não entra.
-- Para mudar o pedido: cancele, corrija o Ticket e ponha a label \`go\` de novo.
+- Para mudar o pedido: retire a label \`go\`, espere o comentário de cancelamento, corrija o Ticket e ponha a label de novo.
 - Para cancelar: retire a label \`go\` ou feche o Ticket.`,
     ],
   ],

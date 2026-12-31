@@ -1,6 +1,7 @@
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
 import type { WrittenComment } from "../domain/ticket/request.ts";
+import type { Drawn } from "../domain/ticket/entry.ts";
 import type { Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
 
@@ -12,12 +13,26 @@ export type TicketRepository = {
   /** Throws if the ticket does not exist, or if its record is damaged. */
   /** `draw`: 12 characters that the Installation never drew, recorded in the same transaction. */
   update(id: string, decide: (current: Ticket, draw: () => string) => Ticket): void;
-  /** Without the damaged ones. */
+  /** As `update`, for who opens a unit: nobody else gets what is given here, and the bindings get another revision. */
+  admit(id: string, decide: (current: Ticket, drawn: Drawn) => Ticket): void;
+  /** Whether a ticket of the Installation ever opened it. */
+  knowsUnit(unit: string): boolean;
+  /** The digest of every content that a ticket mentions. null: a record is damaged, and nobody knows all of them. */
+  mentioned(): ReadonlySet<string> | null;
+  /** Without the damaged ones. By the identity. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
   /** The ones whose last observation is still to be followed, with its number. Also the damaged ones. */
   owing(): readonly { readonly id: string; readonly observations: number }[];
   /** The ones with an effect that has another step to come. Also the damaged ones. */
   withEffects(): readonly string[];
+};
+
+/** The files with the text of the requests. */
+export type Contents = {
+  /** Answers its digest, only when it is on disk. */
+  add(text: string): Promise<string>;
+  /** Removes the others. */
+  keepOnly(digests: ReadonlySet<string>): Promise<void>;
 };
 
 /** What belongs to no ticket. */
@@ -113,10 +128,14 @@ export type Tracker = {
     readonly number: number;
     readonly signal: AbortSignal;
   }): Promise<{ readonly kind: "gone"; readonly sentAt: string } | Refusal>;
-  /** Up to 100, the oldest first, from the ones written at `from` on: that one, and older ones that were edited, may come again. */
+  /**
+   * Up to 100, the oldest first, from the ones written at `from` on: that one, and older ones that were edited, may come again.
+   * `page`: without it, the first one.
+   */
   readComments(
     request: Place & {
       readonly from: string | null;
+      readonly page?: number;
       readonly purpose: Purpose;
       readonly signal: AbortSignal;
     },

@@ -6,9 +6,16 @@
 
 **Label de admissão**: A label que autoriza a implementação. O nome é da Definição, por fonte.
 
+**Aplicação**: Cada vez que a label de admissão é posta no Ticket.
+_Avoid_: autorização, que é o efeito dela
+
+**Entrada** (`entry`): Decisão que consome uma Aplicação e abre um Trabalho. Não é a Entrada do processo, que é de Definição.
+
 **Ciclo** (`cycle`): A vida de um Trabalho num Ticket, da admissão ao encerramento. Um Ticket tem no máximo uma Unidade aberta; cada admissão abre um ciclo.
 
-**Vínculo** (`binding`): O que a entrada fixa para o Trabalho e não muda mais, como a versão da Definição e o nome da label.
+**Vínculo** (`binding`): O que a entrada fixa para o Trabalho e não muda mais: versão da Definição, processo, limites, alvo com o destino, restrições de transmissão e nome da label.
+
+**Destino vinculado**: O repositório e a branch de integração do alvo que o Vínculo do Trabalho fixou.
 
 **Efeito no Ticket** (`effect`): Escrita da Factory no tracker sobre um Ticket, com intenção registrada antes e confirmação por leitura.
 

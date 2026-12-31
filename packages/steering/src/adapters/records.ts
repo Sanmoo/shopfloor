@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database, Row, Step } from "@factory/shared/sqlite";
@@ -15,7 +15,8 @@ import type { Trouble } from "../domain/trouble.ts";
  * `source`: the number of the repository. `reference`: in lower case, because GitHub does not tell the case apart.
  * `definition`: the version that `open_unit` is bound to. `observation`: the number of the last one that was recorded.
  * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
- * `identities`: what was drawn, and may not be drawn again.
+ * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
+ * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
  * `sources.name`: in the Definition, or null after it left. `declared`: the repository as the Definition writes it.
  * `sources.trouble`, `cycle.trouble` and `cycle.unread`: in JSON.
  */
@@ -38,6 +39,12 @@ export const steps: readonly Step[] = [
      text TEXT NOT NULL,
      PRIMARY KEY (type, text)
    ) STRICT;
+   CREATE TABLE counters (
+     id INTEGER PRIMARY KEY CHECK (id = 1),
+     admissions INTEGER NOT NULL,
+     bindings INTEGER NOT NULL
+   ) STRICT;
+   INSERT INTO counters VALUES (1, 0, 0);
    CREATE TABLE sources (
      position INTEGER PRIMARY KEY,
      name TEXT,
@@ -78,22 +85,52 @@ const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
 const randomMarker = () =>
   Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join("");
 
-/** `random`: only a test gives another one. */
+/** The names that leave the Installation have only this part of the reference of a unit. */
+const prefixOf = (unit: string) => unit.slice(0, 8);
+type Drawn = { readonly kind: "drawn"; readonly type: "marker" | "unit"; readonly text: string };
+
+/** `random` and `randomUnit`: only a test gives others. */
 export function ticketsIn(
   database: Database,
   clock: Clock,
   random: () => string = randomMarker,
+  randomUnit: () => string = randomUUID,
 ): TicketRepository {
-  const tickets = documentRepository<Ticket, { readonly kind: "drawn"; readonly text: string }>({
+  const tickets = documentRepository<Ticket, Drawn | { readonly kind: "admission" }>({
     database,
     clock,
     table: "tickets",
     columns: columnsOf,
-    apply: (db, { text }) => void db.run("INSERT INTO identities VALUES ('marker', ?)", text),
+    apply(db, record) {
+      if (record.kind === "drawn")
+        db.run("INSERT INTO identities VALUES (?, ?)", record.type, record.text);
+      else db.run("UPDATE counters SET admissions = admissions + 1, bindings = bindings + 1");
+    },
   });
-  const isTaken = (text: string) =>
-    database.read.one("SELECT 1 FROM identities WHERE type = 'marker' AND text = ?", text) !==
+  const isTaken = (type: Drawn["type"], text: string) =>
+    database.read.one("SELECT 1 FROM identities WHERE type = ? AND text = ?", type, text) !==
     undefined;
+
+  /** What one transaction draws. */
+  function lottery() {
+    const records: Drawn[] = [];
+    const draw = (type: Drawn["type"], another: () => string, keyOf = (text: string) => text) => {
+      for (;;) {
+        const drawn = another();
+        const text = keyOf(drawn);
+        if (isTaken(type, text) || records.some((one) => one.type === type && one.text === text))
+          continue;
+        records.push({ kind: "drawn", type, text });
+        return drawn;
+      }
+    };
+    return {
+      records,
+      marker: () => draw("marker", random),
+      unit: () => draw("unit", randomUnit, prefixOf),
+    };
+  }
+
   return {
     find(id) {
       const [found] = tickets.where("id = ?", id);
@@ -102,16 +139,28 @@ export function ticketsIn(
     create: (id, aggregate) => void tickets.create(id, { aggregate, answer }),
     update: (id, decide) =>
       void tickets.update(id, (current) => {
-        const drawn: string[] = [];
-        const draw = () => {
-          let text = random();
-          while (drawn.includes(text) || isTaken(text)) text = random();
-          drawn.push(text);
-          return text;
-        };
-        const aggregate = decide(current, draw);
-        return { aggregate, answer, records: drawn.map((text) => ({ kind: "drawn", text })) };
+        const { records, marker } = lottery();
+        return { aggregate: decide(current, marker), answer, records };
       }),
+    admit: (id, decide) =>
+      void tickets.update(id, (current) => {
+        const { records, marker, unit } = lottery();
+        const { admissions } = database.read.one("SELECT admissions FROM counters")!;
+        const drawn = { unit: unit(), sequence: Number(admissions) + 1, draw: marker };
+        const aggregate = decide(current, drawn);
+        return { aggregate, answer, records: [...records, { kind: "admission" }] };
+      }),
+    knowsUnit: (unit) => isTaken("unit", prefixOf(unit)),
+    mentioned() {
+      const all = tickets.where("TRUE");
+      const digests = all.flatMap(
+        (found) => ("aggregate" in found && found.aggregate.open?.request.digest) || [],
+      );
+      // The column says how many there are, also when a document lost its own.
+      const { open } = database.read.one("SELECT count(open_unit) AS open FROM tickets")!;
+      const isWhole = digests.length === open && !all.some((found) => "damaged" in found);
+      return isWhole ? new Set(digests) : null;
+    },
     observed: () =>
       tickets
         .where("is_observed = 1 ORDER BY id")

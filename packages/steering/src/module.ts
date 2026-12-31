@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { PollingCadence } from "@factory/administration/api/polling-cadence";
+import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { GitHub } from "@factory/shared/github";
@@ -16,10 +17,13 @@ import {
   type Step,
 } from "@factory/shared/sqlite";
 import { startWorkLoop } from "@factory/shared/work-loop";
+import { openContents } from "./adapters/contents.ts";
 import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
 import { createTracker } from "./adapters/tracker.ts";
 import { createAuthorization } from "./application/authorization.ts";
+import { createEnter } from "./application/enter.ts";
 import { createObserve } from "./application/observe.ts";
+import { createRecover } from "./application/recover.ts";
 import { createSend } from "./application/send.ts";
 import { createWork } from "./application/work.ts";
 
@@ -57,7 +61,7 @@ export type Deps = {
   /** `of("steering")`. */
   github: GitHub;
   administration: { operatingCondition: OperatingCondition; pollingCadence: PollingCadence };
-  definition: { definitionContent: DefinitionContent };
+  definition: { definitionContent: DefinitionContent; definitionBinding: DefinitionBinding };
 };
 
 export type Adapters = {
@@ -74,6 +78,7 @@ export async function createSteering(
   { directory, clock, log, github, administration, definition }: Deps,
   { openDatabase: open = openDatabase }: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
+  const contents = await openContents(join(directory, "contents"));
   const database = open(databaseIn(directory), steps);
   const tickets = ticketsIn(database, clock);
   const records = cycleIn(database);
@@ -89,7 +94,16 @@ export async function createSteering(
     now,
   });
   const send = createSend({ tickets, tracker, operatingCondition, now });
-  const work = createWork({ tickets, records, observe, send });
+  const enter = createEnter({
+    tickets,
+    records,
+    tracker,
+    contents,
+    operatingCondition,
+    ...definition,
+    now,
+  });
+  const work = createWork({ tickets, records, observe, enter, send });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
     installationChanges: {
@@ -100,9 +114,7 @@ export async function createSteering(
       },
     },
     authorization: createAuthorization({ tickets, records }),
-    async recover() {
-      // A fall leaves nothing outside the database.
-    },
+    recover: createRecover({ tickets, contents }),
     start() {
       loop = startWorkLoop({ ...work, database, clock, log });
     },

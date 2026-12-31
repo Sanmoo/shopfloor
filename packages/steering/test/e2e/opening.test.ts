@@ -34,7 +34,7 @@ test("the records in a file open again, and go on from where they were", async (
     await module.stop();
     module.close();
     // SQLite leaves other files while somebody has it open.
-    expect(await readdir(directory)).toEqual(["records.db"]);
+    expect(await readdir(directory)).toEqual(["contents", "records.db"]);
   }
   expect(
     asked().map(({ at: instant, request }) => [instant, request.includes("nodes(ids")]),
