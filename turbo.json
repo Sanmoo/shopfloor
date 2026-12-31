@@ -5,7 +5,6 @@
   // They change what every task means.
   "globalDependencies": [
     "package.json",
-    "package-lock.json",
     // What is installed, which may not be what the lockfile says.
     "node_modules/.package-lock.json",
     ".npmrc",
