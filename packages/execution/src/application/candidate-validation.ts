@@ -1,9 +1,8 @@
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { Agent, Finding, Offer, Profile } from "@factory/definition/api/types";
+import { subscription, usesClaudeCode } from "../domain/claude-code.ts";
 import type { ModelCatalog } from "./agent-port.ts";
-
-const subscription = "claude-bridge";
 
 const errorIn = (code: Finding["code"], path: string, message: string, fix: string): Finding => ({
   severity: "error",
@@ -37,14 +36,15 @@ export function createCandidateValidation({
   /** Where the team installs Claude Code. */
   readonly release: string;
 }): CandidateValidation {
-  function* problemsOf({ name, provider, model: id, reasoning }: Profile): Iterable<Finding> {
+  function* problemsOf(profile: Profile): Iterable<Finding> {
+    const { name, provider, model: id, reasoning } = profile;
     const path = `profiles.${name}`;
     if (!catalog.supports(provider)) {
       const message = `O provider \`${provider}\` não é atendido por esta Release.`;
       yield errorIn("unsupported-model", `${path}.provider`, message, `Use \`${subscription}\`.`);
       return;
     }
-    if (provider === subscription && !hasClaudeCode())
+    if (usesClaudeCode(profile) && !hasClaudeCode())
       yield errorIn(
         "claude-code-missing",
         `${path}.provider`,
@@ -104,9 +104,7 @@ function loginsIn(
   { queues }: Offer,
 ): readonly Finding[] {
   const loginsOf = (agent: string) =>
-    queues[agent]!.filter(({ provider }) => provider === subscription).map(
-      ({ credential }) => credential,
-    );
+    queues[agent]!.filter(usesClaudeCode).map(({ credential }) => credential);
   const loginsWith = (count: number) =>
     new Set([name, ...delegates.slice(0, count)].flatMap(loginsOf));
   // The first one that brings another login is where the team looks.

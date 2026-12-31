@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, type Log } from "@factory/shared/log";
 import type { AgentOrder, AgentProcesses } from "../../application/agent-port.ts";
+import { usesClaudeCode } from "../../domain/claude-code.ts";
 import { bridge as ownBridge, hasClaudeCode } from "./bridge.ts";
 import { converse, neverStarted } from "./channel.ts";
 import { machineProcesses, markVariable } from "./machine.ts";
@@ -67,10 +68,10 @@ export function agentProcesses(
 
   return {
     create(order, host) {
-      const { name, provider } = order.profile.profile;
-      if (provider === "claude-bridge" && !hasClaudeCode(bridge)) {
+      const { profile } = order.profile;
+      if (usesClaudeCode(profile) && !hasClaudeCode(bridge)) {
         return neverStarted(
-          `O Claude Code não está instalado nesta Release, e o perfil \`${name}\` usa ele. Pare a Factory e rode \`npm ci --omit=dev\` em \`${release}\`.`,
+          `O Claude Code não está instalado nesta Release, e o perfil \`${profile.name}\` usa ele. Pare a Factory e rode \`npm ci --omit=dev\` em \`${release}\`.`,
         );
       }
       const mark = markOf(order.invocation);
