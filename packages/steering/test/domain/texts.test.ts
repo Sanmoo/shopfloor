@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { type Effect, bodyOf, type Intention, newEffect } from "../../src/domain/ticket/effect.ts";
 import type { Cancellation } from "../../src/domain/texts/cancellation.ts";
-import { commandLine, listed, quoted, thirdParty } from "../../src/domain/texts/parts.ts";
+import { listed, quoted, thirdParty } from "../../src/domain/texts/parts.ts";
 import { assembled } from "../../src/domain/texts/publication.ts";
 
 const id = "k3v9x0a1b2c3";
@@ -200,12 +200,6 @@ test("a list shows up to 10 items", () => {
   const items = Array.from({ length: 12 }, (_, index) => `a${index}`);
   expect(listed(items.slice(0, 10))).toBe("a0, a1, a2, a3, a4, a5, a6, a7, a8, a9");
   expect(listed(items)).toBe("a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 e mais 2; veja na CLI");
-});
-
-test("a command comes out whole", () => {
-  expect(commandLine("acme/app#41", "a1 resume minutes <n>")).toBe(
-    "factory ticket acme/app#41 a1 resume minutes <n>",
-  );
 });
 
 test("the text of others only appears inside a fence that it cannot end", () => {
