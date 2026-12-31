@@ -1,11 +1,15 @@
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
-import type { Database, Step } from "@factory/shared/sqlite";
-import { failuresTable, forget } from "@factory/shared/work-loop";
+import type { ActivityRef } from "@factory/execution/api/types";
+import type { Connection, Database, Step } from "@factory/shared/sqlite";
+import { failuresTable } from "@factory/shared/work-loop";
 import type {
+  Answered,
   AnswerRecords,
   ChangeRepository,
   DeclarationRequest,
+  PreparationRequest,
+  Ready,
   RepositoryRecords,
 } from "../application/ports.ts";
 import type { Change } from "../domain/change.ts";
@@ -45,8 +49,31 @@ export const steps: readonly Step[] = [
 
 const answer = { kind: "kept" };
 
+const attemptOf = ({ run, position, attempt }: ActivityRef) =>
+  JSON.stringify([run, position, attempt]);
+/** The columns that say which request it is. */
+type Asked = readonly [unit: string, attempt: string, act: string, request: string];
+const declarationKey = (request: DeclarationRequest): Asked => [
+  request.unit,
+  attemptOf(request),
+  "effectiveDeclaration",
+  String(request.request),
+];
+const preparationKey = (request: PreparationRequest): Asked => [
+  request.unit,
+  attemptOf(request),
+  "prepare",
+  request.sandbox,
+];
+const keepAnswer = (db: Connection, key: Asked, given: unknown) =>
+  db.run(
+    "INSERT INTO answers (unit, attempt, act, request, answer) VALUES (?, ?, ?, ?, ?)",
+    ...key,
+    JSON.stringify(given),
+  );
+
 export function changesIn(database: Database, clock: Clock): ChangeRepository {
-  const changes = documentRepository<Change, never>({
+  const changes = documentRepository<Change, Answered & { readonly kind: "answered" }>({
     database,
     clock,
     table: "changes",
@@ -56,16 +83,19 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       definition: asked.definition,
       ended_at: endedAt,
     }),
-    // No act on a Change has a record of the module yet, so nobody calls it. The first one does not compile with this.
-    apply: forget,
+    apply: (db, { request, ready }) => keepAnswer(db, preparationKey(request), ready),
   });
   return {
     find: (unit) => changes.find(unit),
     isNameTaken: ({ repository, branch }) =>
       changes.where("repository = ? AND branch = ?", repository.toLowerCase(), branch).length > 0,
     create: (unit, aggregate) => void changes.create(unit, { aggregate, answer }),
-    update: (unit, decide) =>
-      void changes.update(unit, (current) => ({ aggregate: decide(current), answer })),
+    update: (unit, decide, answered) =>
+      void changes.update(unit, (current) => ({
+        aggregate: decide(current),
+        answer,
+        records: answered ? [{ ...answered, kind: "answered" }] : [],
+      })),
     damaged: () =>
       changes
         .where("TRUE")
@@ -104,28 +134,31 @@ export function repositoriesIn(database: Database): RepositoryRecords {
 }
 
 export function answersIn(database: Database): AnswerRecords {
-  const keyOf = ({ unit, run, position, attempt, request }: DeclarationRequest) => [
-    unit,
-    JSON.stringify([run, position, attempt]),
-    "effectiveDeclaration",
-    String(request),
-  ];
+  function find(key: Asked): unknown {
+    const row = database.read.one(
+      "SELECT answer FROM answers WHERE unit = ? AND attempt = ? AND act = ? AND request = ?",
+      ...key,
+    );
+    return row && JSON.parse(String(row["answer"]));
+  }
   return {
-    declaredIn(request) {
+    declaredIn: (request) =>
+      (find(declarationKey(request)) as { commit: string } | undefined)?.commit,
+    keepDeclared: (request, commit) =>
+      database.transaction((db) => keepAnswer(db, declarationKey(request), { commit })),
+    lastDeclaredIn({ unit, run, position, attempt }) {
       const row = database.read.one(
-        "SELECT answer FROM answers WHERE unit = ? AND attempt = ? AND act = ? AND request = ?",
-        ...keyOf(request),
+        `SELECT answer ->> 'commit' AS declared FROM answers
+         WHERE unit = ? AND act = 'effectiveDeclaration'
+           AND attempt ->> 0 = ? AND attempt ->> 1 = ? AND attempt ->> 2 <= ?
+         ORDER BY attempt ->> 2 DESC, CAST(request AS INTEGER) DESC LIMIT 1`,
+        unit,
+        run,
+        position,
+        attempt,
       );
-      return row && (JSON.parse(String(row["answer"])) as { commit: string }).commit;
+      return row && String(row["declared"]);
     },
-    keepDeclared(request, commit) {
-      database.transaction((db) =>
-        db.run(
-          "INSERT INTO answers (unit, attempt, act, request, answer) VALUES (?, ?, ?, ?, ?)",
-          ...keyOf(request),
-          JSON.stringify({ commit }),
-        ),
-      );
-    },
+    readyIn: (request) => find(preparationKey(request)) as Ready | undefined,
   };
 }

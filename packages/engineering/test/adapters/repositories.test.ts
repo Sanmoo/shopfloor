@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { systemClock } from "@factory/shared/clock";
 import { type Outcome, runGit } from "@factory/shared/command";
 import type { GitHub, NotDone } from "@factory/shared/github";
-import { describe, expect, test, type TestContext, vi } from "vitest";
+import { assert, describe, expect, test, type TestContext, vi } from "vitest";
 import { createLocalRepositories } from "../../src/adapters/repositories.ts";
 import type { LocalRepositories } from "../../src/application/ports.ts";
 import { programOf } from "../e2e/engineering.ts";
@@ -104,6 +104,13 @@ const acts: {
     answers: [{ kind: "damaged" }, failed],
   },
   {
+    act: "a bundle",
+    programs: ["read-tree", "bundle"],
+    run: (repositories) =>
+      repositories.bundle({ ...from, unit, commit: c1, others: [c2] }, async () => null),
+    answers: [{ kind: "damaged" }, failed],
+  },
+  {
     act: "a start",
     programs: ["for-each-ref", "update-ref"],
     run: (repositories) => repositories.recover(),
@@ -194,6 +201,29 @@ test("the last transfer to end deletes the halves that they left, and one that s
   expect(await readdir(packs)).toEqual(["pack-1.pack"]);
 });
 
+test("a transfer that ends deletes nothing while a bundle is being made", async (t) => {
+  const { promise, resolve } = Promise.withResolvers<Outcome>();
+  const done = { kind: "exited", code: 0, stdout: Buffer.from(c1), stderr: "" } as const;
+  const begun = Promise.withResolvers<void>();
+  const { folder, repositories } = await adapterFor(t, async (command) => {
+    if (programOf(command) !== "bundle") return done;
+    begun.resolve();
+    return await promise;
+  });
+  const packs = join(folder, "objects", "pack");
+  await mkdir(packs, { recursive: true });
+  await writeFile(join(packs, "tmp_pack_1"), "half");
+
+  const kept = { ...from, unit, commit: c1, others: [] };
+  const bundled = repositories.bundle(kept, async (path) => basename(path));
+  await begun.promise;
+  expect(await repositories.fetch({ ...from, unit })).toMatchObject({ kind: "kept" });
+  expect(await readdir(packs)).toEqual(["tmp_pack_1"]);
+  resolve(done);
+  expect(await bundled).toEqual({ kind: "used", answer: "code.bundle" });
+  expect(await readdir(packs)).toEqual([]);
+});
+
 // From here on, what is proved is what `git` itself does.
 
 /** The repository 777 has `c1`, that the unit started from, and `c2`, which nothing holds yet. */
@@ -233,6 +263,82 @@ test("a commit is whole while the unit keeps it and nothing of it is missing", a
   expect(await check()).toEqual({ kind: "damaged" });
 
   expect(await repositories.keep({ ...kept, commit: c1 })).toEqual(failed);
+});
+
+const lend = async (path: string) => {
+  const { mode } = await stat(dirname(path));
+  return { mode: mode & 0o777, bytes: await readFile(path) };
+};
+test("a bundle has the commits of the unit and all that comes before them, and is gone after its use", async (t) => {
+  const { directory, folder, repositories, kept } = await repositoryFor(t);
+  const { commit } = kept;
+  const loose = await commitTo(folder, "refs/made", "loose");
+  const start = await git(folder, ["rev-parse", "refs/targets/main"]);
+  for (const each of [commit, loose, start]) await repositories.keep({ ...kept, commit: each });
+
+  const others = [start, loose, start];
+  const lent = await repositories.bundle({ ...from, ...kept, others }, lend);
+  assert(lent.kind === "used");
+  expect(lent.answer.mode).toBe(0o700);
+  expect(await readdir(join(directory, "incoming"))).toEqual([]);
+
+  const bundle = join(directory, "code.bundle");
+  await writeFile(bundle, lent.answer.bytes);
+  const other = join(directory, "other");
+  await mkdir(other);
+  await git(other, ["init", "--quiet", "--bare"]);
+  await git(other, ["fetch", "--quiet", bundle, "+refs/*:refs/*"]);
+  expect((await refsOf(other)).toSorted()).toEqual(
+    [commit, loose, start].map((each) => `refs/units/${unit}/${each} ${each}`).toSorted(),
+  );
+  await git(other, ["fsck", "--strict"]);
+
+  // Nobody works in it: it has no files, and no list of them.
+  expect(await readdir(folder)).not.toContain("index");
+
+  const failing = repositories.bundle({ ...from, ...kept, others }, async () => {
+    throw new Error("broken");
+  });
+  await expect(failing).rejects.toThrow("broken");
+  expect(await readdir(join(directory, "incoming"))).toEqual([]);
+});
+
+test("a bundle that is not made says why", async (t) => {
+  let trouble: Outcome | null = null;
+  const place = await repositoryFor(t, async (command) =>
+    trouble && programOf(command) === "bundle" ? trouble : await runGit(command),
+  );
+  const { folder, repositories, kept } = place;
+  const bundle = async (commit = kept.commit) => {
+    await repositories.keep({ ...kept, commit });
+    return await repositories.bundle({ ...from, ...kept, commit, others: [] }, async () => null);
+  };
+  expect(await bundle()).toEqual({ kind: "used", answer: null });
+  for (const stderr of [
+    "fatal: sha1 file '<stdout>' write error. Out of diskspace\nerror: pack-objects died\n",
+    "fatal: unable to create 'x': No space left on device\n",
+    "fatal: write error: Disk quota exceeded\n",
+  ]) {
+    trouble = { kind: "exited", code: 128, stdout: Buffer.alloc(0), stderr };
+    expect(await bundle()).toEqual({ kind: "full" });
+  }
+  trouble = null;
+
+  // `git` lets nobody write these names, and still keeps a commit that has them.
+  const blob = await git(folder, ["hash-object", "-w", "--stdin"], "x");
+  for (const name of [".git", "..", ".GIT"]) {
+    const entry = Buffer.concat([Buffer.from(`100644 ${name}\0`), Buffer.from(blob, "hex")]);
+    const write = ["hash-object", "-w", "-t", "tree", "--literally", "--stdin"];
+    const tree = await git(folder, write, entry);
+    const identity = ["-c", "user.name=x", "-c", "user.email=x@example.invalid"];
+    const commit = await git(folder, [...identity, "commit-tree", "-m", "x", tree]);
+    expect(await bundle(commit)).toEqual({ kind: "path-refused" });
+  }
+
+  // Missing in the history, where the check of a commit does not look.
+  const old = await git(folder, ["rev-parse", "refs/targets/main:code.txt"]);
+  await rm(join(folder, "objects", old.slice(0, 2), old.slice(2)));
+  expect(await bundle()).toEqual({ kind: "damaged" });
 });
 
 test("no hook of the repository runs, and a reference that is locked for a moment is waited for", async (t) => {

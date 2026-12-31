@@ -1,12 +1,14 @@
-/** `text` is ready to be shown to the team. */
+/** `text` is ready to be shown: in Portuguese to the team, and in English to the agent. */
 export type Fact = { readonly code: string; readonly text: string };
 
 /** A name that comes from outside, inside a sentence: one line, and it does not end the code around it. */
-const quoted = (name: string) =>
+export const quoted = (name: string) =>
   `\`${name
     .replaceAll("`", "")
     .replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")
     .slice(0, 200)}\``;
+
+export const shortOf = (commit: string) => commit.slice(0, 7);
 
 export const targetMissing = (branch: string): Fact => ({
   code: "target-missing",
@@ -28,6 +30,22 @@ export const definitionUnreadable: Fact = {
 export const versionDamaged: Fact = {
   code: "version-damaged",
   text: "a versão guardada não está íntegra",
+};
+export const installationFull: Fact = {
+  code: "installation-full",
+  text: "a Instalação está sem espaço",
+};
+export const pathRefused = (commit: string): Fact => ({
+  code: "path-refused",
+  text: `o Git recusa o nome de um arquivo do commit \`${shortOf(commit)}\``,
+});
+export const transferFailed: Fact = {
+  code: "transfer-failed",
+  text: "não foi possível enviar o código ao ambiente",
+};
+export const workRefused: Fact = {
+  code: "work-refused",
+  text: "o ambiente recusou os arquivos do código",
 };
 export const declarationMissing = (path: string): Fact => ({
   code: "declaration-missing",

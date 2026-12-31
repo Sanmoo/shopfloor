@@ -11,7 +11,9 @@ export type Command = {
 /** `refused`: `git` itself said no. `failed`: it did not get to say anything. */
 export type Ran =
   | { readonly kind: "done"; readonly output: Buffer }
-  | { readonly kind: "refused" | "too-large" | "failed" };
+  /** `reason`: what it said first. */
+  | { readonly kind: "refused"; readonly reason: string }
+  | { readonly kind: "too-large" | "failed" };
 
 export const minute = 60;
 const settings = [
@@ -53,9 +55,10 @@ export function createGit(deps: { log: Log; runGit: typeof runGit }) {
     if (outcome.kind === "exited" && outcome.code === 0)
       return { kind: "done", output: Buffer.from(outcome.stdout) };
     // The stop cut it: it did not fail.
-    if (outcome.kind !== "aborted")
-      deps.log({ code: "git-failed", command: args[0], folder: cwd, reason: reasonOf(outcome) });
+    if (outcome.kind === "aborted") return { kind: "failed" };
+    const reason = reasonOf(outcome);
+    deps.log({ code: "git-failed", command: args[0], folder: cwd, reason });
     if (outcome.kind === "output-too-large") return { kind: "too-large" };
-    return { kind: outcome.kind === "exited" ? "refused" : "failed" };
+    return outcome.kind === "exited" ? { kind: "refused", reason } : { kind: "failed" };
   };
 }

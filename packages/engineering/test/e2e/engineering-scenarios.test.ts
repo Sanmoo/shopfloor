@@ -69,6 +69,10 @@ test("the records in a file open again, and each column is what the document say
     environment: { from: "target" },
     identity: null,
     startCommit: null,
+    versions: [],
+    loose: [],
+    occurrences: [],
+    sandboxes: [],
     endedAt: null,
   };
   expect(documents.map(({ document }) => JSON.parse(String(document)) as unknown)).toEqual([

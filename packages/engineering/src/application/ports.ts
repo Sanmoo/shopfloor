@@ -1,3 +1,4 @@
+import type { Around, ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { ActivityRef } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change } from "../domain/change.ts";
@@ -11,20 +12,30 @@ export type ChangeRepository = {
   isNameTaken(change: Pick<Change, "repository" | "branch">): boolean;
   /** Throws if the unit exists, or if another one of the repository has the name of the branch. */
   create(unit: string, change: Change): void;
-  /** Throws if the unit does not exist. */
-  update(unit: string, decide: (current: Change) => Change): void;
+  /** One transaction. Throws if the unit does not exist. `answered`: kept with the change; throws if the request already has an answer. */
+  update(unit: string, decide: (current: Change) => Change, answered?: Answered): void;
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
 };
 
 /** One request for the Declaration of an attempt. */
 export type DeclarationRequest = ActivityRef & { readonly request: number };
+/** An attempt, in a sandbox. */
+export type PreparationRequest = Omit<Around, "mayModify">;
+export type Ready = Extract<
+  Awaited<ReturnType<ChangeAroundActivity["prepare"]>>,
+  { readonly kind: "ready" }
+>;
+export type Answered = { readonly request: PreparationRequest; readonly ready: Ready };
 /** What was answered for good, by the request. */
 export type AnswerRecords = {
   /** The commit whose Declaration was the answer. */
   declaredIn(request: DeclarationRequest): string | undefined;
   /** Throws if the request already has one. */
   keepDeclared(request: DeclarationRequest, commit: string): void;
+  /** The commit of the last request that was answered to the attempt. Without one, to the attempts before it, because one that takes the sandbox of another does not ask. */
+  lastDeclaredIn(attempt: ActivityRef): string | undefined;
+  readyIn(request: PreparationRequest): Ready | undefined;
 };
 
 /** The local repositories that somebody asked for, by the number. */
@@ -83,6 +94,17 @@ export type LocalRepositories = {
   check(
     kept: Kept & { readonly startCommit: string },
   ): Promise<{ readonly kind: "whole" | "damaged" | "failed" }>;
+  /**
+   * Lends a file of Git with these commits of the unit, by their references, and all that comes before them. It is gone after `use`.
+   * `full`: this machine has no room for it. `path-refused`: `git` never writes the files of `commit`, because of a name that one of them has.
+   */
+  bundle<Answer>(
+    from: Kept & { readonly others: readonly string[]; readonly signal: AbortSignal },
+    use: (path: string) => Promise<Answer>,
+  ): Promise<
+    | { readonly kind: "used"; readonly answer: Answer }
+    | { readonly kind: "damaged" | "full" | "path-refused" | "failed" }
+  >;
   /** Ends what a fall left running, and deletes what it left by halves. Once, before anything else. */
   recover(): Promise<void>;
 };
@@ -115,4 +137,34 @@ export type DefinitionFiles = {
     | { readonly kind: "read"; readonly files: readonly DeclarationFile[] }
     | { readonly kind: "unreadable" }
   >;
+};
+
+/** `silent`: it did not answer, and may have done it. `refused`: it answered, and did not do it. */
+export type InSandbox =
+  | { readonly kind: "done" }
+  | { readonly kind: "silent" }
+  | { readonly kind: "refused" };
+/** Where the agent works. All that is inside belongs to the agent, and so does what it answers. */
+export type SandboxWorkspace = {
+  /** Where the code is, inside. */
+  readonly checkout: string;
+  /**
+   * Deletes the code that is there, and puts the one of the bundle: `commit` in the branch, `startCommit` as the tip of `base` in `origin`, and the loose commits.
+   * After `silent`, `command` may still be running, or arrive later.
+   */
+  fill(to: {
+    readonly sandbox: string;
+    readonly command: string;
+    readonly bundle: string;
+    readonly unit: string;
+    readonly branch: string;
+    readonly base: string;
+    readonly commit: string;
+    readonly startCommit: string;
+    readonly loose: readonly string[];
+  }): Promise<InSandbox>;
+  /** `done`: the command does not run, and never will. */
+  end(what: { readonly sandbox: string; readonly command: string }): Promise<InSandbox>;
+  /** Whether the code is there, and the disk takes a file. Touches nothing of the agent. */
+  check(where: { readonly sandbox: string }): Promise<InSandbox>;
 };

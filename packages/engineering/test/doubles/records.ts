@@ -1,15 +1,27 @@
 import type {
   AnswerRecords,
   ChangeRepository,
+  PreparationRequest,
+  Ready,
   RepositoryRecords,
 } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { reach, type Writes } from "./writes.ts";
 
+/** What was answered for good. */
+export type AnswerState = {
+  /** The commit of each Declaration, by the request, in the order that they were kept. */
+  readonly declared: Map<string, string>;
+  readonly ready: Map<string, Ready>;
+};
+const attemptIn = ({ unit, run, position, attempt }: Omit<PreparationRequest, "sandbox">) =>
+  `${unit}/${run}/${position}/${attempt}`;
+
 /** `kept`: what a small database would have, by the unit. */
 export function changesInMemory(
   kept: Map<string, Change>,
+  { ready }: AnswerState,
   writes: Writes,
 ): Pick<ChangeRepository, "find" | "update"> {
   return {
@@ -17,9 +29,14 @@ export function changesInMemory(
       reach(writes);
       return kept.get(unit);
     },
-    update(unit, decide) {
+    update(unit, decide, answered) {
       reach(writes);
       kept.set(unit, decide(kept.get(unit)!));
+      if (answered) {
+        const id = `${attemptIn(answered.request)}/${answered.request.sandbox}`;
+        if (ready.has(id)) throw new Error(`${id} is already answered`);
+        ready.set(id, answered.ready);
+      }
       writes.done += 1;
     },
   };
@@ -47,20 +64,32 @@ export function repositoriesInMemory(
   };
 }
 
-/** `kept`: the commit of each answer, by the request. */
-export function answersInMemory(kept: Map<string, string>, writes: Writes): AnswerRecords {
+export function answersInMemory({ declared, ready }: AnswerState, writes: Writes): AnswerRecords {
   const keyOf = (request: Parameters<AnswerRecords["declaredIn"]>[0]) =>
-    `${request.unit}/${request.run}/${request.position}/${request.attempt}/${request.request}`;
+    `${attemptIn(request)}/${request.request}`;
   return {
     declaredIn(request) {
       reach(writes);
-      return kept.get(keyOf(request));
+      return declared.get(keyOf(request));
     },
     keepDeclared(request, commit) {
       reach(writes);
-      if (kept.has(keyOf(request))) throw new Error(`${keyOf(request)} is already answered`);
-      kept.set(keyOf(request), commit);
+      if (declared.has(keyOf(request))) throw new Error(`${keyOf(request)} is already answered`);
+      declared.set(keyOf(request), commit);
       writes.done += 1;
+    },
+    lastDeclaredIn({ attempt, ...occurrence }) {
+      reach(writes);
+      for (let each = attempt; each > 0; each -= 1) {
+        const id = `${attemptIn({ ...occurrence, attempt: each })}/`;
+        const last = [...declared].findLast(([key]) => key.startsWith(id));
+        if (last) return last[1];
+      }
+      return undefined;
+    },
+    readyIn(request) {
+      reach(writes);
+      return ready.get(`${attemptIn(request)}/${request.sandbox}`);
     },
   };
 }

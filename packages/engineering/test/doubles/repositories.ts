@@ -24,6 +24,11 @@ export type LocalState = {
   copies: number;
   /** What every reading of the files of a commit answers. null: it works. */
   reading: "failed" | "too-large" | null;
+  /** The same, of every check and of every bundle. */
+  checking: "failed" | null;
+  bundling: "damaged" | "full" | "path-refused" | "failed" | null;
+  /** The commits of each bundle that is lent now, by its path. */
+  readonly bundles: Map<string, ReadonlySet<string>>;
 };
 
 export function localRepositoriesInMemory(
@@ -31,7 +36,7 @@ export function localRepositoriesInMemory(
   provider: GitHubState,
   state: LocalState,
   writes: Writes,
-): Pick<LocalRepositories, "has" | "copy" | "fetch" | "keep"> {
+): Pick<LocalRepositories, "has" | "copy" | "fetch" | "keep" | "check" | "bundle"> {
   const refOf = ({ unit, commit }: { unit: string; commit: string }) =>
     `refs/units/${unit}/${commit}`;
   const at = (number: number) => {
@@ -88,6 +93,29 @@ export function localRepositoriesInMemory(
       refs.set(refOf({ unit, commit }), commit);
       writes.done += 1;
       return { kind: "kept" };
+    },
+    async check({ number, unit, commit }) {
+      reach(writes);
+      if (state.checking) return { kind: state.checking };
+      const { objects, refs } = at(number);
+      const isKept = refs.get(refOf({ unit, commit })) === commit;
+      const isWhole = isKept && historyOf(commit).every((each) => objects.has(each));
+      return { kind: isWhole ? "whole" : "damaged" };
+    },
+    async bundle({ number, unit, commit, others }, use) {
+      reach(writes);
+      if (state.bundling) return { kind: state.bundling };
+      const { refs } = at(number);
+      const commits = [commit, ...others];
+      if (!commits.every((each) => refs.has(refOf({ unit, commit: each }))))
+        return { kind: "damaged" };
+      const path = `incoming/${state.bundles.size}`;
+      state.bundles.set(path, new Set(commits));
+      try {
+        return { kind: "used", answer: await use(path) };
+      } finally {
+        state.bundles.delete(path);
+      }
     },
   };
 }

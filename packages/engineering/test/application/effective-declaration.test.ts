@@ -50,7 +50,7 @@ test("a request is answered for good from the commit that it read, and the next 
   expect(await after.effectiveDeclaration(ask(1))).toEqual(identified(1));
   expect(await after.effectiveDeclaration(ask(2))).toEqual(identified(2));
 
-  expect([...answers]).toEqual([
+  expect([...answers.declared]).toEqual([
     [`${w1}/r1/0/1/1`, "a1"],
     [`${w1}/r1/0/1/2`, "a2"],
   ]);
@@ -156,7 +156,7 @@ test.for(answers)(
     begin(place);
     const { effectiveDeclaration } = place.create();
     expect(await effectiveDeclaration(ask(1))).toEqual(expected);
-    expect(place.answers.size).toBe(0);
+    expect(place.answers.declared.size).toBe(0);
 
     repair(place);
     expect(await effectiveDeclaration(ask(1))).toEqual(identified(1));
@@ -174,7 +174,7 @@ test("with the environment in the Definition, the target is read too, and its co
   const place = "acme/factory-definition@1/environments/shop";
   definition.set(place, { Dockerfile: "FROM debian:9\n" });
   expect(await effectiveDeclaration(ask(1))).toEqual(identified(9));
-  expect([...answers.values()]).toEqual(["a2"]);
+  expect([...answers.declared.values()]).toEqual(["a2"]);
   expect(local.repositories.get(777)!.refs.get(`refs/units/${w1}/a2`)).toBe("a2");
   github.isDown = true;
   expect(await effectiveDeclaration(ask(1))).toEqual(identified(9));
@@ -231,7 +231,7 @@ test.each(Array.from({ length: writesOfAll + 1 }, (_, last) => last))(
     // Only the last write is the answer. Before it, nobody received one.
     const [tag, commit] = last < writesOfAll ? [2, "a2"] : [1, "a1"];
     expect(await declare(ask(1))).toEqual(identified(tag));
-    expect([...answers.values()]).toEqual([commit]);
+    expect([...answers.declared.values()]).toEqual([commit]);
     assert(local.repositories.get(777)!.refs.has(`refs/units/${w1}/${commit}`));
   },
 );

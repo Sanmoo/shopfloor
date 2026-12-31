@@ -11,7 +11,7 @@ import { endGitIn } from "./leftovers.ts";
 
 const copySeconds = 30 * minute;
 
-const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
+export const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
   `refs/units/${unit}/${commit}`;
 /** The last tip that came. It is never deleted: without it, all that it has would come again. */
 const targetRef = (branch: string) =>
@@ -22,6 +22,10 @@ export const folderIn = (directory: string, number: number) =>
   join(directory, "repositories", `${number}.git`);
 
 const lineIn = (output: Buffer) => output.toString().trim();
+
+/** The words of `git`, and the ones of the system. */
+const isFull = (reason: string) =>
+  /Out of diskspace|No space left on device|Disk quota exceeded/.test(reason);
 
 /** `directory`: of the module. */
 export function createLocalRepositories(deps: {
@@ -134,6 +138,27 @@ export function createLocalRepositories(deps: {
           : kept;
       if (walked.kind === "done") return { kind: "whole" };
       return { kind: walked.kind === "refused" ? "damaged" : "failed" };
+    },
+
+    async bundle({ number, unit, commit, others, signal }, use) {
+      const cwd = folderOf(number);
+      await using folder = await mkdtempDisposable(join(incoming, "bundle-"));
+      const path = join(folder.path, "code.bundle");
+      const refs = [commit, ...others].map((each) => unitRef({ unit, commit: each }));
+      const env = { GIT_INDEX_FILE: join(folder.path, "index") };
+      // What the checkout does before it writes. Here, nothing is written but the list of the files.
+      const listed = await run(cwd, ["read-tree", commit], { env, signal });
+      const command = { timeoutSeconds: copySeconds, signal };
+      const made =
+        listed.kind === "done"
+          ? await transfer(cwd, () =>
+              run(cwd, ["bundle", "create", "--quiet", path, ...refs], command),
+            )
+          : listed;
+      if (made.kind === "done") return { kind: "used", answer: await use(path) };
+      if (made.kind !== "refused") return { kind: "failed" };
+      if (isFull(made.reason)) return { kind: "full" };
+      return { kind: made.reason.startsWith("error: invalid path ") ? "path-refused" : "damaged" };
     },
 
     async recover() {
