@@ -258,6 +258,33 @@ export type LocalRepositories = {
   recover(): Promise<void>;
 };
 
+/** Takes the commits of a unit out of the Factory, in a file of Git. Only reads the local repository, and throws when it cannot. */
+export type CommitExports = {
+  /** true also when nobody could look: then `write` says why. */
+  isFolder(path: string): Promise<boolean>;
+  /** What the repository keeps for the unit and `startCommit` does not have behind it. `others`: of these, the ones that are not in the branch `base` of the target, nor in `known` or behind one of them. `known`: each one is there. */
+  list(from: {
+    readonly number: number;
+    readonly unit: string;
+    readonly base: string;
+    readonly startCommit: string;
+    readonly known: readonly string[];
+  }): Promise<{ readonly commits: readonly string[]; readonly others: readonly string[] }>;
+  /** Writes `<into>/<unit>.bundle` with these references and all that they have over `startCommit`, whole or nothing, and never over what is there. `reason`: of the system. */
+  write(what: {
+    readonly number: number;
+    readonly unit: string;
+    readonly startCommit: string;
+    /** None of them is behind `startCommit`. */
+    readonly names: readonly string[];
+    readonly into: string;
+  }): Promise<
+    | { readonly kind: "written"; readonly file: string }
+    | { readonly kind: "file-exists" }
+    | { readonly kind: "not-written"; readonly reason: string }
+  >;
+};
+
 /** The files of a commit of a local repository, as they are in Git. `damaged`: something of it is missing. `failed`: nobody knows. */
 export type CommittedFiles = {
   /** `path`: from `folder`. More than 1 MiB comes without the content, and with a length above it. `too-large`: so many files that nobody lists them. */

@@ -3,6 +3,10 @@ import { delay, observation } from "@factory/shared/retry";
 /** What GitHub never changes. */
 export type RepositoryIdentity = { readonly number: number; readonly node: string };
 
+/** Where the local repository keeps a commit for the unit. It is never deleted. */
+export const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
+  `refs/units/${unit}/${commit}`;
+
 /** The first copy, while it is still to be done. */
 export type PendingCopy = {
   readonly branch: string;

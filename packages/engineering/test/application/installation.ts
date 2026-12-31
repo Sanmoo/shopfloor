@@ -6,6 +6,7 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
+import { createChangeExport } from "../../src/application/change-export.ts";
 import { createCopies } from "../../src/application/copies.ts";
 import { createDebts } from "../../src/application/debts.ts";
 import { createEpisodes } from "../../src/application/episodes.ts";
@@ -28,6 +29,7 @@ import type { DeclarationRequest } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
 import type { Publication } from "../../src/domain/publication.ts";
 import type { Repository } from "../../src/domain/repository.ts";
+import { commitExportsInMemory, type FolderState } from "../doubles/commit-exports.ts";
 import {
   committedFilesInMemory,
   definitionFilesInMemory,
@@ -129,6 +131,7 @@ export function installation() {
     told: new Map(),
   };
   const sandboxes = new Map<string, SandboxState>();
+  const folders: FolderState = new Map([["/home/ana", new Map()]]);
   const sandboxSituation = sandboxSituationStandIn();
   const preservation = newPreservation();
   let ids = 0;
@@ -149,6 +152,7 @@ export function installation() {
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
       committedFiles: committedFilesInMemory(graph, local),
+      commitExports: commitExportsInMemory(graph, local, folders),
       definitionFiles: definitionFilesInMemory(definition),
       workspace: workspaceInMemory(graph, local, sandboxes, writes),
     };
@@ -241,6 +245,7 @@ export function installation() {
       requestPreservation,
       ...createPreservationRisk(around),
       ...createSituations(doubles),
+      ...createChangeExport(doubles),
       ...createResourceChanges(around),
       ...createRunEndings({ ...around, newId }),
       /** After a fall, before anything else. */
@@ -282,6 +287,7 @@ export function installation() {
     local,
     answers,
     sandboxes,
+    folders,
     sandboxSituation,
     preservation,
     definition,

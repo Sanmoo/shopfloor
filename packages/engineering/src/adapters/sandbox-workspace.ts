@@ -5,7 +5,7 @@ import type { InSandbox, NotDone, SandboxWorkspace } from "../application/ports.
 import { looseRef } from "../domain/delivery.ts";
 import type { Listed } from "../domain/fact.ts";
 import type { CheckoutState, TipsRead } from "../domain/inspection.ts";
-import { unitRef } from "./repositories.ts";
+import { unitRef } from "../domain/repository.ts";
 import {
   bundleProgram,
   checkProgram,

@@ -25,7 +25,7 @@ _Avoid_: checkpoint
 
 **Versão de entrada**: A versão vigente quando uma Ocorrência é preparada pela primeira vez ou, sem versão, a partida.
 
-**Progresso**: Os commits de uma Ocorrência acima da versão de entrada dela, ainda não promovidos. Os de um ponto recusado não contam.
+**Progresso** (`progress`): Os commits de uma Ocorrência acima da versão de entrada dela, ainda não promovidos. Os de um ponto recusado não contam.
 
 **Ocorrência em aberto**: Uma Ocorrência que Engenharia preparou, até a seguinte começar ou a Execução do processo acabar. Uma entrega aceita na Conferência não a encerra: Execução ainda pode devolvê-la ao agente, por outro motivo.
 

@@ -29,6 +29,7 @@ import {
 import { failures, startWorkLoop } from "@factory/shared/work-loop";
 import { createCandidateTargets } from "./adapters/candidate-targets.ts";
 import { createCodeHost } from "./adapters/code-host.ts";
+import { createCommitExports } from "./adapters/commit-exports.ts";
 import { createCommittedFiles } from "./adapters/committed-files.ts";
 import { createDefinitionFiles } from "./adapters/definition-files.ts";
 import { answersIn, changesIn, publicationsIn, repositoriesIn, steps } from "./adapters/records.ts";
@@ -36,6 +37,7 @@ import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
 import type { ChangeSituation } from "./api/change-situation.ts";
+import type { ChangeExport } from "./api/change-export.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { PreservationRisk } from "./api/preservation-risk.ts";
 import type { WorkAuthorization } from "./api/work-authorization.ts";
@@ -44,6 +46,7 @@ import type { WorkUnits } from "./api/work-units.ts";
 import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
 import { createBringTarget } from "./application/bring-target.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createChangeExport } from "./application/change-export.ts";
 import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
 import { createDebts } from "./application/debts.ts";
@@ -120,6 +123,7 @@ export type Module = {
   preservationRisk: PreservationRisk;
   changeSituation: ChangeSituation;
   readinessSituation: ReadinessSituation;
+  changeExport: ChangeExport;
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
   changeAroundActivity: ChangeAroundActivity;
@@ -274,6 +278,16 @@ export async function createEngineering(
     },
     preservationRisk: createPreservationRisk(around),
     ...createSituations({ changes }),
+    changeExport: createChangeExport({
+      changes,
+      repositories,
+      commitExports: createCommitExports({
+        directory,
+        log,
+        runGit: run,
+        stopping: stopping.signal,
+      }),
+    }),
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
     unfinishedPublishActivity: publishActivity,
