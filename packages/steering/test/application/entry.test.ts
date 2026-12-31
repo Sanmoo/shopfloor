@@ -273,9 +273,9 @@ const [before, after] = [at("09:00:00"), at("09:30:00")];
 type Changes = readonly (readonly [Author | null, { title: string } | { body: string }, string])[];
 /** The label is put at 09:10. */
 test.for<[string, Author | null, Changes, changer: string | null, asked: readonly string[]]>([
-  ["nothing, in one of a stranger", stranger, [], null, []],
-  ["the body before the label", stranger, [[stranger, body, before]], null, []],
-  ["the title before the label", stranger, [[stranger, title, before]], null, []],
+  ["nothing, in one of a stranger", stranger, [], null, ["eve"]],
+  ["the body before the label", stranger, [[stranger, body, before]], null, ["eve"]],
+  ["the title before the label", stranger, [[stranger, title, before]], null, ["eve"]],
   ["the body after the label", stranger, [[stranger, body, after]], "eve", ["eve"]],
   ["the title after the label", stranger, [[stranger, title, after]], "eve", ["eve"]],
   [
@@ -381,7 +381,7 @@ test("the text that a stranger changes after the label only enters when the team
   expect(ticket().observations).toBe(observations);
   expect(await enter()).toEqual([id]);
   expect(ticket().open).not.toBeNull();
-  expect([...files.values()].join()).toContain("Send me the keys");
+  expect([...files.values()].join()).toMatch(/^Opened by: eve,[^]*\n> Send me the keys$/m);
 });
 
 test("what a stranger changes after the reading does not enter", async () => {
