@@ -28,16 +28,15 @@ export async function beginning(
   return engine;
 }
 
-/** Until its end, with nothing in use any more, and with what the team does about each stop. */
-export async function follow(engine: Conducted): Promise<Conducted> {
-  const { until, run, orders, isDone, isOver, isLeft, isPublishing, publish, resolveStops } =
-    engine;
+/** Until it is over, with nothing in use any more, and with what the team does about each stop. `accused`: or until this comes out of a lie. */
+export async function follow(engine: Conducted, accused = ""): Promise<Conducted> {
+  const { until, run, orders, isOver, isWaitingForPublisher, publish, resolveStops } = engine;
+  const isDone = () => engine.isDone() || engine.accusations.includes(accused);
   const isStopped = () => isOver() && run().stops.length > 0 && !orders.has("ended");
-  const isEnough = () => isDone() && (isLeft() || isPublishing());
   for (;;) {
-    await until(() => isStopped() || isEnough());
-    if (isEnough() && isLeft()) return engine;
-    if (isEnough()) await publish();
+    await until(() => isStopped() || isDone() || isWaitingForPublisher());
+    if (isDone()) return engine;
+    if (isWaitingForPublisher()) await publish();
     else await resolveStops();
   }
 }

@@ -9,10 +9,6 @@ export type ImagePreparation = { readonly image: string; readonly preparation: n
 
 export type Provided = { readonly need: string; readonly allocation: string };
 
-export type EnvironmentEvent =
-  | { readonly kind: "environment-needed"; readonly at: string; readonly need: string }
-  | { readonly kind: "environment-released"; readonly at: string; readonly allocation: string };
-
 /** The code that an attempt finds in a sandbox. `sandbox`: its resource. */
 export type PreparedCode = {
   readonly attempt: number;

@@ -2,6 +2,8 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, onTestFinished, test } from "vitest";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
+import { confirmed } from "../../src/domain/events.ts";
+import { finished } from "../finished.ts";
 import { invocation, profile, working } from "../invocation.ts";
 import { started } from "../started.ts";
 
@@ -64,14 +66,21 @@ test("the last failure for lack of quota holds, for that model of that account",
 test("the columns say what the document says, also when nobody can read it", () => {
   const { database, runs } = records();
   const columns = () =>
-    database.read.one("SELECT unit, is_final, has_open_invocation FROM runs WHERE id = 'r1'");
-  expect(columns()).toEqual({ unit: "u1", is_final: 0, has_open_invocation: 0 });
+    database.read.one(
+      "SELECT unit, is_final, owes_event, has_open_invocation FROM runs WHERE id = 'r1'",
+    );
+  expect(columns()).toEqual({ unit: "u1", is_final: 0, owes_event: 0, has_open_invocation: 0 });
   runs.update("r1", (run) => working(run));
-  expect(columns()).toEqual({ unit: "u1", is_final: 0, has_open_invocation: 1 });
+  expect(columns()).toEqual({ unit: "u1", is_final: 0, owes_event: 0, has_open_invocation: 1 });
   // Only its commands are still to be proved: no agent runs.
   const invocations = [invocation({ goneAt: at, endedAt: at })];
-  runs.update("r1", (run) => ({ ...run, invocations, outcome: "ended" }));
-  expect(columns()).toEqual({ unit: "u1", is_final: 1, has_open_invocation: 0 });
+  runs.update("r1", (run) => finished({ ...run, invocations }, "ended"));
+  expect(columns()).toEqual({ unit: "u1", is_final: 1, owes_event: 1, has_open_invocation: 0 });
+  // Engineering still has to hear of the end.
+  runs.update("r1", (run) => confirmed(run, "steering", 1));
+  expect(columns()).toMatchObject({ owes_event: 1 });
+  runs.update("r1", (run) => confirmed(run, "engineering", 1));
+  expect(columns()).toEqual({ unit: "u1", is_final: 1, owes_event: 0, has_open_invocation: 0 });
 });
 
 test("what the Installation withholds is kept act by act", () => {

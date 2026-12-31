@@ -22,9 +22,9 @@ export const publishable = (
   decisions: [{ position: "1", case: "otherwise" }],
 });
 
-/** Without an agent. It is done with the end of the process, or with the one that the requester asked for. */
+/** Without an agent. Who publishes goes on by itself, until the requester asks for the end. */
 export function publishing(change: Partial<Run> = publishable()): Conducted {
   const engine = conducting(() => [], change);
-  const { run, orders } = engine;
-  return { ...engine, isDone: () => run().end !== null || orders.has("ended") };
+  const { orders, isPublishing } = engine;
+  return { ...engine, isWaitingForPublisher: () => orders.has("ended") && isPublishing() };
 }

@@ -15,12 +15,12 @@ import type { StartRequest } from "../api/work-runs.ts";
 import { advance, type Advance } from "./advance.ts";
 import type {
   Delay,
-  EnvironmentEvent,
   ImagePreparation,
   PlacedInputs,
   PreparedCode,
   Provided,
 } from "./environment.ts";
+import type { Owing } from "./events.ts";
 import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
 import type {
@@ -203,8 +203,8 @@ export type Run = Progress & {
   readonly need: string | null;
   /** What each need got, also after the allocation was released. */
   readonly provided: readonly Provided[];
-  /** What the requester has to know about its environment, in order. */
-  readonly environmentEvents: readonly EnvironmentEvent[];
+  readonly lastEvent: Owing["lastEvent"];
+  readonly owed: Owing["owed"];
   readonly sandbox: Sandbox | null;
   /** What was in use when the run had to end with work that nobody saved: it stays as it is. */
   readonly retained: {
@@ -360,7 +360,8 @@ export function newRun(
     allocation: request.allocation,
     need: null,
     provided: [],
-    environmentEvents: [],
+    lastEvent: 0,
+    owed: [],
     sandbox: null,
     retained: null,
     invocations: [],

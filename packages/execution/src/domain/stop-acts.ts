@@ -2,6 +2,7 @@ import type { ActAnswer } from "../api/stop-acts.ts";
 import type { Stop, StopAct, StopCause } from "../api/types.ts";
 import { changeOccurrence, occurrenceAt, riskIn, saveAgain } from "./cessation.ts";
 import { type Limit, usedUp } from "./limits.ts";
+import { finalOf } from "./finishing.ts";
 import type { Process } from "./process.ts";
 import { isWholeAboveZero } from "./request.ts";
 import { firstProgress, type Delivery, type Run } from "./run.ts";
@@ -33,7 +34,7 @@ const done = (run: Run, { stop }: Stop): Decided => ({
 const isFor = ({ code, acts }: StopCause, act: StopAct) =>
   acts.includes(act) || (act === "continueFromSafePoint" && code === "not-preserved");
 
-/** Only on a stop that is still open, and that has a cause for the act. Throws for one that the run never had. */
+/** Only on a stop that is still open, and that has a cause for the act, of a run that goes on. Throws for one that the run never had. */
 export function actOn<Extra = never>(
   run: Run,
   stop: string,
@@ -41,12 +42,14 @@ export function actOn<Extra = never>(
   decide: (open: Stop) => Decided<Extra>,
 ): Decided<Extra> {
   const open = run.stops.find((each) => each.stop === stop);
-  if (open)
-    return open.causes.some((cause) => isFor(cause, act))
-      ? decide(open)
-      : { run, answer: { kind: "not-applicable" } };
-  if (!run.resolvedStops.includes(stop)) throw new Error(`the run never had the stop ${stop}`);
-  return { run, answer: { kind: "already-resolved" } };
+  if (!open && !run.resolvedStops.includes(stop))
+    throw new Error(`the run never had the stop ${stop}`);
+  const final = finalOf(run);
+  if (final) return { run, answer: final };
+  if (!open) return { run, answer: { kind: "already-resolved" } };
+  return open.causes.some((cause) => isFor(cause, act))
+    ? decide(open)
+    : { run, answer: { kind: "not-applicable" } };
 }
 
 const resolveWith = (run: Run, { stop }: Stop, act: StopAct): Run =>

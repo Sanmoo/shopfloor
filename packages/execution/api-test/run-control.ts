@@ -1,7 +1,7 @@
 import { contractTests } from "@factory/shared/contract-tests";
 import { assert } from "vitest";
 import type { RunControl } from "../src/api/run-control.ts";
-import type { Level } from "../src/api/types.ts";
+import type { Final, Level } from "../src/api/types.ts";
 
 type LevelOrder = { readonly version: number; readonly level: Level };
 
@@ -23,6 +23,8 @@ export type RunControlSetup = {
   needEnvironment: (run: string) => Promise<string>;
   /** The allocation that the run took does not serve any more: it is released, and the run needs another one. Answers the new need. */
   release: (run: string) => Promise<string>;
+  /** The run, started if it was not, finished so. Answers what it spent. */
+  finish: (run: string, outcome: Final["outcome"]) => Promise<Final["spent"]>;
   /** The run started, and waits because its model has no quota. It is the same model for every run. */
   waitForQuota: (run: string) => Promise<void>;
   /** Until the run does not wait for quota any more. */
@@ -30,6 +32,11 @@ export type RunControlSetup = {
 };
 
 const run = "r1";
+/** The runs of the cases, and how each one finished. */
+const outcomes = [
+  ["r2", "concluded"],
+  [run, "ended"],
+] as const;
 
 export const runControlContractTests = contractTests<RunControl, RunControlSetup>(
   "run-control",
@@ -99,6 +106,34 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
             assert.deepEqual(await levelOf(each), { version: 2, level: "interrupted" });
           return newest;
         },
+      },
+      final: {
+        "a run that concluded, and one that ended, also with an order of before and in a stop: nothing changes":
+          async (setup) => {
+            for (const [each] of outcomes)
+              await (await setup.open()).setLevel({ run: each, version: 1, level: "suspended" });
+            const answers: Final[] = [];
+            for (const [each, outcome] of outcomes)
+              answers.push({ kind: "final", outcome, spent: await setup.finish(each, outcome) });
+            const control = await setup.open();
+            const asked = async () => {
+              for (const [index, [each]] of outcomes.entries())
+                for (const [version, level] of [
+                  [1, "suspended"],
+                  [2, "free"],
+                  [3, "ended"],
+                ] as const) {
+                  const answer = await control.setLevel({ run: each, version, level });
+                  assert.deepEqual(answer, answers[index]);
+                  const known = { version: 1, level: "suspended" } as const;
+                  assert.deepEqual(await setup.levelOf(each), known);
+                }
+            };
+            await asked();
+            await setup.stop();
+            await asked();
+            return answers[0]!;
+          },
       },
       "not-newer": {
         "the same version, also with another level and after a restart": async (setup) => {
@@ -276,6 +311,24 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
           return await control.retryQuota({ run });
         },
       },
+      final: {
+        "a run that concluded, and one that ended while it waited, also in a stop: nobody goes on":
+          async (setup) => {
+            await setup.waitForQuota(run);
+            const answers: Final[] = [];
+            for (const [each, outcome] of outcomes)
+              answers.push({ kind: "final", outcome, spent: await setup.finish(each, outcome) });
+            const control = await setup.open();
+            const asked = async () => {
+              for (const [index, [each]] of outcomes.entries())
+                assert.deepEqual(await control.retryQuota({ run: each }), answers[index]);
+            };
+            await asked();
+            await setup.stop();
+            await asked();
+            return answers[0]!;
+          },
+      },
       withheld: {
         "in a stop: it goes on waiting, and may be asked for after the next start": async ({
           waitForQuota,
@@ -297,12 +350,13 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
 
 const fromTheLoosest: readonly Level[] = ["free", "suspended", "interrupted", "ended"];
 
-/** `levels`: the one that holds for each run. `needs`: the open one of each run that started, or null. `waits`: the ones without quota. */
+/** `levels`: the one that holds for each run. `needs`: the open one of each run that started, or null. `waits`: the ones without quota. `finals`: the ones that are over. */
 export function runControlStandIn(): RunControl & {
   isStopping: boolean;
   readonly levels: Map<string, LevelOrder>;
   readonly needs: Map<string, string | null>;
   readonly waits: Set<string>;
+  readonly finals: Map<string, Final>;
 } {
   /** Each need, with the allocation that it got. */
   const provided = new Set<string>();
@@ -311,7 +365,10 @@ export function runControlStandIn(): RunControl & {
     levels: new Map(),
     needs: new Map(),
     waits: new Set(),
+    finals: new Map(),
     async setLevel({ run, version, level }) {
+      const final = this.finals.get(run);
+      if (final) return final;
       const current = this.levels.get(run) ?? { version: 0, level: "free" };
       if (current.level === "ended" || version <= current.version) return { kind: "not-newer" };
       const isStricter = fromTheLoosest.indexOf(level) > fromTheLoosest.indexOf(current.level);
@@ -333,6 +390,8 @@ export function runControlStandIn(): RunControl & {
       return { kind: "taken" };
     },
     async retryQuota({ run }) {
+      const final = this.finals.get(run);
+      if (final) return final;
       if (!this.needs.has(run)) throw new Error(`the run ${run} never started`);
       if (!this.waits.has(run) || this.levels.get(run)?.level === "ended")
         return { kind: "not-waiting" };

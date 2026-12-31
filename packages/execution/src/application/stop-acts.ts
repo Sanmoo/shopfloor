@@ -51,8 +51,10 @@ export function createStopActs({
   ) {
     const received = { id: act, name, input };
     type Answer = Decided<Extra>["answer"] | { readonly kind: "conflict" } | Withheld;
-    if (isStopping) return (runs.answered(received) as Answer) ?? ({ kind: "withheld" } as const);
     const { run, stop } = input;
+    // One that comes after the end changes nothing, and does not have to wait.
+    if (isStopping && !runs.find(run)?.outcome)
+      return (runs.answered(received) as Answer) ?? ({ kind: "withheld" } as const);
     const given = runs.act(run, received, (current) =>
       actOn(current, stop, name, (open) => decide(current, open)),
     );

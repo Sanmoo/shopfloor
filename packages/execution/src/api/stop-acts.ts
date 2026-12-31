@@ -1,11 +1,12 @@
-import type { StopCode, Withheld } from "./types.ts";
+import type { Final, StopCode, Withheld } from "./types.ts";
 
 /** `act` is made by the requester and kept before asking. The same act again gives the recorded answer. Resolving a stop starts nothing by itself. */
 export type ActOn = { readonly run: string; readonly stop: string; readonly act: string };
 /** `remaining`: the causes the stop still has. Empty: it is resolved. `not-applicable`: the stop has no cause that this act resolves. */
 export type ActAnswer =
   | { readonly kind: "done"; readonly remaining: readonly StopCode[] }
-  | { readonly kind: "already-resolved" | "not-applicable" | "conflict" };
+  | { readonly kind: "already-resolved" | "not-applicable" | "conflict" }
+  | Final;
 
 export type StopActs = {
   /** One more attempt, without more time or money. */

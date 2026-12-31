@@ -1,6 +1,7 @@
 import type { Fact, Position } from "../api/types.ts";
 import { changeOccurrence, failAttempt, isHeld, occurrenceAt } from "./cessation.ts";
 import type { ImagePreparation, PlacedInputs, PreparedCode, Provided } from "./environment.ts";
+import { owe } from "./events.ts";
 import type { Occurrence, Run } from "./run.ts";
 import { isSandboxOver, mustSave } from "./saving.ts";
 import { type FailedOperation, isFailureOf, type Moment, stopForFailure } from "./stops.ts";
@@ -52,8 +53,7 @@ export const followQueue = (run: Run, position: Position, id: string): Run =>
 /** Only when no need is open. */
 export function needEnvironment(run: Run, { now, newId }: Moment): Run {
   const need = newId();
-  const event = { kind: "environment-needed", at: now, need } as const;
-  return { ...run, need, environmentEvents: [...run.environmentEvents, event] };
+  return owe({ ...run, need }, now, { kind: "environment-needed", need });
 }
 
 export const wasProvided = ({ provided }: Run, { need, allocation }: Provided): boolean =>

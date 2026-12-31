@@ -81,7 +81,11 @@ export function recordsInMemory(
     [...runs].map(([id, run]) => (kept.damaged.has(id) ? { id, damaged: true } : { id, run }));
 
   function apply(record: RunRecord): void {
-    if (record.kind === "forget") return;
+    if (record.kind === "forget") {
+      for (const key of kept.failed.keys())
+        if (key.startsWith(`${record.object} `)) kept.failed.delete(key);
+      return;
+    }
     if (record.kind === "renew") {
       kept.failed.delete(`${record.object} ${record.operation}`);
       return;
@@ -173,6 +177,7 @@ export function recordsInMemory(
           ),
         ),
       ),
+    owing: () => read(() => found([...kept.runs].filter(([, { owed }]) => owed.length > 0))),
     all: () => read(() => found(kept.runs)),
     isCited: (text) => read(() => JSON.stringify([...kept.runs.values()]).includes(text)),
     callsOf: (invocation) => read(() => kept.calls.get(invocation) ?? []),

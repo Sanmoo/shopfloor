@@ -90,12 +90,13 @@ scenarios(import.meta.filename, begin, {
     recorded,
     asked,
     sandboxes,
+    steering,
   }) => {
-    await recorded(() => expect(e1().allocation).toBeNull());
+    await recorded(() => expect(steering.known("r1").released).toEqual(["a1"]));
     expect(e1()).toMatchObject({
+      allocation: null,
       sandbox: null,
       occurrences: [{ attempt: 1, inputs: null }],
-      environmentEvents: [{ kind: "environment-released", allocation: "a1" }],
     });
     expect(sandboxes.released.size).toBe(1);
     expect(asked).toEqual(["create", "prepare"]);

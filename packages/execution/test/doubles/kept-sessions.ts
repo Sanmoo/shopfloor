@@ -6,7 +6,7 @@ import { reach, type Writes } from "./writes.ts";
 const kept = "contents/";
 const digestOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** `contents/` and `agents/`, over the files of the machine. A write of each one may be the last before a fall. */
+/** `contents/`, `agents/` and `harness/`, over the files of the machine. A write of each one may be the last before a fall. */
 export function sessionsInMemory(
   { files, processes }: Pick<AgentMachine, "processes"> & { files: ReturnType<typeof memoryFiles> },
   writes: Writes,
@@ -19,6 +19,10 @@ export function sessionsInMemory(
   const discard = (invocation: string) => {
     const { sessions = [] } = processes.get(invocation) ?? {};
     for (const { path } of sessions.splice(0)) files.texts.delete(path);
+  };
+  const discardRun = (run: string) => {
+    for (const path of files.texts.keys())
+      if (path.startsWith(`records/harness/${run}/`)) files.texts.delete(path);
   };
   return {
     sessions: {
@@ -45,7 +49,12 @@ export function sessionsInMemory(
     },
     folders: {
       discard: (invocation) => write(() => discard(invocation)),
-      clean: ({ invocations }) => write(() => invocations.forEach(discard)),
+      discardRun: (run) => write(() => discardRun(run)),
+      clean: ({ invocations, runs }) =>
+        write(() => {
+          invocations.forEach(discard);
+          runs.forEach(discardRun);
+        }),
     },
   };
 }

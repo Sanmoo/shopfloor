@@ -15,7 +15,7 @@ import type { ModelOfAccount, Quota } from "../domain/quota.ts";
 import { firstLevel, type LevelOrder, type ReserveOrder } from "../domain/orders.ts";
 import type { Run } from "../domain/run.ts";
 
-/** `runs.has_open_invocation`: one whose process, or a tool that it called, was not proved to have stopped. `restriction`: one row, or none while nobody asked the Installation. 1: it withheld it. `early_…`: what was set for a run that did not start yet. `units`: only the ones that ended. */
+/** `runs.owes_event`: somebody did not confirm it yet. `runs.has_open_invocation`: one whose process, or a tool that it called, was not proved to have stopped. `restriction`: one row, or none while nobody asked the Installation. 1: it withheld it. `early_…`: what was set for a run that did not start yet. `units`: only the ones that ended. */
 export const steps: readonly Step[] = [
   `${failuresTable}
    ${receiptsTable}
@@ -24,9 +24,11 @@ export const steps: readonly Step[] = [
      document TEXT NOT NULL,
      unit TEXT NOT NULL,
      is_final INTEGER NOT NULL CHECK (is_final IN (0, 1)),
+     owes_event INTEGER NOT NULL CHECK (owes_event IN (0, 1)),
      has_open_invocation INTEGER NOT NULL CHECK (has_open_invocation IN (0, 1))
    ) STRICT;
    CREATE UNIQUE INDEX open_runs ON runs (unit) WHERE is_final = 0;
+   CREATE INDEX owing_runs ON runs (id) WHERE owes_event = 1;
    CREATE TABLE calls (
      invocation TEXT NOT NULL,
      number INTEGER NOT NULL,
@@ -114,9 +116,10 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
     database,
     clock,
     table: "runs",
-    columns: ({ request, outcome, invocations }) => ({
+    columns: ({ request, outcome, owed, invocations }) => ({
       unit: request.unit,
       is_final: outcome === null ? 0 : 1,
+      owes_event: owed.length > 0 ? 1 : 0,
       has_open_invocation: invocations.some(({ endedAt }) => endedAt === null) ? 1 : 0,
     }),
     apply,
@@ -161,6 +164,7 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
     restriction,
     open: () => found("is_final = 0"),
     acting: () => found("has_open_invocation = 1"),
+    owing: () => found("owes_event = 1"),
     all: () => found("TRUE"),
     isCited: (text) =>
       read.one("SELECT id FROM runs WHERE instr(document, ?) > 0 LIMIT 1", text) !== undefined,

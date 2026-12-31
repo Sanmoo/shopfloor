@@ -88,7 +88,7 @@ describe.each(orders)("%s", (_name, order, takeBack, code) => {
       expect(place.run()).toMatchObject({
         sandbox: { request: "id-1", resource: "sandbox-of-id-1" },
         stops: [],
-        environmentEvents: [],
+        owed: [],
       });
       expect(place.occurrence()).toMatchObject({
         attempt: 1,
@@ -110,8 +110,8 @@ describe.each(orders)("%s", (_name, order, takeBack, code) => {
     expect(place.occurrence()).toMatchObject({ attempt: 0, delay: { reason: { code } } });
     await takeBack(controller, place);
     await look();
-    const { need, environmentEvents } = place.run();
-    expect(environmentEvents).toHaveLength(1);
+    const { need, owed } = place.run();
+    expect(owed).toHaveLength(1);
     await provideEnvironment({ run: "r1", need: need!, allocation: "a1" });
     await look();
     expect(place.occurrence()).toMatchObject({ attempt: 1, isAttemptOpen: true, delay: null });

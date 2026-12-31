@@ -65,7 +65,10 @@ function stopWith(before: Run, position: Position | null, cause: StopCause, mome
   };
   const open = run.stops.find((stop) => stop.position === position);
   if (open) {
-    const causes = [...open.causes.filter(({ code }) => code !== cause.code), cause];
+    const isKnown = open.causes.some(({ code }) => code === cause.code);
+    const causes = isKnown
+      ? open.causes.map((each) => (each.code === cause.code ? cause : each))
+      : [...open.causes, cause];
     return {
       ...run,
       stops: run.stops.map((stop) => (stop === open ? { ...stop, causes } : stop)),

@@ -8,6 +8,7 @@ export function agentFolders(directory: string): AgentFolders {
     rm(join(directory, ...path), { recursive: true, force: true });
   return {
     discard: (invocation) => erase("agents", invocation),
+    discardRun: (run) => erase("harness", run),
     async clean({ invocations, runs }) {
       await erase("outgoing");
       for (const invocation of invocations) await erase("agents", invocation);

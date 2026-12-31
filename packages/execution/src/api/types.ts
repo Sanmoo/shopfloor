@@ -25,6 +25,12 @@ export type Level = "free" | "suspended" | "interrupted" | "ended";
 
 /** The operating condition does not let the act in now. Nothing was recorded: ask again later. */
 export type Withheld = { readonly kind: "withheld" };
+/** The run is concluded or ended. Nothing changed. */
+export type Final = {
+  readonly kind: "final";
+  readonly outcome: "concluded" | "ended";
+  readonly spent: Spent;
+};
 
 export type Value =
   | null

@@ -1,6 +1,7 @@
 import { contractTests } from "@factory/shared/contract-tests";
 import { assert } from "vitest";
 import type { RunReserve } from "../src/api/run-reserve.ts";
+import type { Final } from "../src/api/types.ts";
 
 type Reserve = Omit<Parameters<RunReserve["set"]>[0], "run">;
 
@@ -11,6 +12,8 @@ export type RunReserveSetup = {
   stop: () => Promise<void>;
   /** The one that holds for the run: the last one that was set, or the one of its start. */
   reserveOf: (run: string) => Promise<Reserve | undefined>;
+  /** The run started, and finished so. Answers what it spent. */
+  finish: (run: string, outcome: Final["outcome"]) => Promise<Final["spent"]>;
   /** In what was opened last, an agent works in a run that spent this. */
   work: (spent: Pick<Reserve, "minutes" | "costMicroUsd">) => Promise<{
     readonly run: string;
@@ -74,6 +77,27 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
           return newest;
         },
       },
+      final: {
+        "a run that concluded, and one that ended, also in a stop: nothing changes": async (
+          setup,
+        ) => {
+          const outcomes = [
+            [run, "concluded"],
+            ["r2", "ended"],
+          ] as const;
+          for (const [each, outcome] of outcomes) {
+            const reserve = await setup.open();
+            const spent = await setup.finish(each, outcome);
+            const before = await setup.reserveOf(each);
+            const answer = await reserve.set({ run: each, ...second });
+            assert.deepEqual(answer, { kind: "final", outcome, spent });
+            await setup.stop();
+            assert.deepEqual(await reserve.set({ run: each, ...third }), answer);
+            assert.deepEqual(await setup.reserveOf(each), before);
+          }
+          return await (await setup.open()).set({ run, ...third });
+        },
+      },
       "not-newer": {
         "the same version, also with other values and after a restart": async (setup) => {
           const reserve = await setup.open();
@@ -130,19 +154,23 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
   },
 );
 
-/** `reserves`: the last one that was set for each run. `working`: what each run with an agent at work spent. A reserve that is not above it takes the run out. */
+/** `reserves`: the last one that was set for each run. `working`: what each run with an agent at work spent. A reserve that is not above it takes the run out. `finals`: the ones that are over. */
 export function runReserveStandIn(): RunReserve & {
   isStopping: boolean;
   readonly reserves: Map<string, Reserve>;
   readonly working: Map<string, Pick<Reserve, "minutes" | "costMicroUsd">>;
+  readonly finals: Map<string, Final>;
 } {
   return {
     isStopping: false,
     reserves: new Map(),
     working: new Map(),
+    finals: new Map(),
     async set({ run, version, minutes, costMicroUsd }) {
       if (![minutes, costMicroUsd].every((value) => Number.isSafeInteger(value) && value >= 0))
         return { kind: "invalid", reason: "um valor não é um número inteiro, de zero para cima" };
+      const final = this.finals.get(run);
+      if (final) return final;
       if (version <= (this.reserves.get(run)?.version ?? 0)) return { kind: "not-newer" };
       if (this.isStopping) return { kind: "withheld" };
       this.reserves.set(run, { version, minutes, costMicroUsd });

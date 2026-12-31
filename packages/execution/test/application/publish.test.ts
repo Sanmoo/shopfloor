@@ -42,7 +42,7 @@ test("it is asked for once, with what was resolved, and without any environment"
     },
   ]);
   expect(asked(engine)).toEqual(["request 1/1"]);
-  expect(engine.run()).toMatchObject({ need: null, sandbox: null, environmentEvents: [] });
+  expect(engine.run()).toMatchObject({ need: null, sandbox: null, lastEvent: 0 });
   expect(engine.failures).toEqual([]);
 });
 

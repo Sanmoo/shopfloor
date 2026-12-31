@@ -114,7 +114,11 @@ export function agentMachine(
         delegation ?? "activity",
         `${session}.jsonl`,
       );
-      const save = () => files.write(path, messages.map((each) => JSON.stringify(each)).join("\n"));
+      const save = () => {
+        // A turn may be asked of one that is already gone.
+        if (process.isAlive)
+          files.write(path, messages.map((each) => JSON.stringify(each)).join("\n"));
+      };
       let told = messages.length;
       process.sessions.push({ delegation, path });
       save();
