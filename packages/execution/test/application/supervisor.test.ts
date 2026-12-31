@@ -299,6 +299,14 @@ describe("the time of a turn", () => {
     expect(run().stops).toMatchObject([{ causes: [{ code }] }]);
   });
 
+  test("what is left of the time is less than a millisecond, from a sum of fractions: it still ends", async () => {
+    const seconds = 325.03;
+    const place = await working([bash], { spent: { ...nothing, seconds } });
+    await place.clock.advance(minutes(90) - seconds * 1000 + 1);
+    expect(place.invocation().end).toMatchObject({ cause: "occurrence-time" });
+    await place.end();
+  });
+
   test("a deaf agent goes on until it is killed, after its limit, and all of it counts", async () => {
     const place = await working([bash], { limits: { ...occurrence().limits, minutes: 1 } });
     Object.assign(place.machine.processes.get("i1")!, { isDeaf: true, isStuck: true });
