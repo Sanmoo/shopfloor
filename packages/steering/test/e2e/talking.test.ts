@@ -47,6 +47,7 @@ async function begin(t: TestContext) {
       await module().stop();
     },
     stop: "",
+    orders: [] as { readonly run: string; readonly level: string; readonly at: number }[],
   };
 }
 type World = Awaited<ReturnType<typeof begin>>;
@@ -91,6 +92,50 @@ scenarios(import.meta.filename, begin, {
       levels.set(run, { version, level });
       return { kind: "set" };
     });
+  },
+  "que Execução não responde a nenhuma ordem": ({ spies, orders, clock }) => {
+    spies.setLevel.mockImplementation(({ run, level }) => {
+      orders.push({ run, level, at: clock.elapsed() });
+      return new Promise(() => {});
+    });
+  },
+  "a Factory lê os Tickets, e passam cinco minutos": async ({
+    module,
+    restart,
+    clock,
+    cycle,
+    orders,
+  }) => {
+    // One that was stopped waits for nobody any more: only a new one has the 10 s.
+    await restart();
+    module().start();
+    await clock.advance(60_000);
+    await cycle();
+    await vi.waitFor(() => expect(orders).toHaveLength(1), until);
+    await clock.advance(5 * 60_000);
+    await module().stop();
+  },
+  "a Factory repete a ordem de encerrar a execução de {code} a cada minuto": (
+    { orders, requestFor },
+    reference,
+  ) => {
+    const { run } = requestFor(reference);
+    for (const order of orders) expect(order).toMatchObject({ run, level: "ended" });
+    // The 10 s without an answer, and the wait of the series.
+    const seconds = orders.slice(1).map(({ at }, index) => (at - orders[index]!.at) / 1000);
+    expect(seconds).toEqual([11, 20, 70, 70, 70]);
+  },
+  "o defeito com {code} aparece": ({ database, requestFor }, reference) => {
+    expect(failures(database)).toMatchObject([
+      {
+        object: `work-debts/${requestFor(reference).unit}/execution`,
+        message: expect.stringContaining("had no answer in 10 s"),
+      },
+    ]);
+  },
+  "Execução volta a responder": async ({ spies, during, execution }) => {
+    spies.setLevel.mockRestore();
+    await during(() => expect(execution.runControl.levels.size).toBe(1), 60_000);
   },
   "passa uma hora": ({ during, spies }) => {
     const { length } = spies.endUnit.mock.calls;

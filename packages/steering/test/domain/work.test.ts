@@ -268,6 +268,11 @@ test("what took the place of the one that was paid, or is of another run, is sti
   expect(dueTo(paid(resumed(before), due), "execution")).toMatchObject({ version: 2 });
   const next = runAsked(runOver(before, "r1", over), asked("r2"));
   expect(paid(next, due)).toBe(next);
+
+  const first = reserved(running, { minutes: 1, costMicroUsd: 1 });
+  const second = reserved(first, { minutes: 2, costMicroUsd: 2 });
+  const told = paid(second, dueTo(first, "execution")!);
+  expect(dueTo(told, "execution")).toMatchObject({ kind: "reserve", version: 3, minutes: 2 });
 });
 
 test("Execution hears of the end of the unit only after Engineering, and nobody does of one that was never registered", () => {

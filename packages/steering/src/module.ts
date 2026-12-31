@@ -148,6 +148,7 @@ export async function createSteering(
     now,
   });
   const stopping = new AbortController();
+  const within = deadlineOf(clock, stopping.signal);
   const ticketReading = createTicketReading({
     tickets,
     records,
@@ -155,7 +156,7 @@ export async function createSteering(
     contents,
     tracker,
     operatingCondition,
-    within: deadlineOf(clock, stopping.signal),
+    within,
   });
   const work = createWork({
     tickets,
@@ -166,7 +167,7 @@ export async function createSteering(
     send,
     giveBirth: createBirth({ tickets, works }),
     control: createControl({ tickets, records, works, operatingCondition, newId: randomUUID, now }),
-    debts: createPay({ works, ...others }),
+    debts: createPay({ works, within, ...others }),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
