@@ -194,6 +194,8 @@ export type Progress = {
 export type Run = Progress & {
   /** The identities of the stops that are over. None of them opens again. */
   readonly resolvedStops: readonly string[];
+  /** The stops whose work at risk the Factory already asked about again on its own. Each one only once. */
+  readonly askedAlone: readonly string[];
   /** It never changes. */
   readonly request: StartRequest;
   readonly startedAt: string;
@@ -382,6 +384,7 @@ export function newRun(
     retained: null,
     invocations: [],
     resolvedStops: [],
+    askedAlone: [],
     ...progress,
     outcome: null,
     finishedAt: null,

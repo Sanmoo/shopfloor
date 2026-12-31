@@ -7,6 +7,7 @@ import { isWaitingForAgent } from "../../src/domain/preparation.ts";
 import type { Judgement, Occurrence, Run } from "../../src/domain/run.ts";
 import {
   actOn,
+  askAlone,
   checkAgain,
   continueFromSafePoint,
   type Decided,
@@ -389,6 +390,60 @@ describe("the work of a sandbox could not be saved", () => {
       sandbox: { isDiscarded: true, preservation: { isFinal: true, answer: "safe" } },
       stops: [],
     });
+  });
+});
+
+describe("the sandbox answers again", () => {
+  const moment = momentOf("p1");
+  const risky = { version: 1, level: "interrupted" } as const;
+  const noted = (isFinal: boolean) =>
+    giveUpSaving(beginSaving({ ...runWith(), level: risky }, isFinal), moment);
+  const judged = openWith(runWith(delivered({ kind: "not-preserved" })), ["not-preserved"]);
+  /** How many times it was asked, and what became of the last one. */
+  const questionIn = ({ occurrences: [first], sandbox: place }: Run) => ({
+    saving: [first!.preservations, place!.preservation?.answer],
+    judging: [first!.delivery?.number, first!.delivery?.judgement],
+  });
+
+  describe.each<[string, Run]>([
+    ["the last question was the final one", noted(true)],
+    ["the sandbox was going on", noted(false)],
+    ["nobody could look at the delivery", judged],
+  ])("%s", (_name, stopped) => {
+    const asked = askAlone(stopped, "sb1");
+    test("what the team would ask is asked once, and the stop stays", () => {
+      const { run: byTheTeam } = acts.checkAgain(stopped, "p1");
+      expect(questionIn(byTheTeam)).not.toEqual(questionIn(stopped));
+      expect(asked).toEqual({ ...byTheTeam, askedAlone: ["p1"] });
+    });
+    test("while nobody answers: nothing else is asked", () => {
+      expect(askAlone(asked, "sb1")).toBe(asked);
+    });
+    test("the team asked just before: its question goes on, and nothing is spent", () => {
+      const { run } = acts.checkAgain(stopped, "p1");
+      expect(askAlone(run, "sb1")).toBe(run);
+    });
+    test("it is at risk again: only the team asks from then on", () => {
+      const run = { ...stopped, askedAlone: asked.askedAlone };
+      expect(askAlone(run, "sb1")).toBe(run);
+      expect(questionIn(acts.checkAgain(run, "p1").run)).toEqual(questionIn(asked));
+    });
+    test("another stop has its own", () => {
+      const run = { ...stopped, askedAlone: ["p0"] };
+      expect(askAlone(run, "sb1")).toEqual({ ...asked, askedAlone: ["p0", "p1"] });
+    });
+    test("another sandbox, or a run that has to end: nothing", () => {
+      expect(askAlone(stopped, "sb0")).toBe(stopped);
+      const ended = { ...stopped, level: { version: 2, level: "ended" } } as const;
+      expect(askAlone(ended, "sb1")).toBe(ended);
+    });
+  });
+
+  test("a run that goes on, that stopped for something else, or whose work nobody can look at any more: nothing", () => {
+    const free = runWith(delivered({ kind: "not-preserved" }));
+    const other = openWith(free, ["attempts-exhausted", "native-held", "internal-failure"]);
+    const gone = openWith(runWith(delivered({ kind: "discarded" })), ["not-preserved"]);
+    for (const run of [free, other, gone]) expect(askAlone(run, "sb1")).toBe(run);
   });
 });
 

@@ -9,6 +9,7 @@ import { noteSituation, requireEnd, requireEndByOrder } from "../domain/cessatio
 import type { Consumer } from "../domain/events.ts";
 import type { Invocation } from "../domain/invocation.ts";
 import type { Run } from "../domain/run.ts";
+import { askAlone } from "../domain/stop-acts.ts";
 import { changeAndHalt } from "./halt.ts";
 import type { FoundRun, RunRepository, Supervisors, TechnicalRecords } from "./ports.ts";
 import { unprovenOf } from "./unproven.ts";
@@ -155,7 +156,7 @@ export function createParticipation(deps: {
             const noted = noteSituation(run, resource, kind, { now: now(), newId: deps.newId });
             return cause
               ? requireEnd(noted, { at: now(), cause }, ({ sandbox }) => sandbox === resource)
-              : noted;
+              : askAlone(noted, resource);
           });
         }
         wake();

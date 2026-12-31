@@ -132,6 +132,10 @@ scenarios(import.meta.filename, begin, {
     world.change.silent.clear();
     await checkAgain(world);
   },
+  "a Sandbox volta a responder, e ninguém manda nada": async ({ change, module }) => {
+    change.silent.clear();
+    await module().resourceChanges.changed({ owner: { type: "work", unit: "u1" } });
+  },
   "que a Engenharia quebra ao guardar": ({ late }) => {
     late.isBroken = true;
   },
