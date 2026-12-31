@@ -1,14 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { Move } from "../doubles/agent-script.ts";
-import { occurrence, sandbox } from "../invocation.ts";
+import { sandbox } from "../invocation.ts";
 import type { Judgement } from "../../src/domain/run.ts";
-import { conducting, type Conducted, right } from "./conducting.ts";
+import { type Conducted, right } from "./conducting.ts";
+import { type Act, beginning, casesOf, type Course, follow, prove, type Turn } from "./courses.ts";
 import { start } from "./preparing.ts";
 import { says } from "./starting.ts";
-
-type Turn = { readonly engine: Conducted; readonly place: string; readonly told: string };
-/** What the agent does in each turn. `place`: its sandbox. `told`: why the last result came back. */
-type Course = (turn: Turn) => readonly Move[];
 
 const act = (happen: () => unknown): Move => ({ act: async () => void happen() });
 const deliver: Move = { deliver: right };
@@ -30,36 +27,6 @@ const refused: Course = (turn) => {
   if (now().attempt > 1) return [commits(turn), deliver];
   return [act(() => engineering.commitIn(turn.place, { "a.ts": "of the agent" }, true)), deliver];
 };
-
-/** The sandbox is ready, and nobody worked in it yet. */
-async function beginning(course: Course): Promise<Conducted> {
-  const engine: Conducted = conducting(
-    ({ message }) => {
-      const told = message.kind === "correct" ? message.text : message.context.returned;
-      return course({ engine, place: engine.run().sandbox!.resource!, told: told ?? "" });
-    },
-    { sandbox: sandbox(), occurrences: [occurrence({ attempt: 1, queue: null })] },
-  );
-  await engine.startUnit();
-  return engine;
-}
-
-const isDone = ({ occurrence: now, orders, isOver }: Conducted) =>
-  now().result !== null || (orders.has("ended") && isOver());
-
-/** Until the result, with what the team does about each stop; and with what nobody does yet: a sandbox that is over is left. */
-async function follow(engine: Conducted): Promise<Conducted> {
-  const { until, run, isOver, leaveSandbox, resolveStops } = engine;
-  const isStopped = () =>
-    isOver() && (run().stops.length > 0 || run().sandbox?.isLost || run().sandbox?.hasRefused);
-  while (!isDone(engine)) {
-    await until(() => isDone(engine) || isStopped() === true);
-    if (isDone(engine)) break;
-    await leaveSandbox();
-    await resolveStops();
-  }
-  return engine;
-}
 
 const lost = expect.objectContaining({ code: "failed" }) as object;
 const courses = {
@@ -102,84 +69,10 @@ test("code refused: no other agent begins there, and the next attempt starts fro
   expect(engine.occurrence().code!.checkouts).toMatchObject([{ commit: "c1" }]);
 });
 
-type Act = (engine: Conducted) => Promise<void>;
-const nothing: Act = async () => undefined;
-/** Each event, and what takes it back. */
-const events: Readonly<Record<string, readonly [Act, Act]>> = {
-  "the team interrupts": [({ interrupt }) => interrupt(), ({ free }) => free()],
-  "the team suspends it": [({ suspend }) => suspend(), ({ free }) => free()],
-  "the requester ends it": [({ end }) => end(), nothing],
-  "the Installation stops": [
-    ({ stopInstallation }) => stopInstallation(),
-    ({ startInstallation }) => startInstallation(),
-  ],
-  "no time is left": [({ endTime }) => endTime(), ({ giveTime }) => giveTime()],
-  "the sandbox is gone": [({ loseSandbox }) => loseSandbox(), nothing],
-  "Engineering cannot look": [({ silence }) => silence(), ({ answerAgain }) => answerAgain()],
-  "the Controller falls, and the agent takes long to die": [
-    async ({ machine, fallAfter, writes }) => {
-      for (const process of machine.processes.values()) process.isDeaf = true;
-      fallAfter(writes());
-    },
-    nothing,
-  ],
-};
-
-/**
- * What only this file proves: from the first turn on, until the end, or until the code is in the sandbox of the next attempt. To prepare
- * a first agent and to start it is of the other file. `writes`: how many there were at the beginning of it and at the end.
- */
-async function ownOf(course: Course) {
-  const engine = await beginning(course);
-  const writes: number[] = [];
-  engine.course.reached = async (_point, moment) => {
-    if (moment === "asked") writes.push(engine.writes());
-  };
-  const { points } = await follow(engine);
-  const first = points.indexOf("turn");
-  const next = points.findIndex((name) => name.startsWith("prepare 2 ")) + 1 || points.length;
-  return {
-    points: points.map((name, index) => ({ name, point: index + 1 })).slice(first, next),
-    writes: { first: writes[first]!, last: writes[next] ?? engine.writes() },
-  };
-}
-
-describe.each(Object.entries(courses))("%s", (_course, course) => {
-  test.each(
-    Object.entries(events).flatMap(([name, event]) =>
-      (["asked", "answered"] as const).map((moment) => ({ name, moment, event })),
-    ),
-  )("$name, while anything is $moment", async ({ moment, event: [happen, takeBack] }) => {
-    const found: string[] = [];
-    const { points } = await ownOf(course);
-    for (const { name, point } of points) {
-      const engine = await beginning(course);
-      engine.meanwhile(point, moment, async (answer) => {
-        await happen(engine);
-        await engine.pass(15);
-        answer();
-        await engine.pass(60);
-        await takeBack(engine);
-      });
-      await follow(engine);
-      const problems = [...engine.problems(), ...engine.failures.map(String)];
-      found.push(...problems.map((problem) => `${point}, ${name}: ${problem}`));
-    }
-    expect(points.length).toBeGreaterThan(10);
-    expect(found).toEqual([]);
-  });
-
-  test("a fall after each write: another Controller goes on from there", async () => {
-    const { first, last: total } = (await ownOf(course)).writes;
-    expect(total - first).toBeGreaterThan(10);
-    for (let last = first; last <= total; last++) {
-      const engine = await beginning(course);
-      engine.fallAfter(last);
-      await follow(engine);
-      expect([...engine.problems(), ...engine.failures], `after ${last} writes`).toEqual([]);
-    }
-  });
-});
+/** What only this file proves: to prepare a first agent and to start it is of `engine.test.ts`. */
+const own = { from: "turn", until: "prepare 2 " };
+for (const [name, course] of Object.entries(courses))
+  prove(name, () => beginning(course), own, casesOf());
 
 describe("a lie that the module cannot see, and who proves accuses it", () => {
   /** What the records say of the last delivery changes, and the agent has to end. */
@@ -257,6 +150,17 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
     // Some keep it from ever getting to the end.
     await follow(engine).catch(() => undefined);
     expect(engine.problems().join("\n")).toContain(accused);
+  });
+
+  test("the team gave another attempt", async () => {
+    const engine = await beginning(refused);
+    await engine.until(() => engine.run().stops.length > 0);
+    await engine.leaveSandbox();
+    engine.set({ stops: [] });
+    engine.bell.wake();
+    await follow(engine);
+    const accused = "an agent is born after its code was refused, and nobody gave another attempt";
+    expect(engine.problems()).toContain(accused);
   });
 
   test("it was not accepted yet", async () => {

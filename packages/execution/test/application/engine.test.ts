@@ -73,22 +73,24 @@ test.each(
   "$name, while anything is $moment: never two agents, and none after an order",
   async ({ moment, event: [happen, takeBack, attempts] }) => {
     const { points } = await follow(conducting(script));
-    const found: string[] = [];
-    for (const [index, name] of points.entries()) {
-      const engine = conducting(script);
-      engine.meanwhile(index + 1, moment, async (answer) => {
-        await happen(engine);
-        await engine.pass(15);
-        answer();
-        await engine.pass(60);
-        await takeBack(engine);
-      });
-      await follow(engine);
-      const { attempt } = engine.occurrence();
-      const problems = [...engine.problems(), ...engine.failures.map(String)];
-      if (!attempts.includes(attempt)) problems.push(`it is in the attempt ${attempt}`);
-      found.push(...problems.map((problem) => `${index + 1}, ${name}: ${problem}`));
-    }
+    const each = await Promise.all(
+      points.map(async (name, index) => {
+        const engine = conducting(script);
+        engine.meanwhile(index + 1, moment, async (answer) => {
+          await happen(engine);
+          await engine.pass(15);
+          answer();
+          await engine.pass(60);
+          await takeBack(engine);
+        });
+        await follow(engine);
+        const { attempt } = engine.occurrence();
+        const problems = [...engine.problems(), ...engine.failures.map(String)];
+        if (!attempts.includes(attempt)) problems.push(`it is in the attempt ${attempt}`);
+        return problems.map((problem) => `${index + 1}, ${name}: ${problem}`);
+      }),
+    );
+    const found = each.flat();
     expect(points.length).toBeGreaterThan(50);
     expect(found).toEqual([]);
   },
@@ -97,25 +99,30 @@ test.each(
 test("a fall after each write, with the agent alive: another Controller goes on from there", async () => {
   const total = (await follow(conducting(script))).writes();
   expect(total).toBeGreaterThan(50);
-  for (let last = 0; last <= total; last++) {
-    const engine = conducting(script);
-    engine.fallAfter(last);
-    await follow(engine);
-    expect([...engine.problems(), ...engine.failures], `after ${last} writes`).toEqual([]);
-    expect(engine.occurrence()).toMatchObject({ attempt: 1, result: { output: right } });
-  }
+  await Promise.all(
+    Array.from({ length: total + 1 }, async (_, last) => {
+      const engine = conducting(script);
+      engine.fallAfter(last);
+      await follow(engine);
+      expect([...engine.problems(), ...engine.failures], `after ${last} writes`).toEqual([]);
+      expect(engine.occurrence()).toMatchObject({ attempt: 1, result: { output: right } });
+    }),
+  );
 });
 
 test("the disk is full for some writes in a row, from each one on: it goes on as soon as there is space", async () => {
   const total = (await follow(conducting(script))).writes();
   const found: string[] = [];
-  for (let after = 1; after < total; after++) {
-    const engine = conducting(script);
-    engine.fillDisk({ after, times: 2 });
-    await follow(engine).catch((error: unknown) => found.push(`${after}: ${String(error)}`));
-    found.push(...engine.problems().map((problem) => `${after}: ${problem}`));
-    if (engine.occurrence().attempt !== 1) found.push(`${after}: it spent an attempt`);
-  }
+  await Promise.all(
+    Array.from({ length: total - 1 }, async (_, index) => {
+      const after = index + 1;
+      const engine = conducting(script);
+      engine.fillDisk({ after, times: 2 });
+      await follow(engine).catch((error: unknown) => found.push(`${after}: ${String(error)}`));
+      found.push(...engine.problems().map((problem) => `${after}: ${problem}`));
+      if (engine.occurrence().attempt !== 1) found.push(`${after}: it spent an attempt`);
+    }),
+  );
   expect(found).toEqual([]);
 });
 
