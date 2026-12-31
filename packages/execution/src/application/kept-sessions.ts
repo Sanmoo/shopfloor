@@ -49,7 +49,11 @@ export function createRunSessions({
     const kept = find(session);
     if (typeof kept === "string") return { kind: "unavailable", code: kept };
     const code = await lookAtSession(kept.digest);
-    if (code === null) return { kind: await sessions.copy(kept.digest, into) };
+    if (code === null) {
+      const kind = await sessions.copy(kept.digest, into);
+      // It went away in the meantime: another look says what became of it.
+      return kind === "missing" ? await copy(session, into) : { kind };
+    }
     const now = find(session);
     // An agent that went on with it ended in the meantime, and left another file in its place.
     const isAnother = typeof now === "object" && now.digest !== kept.digest;

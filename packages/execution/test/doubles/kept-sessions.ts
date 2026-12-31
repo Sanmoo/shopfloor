@@ -40,6 +40,7 @@ export function sessionsInMemory(
         return digestOf(text) === digest ? "intact" : "altered";
       },
       async copy(digest, into) {
+        if (!files.texts.has(`${kept}${digest}`)) return "missing";
         if (files.texts.has(into)) return "file-exists";
         await write(() => files.write(into, files.read(`${kept}${digest}`)));
         return "copied";

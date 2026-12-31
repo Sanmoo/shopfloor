@@ -8,11 +8,12 @@ import {
 } from "../../api-test/run-situation.ts";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { delays, quotaDelay } from "../../src/domain/delays.ts";
+import { expect, test } from "vitest";
 import { finished } from "../finished.ts";
 import { invocation, occurrence, profile, publication, resultWith } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 import { stopFor } from "../stops.ts";
-import { executionFor, instant } from "./execution.ts";
+import { executionFor, instant, startedExecutionFor } from "./execution.ts";
 
 const later = "2026-12-30T11:00:00.000Z";
 const until = "2026-12-30T15:00:00.000Z";
@@ -137,4 +138,17 @@ runSituationContractTests("real", async (t) => {
     },
     damage: async (run) => void damage(run),
   };
+});
+
+test("the Installation is stopping, and nothing of the run says it: who reads it knows", async (t) => {
+  const { module, records, runs } = await startedExecutionFor(t);
+  runs.update("r1", (run) => ({ ...run, occurrences: [occurrence()] }));
+  records.restrict({ start: true, finish: true });
+  const { runSituation, runHistory } = module();
+  expect(await runSituation.read({ run: "r1" })).toMatchObject({
+    occurrences: [{ state: "due", delay: { reason: delays.stopping } }],
+  });
+  expect(await runHistory.read({ unit: "u1" })).toMatchObject({
+    runs: [{ occurrences: [{ state: "due" }] }],
+  });
 });

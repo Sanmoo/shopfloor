@@ -56,6 +56,13 @@ test.each(acts)(
   },
 );
 
+test("the activity is due since the act, and not since it stopped", async () => {
+  const place = stopped(["failed"]);
+  await place.clock.advance(60_000);
+  await place.controller().stopActs.grantAttempt(on());
+  expect(place.occurrence().since).toBe("2026-12-30T10:01:00.000Z");
+});
+
 test.each(acts)("%s: the loop hears that there may be more to do", async (_name, code, ask) => {
   const place = stopped([code]);
   const wake = vi.fn<(object?: string) => void>();
