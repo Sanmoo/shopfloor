@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { capture, type WrittenComment } from "../../src/domain/ticket/request.ts";
+import { capture, type JudgedComment } from "../../src/domain/ticket/request.ts";
 
 const head = `# acme/app#41: Title
 State: open
@@ -7,17 +7,19 @@ URL: https://github.com/acme/app/issues/41
 Read at: 2026-12-26 10:00 UTC
 Request version: R1`;
 
-const comment = (id: number, body: string, change: Partial<WrittenComment> = {}) => ({
+const comment = (id: number, body: string, change: Partial<JudgedComment> = {}) => ({
   id,
   createdAt: `2026-12-26T09:0${id}:30Z`,
   updatedAt: `2026-12-26T09:0${id}:30Z`,
   author: "ana",
   isOwn: false,
+  isPerson: true,
+  association: "OWNER",
   isOfTeam: true,
   body,
   ...change,
 });
-const captured = (body: string, ...comments: readonly WrittenComment[]) =>
+const captured = (body: string, ...comments: readonly JudgedComment[]) =>
   capture({
     reference: "acme/app#41",
     title: "Title",
@@ -56,8 +58,8 @@ test("a title without anything else is a request", () => {
   expect(captured("")).toEqual({ text: head, length: head.length, cuts: whole });
 });
 
-test.for<[string, WrittenComment, isIn: boolean]>([
-  ["of who is not of the team, or is a program", comment(1, "Said", { isOfTeam: false }), false],
+test.for<[string, JudgedComment, isIn: boolean]>([
+  ["of who is not of the team", comment(1, "Said", { isOfTeam: false }), false],
   ["with a command", comment(1, "/factory a1 resume"), false],
   ["with a command and a tab", comment(1, "/factory\ta1 resume"), false],
   ["with a command and another line", comment(1, "/factory\na1 resume"), false],

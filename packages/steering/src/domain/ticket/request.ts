@@ -5,11 +5,15 @@ import type { Comment } from "./publication.ts";
 /** A comment, with who wrote it. */
 export type WrittenComment = Comment & {
   readonly author: string;
-  /** A person, and not a program, whom the repository knows. Only they say what the Factory has to do. */
-  readonly isOfTeam: boolean;
+  /** And not a program. */
+  readonly isPerson: boolean;
+  /** What GitHub says that the author is to the repository. It does not say who may write there, except of the `OWNER`. */
+  readonly association: string;
   /** When it was last edited, or written. */
   readonly updatedAt: string;
 };
+/** `isOfTeam`: the author may write in the repository. Only they say what the Factory has to do. */
+export type JudgedComment = WrittenComment & { readonly isOfTeam: boolean };
 
 /** What the ticket had at one instant. */
 export type Content = {
@@ -19,7 +23,7 @@ export type Content = {
   readonly readAt: string;
   readonly body: string;
   /** In any order. Also the ones that are not of the team. */
-  readonly comments: readonly WrittenComment[];
+  readonly comments: readonly JudgedComment[];
 };
 
 export type Captured = {
@@ -40,7 +44,7 @@ const mostOfBody = 64_000;
 const mostOfComments = 128_000;
 
 /** A command of the team to the Factory is no part of what it asks for. */
-const isAdmissible = ({ isOfTeam, body }: WrittenComment): boolean =>
+const isAdmissible = ({ isOfTeam, body }: JudgedComment): boolean =>
   isOfTeam && !/^\/factory(?:[ \t\r\n]|$)/.test(body);
 
 /** `length`: of the whole text, or null when all of it is there. */
@@ -56,7 +60,7 @@ function cutTo(
 }
 
 /** From the newest one back, while they fit. The newest one always goes. */
-function newestOf(comments: readonly WrittenComment[]): readonly WrittenComment[] {
+function newestOf(comments: readonly JudgedComment[]): readonly JudgedComment[] {
   let left = mostOfComments;
   const newestFirst = comments.toSorted((one, other) => other.id - one.id);
   const firstOut = newestFirst.findIndex(({ body }, index) => {

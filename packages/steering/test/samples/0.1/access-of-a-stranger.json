@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor/collaborators/octocat/permission"
+  },
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4995",
+    "x-ratelimit-resource": "core"
+  },
+  "body": {
+    "permission": "read",
+    "user": {
+      "login": "octocat",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false,
+      "permissions": {
+        "admin": false,
+        "maintain": false,
+        "push": false,
+        "triage": false,
+        "pull": true
+      },
+      "role_name": "read"
+    },
+    "role_name": "read"
+  }
+}

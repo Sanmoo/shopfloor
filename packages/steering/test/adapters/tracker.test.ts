@@ -352,7 +352,8 @@ test("real: a page of comments, with one of the App", async (t) => {
         updatedAt: "2026-12-29T21:35:22Z",
         author: "shopfloor-acceptance-sanmoo[bot]",
         isOwn: true,
-        isOfTeam: false,
+        isPerson: false,
+        association: "NONE",
         body: "Comentário do App",
       },
     ],
@@ -388,21 +389,20 @@ test("a comment is of the Factory by the number of the App, whatever it says and
   expect(comments.map(({ isOwn }) => isOwn)).toEqual([true, true, false, false, false]);
 });
 
-test("a comment is of the team when a person of the repository wrote it", async (t) => {
+test("a comment says whether a person wrote it, and what GitHub says of them", async (t) => {
   const { body } = sample("comments-page");
   const [written] = body as [object];
-  const from = (type: string, association: string) => ({
+  const from = (login: string, type: string) => ({
     ...written,
-    user: { login: "ana", type },
-    author_association: association,
+    user: { login, type },
+    author_association: "MEMBER",
   });
   const { tracker } = await trackerFor(t, [
     {
       body: [
-        ...["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "NONE"].map((association) =>
-          from("User", association),
-        ),
-        from("Bot", "MEMBER"),
+        from("ana", "User"),
+        from("ana[bot]", "Bot"),
+        // An account that was deleted.
         { ...written, user: null, body: null, updated_at: "2026-12-30T08:00:00Z" },
       ],
     },
@@ -410,17 +410,61 @@ test("a comment is of the team when a person of the repository wrote it", async 
   const page = await tracker.readComments({ ...place, from: null, ...how });
   expect(page).toMatchObject({ kind: "read", hasMore: false });
   const { comments } = page as Extract<typeof page, { kind: "read" }>;
-  expect(comments.map(({ isOfTeam }) => isOfTeam)).toEqual([
-    true,
-    true,
-    true,
-    ...Array(4).fill(false),
-  ]);
+  expect(comments.map(({ isPerson }) => isPerson)).toEqual([true, false, false]);
+  expect(comments[0]).toMatchObject({ author: "ana", association: "MEMBER" });
   expect(comments.at(-1)).toMatchObject({
     author: "ghost",
     body: "",
     updatedAt: "2026-12-30T08:00:00Z",
   });
+});
+
+const ofAna = { name: "acme/a", login: "ana", purpose: "on-demand", signal } as const;
+const mayWrite = (is: boolean) => ({ kind: "read", mayWrite: is });
+
+test.for<[string, login: string, fact: object]>([
+  ["access-of-the-owner", "Sanmoo", mayWrite(true)],
+  ["access-of-a-stranger", "octocat", mayWrite(false)],
+  ["access-of-nobody", "shopfloor-nobody-230-zz", mayWrite(false)],
+])("real: %s", async ([name, login, fact], t) => {
+  const { request, ...answer } = sample(name);
+  const { tracker, asked, logged } = await trackerFor(t, [answer]);
+  expect(await tracker.readAccess({ ...ofAna, name: "Sanmoo/shopfloor", login })).toEqual(fact);
+  expect(asked.map((one) => one.request)).toEqual([`GET ${request.path}`]);
+  expect(logged).toEqual([]);
+});
+
+test.for<[string, Partial<Sample>, fact: object]>([
+  ["to write", { body: { permission: "write" } }, mayWrite(true)],
+  ["to nothing, in a private repository", { body: { permission: "none" } }, mayWrite(false)],
+  ["in a strange form", { body: { permission: "push" } }, nobodyKnows],
+  ["in the old name of the repository", { status: 301, body: { permission: "read" } }, nobodyKnows],
+  [
+    "in a repository that the Factory does not reach any more",
+    { status: 404, body: { message: "Not Found" } },
+    nobodyKnows,
+  ],
+  [
+    "with a limit",
+    { status: 403, headers: { "retry-after": "300" }, body: { message: "Slow down" } },
+    { kind: "limited", until: at("10:05:05") },
+  ],
+  ["with an error of the server", { status: 502, body: null }, nobodyKnows],
+])("the access of a person: %s", async ([, answer, fact], t) => {
+  const { tracker, logged } = await trackerFor(t, [answer]);
+  expect(await tracker.readAccess(ofAna)).toEqual(fact);
+  // Only who waits without a known end needs the reason.
+  expect(logged).toHaveLength(fact === nobodyKnows ? 1 : 0);
+});
+
+test("when GitHub does not let the Factory ask for the access, the log says why", async (t) => {
+  const message = "This installation has been suspended";
+  const { tracker, logged } = await trackerFor(t, [{ status: 403, body: { message } }]);
+  expect(await tracker.readAccess(ofAna)).toEqual(nobodyKnows);
+  const code = "access-not-read";
+  expect(logged).toMatchObject([
+    { code, repository: "acme/a", login: "ana", status: 403, message },
+  ]);
 });
 
 const content = { body: "Text", comments: { totalCount: 1, nodes: [{ fullDatabaseId: "82" }] } };
