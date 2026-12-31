@@ -339,6 +339,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     }
     return answers;
   }
+  /** What the test broke is well again. */
+  const team = { fixes: (): void => undefined };
   /** What the team does about each cause: first it fixes what is wrong, and then it asks. */
   async function resolveStops(): Promise<void> {
     async function grant(stop: string) {
@@ -371,6 +373,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       "internal-failure": check,
       "condition-without-value": async () => undefined,
     };
+    team.fixes();
     for (const { stop, causes } of place.run().stops)
       for (const { code } of causes) await answers[code](stop);
   }
@@ -447,6 +450,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       await setMinutes(180);
       await resolveStops();
     },
+    team,
     resolveStops,
     loseSandbox: async () => {
       const resource = place.run().sandbox?.resource;
