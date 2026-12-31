@@ -33,7 +33,7 @@ test.for([
   "a/./b",
   "a/../b",
 ])("the name %j", (path) => {
-  const text = `\`${path}\` tem um nome que a Factory não aceita. Use letras, números e \`. _ + @ -\`.`;
+  const text = `\`${path}\` tem um nome que a Factory não aceita. Use letras sem acento, números e \`. _ + @ -\`.`;
   expect(problemsOf([dockerfile, file(path)])).toEqual([{ path, code: "bad-path", text }]);
 });
 

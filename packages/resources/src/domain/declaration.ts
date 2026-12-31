@@ -19,7 +19,7 @@ function problemsOfFile({ path, content }: DeclarationFile): DeclarationProblem[
     problems.push({
       path,
       code: "bad-path",
-      text: `\`${path}\` tem um nome que a Factory não aceita. Use letras, números e \`. _ + @ -\`.`,
+      text: `\`${path}\` tem um nome que a Factory não aceita. Use letras sem acento, números e \`. _ + @ -\`.`,
     });
   if (segments[0] === ".factory-sandbox")
     problems.push({
