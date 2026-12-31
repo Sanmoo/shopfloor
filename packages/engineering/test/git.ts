@@ -1,7 +1,11 @@
 import { runGit } from "@factory/shared/command";
 
 /** `git` in a bare repository, without the configuration of the machine. */
-export async function git(cwd: string, args: readonly string[], input = ""): Promise<string> {
+export async function git(
+  cwd: string,
+  args: readonly string[],
+  input: string | Uint8Array = "",
+): Promise<string> {
   const outcome = await runGit({
     args: ["--git-dir=.", ...args],
     cwd,
@@ -18,14 +22,44 @@ export async function git(cwd: string, args: readonly string[], input = ""): Pro
 export const refsOf = async (cwd: string) =>
   (await git(cwd, ["for-each-ref", "--format=%(refname) %(objectname)"])).split("\n");
 
-/** One more commit in the branch, which may not exist yet, with a file `code.txt`. Answers it. */
+/** What a commit has in a path. `submodule`: its commit. */
+export type InGit =
+  | string
+  | { readonly executable: string }
+  | { readonly link: string }
+  | { readonly submodule: string };
+
+const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}\n`;
+
+function modified([path, file]: [string, InGit]): string {
+  // Between quotes, `fast-import` reads the same escapes that JSON writes.
+  const place = JSON.stringify(path);
+  if (typeof file === "string") return `M 100644 inline ${place}\n${data(file)}`;
+  if ("submodule" in file) return `M 160000 ${file.submodule} ${place}\n`;
+  if ("link" in file) return `M 120000 inline ${place}\n${data(file.link)}`;
+  return `M 100755 inline ${place}\n${data(file.executable)}`;
+}
+
+/** One more commit in the branch, which may not exist yet, with only these files. Answers it. */
+export async function commitOnly(
+  cwd: string,
+  ref: string,
+  files: Readonly<Record<string, InGit>>,
+): Promise<string> {
+  return await commit(cwd, ref, "x", ["deleteall\n", ...Object.entries(files).map(modified)]);
+}
+
+/** One more commit in the branch, which may not exist yet, with another content in `code.txt`. Answers it. */
 export async function commitTo(cwd: string, ref: string, content: string): Promise<string> {
+  return await commit(cwd, ref, content, [modified(["code.txt", content])]);
+}
+
+async function commit(cwd: string, ref: string, message: string, changes: readonly string[]) {
   const [tip] = (await git(cwd, ["for-each-ref", "--format=%(objectname)", ref])).split("\n");
-  const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}\n`;
   const lines = [
-    `commit ${ref}\nmark :1\ncommitter Team <team@example.invalid> 0 +0000\n${data(content)}`,
+    `commit ${ref}\nmark :1\ncommitter Team <team@example.invalid> 0 +0000\n${data(message)}`,
     ...(tip ? [`from ${tip}\n`] : []),
-    `M 100644 inline code.txt\n${data(content)}`,
+    ...changes,
     "get-mark :1\n",
   ];
   return await git(cwd, ["fast-import", "--quiet"], lines.join(""));
