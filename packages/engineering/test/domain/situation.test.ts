@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { Change, Loss, Occurrence } from "../../src/domain/change.ts";
+import { noPullRequest } from "../../src/domain/own-pull-request.ts";
 import { changeNow } from "../../src/domain/situation.ts";
 
 const at = "2026-12-26T10:00:00.000Z";
@@ -24,7 +25,10 @@ const occurrenceWith = (position: string, other: Partial<Occurrence>): Occurrenc
   ...other,
 });
 const situationOf = (other: Partial<Change>) =>
-  changeNow({ versions: [], loose: [], occurrences: [], episodes: [], ...other } as Change);
+  changeNow(
+    { versions: [], loose: [], occurrences: [], episodes: [], ...other } as Change,
+    noPullRequest,
+  );
 
 const line = { at, lost: [], dataMissing: false };
 const vanished = { code: "sandbox-vanished", text: "o ambiente sumiu" };
@@ -143,6 +147,8 @@ test("each version has its number, and what is at risk or was lost in each sandb
     ],
   });
   expect(change).toEqual({
+    publishedVersion: null,
+    pullRequest: null,
     versions: [
       { number: 1, tip: "c1", promotedAt: at },
       { number: 2, tip: "c2", promotedAt: at },

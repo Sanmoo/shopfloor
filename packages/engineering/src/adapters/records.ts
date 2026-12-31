@@ -10,6 +10,7 @@ import type {
   DeclarationRequest,
   Inspected,
   InspectionRequest,
+  OwnPullRequestRepository,
   PreparationRequest,
   PreservationRequest,
   PublicationRepository,
@@ -18,13 +19,22 @@ import type {
 } from "../application/ports.ts";
 import type { Change, Outcome } from "../domain/change.ts";
 import { isOwing } from "../domain/episode.ts";
-import { isGoingOn, objectOf, type Publication, publicationId } from "../domain/publication.ts";
+import type { OwnPullRequest } from "../domain/own-pull-request.ts";
+import {
+  isGoingOn,
+  isOwing as owesAnswer,
+  objectOf,
+  type Publication,
+  publicationId,
+} from "../domain/publication.ts";
 import type { PendingCopy } from "../domain/repository.ts";
 
 /**
  * `changes.id`: the unit. `changes.repository`: in lower case, because GitHub does not tell the case apart.
  * `changes.is_owing`: 1 while another module still has to be told something.
  * `publications.is_open`: 1 while GitHub still has to receive something, or to say whether it did.
+ * `publications.is_owing`: 1 while Execution still has to be told an answer.
+ * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch.
  * `repositories.pending`: the first copy, in JSON, while it is still to be done.
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
  */
@@ -44,7 +54,13 @@ export const steps: readonly Step[] = [
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
      unit TEXT NOT NULL,
-     is_open INTEGER NOT NULL
+     is_open INTEGER NOT NULL,
+     is_owing INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE pull_requests (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     node TEXT UNIQUE
    ) STRICT;
    CREATE TABLE repositories (
      number INTEGER PRIMARY KEY,
@@ -165,6 +181,7 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
     columns: (publication) => ({
       unit: publication.unit,
       is_open: Number(isGoingOn(publication)),
+      is_owing: Number(owesAnswer(publication)),
     }),
     apply: forget,
   });
@@ -178,12 +195,18 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
         const aggregate = decide(current);
         // A fall right after this would leave the failures of what is over.
         const over = { kind: "forget", object: objectOf(id) } as const;
-        return { aggregate, answer, records: isGoingOn(aggregate) ? [] : [over] };
+        const isOver = !isGoingOn(aggregate) && !owesAnswer(aggregate);
+        return { aggregate, answer, records: isOver ? [over] : [] };
       }),
     ofUnit: (unit) => publications.where("unit = ?", unit).map(({ id }) => find(id)!),
+    readOfUnit(unit) {
+      const found = publications.where("unit = ?", unit);
+      const readable = found.flatMap((each) => ("damaged" in each ? [] : [each.aggregate]));
+      return readable.length === found.length ? readable : "damaged";
+    },
     goingOn: () =>
       publications
-        .where("is_open = 1")
+        .where("is_open = 1 OR is_owing = 1")
         .filter((found) => !("damaged" in found))
         .map(({ id }) => id),
     damaged: () =>
@@ -191,6 +214,33 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
         .where("TRUE")
         .filter((found) => "damaged" in found)
         .map(({ id }) => id.split("/")[0]!),
+  };
+}
+
+export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequestRepository {
+  const pullRequests = documentRepository<OwnPullRequest, never>({
+    database,
+    clock,
+    table: "pull_requests",
+    columns: ({ linked }) => ({ node: linked?.node ?? null }),
+    apply: forget,
+  });
+  return {
+    find: (unit) => pullRequests.find(unit),
+    read(unit) {
+      const [found] = pullRequests.where("id = ?", unit);
+      return found && ("damaged" in found ? "damaged" : found.aggregate);
+    },
+    save(unit, aggregate) {
+      const decision = { aggregate, answer };
+      if (pullRequests.find(unit)) pullRequests.update(unit, () => decision);
+      else pullRequests.create(unit, decision);
+    },
+    damaged: () =>
+      pullRequests
+        .where("TRUE")
+        .filter((found) => "damaged" in found)
+        .map(({ id }) => id),
   };
 }
 

@@ -1,13 +1,22 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { scenarios } from "@factory/shared/scenarios";
 import { assert, expect, type TestContext, vi } from "vitest";
+import { factory } from "../doubles/github.ts";
 import { branchesOf, commitTo, git, onArrival } from "../git.ts";
 import { programOf, w1 } from "./engineering.ts";
 import { branch, working } from "./working.ts";
 
 const ref = `refs/heads/${branch}`;
-const asked = { unit: w1, run: "r1", position: "1", title: "T", body: "B", show: [] };
+const asked = {
+  unit: w1,
+  run: "r1",
+  position: "1",
+  title: "Aceitar cartão",
+  body: "O checkout aceita cartão.",
+  show: [],
+};
 
 /** The work loop runs `git` for real. */
 const until = (check: () => void | Promise<void>) =>
@@ -21,11 +30,14 @@ async function begin(t: TestContext) {
   const pushes = () => run.mock.calls.filter(([command]) => programOf(command) === "push").length;
   let attempt = 0;
   let isFalling = false;
-  const publishActivity = () => module().unfinishedPublishActivity;
+  const publishActivity = () => module().publishActivity;
   return {
     ...place,
     path,
     pushes,
+    comeBack: () => {},
+    /** How long goes by at each look, while GitHub is out: before, the next reading would come at once. */
+    silence: 0,
     /** By the name that they have in the scenario. */
     commits: {} as Record<string, string>,
     /** Another attempt, which begins the first look of the work loop. */
@@ -35,7 +47,7 @@ async function begin(t: TestContext) {
       await publishActivity().request({ ...asked, attempt, request: attempt, version });
     },
     answer: () => publishActivity().state({ ...asked, attempt }),
-    /** The branch is confirmed, or somebody has to do something. */
+    /** The pull request is there, or somebody has to do something. */
     isOver: () => database.read.one("SELECT is_open FROM publications")!["is_open"] === 0,
     /** The process falls when it records that the branch is confirmed. */
     fallAtTheEnd: () => {
@@ -92,6 +104,16 @@ const stopped = (world: World) =>
     assert(kind === "refused" || kind === "held", kind);
   });
 
+async function startAgain(world: World) {
+  await world.fallen();
+  await rm(join(world.path, "hooks", "reference-transaction"), { force: true });
+  (await world.restart()).start();
+  await until(async () => {
+    await world.clock.advance(10_000);
+    assert(world.isOver());
+  });
+}
+
 scenarios(import.meta.filename, begin, {
   "que um agente trabalha no Trabalho W1, a partir da `main` de {code}": ({ state }, name) => {
     assert(state.repositories[0]!.name === name);
@@ -129,19 +151,34 @@ scenarios(import.meta.filename, begin, {
       `env -u GIT_QUARANTINE_PATH git update-ref ${other} ${start}`,
     );
   },
+  "que o alvo deixa a Factory alterar workflows": ({ definitionContent }) => {
+    const { targets } = sampleDefinition();
+    const version = `acme/factory-definition@${"2".repeat(40)}` as const;
+    const shop = { ...targets["shop"]!, changesWorkflows: true };
+    definitionContent.keep(sampleDefinition({ version, targets: { ...targets, shop } }));
+    definitionContent.apply(version);
+  },
+  "que o GitHub vai abrir o PR, e sair do ar antes de responder": (world) => {
+    world.provider.trouble({ kind: "late", ms: 16_000 }, { bucket: "core", times: 1 });
+    const { repositories } = world.state;
+    const [shop] = repositories;
+    const add = shop!.pullRequests.push.bind(shop!.pullRequests);
+    shop!.pullRequests.push = (...created) => {
+      world.state.repositories = [];
+      return add(...created);
+    };
+    world.silence = 1000;
+    world.comeBack = () => void (world.state.repositories = repositories);
+  },
   "que uma pessoa pôs outro commit na branch de W1": async ({ path, commits }) => {
     commits["person"] = await commitTo(path, ref, "p1");
   },
 
   "o processo publica": ({ publish }) => publish(),
-  "o Controlador parte de novo, e a branch é confirmada": async (world) => {
-    await world.fallen();
-    await rm(join(world.path, "hooks", "reference-transaction"), { force: true });
-    (await world.restart()).start();
-    await until(async () => {
-      await world.clock.advance(10_000);
-      assert(world.isOver());
-    });
+  "o Controlador parte de novo": startAgain,
+  "o GitHub volta, e o Controlador parte de novo": async (world) => {
+    world.comeBack();
+    await startAgain(world);
   },
   "uma pessoa envia {code} à branch de W1, e o time manda tentar de novo": async (world, name) => {
     const { accept, path, folderOf, commits, publish } = world;
@@ -151,8 +188,11 @@ scenarios(import.meta.filename, begin, {
     await until(() => assert(world.isOver()));
   },
 
-  "ninguém sabe se o envio chegou": async ({ answer }) => {
-    await until(async () => expect(await answer()).toMatchObject({ kind: "uncertain" }));
+  "ninguém sabe se o envio chegou": async ({ answer, clock, silence }) => {
+    await until(async () => {
+      await clock.advance(silence);
+      expect(await answer()).toMatchObject({ kind: "uncertain" });
+    });
   },
   "a publicação para, e o motivo é:": async (world, rows) => {
     await stopped(world);
@@ -175,8 +215,41 @@ scenarios(import.meta.filename, begin, {
     expect(pushes()).toBe(1);
     // Nobody but the log says that the answer was lost.
     if (logged.length > 0)
-      expect(logged.splice(0)).toMatchObject([{ code: "push-uncertain", branch }]);
+      expect(logged.splice(0)).toMatchObject([
+        { code: expect.stringMatching(/^(push|pull-request)-uncertain$/) as string, branch },
+      ]);
     await expectSound();
+  },
+  "há um PR só de W1, em rascunho, com o texto do agente e a referência ao Ticket": async (
+    world,
+  ) => {
+    const { state, database, nativeAnswers, module, commits } = world;
+    expect([...state.repositories[0]!.pullRequests]).toMatchObject([
+      {
+        head: branch,
+        base: "main",
+        isDraft: true,
+        author: factory,
+        title: "Aceitar cartão",
+        body: expect.stringMatching(
+          new RegExp(
+            `^<!-- factory:pull-request:[a-z0-9]{12} ${w1} -->\n\nRefs #42\n\n_Daqui em diante, quem escreve é o agente[.] A Factory não conferiu o que ele diz[.]_\n\nO checkout aceita cartão[.]$`,
+          ),
+        ) as string,
+      },
+    ]);
+    const pullRequest = { number: 1, url: "https://github.com/acme/shop/pull/1" };
+    const answer = await world.answer();
+    expect(answer).toMatchObject({ kind: "done", branch, tip: commits["c1"], pullRequest });
+    // Each answer that changed, once, from the oldest to the newest.
+    await until(() => {
+      expect(database.read.one("SELECT is_owing FROM publications")).toEqual({ is_owing: 0 });
+    });
+    const numbers = nativeAnswers.noted.map((each) => each.answer.number);
+    expect(numbers).toEqual([...new Set(numbers)].toSorted((one, other) => one - other));
+    expect(nativeAnswers.noted.at(-1)!.answer).toEqual(answer);
+    const known = await module().changeSituation.read({ unit: w1 });
+    expect(known).toMatchObject({ publishedVersion: 1, pullRequest, effects: [] });
   },
   "a branch de W1 está como a pessoa deixou, sem nenhum envio": async (world) => {
     expect(branchesOf(world.path)[branch]).toBe(world.commits["person"]);

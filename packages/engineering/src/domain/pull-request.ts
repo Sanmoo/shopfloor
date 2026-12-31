@@ -15,6 +15,9 @@ export type PullRequest = {
   readonly isFromFork: boolean;
 };
 
+/** The one of a unit. `state`: as it was last seen. */
+export type Linked = Pick<PullRequest, "number" | "node" | "url" | "state">;
+
 /** Whether the Factory created it for the unit. Somebody may have changed where it goes to. */
 export const isOwn = ({ firstLine, isByFactory, isFromFork }: PullRequest, unit: string): boolean =>
   isByFactory &&

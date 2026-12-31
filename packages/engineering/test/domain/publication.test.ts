@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   type Asked,
   attempted,
@@ -9,6 +9,7 @@ import {
   nextLook,
   type Publication,
   requested,
+  toCheck,
 } from "../../src/domain/publication.ts";
 
 const start = Temporal.Instant.from("2026-12-26T10:00:00Z");
@@ -33,7 +34,7 @@ function looks(from = 0): number[] {
   let publication = first;
   let seconds = from;
   while (kindOf(publication) === "under-way") {
-    const next = nextLook(publication.branch, after(seconds));
+    const next = nextLook(publication, after(seconds));
     if ("at" in next) seconds = start.until(next.at).total("seconds");
     else {
       at.push(seconds);
@@ -64,10 +65,10 @@ test("the steps that went by without the Controller count as one", () => {
 test("the clock goes back: it looks at once, and the steps that are left count from there", () => {
   const seen = looked(first, 0, waits, after(0).toString());
   const back = after(-3 * hours);
-  expect(nextLook(seen.branch, back)).toEqual({ place: 1 });
+  expect(nextLook(seen, back)).toEqual({ place: 1 });
   const again = looked(seen, 1, waits, back.toString());
-  expect(nextLook(again.branch, back)).toEqual({ at: back.add({ seconds: 20 }) });
-  expect(nextLook(again.branch, back.add({ seconds: 20 }))).toEqual({ place: 2 });
+  expect(nextLook(again, back)).toEqual({ at: back.add({ seconds: 20 }) });
+  expect(nextLook(again, back.add({ seconds: 20 }))).toEqual({ place: 2 });
 });
 
 const refused = { kind: "refused", fact, details: null } as const;
@@ -76,8 +77,18 @@ const ends = {
   held: looked(first, 0, { kind: "held", fact, details: null }, after(0).toString()),
   refused: looked(first, 0, refused, after(0).toString()),
   "no-effect": looked(first, 0, { ...refused, kind: "no-effect" }, after(0).toString()),
-  uncertain: looked(attempted(first, null), 0, { kind: "uncertain" }, after(0).toString()),
-  unresolved: looked(attempted(first, null), 30, { kind: "uncertain" }, after(0).toString()),
+  uncertain: looked(
+    attempted(first, after(0).toString(), null),
+    0,
+    { kind: "uncertain" },
+    after(0).toString(),
+  ),
+  unresolved: looked(
+    attempted(first, after(0).toString(), null),
+    30,
+    { kind: "uncertain" },
+    after(0).toString(),
+  ),
 } satisfies Record<string, Publication>;
 type Kind = keyof typeof ends;
 
@@ -137,7 +148,12 @@ test("the number grows with every answer, in every attempt", () => {
         start.toString(),
       );
     numbers.push(publication.answers.at(-1)!.answer.number);
-    publication = looked(attempted(publication, null), 0, { kind: "uncertain" }, start.toString());
+    publication = looked(
+      attempted(publication, start.toString(), null),
+      0,
+      { kind: "uncertain" },
+      start.toString(),
+    );
     numbers.push(publication.answers.at(-1)!.answer.number);
     publication = looked(publication, 1, { ...refused, kind: "no-effect" }, start.toString());
     numbers.push(publication.answers.at(-1)!.answer.number);
@@ -147,18 +163,27 @@ test("the number grows with every answer, in every attempt", () => {
 });
 
 test("nothing leaves while nobody knows whether it already did", () => {
-  expect(() => attempted(ends.uncertain, null)).toThrow("whether it already left");
+  expect(() => attempted(ends.uncertain, after(5).toString(), null)).toThrow(
+    "whether it already left",
+  );
 });
 
+const left = { at: after(4).toString(), expected: "c0", lookedAt: null, absences: 0 };
 test.for<[what: string, End, Publication["branch"]["sending"], Kind]>([
-  ["nobody knows", { kind: "uncertain" }, { expected: "c0" }, "uncertain"],
-  ["the Installation is stopping", { kind: "withheld" }, { expected: "c0" }, "uncertain"],
+  ["nobody knows", { kind: "uncertain" }, left, "uncertain"],
+  ["the Installation is stopping", { kind: "withheld" }, left, "uncertain"],
+  [
+    "nobody could read it",
+    { kind: "unread" },
+    { ...left, lookedAt: after(5).toString() },
+    "uncertain",
+  ],
   ["GitHub limits it, and nothing left", waits, null, "under-way"],
   ["GitHub refused it", refused, null, "refused"],
   ["it did not arrive", { ...refused, kind: "no-effect" }, null, "no-effect"],
   ["it is there", { kind: "confirmed" }, null, "under-way"],
 ])("after a sending, %s", ([, end, sending, kind]) => {
-  const next = looked(attempted(first, "c0"), 0, end, after(5).toString());
+  const next = looked(attempted(first, after(4).toString(), "c0"), 0, end, after(5).toString());
   expect(next.branch.sending).toEqual(sending);
   expect(kindOf(next)).toBe(kind);
   // Without another answer, the number stays.
@@ -176,4 +201,138 @@ test("the branch is expected at the last commit that was confirmed", () => {
   expect(confirmedTip([])).toBeNull();
   expect(confirmedTip([ends.uncertain, ends.refused])).toBeNull();
   expect(confirmedTip([at("c1", 5), at("c2", 9), at("c0", 1), ends.held])).toBe("c2");
+});
+
+describe("a pull request that is not where it should be", () => {
+  const sentAt = 100 * minutes;
+  /** The branch is confirmed, and the pull request left. Every step up to `place` went by. */
+  function left(place: number): Publication {
+    const confirmed = looked(first, 0, { kind: "confirmed" }, start.toString());
+    const seen = looked(confirmed, place, waits, after(sentAt).toString());
+    return attempted(seen, after(sentAt).toString(), "c1");
+  }
+  type Reading = [minutesAfterSending: number, place: number | null];
+  const read = (publication: Publication, readings: readonly Reading[]) =>
+    readings.reduce((current, [later, place]) => {
+      const since = after(sentAt + later * minutes).toString();
+      // It ends one minute after it begins.
+      const end = after(sentAt + (later + 1) * minutes).toString();
+      const asked = place === null ? toCheck(current) : current;
+      return looked(asked, place, { kind: "absent", since }, end);
+    }, publication);
+
+  test.for<[what: string, before: number, readings: Reading[], Kind]>([
+    [
+      "two steps",
+      6,
+      [
+        [1, 7],
+        [2, 8],
+      ],
+      "uncertain",
+    ],
+    [
+      "three steps",
+      6,
+      [
+        [1, 7],
+        [2, 8],
+        [3, 9],
+      ],
+      "no-effect",
+    ],
+    [
+      "two steps, and one that the team asked for between them",
+      6,
+      [
+        [1, 7],
+        [2, null],
+        [3, 8],
+      ],
+      "uncertain",
+    ],
+    [
+      "the same, and one more step",
+      6,
+      [
+        [1, 7],
+        [2, null],
+        [3, 8],
+        [4, 9],
+      ],
+      "no-effect",
+    ],
+    [
+      "only what the team asked for, long after",
+      6,
+      [
+        [60, null],
+        [61, null],
+        [62, null],
+      ],
+      "uncertain",
+    ],
+    ["the last step, 9 minutes after it left", 28, [[9, 30]], "unresolved"],
+    ["the last step, 10 minutes after it left", 28, [[10, 30]], "no-effect"],
+    [
+      "the calendar is over, and the team asks 9 minutes after it left",
+      28,
+      [
+        [2, 30],
+        [9, null],
+      ],
+      "unresolved",
+    ],
+    [
+      "the calendar is over, and the team asks 10 minutes after it left",
+      28,
+      [
+        [2, 30],
+        [10, null],
+      ],
+      "no-effect",
+    ],
+  ])("%s: %s", ([, before, readings, kind]) => {
+    const publication = read(left(before), readings);
+    expect(kindOf(publication)).toBe(kind);
+    const unknown = kind === "uncertain" || kind === "unresolved";
+    expect(publication.pullRequest!.sending !== null).toBe(unknown);
+    expect(publication.isToCheck).toBe(false);
+  });
+
+  test("a reading that says nothing, in a step, and the count begins again", () => {
+    const two = read(left(6), [
+      [1, 7],
+      [2, 8],
+    ]);
+    const lost = looked(two, 9, { kind: "unread" }, after(sentAt).toString());
+    expect(
+      kindOf(
+        read(lost, [
+          [4, 10],
+          [5, 11],
+        ]),
+      ),
+    ).toBe("uncertain");
+    expect(
+      kindOf(
+        read(lost, [
+          [4, 10],
+          [5, 11],
+          [6, 12],
+        ]),
+      ),
+    ).toBe("no-effect");
+    // The one that the team asked for is not among them.
+    const asked = looked(toCheck(two), null, { kind: "unread" }, after(sentAt).toString());
+    expect(kindOf(read(asked, [[4, 9]]))).toBe("no-effect");
+  });
+
+  test("the team asks while it leaves: there is still a reading to do", () => {
+    const asked = toCheck(left(6));
+    expect(looked(asked, 7, { kind: "uncertain" }, after(sentAt).toString()).isToCheck).toBe(true);
+    // Nothing left: there is nothing to read, and nothing else may leave because of it.
+    expect(looked(asked, 7, waits, after(sentAt).toString()).isToCheck).toBe(false);
+    expect(toCheck(first).isToCheck).toBe(false);
+  });
 });

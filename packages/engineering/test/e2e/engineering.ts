@@ -6,6 +6,7 @@ import {
   definitionContentStandIn,
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
+import { nativeAnswersStandIn } from "@factory/execution/api-test/native-answers";
 import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxPreservationStandIn } from "@factory/resources/api-test/sandbox-preservation";
@@ -57,6 +58,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const definitionContent = definitionContentStandIn();
   const operatingCondition = operatingConditionStandIn();
   const workAuthorization = workAuthorizationStandIn();
+  const nativeAnswers = nativeAnswersStandIn();
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
   const sandboxSituation = sandboxSituationStandIn();
   const sandboxPreservation = sandboxPreservationStandIn();
@@ -90,6 +92,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
       sandboxSituation,
       sandboxPreservation,
     },
+    execution: { nativeAnswers },
     steering: { workAuthorization },
   };
   const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
@@ -128,6 +131,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     definitionContent,
     operatingCondition,
     workAuthorization,
+    nativeAnswers,
     sandboxOperation,
     sandboxSituation,
     sandboxPreservation,
@@ -210,7 +214,14 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
 
       const { header, token } = await credentials();
       const commands = run.mock.calls.map(([command]) => command);
-      const tables = ["changes", "publications", "repositories", "answers", "failures"];
+      const tables = [
+        "changes",
+        "publications",
+        "pull_requests",
+        "repositories",
+        "answers",
+        "failures",
+      ];
       const rows = tables.map((table) => database.read.all(`SELECT * FROM ${table}`));
       const seen = JSON.stringify([rows, logged, commands.map(({ args }) => args)]);
       expect(seen).not.toContain(token);

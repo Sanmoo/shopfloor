@@ -1,5 +1,6 @@
 import type { Change, Loss } from "./change.ts";
 import { type Fact, lossAccepted, nestedLost, sandboxVanished, stashLost } from "./fact.ts";
+import type { OwnPullRequest } from "./own-pull-request.ts";
 import { isLost } from "./preservation.ts";
 
 /** One for each cause. None: all that went with the sandbox was found here, and nobody gave it up. */
@@ -15,10 +16,15 @@ function causesOf(loss: Loss) {
 }
 
 /** What anyone may say of the code of the unit now. */
-export function changeNow({ versions, occurrences, loose, episodes }: Change) {
+export function changeNow(
+  { versions, occurrences, loose, episodes }: Change,
+  { tip, linked }: OwnPullRequest,
+) {
   const points = occurrences.flatMap((each) => each.points.map(({ commit }) => commit));
   return {
     versions: versions.map((version, index) => ({ number: index + 1, ...version })),
+    publishedVersion: versions.findIndex((version) => version.tip === tip) + 1 || null,
+    pullRequest: linked && { number: linked.number, url: linked.url },
     points: [...new Set([...points, ...loose])],
     episodes: episodes
       .filter(({ isOpen }) => isOpen)
@@ -30,4 +36,13 @@ export function changeNow({ versions, occurrences, loose, episodes }: Change) {
       })),
     losses: occurrences.flatMap((each) => each.losses.flatMap(causesOf)),
   };
+}
+
+/** One that is already merged waits for somebody to find out into which branch. */
+export function readinessNow({ linked }: OwnPullRequest) {
+  if (!linked) return { state: "none", integration: { kind: "no-pull-request" } } as const;
+  const { state } = linked;
+  return state === "merged"
+    ? ({ state: "integrated", integration: { kind: "undetermined" } } as const)
+    : { state, integration: { kind: state } };
 }

@@ -7,6 +7,7 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { ChangeTools } from "@factory/execution/api/change-tools";
+import type { NativeAnswers } from "@factory/execution/api/native-answers";
 import type { PublishActivity } from "@factory/execution/api/publish-activity";
 import type { RunEndings } from "@factory/execution/api/run-endings";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
@@ -32,7 +33,14 @@ import { createCodeHost } from "./adapters/code-host.ts";
 import { createCommitExports } from "./adapters/commit-exports.ts";
 import { createCommittedFiles } from "./adapters/committed-files.ts";
 import { createDefinitionFiles } from "./adapters/definition-files.ts";
-import { answersIn, changesIn, publicationsIn, repositoriesIn, steps } from "./adapters/records.ts";
+import {
+  answersIn,
+  changesIn,
+  publicationsIn,
+  pullRequestsIn,
+  repositoriesIn,
+  steps,
+} from "./adapters/records.ts";
 import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
@@ -44,6 +52,7 @@ import type { WorkAuthorization } from "./api/work-authorization.ts";
 import type { ReadinessSituation } from "./api/readiness-situation.ts";
 import type { WorkUnits } from "./api/work-units.ts";
 import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
+import { createAdvance } from "./application/advance.ts";
 import { createBringTarget } from "./application/bring-target.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createChangeExport } from "./application/change-export.ts";
@@ -55,6 +64,7 @@ import { createEpisodes } from "./application/episodes.ts";
 import { createFindWhatCame } from "./application/find-what-came.ts";
 import { createInTurn } from "./application/in-turn.ts";
 import { createInspect } from "./application/inspect.ts";
+import { createOpenPullRequest } from "./application/open-pull-request.ts";
 import { createPrepare } from "./application/prepare.ts";
 import { createPreservationRisk } from "./application/preservation-risk.ts";
 import { createPreserve } from "./application/preserve.ts";
@@ -64,6 +74,7 @@ import { createRequestPreservation } from "./application/request-preservation.ts
 import { createResourceChanges } from "./application/resource-changes.ts";
 import { createRunEndings } from "./application/run-endings.ts";
 import { createSendBranch } from "./application/send-branch.ts";
+import { createSettle } from "./application/settle.ts";
 import { createSituations } from "./application/situations.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
@@ -109,6 +120,7 @@ export type Deps = {
     sandboxSituation: SandboxSituation;
     sandboxPreservation: SandboxPreservation;
   };
+  execution: { nativeAnswers: NativeAnswers };
   steering: { workAuthorization: WorkAuthorization };
 };
 
@@ -130,19 +142,19 @@ export type Module = {
   changeTools: ChangeTools;
   runEndings: RunEndings;
   resourceChanges: ResourceChanges;
-  /** Only for the tests of this module: it sends the branch, and nobody opens the pull request yet. */
-  unfinishedPublishActivity: PublishActivity;
+  publishActivity: PublishActivity;
 };
 
 export async function createEngineering(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
-  const { directory, clock, log, github, administration, definition, resources, steering } = deps;
+  const { directory, clock, log, github, administration, definition, resources } = deps;
   const { openDatabase: open = openDatabase, runGit: run = runGit } = adapters;
   const database = open(databaseIn(directory), steps);
   const changes = changesIn(database, clock);
   const publications = publicationsIn(database, clock);
+  const pullRequests = pullRequestsIn(database, clock);
   const records = repositoriesIn(database);
   const repositories = createLocalRepositories({ directory, github, log, runGit: run });
   const stopping = new AbortController();
@@ -193,19 +205,26 @@ export async function createEngineering(
     receiving: createReceiving({ ...received, threeSteps: (step) => step() }),
     onFailure: (about, error) => log({ code: "work-not-looked-for", ...about, error }),
   });
+  const codeHost = createCodeHost({ directory, github, log, runGit: run });
+  const settle = createSettle({ publications, pullRequests });
+  const publishing = { publications, changes, settle, now };
   const publishActivity = createPublishActivity({
-    publications,
-    changes,
-    sendBranch: createSendBranch({
+    ...publishing,
+    ...deps.execution,
+    advance: createAdvance({
+      ...publishing,
       ...administration,
-      ...steering,
-      publications,
-      changes,
+      ...definition,
+      ...deps.steering,
       repositories,
-      codeHost: createCodeHost({ directory, github, log, runGit: run }),
-      now,
+      codeHost,
+      sendBranch: createSendBranch(codeHost),
+      openPullRequest: createOpenPullRequest({
+        codeHost,
+        newMarker: () => randomUUID().slice(-12),
+        now,
+      }),
     }),
-    now,
     wake: (object) => loop?.wake(object),
   });
   const around = {
@@ -232,6 +251,7 @@ export async function createEngineering(
         unreadable: [
           ...changes.damaged().map((id) => ({ what: "a Mudança", id })),
           ...publications.damaged().map((id) => ({ what: "a Publicação", id })),
+          ...pullRequests.damaged().map((id) => ({ what: "o PR", id })),
         ],
       }),
     },
@@ -277,7 +297,7 @@ export async function createEngineering(
       }),
     },
     preservationRisk: createPreservationRisk(around),
-    ...createSituations({ changes }),
+    ...createSituations({ changes, publications, pullRequests }),
     changeExport: createChangeExport({
       changes,
       repositories,
@@ -290,7 +310,7 @@ export async function createEngineering(
     }),
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
-    unfinishedPublishActivity: publishActivity,
+    publishActivity,
     async recover() {
       await repositories.recover();
       await findWhatCame();

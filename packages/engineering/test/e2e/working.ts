@@ -1,4 +1,4 @@
-import { assert, type TestContext } from "vitest";
+import { assert, type TestContext, vi } from "vitest";
 import type { Change } from "../../src/domain/change.ts";
 import { commitOnly, type InGit, refsOf } from "../git.ts";
 import { engineeringFor, w1 } from "./engineering.ts";
@@ -54,6 +54,23 @@ export async function workingIn(
       await inside(
         `echo ${text} > code.txt; git add -A 2> ../out; git commit --quiet ${options} -m ${text}; git rev-parse HEAD`,
       ),
+    /** The last version that was accepted goes to GitHub, and its pull request is opened. Answers it. */
+    publish: async () => {
+      const { workAuthorization, versionsOf } = place;
+      workAuthorization.units.set(w1, { run: "r1", answer: { kind: "yes" } });
+      const asked = { ...activity, position: "1" };
+      const texts = { title: "Aceitar cartão", body: "Texto", show: [] };
+      const version = versionsOf(w1).at(-1)!;
+      await place.module().publishActivity.request({ ...asked, ...texts, request: 1, version });
+      return await vi.waitFor(
+        async () => {
+          const answer = await place.module().publishActivity.state(asked);
+          assert(answer.kind === "done", answer.kind);
+          return answer.pullRequest;
+        },
+        { timeout: 9_000, interval: 5 },
+      );
+    },
     keptIn: async (commit: string) =>
       (await refsOf(place.folderOf(777))).includes(`refs/units/${w1}/${commit} ${commit}`),
     changeOf: () =>

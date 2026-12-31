@@ -38,6 +38,10 @@ export const definitionUnreadable: Fact = {
   code: "definition-unreadable",
   text: "a cópia guardada da Definição deste Trabalho está estragada",
 };
+export const appliedDefinitionUnreadable: Fact = {
+  code: "definition-unreadable",
+  text: "a cópia guardada da Definição aplicada está estragada",
+};
 export const versionDamaged: Fact = {
   code: "version-damaged",
   text: "a versão guardada não está íntegra",
@@ -154,6 +158,10 @@ export const workflowChangedHere = (path: string): Fact => ({
 export const workflowChangedOnTarget = (path: string, target: string): Fact => ({
   code: "workflow-changed-on-target",
   text: `a ${quoted(target)} mudou ${quoted(path)} depois que este Trabalho começou, e o GitHub App não pode escrever workflows`,
+});
+export const workflowNotAllowed = (path: string): Fact => ({
+  code: "workflow-not-allowed",
+  text: `esta mudança altera ${quoted(path)}, e este alvo não deixa a Factory alterar workflows`,
 });
 export const absentAfterSending: Fact = {
   code: "absent-after-sending",

@@ -42,6 +42,11 @@ changeSituationContractTests("stand-in", async () => {
       change({ versions: [{ number: 1, tip: "c2", promotedAt: at }], points: ["c1", "c2"] });
       return "c2";
     },
+    async publish() {
+      const pullRequest = { number: 7, url: "https://github.com/acme/shop/pull/7" };
+      change({ publishedVersion: 1, pullRequest });
+      return pullRequest;
+    },
     async fail() {
       failed(at);
       return { episode, commit };
@@ -98,6 +103,7 @@ changeSituationContractTests("real", async (t) => {
       assert.equal((await inspect(1)).kind, "acceptable");
       return tip;
     },
+    publish: async () => (await working()).publish(),
     async fail() {
       const { commit, inside } = await working();
       const made = await commit("c1");
