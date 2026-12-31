@@ -42,8 +42,9 @@ export function machineProcesses(proc: string) {
       const environment = readUnless([...hasEnded, ...isDenied], `${pid}/environ`);
       const startedAt = startOf(pid);
       if (environment === undefined || startedAt === undefined) continue;
-      // It is ending, and no longer says whose it is.
-      if (environment.length === 0) isWhole = false;
+      // It is ending, and no longer says whose it is. One that somebody began without any variable still has its command.
+      if (environment.length === 0 && readUnless(hasEnded, `${pid}/cmdline`)?.length === 0)
+        isWhole = false;
       const variables = environment.toString().split("\0");
       if (variables.includes(`${markVariable}=${mark}`)) processes.push({ pid, startedAt });
     }
