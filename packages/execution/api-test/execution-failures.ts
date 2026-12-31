@@ -64,7 +64,7 @@ export const executionFailuresContractTests = contractTests<
         await listed(setup);
         await setup.wait(1);
         const text =
-          "Um processo de agente não comprovou a parada. Encerre o processo na máquina, ou reinicie a máquina. A Factory continua conferindo.";
+          "Um processo de agente não comprovou a parada. Encerre o processo na máquina, ou reinicie a máquina. Depois, deixe o Controlador rodando: é ele que confere.";
         const since = "2026-12-30T10:00:00.000Z";
         return await listed(setup, { unconfirmed: [{ invocation, unit: "u1", since, text }] });
       },

@@ -7,7 +7,7 @@ type Listed = Awaited<ReturnType<ExecutionFailures["list"]>>;
 
 const texts = {
   process:
-    "Um processo de agente não comprovou a parada. Encerre o processo na máquina, ou reinicie a máquina. A Factory continua conferindo.",
+    "Um processo de agente não comprovou a parada. Encerre o processo na máquina, ou reinicie a máquina. Depois, deixe o Controlador rodando: é ele que confere.",
   tool: "Uma ferramenta da Factory não respondeu no prazo. Reinicie o Controlador.",
 };
 

@@ -35,7 +35,7 @@ executionFailuresContractTests("stand-in", async () => {
     async wait(seconds) {
       passed += seconds;
       const text =
-        "Um processo de agente não comprovou a parada. Encerre o processo na máquina, ou reinicie a máquina. A Factory continua conferindo.";
+        "Um processo de agente não comprovou a parada. Encerre o processo na máquina, ou reinicie a máquina. Depois, deixe o Controlador rodando: é ele que confere.";
       if (passed >= 600)
         list({ unconfirmed: [{ invocation: "i1", unit: "u1", since: instant, text }] });
     },
