@@ -23,9 +23,10 @@ novo. Só se a máquina desligar no meio, ou se o roteiro for morto à força, c
 ${join(tmpdir(), destination.mark)}-…, que tem o login de teste, e apague-a.
 O resultado vai para a issue ${destination.issue}, que é pública: só frases deste roteiro. Antes, ele diz em que pasta está o que vai
 publicar, e pergunta.
-No resultado, «reprovou» é um agente que a Anthropic recusou depois de o login vencer. «Falhou» é uma prova que não
-chegou a responder: resolva o motivo, que aparece na tela, e rode de novo. «Não consegui provocar» é o login que não se
-renovou: rode de novo, uma vez. Se esta parte já aparece como feita, responda «s» a «Refazer?».
+No resultado, «reprovou» na linha dos dois agentes é um que a Anthropic recusou depois de o login vencer. Na linha do seu
+login de sempre, é quase certo que outro programa o renovou: feche-o e rode de novo. «Falhou» é uma prova que não chegou a
+responder: resolva o motivo, que aparece na tela, e rode de novo. «Não consegui provocar» é o login que não se renovou:
+rode de novo, uma vez. Se esta parte já aparece como feita, responda «s» a «Refazer?».
 Se o motivo falar em saldo extra (\`extra usage\` ou \`usage credits\`), não o ligue: comente na issue ${destination.issue}.`;
 
 export const twoAgents = subscriptionPart({
