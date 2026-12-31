@@ -1,4 +1,4 @@
-import type { Change, OccurrenceId, Occurrence, Point } from "./change.ts";
+import type { Change, Commit, OccurrenceId, Occurrence, Point } from "./change.ts";
 import { currentVersion, isOf, isOpenAs, progressOf, type StartedChange } from "./delivery.ts";
 import {
   contentChanged,
@@ -10,12 +10,18 @@ import {
   unrelatedHistory,
 } from "./fact.ts";
 
-/** What is in the checkout after the agent stopped. */
-export type CheckoutState = {
+/** Where the agent is. */
+export type Tips = {
   /** null: it is not at a commit. */
   readonly head: string | null;
   /** The tip of the branch of the Work. null: the branch is gone. */
   readonly branch: string | null;
+};
+/** The commits that the Installation does not have, from the newest to the oldest. `isCut`: there are more, or nobody could list them. */
+export type OnlyThere = { readonly commits: readonly Commit[]; readonly isCut: boolean };
+export type TipsRead = Tips & { readonly onlyThere: OnlyThere };
+/** What is in the checkout after the agent stopped. */
+export type CheckoutState = TipsRead & {
   readonly isOnBranch: boolean;
   readonly hasStash: boolean;
   /** A rebase, a merge or a cherry-pick. */

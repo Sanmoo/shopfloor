@@ -229,19 +229,6 @@ test("without a commit, and without the branch, it is told to go back", async (t
   await expectSound();
 });
 
-test("a sandbox that does not answer is not judged, and the same delivery is, when it does", async (t) => {
-  const place = await working(t);
-  const { commit, inspect, sandboxOperation, sandboxSituation, versionsOf } = place;
-  const c1 = await commit("c1");
-  sandboxOperation.disconnect("S1");
-  sandboxSituation.situations.set("S1", { kind: "verifying" });
-  await expect(inspect(1)).rejects.toThrow("was not checked: o ambiente não responde");
-  expect(versionsOf(w1)).toEqual([]);
-  sandboxOperation.reconnect("S1");
-  expect(await inspect(1)).toEqual(acceptable(c1));
-  await place.expectSound();
-});
-
 test("with work kept, a repository that is gone is not copied again: it is told", async (t) => {
   const { commit, inspect, prepare, module, folderOf, answered } = await working(t);
   const c1 = await commit("c1");

@@ -37,6 +37,8 @@ _Avoid_: checkpoint
 
 **Material avulso** (`loose`): Commits preservados que não estão na linha nem são progresso de uma Ocorrência em aberto. Servem para consulta e exportação.
 
+**Episódio** (`episode`): Uma falha de preservação, da abertura ao desfecho.
+
 **Perda registrada** (`loss`): O registro de que um progresso não confirmado deixou de ser recuperável, com o que se sabe do que se perdeu.
 
 **Branch do Trabalho** (`branch`): A branch do repositório do alvo que recebe a versão publicada de um Trabalho. O nome é fixado no registro da Unidade e nunca muda.

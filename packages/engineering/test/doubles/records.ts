@@ -1,4 +1,4 @@
-import type { ActivityRef } from "@factory/execution/api/types";
+import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type {
   AnswerRecords,
   ChangeRepository,
@@ -9,6 +9,7 @@ import type {
   RepositoryRecords,
 } from "../../src/application/ports.ts";
 import type { Change, Outcome } from "../../src/domain/change.ts";
+import { isOwing } from "../../src/domain/episode.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -19,6 +20,7 @@ export type AnswerState = {
   readonly ready: Map<string, Ready>;
   readonly inspected: Map<string, Inspected>;
   readonly preserved: Map<string, Outcome>;
+  readonly told: Map<string, ToolAnswer>;
 };
 const attemptIn = ({ unit, run, position, attempt }: ActivityRef) =>
   `${unit}/${run}/${position}/${attempt}`;
@@ -26,6 +28,7 @@ const attemptIn = ({ unit, run, position, attempt }: ActivityRef) =>
 const inspectionIn = (request: InspectionRequest) => `${attemptIn(request)}/${request.delivery}`;
 const preservationIn = (request: PreservationRequest) =>
   `${attemptIn(request)}/${request.cessation}`;
+const callIn = (request: ToolCall) => `${attemptIn(request)}/${request.call}`;
 function keepOnce<Answer>(answers: Map<string, Answer>, id: string, answer: Answer): void {
   if (answers.has(id)) throw new Error(`${id} is already answered`);
   answers.set(id, answer);
@@ -34,9 +37,9 @@ function keepOnce<Answer>(answers: Map<string, Answer>, id: string, answer: Answ
 /** `kept`: what a small database would have, by the unit. */
 export function changesInMemory(
   kept: Map<string, Change>,
-  { ready, inspected, preserved }: AnswerState,
+  { ready, inspected, preserved, told }: AnswerState,
   writes: Writes,
-): Pick<ChangeRepository, "find" | "update"> {
+): Pick<ChangeRepository, "find" | "update" | "owing"> {
   return {
     find(unit) {
       reach(writes);
@@ -44,7 +47,7 @@ export function changesInMemory(
     },
     update(unit, decide, answered) {
       reach(writes);
-      kept.set(unit, decide(kept.get(unit)!));
+      const next = decide(kept.get(unit)!);
       if (answered && "ready" in answered)
         keepOnce(
           ready,
@@ -53,8 +56,17 @@ export function changesInMemory(
         );
       else if (answered && "inspected" in answered)
         keepOnce(inspected, inspectionIn(answered.request), answered.inspected);
-      else if (answered) keepOnce(preserved, preservationIn(answered.request), answered.outcome);
+      else if (answered && "outcome" in answered)
+        keepOnce(preserved, preservationIn(answered.request), answered.outcome);
+      else if (answered) keepOnce(told, callIn(answered.request), answered.told);
+      kept.set(unit, next);
       writes.done += 1;
+    },
+    owing() {
+      reach(writes);
+      return [...kept]
+        .filter(([, change]) => isOwing(change))
+        .map(([unit, change]) => ({ unit, change }));
     },
   };
 }
@@ -82,7 +94,7 @@ export function repositoriesInMemory(
 }
 
 export function answersInMemory(
-  { declared, ready, inspected, preserved }: AnswerState,
+  { declared, ready, inspected, preserved, told }: AnswerState,
   writes: Writes,
 ): AnswerRecords {
   const keyOf = (request: Parameters<AnswerRecords["declaredIn"]>[0]) =>
@@ -118,6 +130,10 @@ export function answersInMemory(
     preservedIn(request) {
       reach(writes);
       return preserved.get(preservationIn(request));
+    },
+    toldIn(request) {
+      reach(writes);
+      return told.get(callIn(request));
     },
   };
 }

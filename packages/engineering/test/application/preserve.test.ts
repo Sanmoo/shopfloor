@@ -1,73 +1,18 @@
-import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import { expect, test } from "vitest";
-import type { Change, Point } from "../../src/domain/change.ts";
-import type { CheckoutState } from "../../src/domain/inspection.ts";
-import { emptySandbox } from "../doubles/workspace.ts";
-import { installation, minute, w1 } from "./installation.ts";
+import type { Point } from "../../src/domain/change.ts";
+import { w1 } from "./installation.ts";
+import {
+  begin,
+  commits,
+  dirty,
+  files,
+  type Place,
+  point,
+  type Request,
+  threeTimes,
+} from "./working.ts";
 
-type Request = Parameters<ChangeAroundActivity["preserve"]>[0];
-const activity = { unit: w1, run: "r1", position: "0", attempt: 1 };
-const request: Request = {
-  ...activity,
-  sandbox: "S1",
-  mayModify: true,
-  cessation: 1,
-  final: true,
-  nothingRan: false,
-};
-
-/** An agent works in S1, from `a1`. */
-async function begin(mayModify = true) {
-  const place = installation();
-  const s1 = emptySandbox();
-  for (const [sandbox, state] of [
-    ["S1", s1],
-    ["S2", emptySandbox()],
-    ["S9", emptySandbox()],
-  ] as const) {
-    place.sandboxes.set(sandbox, state);
-    place.sandboxSituation.situations.set(sandbox, { kind: "alive" });
-  }
-  const changeOf = () => place.changes.get(w1)!;
-  const change = (other: Partial<Change>) => place.changes.set(w1, { ...changeOf(), ...other });
-  /** With the clock at the end of the three steps. */
-  async function answered<Answer>(asked: Promise<Answer>): Promise<Answer> {
-    asked.catch(() => undefined);
-    for (const _ of [1, 2, 3, 4]) await place.clock.advance(2 * minute);
-    return await asked;
-  }
-  await place.create().declare({ ...activity, request: 1 });
-  await place.create().prepare({ ...activity, sandbox: "S1", mayModify });
-  return {
-    ...place,
-    s1,
-    changeOf,
-    change,
-    refs: () => [...place.local.repositories.get(777)!.refs.keys()],
-    leave: (commit: string, left: Partial<CheckoutState> = {}) => {
-      s1.checkout!.commit = commit;
-      s1.checkout!.left = left;
-    },
-    cease: () => void place.sandboxSituation.situations.set("S1", { kind: "ceased" }),
-    prepare: (other: object) =>
-      place.create().prepare({ ...activity, sandbox: "S2", mayModify, ...other }),
-    inspect: () =>
-      answered(place.create().inspect({ ...activity, sandbox: "S1", mayModify, delivery: 1 })),
-    preserve: (other: Partial<Request> = {}, created = place.create()) =>
-      answered(created.preserve({ ...request, mayModify, ...other })),
-  };
-}
-type Place = Awaited<ReturnType<typeof begin>>;
-
-const files = (...names: readonly string[]) => ({ total: names.length, names });
 const none = files();
-const dirty = { uncommitted: files("pay.ts") };
-const point = (commit: string, other: Partial<Point> = {}): Point => ({
-  commit,
-  isEmergency: false,
-  refusal: null,
-  ...other,
-});
 const loss = (other: object) => ({
   sandbox: "S1",
   at: expect.any(String) as string,
@@ -78,7 +23,6 @@ const loss = (other: object) => ({
   ...other,
 });
 const vanished = loss({ isDataMissing: true });
-const threeTimes = <T>(value: T) => [value, value, value];
 
 type Row = {
   readonly when: string;
@@ -326,7 +270,7 @@ test.for<Row>([
       sandboxSituation.verify = async () => ({ kind: "ceased" });
     },
     expected: "loss-recorded",
-    losses: [loss({ isDataMissing: true, commits: ["c1"] })],
+    losses: [loss({ commits: commits("c1") })],
   },
   {
     when: "nobody worked there since the accepted delivery, and it ends with what went on",
@@ -360,6 +304,16 @@ test.for<Row>([
     losses: [vanished],
   },
   {
+    when: "it goes on and does not answer, and nobody worked there since the accepted delivery",
+    asked: { final: false, nothingRan: true },
+    async begin(place) {
+      await accepted(place);
+      place.s1.isBroken = true;
+    },
+    expected: "preserved",
+    points: [point("c1")],
+  },
+  {
     when: "nobody asked for the code there",
     asked: { sandbox: "S9", nothingRan: true },
     begin: () => {},
@@ -378,7 +332,7 @@ test.for<Row>([
   }) => {
     const place = await begin(mayModify);
     await happen(place);
-    const { preserve, changeOf, refs, released, s1 } = place;
+    const { preserve, changeOf, refs, preservation, s1 } = place;
     expect(await preserve(asked)).toEqual({ kind: expected });
 
     const change = changeOf();
@@ -389,8 +343,8 @@ test.for<Row>([
     const kept = [...loose, ...points.map(({ commit }) => commit)];
     expect(refs()).toEqual(expect.arrayContaining(kept.map((each) => `refs/units/${w1}/${each}`)));
     const { sandbox = "S1", final = true } = asked;
-    expect(released).toEqual(final ? [sandbox] : []);
-    expect(change.left).toEqual(final ? [{ sandbox, outcome: expected, isReleased: true }] : []);
+    expect(preservation.told).toEqual(final ? [`release ${sandbox}`] : []);
+    expect(change.left).toEqual(final ? [{ sandbox, outcome: expected }] : []);
 
     // The same question, and it does not look at the sandbox again.
     s1.isBroken = true;
@@ -399,21 +353,70 @@ test.for<Row>([
   },
 );
 
-test.for<Omit<Row, "expected"> & { readonly expected: string }>([
+/** What the team reads, by the code. */
+const causes = {
+  "sandbox-silent": "o ambiente não responde",
+  "installation-full": "a Instalação está sem espaço",
+  "delivery-too-large": "o trabalho do Builder passa de 1 GB",
+  "delivery-damaged": "os commits chegaram do ambiente com defeito",
+  "emergency-commit-failed": "não foi possível criar o commit de segurança",
+  "version-damaged": "a versão guardada não está íntegra",
+};
+type AtRisk = Omit<Row, "expected" | "losses"> & {
+  readonly cause: keyof typeof causes;
+  /** The end of its text. */
+  readonly because?: string;
+  /** What the Factory saw there, and did not save. */
+  readonly atRisk?: readonly string[];
+  readonly dataMissing: boolean;
+  readonly safePoint?: string;
+};
+
+test.for<AtRisk>([
   {
     when: "the sandbox does not answer",
     begin: ({ s1 }) => void s1.troubles.push(...threeTimes("silent" as const)),
-    expected: "o ambiente não responde",
+    cause: "sandbox-silent",
+    dataMissing: true,
   },
   {
     when: "the sandbox refuses",
     begin: ({ s1 }) => void s1.troubles.push(...threeTimes("refused" as const)),
-    expected: "o ambiente não responde",
+    cause: "sandbox-silent",
+    dataMissing: true,
   },
   {
-    when: "the commit of what is in none cannot be made",
+    when: "the sandbox that goes on does not answer, and there is a good point",
+    asked: { final: false, cessation: 2 },
+    async begin({ s1, leave, preserve }) {
+      leave("c1");
+      await preserve({ final: false });
+      s1.troubles.push(...threeTimes("silent" as const));
+    },
+    cause: "sandbox-silent",
+    dataMissing: true,
+    points: [point("c1")],
+    safePoint: "c1",
+  },
+  {
+    when: "the commit of what is in none cannot be made: the ones of the agent are saved all the same",
     begin: ({ leave }) => leave("c1", dirty),
-    expected: "não foi possível criar o commit de segurança",
+    cause: "emergency-commit-failed",
+    dataMissing: true,
+    points: [point("c1")],
+    safePoint: "c1",
+  },
+  {
+    when: "it cannot be made because of some files, and the team reads which ones",
+    begin({ leave, s1 }) {
+      leave("c1", dirty);
+      s1.names = ["a", "b`\n", "c", "d", "e", "f"];
+    },
+    cause: "emergency-commit-failed",
+    because: ", por causa de `a`, `b `, `c`, `d`, `e` e outros",
+    dataMissing: true,
+    points: [point("c1")],
+    safePoint: "c1",
   },
   {
     when: "the sandbox stops answering before that commit",
@@ -421,15 +424,73 @@ test.for<Omit<Row, "expected"> & { readonly expected: string }>([
       leave("c1", dirty);
       s1.onRead = () => void s1.troubles.push(...threeTimes("silent" as const));
     },
-    expected: "o ambiente não responde",
+    cause: "sandbox-silent",
+    atRisk: ["c1"],
+    dataMissing: true,
   },
   {
-    when: "the commits do not come",
+    when: "that commit does not come: the ones of the agent are saved all the same",
+    begin({ leave, s1 }) {
+      leave("c1", dirty);
+      s1.rest = "e1";
+      s1.largeCommit = "e1";
+    },
+    cause: "delivery-too-large",
+    dataMissing: true,
+    points: [point("c1")],
+    safePoint: "c1",
+  },
+  {
+    when: "only one of the two tips can come: it is saved",
+    begin({ leave, s1 }) {
+      leave("d1", { branch: "c2" });
+      s1.largeCommit = "d1";
+    },
+    cause: "delivery-too-large",
+    atRisk: ["d1"],
+    dataMissing: false,
+    points: [point("c2")],
+    safePoint: "c2",
+  },
+  {
+    when: "the commits do not come, and the folder is clean: that is all there is",
     begin({ leave, local }) {
-      leave("c1");
+      leave("c2");
       local.receiving = "damaged";
     },
-    expected: "os commits chegaram do ambiente com defeito",
+    cause: "delivery-damaged",
+    atRisk: ["c2", "c1"],
+    dataMissing: false,
+  },
+  {
+    when: "the commits do not come, and there are more than the ones that were told",
+    begin({ leave, local }) {
+      leave("c2", { onlyThere: { commits: commits("c2"), isCut: true } });
+      local.receiving = "damaged";
+    },
+    cause: "delivery-damaged",
+    atRisk: ["c2"],
+    dataMissing: true,
+  },
+  {
+    when: "the commits do not come, and there is a stash",
+    begin({ leave, local }) {
+      leave("c1", { hasStash: true });
+      local.receiving = "damaged";
+    },
+    cause: "delivery-damaged",
+    atRisk: ["c1"],
+    dataMissing: true,
+  },
+  {
+    when: "the commits do not come, and there is a repository inside the code",
+    begin({ leave, local }) {
+      leave("c1", { nested: files("web/") });
+      local.receiving = "damaged";
+    },
+    cause: "delivery-damaged",
+    atRisk: ["c1"],
+    dataMissing: true,
   },
   {
     when: "the commits do not come, although nobody worked there: something is there",
@@ -438,7 +499,9 @@ test.for<Omit<Row, "expected"> & { readonly expected: string }>([
       leave("c1");
       local.receiving = "damaged";
     },
-    expected: "os commits chegaram do ambiente com defeito",
+    cause: "delivery-damaged",
+    atRisk: ["c1"],
+    dataMissing: false,
   },
   {
     when: "this machine has no room for them",
@@ -446,7 +509,9 @@ test.for<Omit<Row, "expected"> & { readonly expected: string }>([
       leave("c1");
       local.receiving = "full";
     },
-    expected: "a Instalação está sem espaço",
+    cause: "installation-full",
+    atRisk: ["c1"],
+    dataMissing: false,
   },
   {
     when: "they are over the limit",
@@ -454,8 +519,76 @@ test.for<Omit<Row, "expected"> & { readonly expected: string }>([
       leave("c1");
       s1.isTooLarge = true;
     },
-    expected: "o trabalho do Builder passa de 1 GB",
+    cause: "delivery-too-large",
+    atRisk: ["c1"],
+    dataMissing: false,
   },
+  {
+    when: "what the unit kept is gone, with the repository",
+    async begin({ leave, local, preserve }) {
+      leave("c1");
+      await preserve({ final: false });
+      leave("c2");
+      local.repositories.clear();
+    },
+    asked: { cessation: 2 },
+    cause: "version-damaged",
+    atRisk: ["c2"],
+    dataMissing: false,
+    points: [point("c1")],
+    safePoint: "c1",
+  },
+  {
+    when: "the same, and the sandbox has the only copy of what the unit kept",
+    async begin({ leave, local, preserve }) {
+      leave("c1");
+      await preserve({ final: false });
+      local.repositories.clear();
+    },
+    asked: { cessation: 2 },
+    cause: "version-damaged",
+    dataMissing: true,
+    points: [point("c1")],
+    safePoint: "c1",
+  },
+])(
+  "at risk: $when",
+  async ({
+    asked,
+    begin: happen,
+    cause,
+    because = "",
+    atRisk = [],
+    dataMissing,
+    points = [],
+    safePoint = "a1",
+  }) => {
+    const place = await begin();
+    await happen(place);
+    const { preserve, changeOf, answers, preservation, clock } = place;
+    const { size } = answers.preserved;
+    const risk = {
+      episode: "e1",
+      cause: { code: cause, text: `${causes[cause]}${because}` },
+      safePoint,
+      atRisk: atRisk.map((each) => ({ code: "commit", text: `\`${each}\` make ${each}` })),
+      dataMissing,
+    };
+    expect(await preserve(asked)).toEqual({ kind: "not-preserved", risk });
+    expect(changeOf()).toMatchObject({
+      occurrences: [{ points, losses: [] }],
+      left: [],
+      episodes: [{ id: "e1", isOpen: true, atRisk: commits(...atRisk) }],
+    });
+    expect(answers.preserved.size).toBe(size);
+    expect(preservation.told).toEqual(["openEpisode S1 e1"]);
+    // It counts from when the three steps ended.
+    const at = Temporal.Instant.from(changeOf().episodes[0]!.lastTriedAt);
+    expect(at.until(clock.now()).total("minutes")).toBeLessThanOrEqual(8);
+  },
+);
+
+test.for<Omit<Row, "expected"> & { readonly expected: string }>([
   {
     when: "its repository did not come from GitHub",
     begin({ leave, local, github }) {
@@ -474,6 +607,17 @@ test.for<Omit<Row, "expected"> & { readonly expected: string }>([
     expected: "the commits of c1 cannot be read",
   },
   {
+    when: "it is gone, and nobody knows whether they came before",
+    async begin({ leave, local, preserve, cease }) {
+      leave("c1");
+      local.receiving = "damaged";
+      await preserve();
+      cease();
+      local.keeping = "failed";
+    },
+    expected: "nobody knows whether the commit c1 is here",
+  },
+  {
     when: "an agent worked where nobody put the code",
     asked: { sandbox: "S9" },
     begin: () => {},
@@ -485,31 +629,37 @@ test.for<Omit<Row, "expected"> & { readonly expected: string }>([
     begin: () => {},
     expected: "the unit nobody does not exist",
   },
-])("not saved, and it is said: $when", async ({ asked, begin: happen, expected }) => {
+])("nobody knows, and it is said: $when", async ({ asked, begin: happen, expected }) => {
   const place = await begin();
   await happen(place);
-  const { preserve, changeOf, answers, released } = place;
-  const before = changeOf();
+  const { preserve, changeOf, answers, preservation } = place;
   await expect(preserve(asked)).rejects.toThrow(expected);
-  expect(changeOf()).toBe(before);
   expect(answers.preserved.size).toBe(0);
-  expect(released).toEqual([]);
+  expect(changeOf()).toMatchObject({ occurrences: [{ points: [], losses: [] }], left: [] });
+  expect(preservation.told).not.toContain("release S1");
 });
 
 test("what was not saved is saved when it is asked again, with the same number", async () => {
-  const { leave, preserve, local, changeOf } = await begin();
+  const { leave, preserve, local, changeOf, preservation } = await begin();
   leave("c1");
   local.receiving = "damaged";
-  await expect(preserve()).rejects.toThrow("was not saved");
+  expect(await preserve()).toMatchObject({ kind: "not-preserved" });
   local.receiving = null;
   expect(await preserve()).toEqual({ kind: "preserved" });
-  expect(changeOf().occurrences).toMatchObject([{ points: [{ commit: "c1" }] }]);
+  expect(changeOf()).toMatchObject({
+    occurrences: [{ points: [{ commit: "c1" }] }],
+    episodes: [{ isOpen: false }],
+    looks: [],
+    debts: [],
+  });
+  expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1", "release S1"]);
 });
 
 test("the next number asks about what is there by then, until the final one", async () => {
-  const { s1, leave, preserve, changeOf, released } = await begin();
+  const { s1, leave, preserve, changeOf, preservation } = await begin();
   leave("c1");
   await preserve({ final: false });
+  expect(changeOf().looks).toEqual([]);
   leave("c1", dirty);
   s1.rest = "e1";
   expect(await preserve({ cessation: 2 })).toEqual({ kind: "preserved" });
@@ -517,15 +667,14 @@ test("the next number asks about what is there by then, until the final one", as
   // As when it was saved, and the answer came too late, many times.
   expect(await preserve({ cessation: 3 })).toEqual({ kind: "preserved" });
   expect(changeOf().occurrences[0]!.points.map(({ commit }) => commit)).toEqual(["c1", "e1"]);
-  expect(released).toEqual(["S1"]);
+  expect(preservation.told).toEqual(["release S1"]);
 });
 
 test("a final question never has the answer of one that did not look at the files", async () => {
-  const { leave, preserve, released } = await begin();
+  const { leave, preserve } = await begin();
   leave("a1", dirty);
   expect(await preserve({ final: false })).toEqual({ kind: "nothing-to-preserve" });
-  await expect(preserve()).rejects.toThrow("não foi possível criar o commit de segurança");
-  expect(released).toEqual([]);
+  expect(await preserve()).toMatchObject({ kind: "not-preserved" });
 });
 
 test("a sandbox that ended is one loss, although two ask, and the next agent knows it", async () => {
@@ -547,16 +696,16 @@ test("after the final one, a delivery that nobody judged is not judged", async (
 });
 
 test("when the module stops, nothing is recorded, although nobody worked there", async () => {
-  const { preserve, create, answers, released } = await begin();
+  const { preserve, create, answers, preservation } = await begin();
   const created = create();
   created.stop();
   await expect(preserve({ nothingRan: true }, created)).rejects.toThrow("the module stopped");
   expect(answers.preserved.size).toBe(0);
-  expect(released).toEqual([]);
+  expect(preservation.told).toEqual([]);
 });
 
-/** The commits, the record with the answer, the release, and the record of it. */
-const writesOfAll = 4;
+/** What was seen, the commits, the record with the answer, the release, and the record of it. */
+const writesOfAll = 5;
 test("the final one has as many writes as the falls below", async () => {
   const { writes, leave, preserve } = await begin();
   leave("c1");
@@ -568,22 +717,22 @@ test("the final one has as many writes as the falls below", async () => {
 test.each(Array.from({ length: writesOfAll + 1 }, (_, last) => last))(
   "a fall after %i writes of the final one: it is released only after the record, and saved once",
   async (last) => {
-    const { writes, leave, preserve, changeOf, released, refs } = await begin();
+    const { writes, leave, preserve, changeOf, preservation, refs } = await begin();
     leave("c1");
     writes.last = writes.done + last;
     const before = await preserve().catch(() => null);
     expect(before).toEqual(last < writesOfAll ? null : { kind: "preserved" });
-    const isOwing = changeOf().left.some(({ isReleased }) => !isReleased);
-    expect(isOwing).toBe(last === 2 || last === 3);
-    expect(released).toEqual(last > 2 ? ["S1"] : []);
-    expect(refs().includes(`refs/units/${w1}/c1`)).toBe(last > 0);
+    expect(changeOf().debts.length > 0).toBe(last === 3 || last === 4);
+    expect(preservation.told).toEqual(last > 3 ? ["release S1"] : []);
+    expect(refs().includes(`refs/units/${w1}/c1`)).toBe(last > 1);
 
     writes.last = Number.POSITIVE_INFINITY;
     expect(await preserve()).toEqual({ kind: "preserved" });
     expect(changeOf()).toMatchObject({
       occurrences: [{ points: [{ commit: "c1" }] }],
-      left: [{ sandbox: "S1", outcome: "preserved", isReleased: true }],
+      left: [{ sandbox: "S1", outcome: "preserved" }],
+      debts: [],
     });
-    expect(new Set(released)).toEqual(new Set(["S1"]));
+    expect(new Set(preservation.told)).toEqual(new Set(["release S1"]));
   },
 );

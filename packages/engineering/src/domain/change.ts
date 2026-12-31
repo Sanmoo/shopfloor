@@ -29,18 +29,58 @@ export type Point = {
   /** Why no sandbox ever gets it. null: it is good. */
   readonly refusal: "content-changed" | "unrelated-history" | null;
 };
-/** What a sandbox took with it. */
-export type Loss = {
-  readonly sandbox: string;
-  /** When it was recorded. */
-  readonly at: string;
-  readonly commits: readonly string[];
+/** `subject`: the first line of the message, up to 200 characters. */
+export type Commit = { readonly commit: string; readonly subject: string };
+/** What the Installation does not have of the work in a sandbox. */
+export type Unsaved = {
+  readonly commits: readonly Commit[];
   /** There may be more, and nobody knows what. */
   readonly isDataMissing: boolean;
   readonly hasStash: boolean;
   /** The folders of the Git repositories that were inside the code. */
   readonly nested: Listed;
 };
+/** What a sandbox took with it. `at`: when it was recorded. */
+export type Loss = Unsaved & { readonly sandbox: string; readonly at: string };
+
+/** What the last look at a sandbox showed, while something of it is only there. */
+export type Look = {
+  readonly sandbox: string;
+  /** null: it was not at a commit. */
+  readonly head: string | null;
+  /** The tip of the branch of the Work. null: the branch was gone. */
+  readonly branch: string | null;
+  /** What the Factory committed there of the files that were in no commit. */
+  readonly emergency: string | null;
+  /** Without the one of the Factory, from the newest to the oldest. */
+  readonly commits: readonly Commit[];
+  /** There were more commits than these. */
+  readonly isCut: boolean;
+  /** There were files in no commit, or nobody looked for them. */
+  readonly hasFiles: boolean;
+  readonly hasStash: boolean;
+  readonly nested: Listed;
+  /** Nobody works there since. */
+  readonly isLast: boolean;
+};
+/** A failure to save the work of a sandbox, until the work is saved or lost. At most one is open in each sandbox. */
+export type Episode = {
+  readonly id: string;
+  readonly sandbox: string;
+  readonly isOpen: boolean;
+  readonly openedAt: string;
+  /** When the last try to save it ended. */
+  readonly lastTriedAt: string;
+  readonly cause: Fact;
+  readonly atRisk: readonly Commit[];
+  /** There may be more than `atRisk` shows. */
+  readonly isDataMissing: boolean;
+};
+/** What Resources still has to be told about a sandbox. After `release`, the sandbox may end. */
+export type Debt = { readonly sandbox: string } & (
+  | { readonly act: "openEpisode" | "closeEpisode"; readonly episode: string }
+  | { readonly act: "release" }
+);
 export type OccurrenceId = { readonly run: string; readonly position: string };
 /** An occurrence that was prepared. */
 export type Occurrence = OccurrenceId & {
@@ -63,12 +103,8 @@ export type SandboxCode = { readonly sandbox: string } & (
 
 /** What became of the work of a sandbox. In the third one, there is a loss with what is known of it. */
 export type Outcome = "preserved" | "nothing-to-preserve" | "loss-recorded";
-/** A sandbox where nothing else runs, and whose work has an outcome. `isReleased`: Resources knows that it may end. Until then, that is owed. */
-export type Left = {
-  readonly sandbox: string;
-  readonly outcome: Outcome;
-  readonly isReleased: boolean;
-};
+/** A sandbox where nothing else runs, and whose work has an outcome. */
+export type Left = { readonly sandbox: string; readonly outcome: Outcome };
 
 /** What is above `identity` never changes. */
 export type Change = Omit<Target, "branchPrefix"> & {
@@ -85,6 +121,12 @@ export type Change = Omit<Target, "branchPrefix"> & {
   readonly occurrences: readonly Occurrence[];
   readonly sandboxes: readonly SandboxCode[];
   readonly left: readonly Left[];
+  /** At most one of each sandbox. */
+  readonly looks: readonly Look[];
+  /** From the oldest to the newest. */
+  readonly episodes: readonly Episode[];
+  /** In the order that they are paid. */
+  readonly debts: readonly Debt[];
   /** null: the unit did not end. */
   readonly endedAt: string | null;
 };
@@ -133,6 +175,9 @@ export function newChange(
       occurrences: [],
       sandboxes: [],
       left: [],
+      looks: [],
+      episodes: [],
+      debts: [],
       endedAt: null,
     },
   };

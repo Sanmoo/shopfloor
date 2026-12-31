@@ -1,6 +1,6 @@
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
-import type { ActivityRef } from "@factory/execution/api/types";
+import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type { Connection, Database, Step } from "@factory/shared/sqlite";
 import { failuresTable } from "@factory/shared/work-loop";
 import type {
@@ -16,7 +16,7 @@ import type {
   RepositoryRecords,
 } from "../application/ports.ts";
 import type { Change, Outcome } from "../domain/change.ts";
-import { isOwing } from "../domain/preservation.ts";
+import { isOwing } from "../domain/episode.ts";
 import type { PendingCopy } from "../domain/repository.ts";
 
 /**
@@ -83,6 +83,12 @@ const preservationKey = (request: PreservationRequest): Asked => [
   "preserve",
   String(request.cessation),
 ];
+const toolKey = (request: ToolCall): Asked => [
+  request.unit,
+  attemptOf(request),
+  "requestPreservation",
+  request.call,
+];
 const keepAnswer = (db: Connection, key: Asked, given: unknown) =>
   db.run(
     "INSERT INTO answers (unit, attempt, act, request, answer) VALUES (?, ?, ?, ?, ?)",
@@ -106,7 +112,9 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       if ("ready" in answered) keepAnswer(db, preparationKey(answered.request), answered.ready);
       else if ("inspected" in answered)
         keepAnswer(db, inspectionKey(answered.request), answered.inspected);
-      else keepAnswer(db, preservationKey(answered.request), answered.outcome);
+      else if ("outcome" in answered)
+        keepAnswer(db, preservationKey(answered.request), answered.outcome);
+      else keepAnswer(db, toolKey(answered.request), answered.told);
     },
   });
   return {
@@ -120,6 +128,12 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
         answer,
         records: answered ? [{ ...answered, kind: "answered" }] : [],
       })),
+    owing: () =>
+      changes
+        .where("is_owing = 1")
+        .flatMap((found) =>
+          "damaged" in found ? [] : [{ unit: found.id, change: found.aggregate }],
+        ),
     damaged: () =>
       changes
         .where("TRUE")
@@ -186,5 +200,6 @@ export function answersIn(database: Database): AnswerRecords {
     readyIn: (request) => find(preparationKey(request)) as Ready | undefined,
     inspectedIn: (request) => find(inspectionKey(request)) as Inspected | undefined,
     preservedIn: (request) => find(preservationKey(request)) as Outcome | undefined,
+    toldIn: (request) => find(toolKey(request)) as ToolAnswer | undefined,
   };
 }

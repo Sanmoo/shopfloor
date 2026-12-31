@@ -1,4 +1,4 @@
-import { assert, expect, test } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 import { git } from "../git.ts";
 import { w1 } from "./engineering.ts";
 import { branch, type Working, working } from "./working.ts";
@@ -73,8 +73,12 @@ test("the files are saved only when `git` can keep every one, also when HEAD is 
     ["docs/x", "echo mine > docs/x; chmod 600 docs", "chmod 700 docs"],
   ] as const) {
     await inside(begin);
-    await expect(preserve()).rejects.toThrow("não foi possível criar o commit de segurança");
+    const text = `não foi possível criar o commit de segurança, por causa de \`${name}\``;
+    const cause = { code: "emergency-commit-failed", text };
+    const risk = { cause, atRisk: [], dataMissing: true };
+    expect(await preserve()).toMatchObject({ kind: "not-preserved", risk });
     expect([...sandboxPreservation.released]).toEqual([]);
+    expect(sandboxPreservation.episodes.size).toBe(1);
     const said = { act: "commit", detail: expect.stringMatching(new RegExp(`${name}$`)) as string };
     expect(logged.splice(0)).toMatchObject([said, said, said]);
     await inside(end);
@@ -83,6 +87,7 @@ test("the files are saved only when `git` can keep every one, also when HEAD is 
   // A file without the encoding that it should have is not a reason to refuse all.
   await inside(`echo plain > plain.u16; git init --quiet "$(printf 'a\\nb')"`);
   expect(await preserve()).toEqual({ kind: "preserved" });
+  expect(sandboxPreservation.episodes.size).toBe(0);
   const nested = { total: 1, names: ['"a\\nb/"'] };
   expect(place.changeOf().occurrences[0]!.losses).toMatchObject([{ nested }]);
   vanish("S1");
@@ -127,7 +132,8 @@ test("what was left running after the delivery stays aside, and what a reader wr
 
 test("the sandbox is let go of only when all is recorded, and a fall right after it leaves that owed", async (t) => {
   const place = await working(t);
-  const { inside, preserve, restart, database, sandboxPreservation, keptIn, expectSound } = place;
+  const { inside, preserve, restart, database, sandboxPreservation, keptIn, expectSound, logged } =
+    place;
   await inside("echo mine > code.txt");
   const owing = () => database.read.one("SELECT is_owing FROM changes")!["is_owing"];
   const release = sandboxPreservation.release.bind(sandboxPreservation);
@@ -137,18 +143,97 @@ test("the sandbox is let go of only when all is recorded, and a fall right after
     throw new Error("the Controller fell");
   };
   await expect(preserve()).rejects.toThrow("fell");
-  expect(seen).toEqual([1, true]);
+  // The work loop may have tried too.
+  expect(seen.slice(0, 2)).toEqual([1, true]);
 
   sandboxPreservation.release = release;
   const { commit } = lastOf(place);
-  (await restart()).start();
-  expect(await preserve()).toEqual({ kind: "preserved" });
+  await restart();
+  logged.length = 0;
+  place.module().start();
+  // The work loop pays it, without anybody asking.
+  await vi.waitFor(() => expect(owing()).toBe(0));
   expect([...sandboxPreservation.released]).toEqual(["S1"]);
-  expect(owing()).toBe(0);
+  expect(await preserve()).toEqual({ kind: "preserved" });
   const { points } = place.changeOf().occurrences[0]!;
   assert.deepEqual(
     points.map((each) => each.commit),
     [commit],
   );
   await expectSound();
+});
+
+test("what was seen and did not come is at risk until it comes, or is told as lost, and nothing else is", async (t) => {
+  const place = await working(t);
+  const { commit, inside, inspect, preserve, prepare, changeOf, vanish, versionsOf } = place;
+  const { sandboxOperation, sandboxSituation, sandboxPreservation, restart, logged } = place;
+  const c1 = await commit("c1");
+  await inspect(1);
+  // Something that was left running, after the accepted delivery.
+  const c2 = await inside(`echo c2 > code.txt; git commit --quiet --all \
+    -m "$(printf 'ajusta o \`parser\`\\n\\nmais')"; git rev-parse HEAD`);
+  const take = sandboxOperation.takeFile.bind(sandboxOperation);
+  sandboxOperation.takeFile = async () => ({ kind: "missing" });
+  const nothingRan = true;
+  const risk = {
+    cause: { code: "sandbox-silent", text: "o ambiente não responde" },
+    safePoint: c1,
+    atRisk: [{ code: "commit", text: `\`${c2.slice(0, 7)}\` ajusta o parser` }],
+    dataMissing: false,
+  };
+  expect(await preserve(1, { nothingRan })).toMatchObject({ kind: "not-preserved", risk });
+  expect(logged.splice(0)).toHaveLength(3);
+
+  // It is not forgotten: silent, after a restart, or both.
+  sandboxOperation.disconnect("S1");
+  sandboxSituation.situations.set("S1", { kind: "verifying" });
+  (await restart()).start();
+  expect(await preserve(1, { nothingRan })).toMatchObject({ kind: "not-preserved", risk });
+  const [episode] = changeOf().episodes;
+  expect(sandboxPreservation.episodes).toEqual(new Map([["S1", episode!.id]]));
+  expect(sandboxPreservation.released.size).toBe(0);
+
+  sandboxOperation.takeFile = take;
+  vanish("S1");
+  expect(await preserve(1, { nothingRan })).toEqual({ kind: "loss-recorded" });
+  const commits = [{ commit: c2, subject: "ajusta o `parser`" }];
+  expect(changeOf().occurrences[0]!.losses).toMatchObject([{ commits, isDataMissing: false }]);
+  expect(versionsOf(w1)).toEqual([c1]);
+  expect(sandboxPreservation.episodes.size).toBe(0);
+  expect([...sandboxPreservation.released]).toEqual(["S1"]);
+  expect(await prepare({ attempt: 2, sandbox: "S2" })).toMatchObject({
+    checkouts: [{ commit: c1 }],
+    recovery: [
+      { code: "restored" },
+      { code: "commits-lost", text: `These commits were lost: ${c2.slice(0, 7)}.` },
+    ],
+  });
+  await place.expectSound();
+});
+
+test("what came before a fall is not lost with the sandbox", async (t) => {
+  const place = await working(t);
+  const { commit, inside, preserve, prepare, changeOf, vanish, restart, database } = place;
+  const c1 = await commit("c1");
+  await inside("echo later > code.txt");
+  database.transaction((db) =>
+    db.run(`CREATE TRIGGER fall BEFORE INSERT ON answers
+      BEGIN SELECT RAISE(ABORT, 'the process fell'); END`),
+  );
+  await expect(preserve()).rejects.toThrow("the process fell");
+  expect(changeOf().occurrences[0]!.points).toEqual([]);
+  database.transaction((db) => db.run("DROP TRIGGER fall"));
+  vanish("S1");
+  (await restart()).start();
+
+  // It cannot tell that there was nothing else, and what it has comes back.
+  expect(await preserve()).toEqual({ kind: "loss-recorded" });
+  const { commit: last, isEmergency } = lastOf(place);
+  expect(isEmergency).toBe(true);
+  expect(await git(place.folderOf(777), ["rev-parse", `${last}~`])).toBe(c1);
+  const losses = [{ commits: [], isDataMissing: true }];
+  expect(changeOf()).toMatchObject({ occurrences: [{ losses }], episodes: [], looks: [] });
+  await prepare({ attempt: 2, sandbox: "S2" });
+  expect(await inside("cat code.txt", "S2")).toBe("later");
+  await place.expectSound();
 });

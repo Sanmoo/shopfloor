@@ -1,4 +1,14 @@
+import type { Change, Look, Unsaved } from "../domain/change.ts";
 import type { StartedChange } from "../domain/delivery.ts";
+import {
+  type Came,
+  cameOf,
+  lookIn,
+  nothing,
+  openEpisodeIn,
+  tipsOf,
+  unsavedOf,
+} from "../domain/episode.ts";
 import {
   deliveryDamaged,
   deliveryTooLarge,
@@ -6,13 +16,18 @@ import {
   installationFull,
   sandboxSilent,
 } from "../domain/fact.ts";
-import { type CheckoutState, keptBy, type Received } from "../domain/inspection.ts";
+import { keptBy, type Received, type Tips } from "../domain/inspection.ts";
+import { refusedWork, savedWork, workIn } from "../domain/preservation.ts";
 import type { BringTarget } from "./bring-target.ts";
 import type { LocalRepositories, SandboxWorkspace } from "./ports.ts";
 import type { ThreeSteps } from "./three-steps.ts";
 
 /** Why the commits did not come. null: the repository of the unit did not come from GitHub yet, and nothing says that it will not. */
 export type NotReceived = { readonly kind: "not-received"; readonly cause: Fact | null };
+
+/** What the change is after the work in a sandbox was looked at, from what it is then. */
+export type Decide = (change: StartedChange) => StartedChange;
+type Where = { readonly unit: string; readonly sandbox: string };
 
 export const notReceived = (cause: Fact | null): NotReceived => ({ kind: "not-received", cause });
 const causes: Readonly<Record<string, Fact>> = {
@@ -38,9 +53,10 @@ export function createReceiving(deps: {
 
   /** The Installation has these commits, by a reference of each one, when the answer is `kept`. */
   async function receive(
-    { unit, sandbox }: { readonly unit: string; readonly sandbox: string },
+    { unit, sandbox }: Where,
     change: StartedChange,
     commits: readonly string[],
+    hurry: { readonly seconds?: number; readonly lastAt?: number } = {},
   ): Promise<{ readonly kind: "kept" } | NotReceived> {
     const { startCommit, identity } = change;
     const { number } = identity!;
@@ -61,9 +77,9 @@ export function createReceiving(deps: {
       if (missing.length === 0) return { kind: "kept" };
       const what = { number, unit, commits: missing, signal: stopping };
       return await repositories.receive(what, (into) =>
-        workspace.take({ sandbox, commits: missing, known, into }),
+        workspace.take({ sandbox, commits: missing, known, into, seconds: hurry.seconds }),
       );
-    });
+    }, hurry.lastAt);
     return end.kind === "kept"
       ? { kind: "kept" }
       : notReceived(causes[end.kind] ?? deliveryDamaged);
@@ -76,7 +92,7 @@ export function createReceiving(deps: {
   }
 
   /** The branch counts, if it has something that HEAD does not. What only the other has goes aside. */
-  async function tipsOf(number: number, { head, branch }: CheckoutState) {
+  async function chosen(number: number, { head, branch }: Tips) {
     if (head === null || branch === null || head === branch)
       return { commit: (branch ?? head)!, other: null };
     const ofBranch = await commitsIn(number, branch, head);
@@ -86,12 +102,9 @@ export function createReceiving(deps: {
   }
 
   /** What came. Reads only the Installation. */
-  async function study(
-    { identity, startCommit }: StartedChange,
-    state: CheckoutState,
-  ): Promise<Received> {
+  async function study({ identity, startCommit }: StartedChange, tips: Tips): Promise<Received> {
     const { number } = identity!;
-    const { commit, other } = await tipsOf(number, state);
+    const { commit, other } = await chosen(number, tips);
     const { commits: own, isRelated } = await commitsIn(number, commit, startCommit);
     const faults = await repositories.faultsIn({ number, commit, without: startCommit });
     if (faults.kind === "failed") throw new Error(`the files of ${commit} cannot be read`);
@@ -118,6 +131,68 @@ export function createReceiving(deps: {
     return made;
   }
 
-  return { receive, study, madeIn };
+  /** `look`: only with what came. `hasWorked`: since the last delivery that was accepted. */
+  async function applied(change: StartedChange, look: Look, hasWorked: boolean): Promise<Decide> {
+    const tips = tipsOf(look);
+    if (tips.length === 0) return (current) => current;
+    const { given, occurrence } = workIn(change, look.sandbox)!;
+    // Another one may begin in the meantime, in another sandbox.
+    const occurrenceIn = (current: Change) => workIn(current, look.sandbox)!.occurrence;
+    const made = await madeIn(change, given, tips);
+    if (!occurrence.mayModify)
+      return (current) => refusedWork(current, occurrenceIn(current), made, look.emergency);
+    const received = await study(change, look);
+    return (current) => savedWork(current, occurrenceIn(current), received, made, hasWorked);
+  }
+
+  /** A fall may have come after the commits, and before their record. Throws when nobody knows. */
+  async function alreadyHere(
+    unit: string,
+    { startCommit, identity }: StartedChange,
+    { head, branch, emergency }: Look,
+  ): Promise<Came> {
+    const { number } = identity!;
+    const [tips, commits]: [string[], string[]] = [[], []];
+    if (!repositories.has(number)) return { tips, commits };
+    for (const commit of new Set([emergency, head, branch])) {
+      if (commit === null) continue;
+      const { kind } = await threeSteps(() =>
+        repositories.keepWhole({ number, unit, commit, startCommit }),
+      );
+      if (kind === "kept") {
+        tips.push(commit);
+        commits.push(...(await commitsIn(number, commit, startCommit)).commits);
+      } else if (kind !== "missing" && kind !== "damaged")
+        throw new Error(`nobody knows whether the commit ${commit} is here`);
+    }
+    return { tips, commits };
+  }
+
+  /**
+   * What is known of the work in a sandbox that does not give it, or not all of it. `seen`: undefined when it does not say what it has now.
+   * `hasWorked`: an agent, since the last delivery that was accepted.
+   */
+  async function remembered(
+    { unit, sandbox }: Where,
+    change: StartedChange,
+    { seen, hasWorked }: { readonly seen: Look | undefined; readonly hasWorked: boolean },
+  ): Promise<{ readonly decide: Decide; readonly unsaved: Unsaved }> {
+    const look = seen ?? lookIn(change, sandbox);
+    if (look === undefined) {
+      const isSafe = !hasWorked && openEpisodeIn(change, sandbox) === undefined;
+      return {
+        decide: (current) => current,
+        unsaved: { ...nothing, isDataMissing: !isSafe },
+      };
+    }
+    const came = await alreadyHere(unit, change, look);
+    return {
+      decide: await applied(change, cameOf(look, came), hasWorked),
+      // Also without an agent, something wrote there after all was safe.
+      unsaved: unsavedOf(look, came, seen !== undefined || look.isLast),
+    };
+  }
+
+  return { receive, study, madeIn, applied, remembered };
 }
 export type Receiving = ReturnType<typeof createReceiving>;

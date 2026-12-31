@@ -93,16 +93,50 @@ const folder = String.raw`/"\{0,1\}$`;
 const longestList = 20;
 const longestName = 255;
 
+/** From here on, the arguments are only the known commits that are there, each one as what to leave out. */
+const leaveOutKnown = `for known; do
+  shift
+  # The agent may have thrown it away.
+  if git --git-dir="$control" cat-file -e "$known^{commit}" 2> "$control/missing"; then
+    set -- "$@" "^$known"
+  fi
+done
+`;
+const mostCommits = 200;
+const longestSubject = 200;
+const longestCommit = 40 + 1 + longestSubject;
+/**
+ * Where the agent is, and the commits there that the Installation does not have. To say what they are is worth less than the rest: a
+ * failure only makes the list one that was cut.
+ */
+const tellTips = `cd "$checkout"
+commitOf() { git rev-parse --verify --quiet "$1^{commit}" || echo -; }
+head=$(commitOf HEAD)
+echo "head $head"
+tip=$(commitOf "refs/heads/$branch")
+echo "branch $tip"
+${leaveOutKnown}for each in "$head" "$tip"; do if test "$each" != -; then set -- "$@" "$each"; fi; done
+cut=no
+git --git-dir="$control" log --max-count=${mostCommits + 1} --format='%H %s' "$@" \\
+  > "$control/commits" 2> "$control/missing" || cut=yes
+if test $(($(wc -l < "$control/commits"))) -gt ${mostCommits}; then cut=yes; fi
+echo "cut $cut"
+head -n ${mostCommits} "$control/commits" | sed 's/^\\(.\\{${longestCommit}\\}\\).*/\\1/; s/^/- /'
+`;
+/** For the time in which the agent still works: nothing looks at the files. */
+export const tipsProgram = `
+set -eu
+checkout=$1 control=$2 branch=$3
+shift 3
+${ownGit}${newControl}${tellTips}echo end
+`;
+
 /** Writes the state of the checkout, a fact in each line. It changes nothing of the agent. */
 export const readProgram = `
 set -eu
 checkout=$1 control=$2 branch=$3 accepted=$4
-${ownGit}${newControl}
-cd "$checkout"
-commitOf() { git rev-parse --verify --quiet "$1^{commit}" || echo -; }
-head=$(commitOf HEAD)
-echo "head $head"
-echo "branch $(commitOf "refs/heads/$branch")"
+shift 4
+${ownGit}${newControl}${tellTips}
 echo "at $(git symbolic-ref --quiet HEAD || echo -)"
 # Whether the repository has one of these files.
 hasAny() {
@@ -183,6 +217,9 @@ done
 echo end
 `;
 
+/** How the next program ends when it writes the names of what cannot be in the commit. */
+export const notKept = 3;
+const mostNames = 6;
 /**
  * Writes a commit, over `base`, with all that is in the folder and no .gitignore covers, or `base` itself when it has all that. The folder and the
  * index of the agent stay as they are. The objects go to the repository of the agent, because the control one is made again before they leave.
@@ -207,8 +244,8 @@ enter() {
   sed "s/^/100644 $empty\t/" "$control/files" > "$control/entries"
   git update-index --index-info < "$control/entries"
 }
-# The names go to the log: without them, nobody knows what to correct in the sandbox.
-allKept() { if test -s "$1"; then head -n 5 "$1" >&2; exit 1; fi; }
+# Without the names, nobody knows what to correct in the sandbox. They go to the log too.
+allKept() { if test -s "$1"; then head -n ${mostNames} "$1"; head -n ${mostNames} "$1" >&2; exit ${notKept}; fi; }
 enter "$control/added"
 ${listOthers}allKept "$control/closed"
 enter "$control/others"
@@ -255,12 +292,7 @@ shift 4
 ${ownGit}${newControl}
 mkdir -p "\${bundle%/*}"
 export GIT_DIR="$control"
-for known; do
-  shift
-  # The agent may have thrown it away.
-  if git cat-file -e "$known^{commit}" 2> "$control/missing"; then set -- "$@" "^$known"; fi
-done
-for tip in $tips; do
+${leaveOutKnown}for tip in $tips; do
   git update-ref "refs/factory/$tip" "$tip"
   set -- "$@" "refs/factory/$tip"
 done

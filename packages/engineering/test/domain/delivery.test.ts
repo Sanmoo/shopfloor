@@ -22,6 +22,9 @@ const change: StartedChange = {
   occurrences: [],
   sandboxes: [],
   left: [],
+  looks: [],
+  episodes: [],
+  debts: [],
   endedAt: null,
 };
 const builder = { run: "r1", position: "0" };
@@ -160,7 +163,10 @@ test.for<{
         open([], {
           losses: [
             loss({ hasStash: true, nested: named("libs/`x`\n"), isDataMissing: true }),
-            loss({ commits: ["0123456789"], nested: { total: 3, names: ["tmp", "libs/`x`\n"] } }),
+            loss({
+              commits: [{ commit: "0123456789", subject: "x" }],
+              nested: { total: 3, names: ["tmp", "libs/`x`\n"] },
+            }),
           ],
         }),
       ],

@@ -13,6 +13,7 @@ const nothing = { total: 0, names: [] };
 const clean: CheckoutState = {
   head: "c1",
   branch: "c1",
+  onlyThere: { commits: [], isCut: false },
   isOnBranch: true,
   hasStash: false,
   isOperationPending: false,
@@ -99,6 +100,9 @@ function changeWith(other: Partial<StartedChange>, points: readonly Point[] = []
     ],
     sandboxes: [],
     left: [],
+    looks: [],
+    episodes: [],
+    debts: [],
     endedAt: null,
     ...other,
   };

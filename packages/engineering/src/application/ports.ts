@@ -1,8 +1,8 @@
 import type { Around, ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
-import type { ActivityRef } from "@factory/execution/api/types";
+import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change, Outcome } from "../domain/change.ts";
-import type { CheckoutState, Faults } from "../domain/inspection.ts";
+import type { CheckoutState, Faults, TipsRead } from "../domain/inspection.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
 
@@ -16,6 +16,8 @@ export type ChangeRepository = {
   create(unit: string, change: Change): void;
   /** One transaction. Throws if the unit does not exist. `answered`: kept with the change; throws if the request already has an answer. */
   update(unit: string, decide: (current: Change) => Change, answered?: Answered): void;
+  /** The ones where another module still has to be told something. Without the ones whose record cannot be read. */
+  owing(): readonly { readonly unit: string; readonly change: Change }[];
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
 };
@@ -39,7 +41,8 @@ export type PreservationRequest = ActivityRef & { readonly cessation: number };
 export type Answered =
   | { readonly request: PreparationRequest; readonly ready: Ready }
   | { readonly request: InspectionRequest; readonly inspected: Inspected }
-  | { readonly request: PreservationRequest; readonly outcome: Outcome };
+  | { readonly request: PreservationRequest; readonly outcome: Outcome }
+  | { readonly request: ToolCall; readonly told: ToolAnswer };
 /** What was answered for good, by the request. */
 export type AnswerRecords = {
   /** The commit whose Declaration was the answer. */
@@ -51,6 +54,8 @@ export type AnswerRecords = {
   readyIn(request: PreparationRequest): Ready | undefined;
   inspectedIn(request: InspectionRequest): Inspected | undefined;
   preservedIn(request: PreservationRequest): Outcome | undefined;
+  /** What the agent was told, when it asked to save its commits. */
+  toldIn(request: ToolCall): ToolAnswer | undefined;
 };
 
 /** The local repositories that somebody asked for, by the number. */
@@ -261,6 +266,10 @@ export type DefinitionFiles = {
 /** `silent`: it did not answer, and may have done it. `refused`: it answered, and did not do it. */
 export type NotDone = { readonly kind: "silent" } | { readonly kind: "refused" };
 export type InSandbox = { readonly kind: "done" } | NotDone;
+/** `known`: the commits that the Installation already has, with what comes before them. */
+type Tip = { readonly sandbox: string; readonly branch: string; readonly known: readonly string[] };
+/** `seconds`: for each thing that is asked there, when it is less than the usual. */
+type Hurry = { readonly seconds?: number | undefined };
 /** Where the agent works. All that is inside belongs to the agent, and so does what it answers. */
 export type SandboxWorkspace = {
   /** Where the code is, inside. */
@@ -285,28 +294,37 @@ export type SandboxWorkspace = {
   /** Whether the code is there, and the disk takes a file. Touches nothing of the agent. */
   check(where: { readonly sandbox: string }): Promise<InSandbox>;
   /** What is in the checkout, whatever the agent did to hide it. */
-  read(where: {
-    readonly sandbox: string;
-    readonly branch: string;
-    /** The current version or, without one, where the unit starts. */
-    readonly accepted: string;
-  }): Promise<{ readonly kind: "read"; readonly state: CheckoutState } | NotDone>;
+  read(
+    where: Tip & {
+      /** The current version or, without one, where the unit starts. */
+      readonly accepted: string;
+    },
+  ): Promise<{ readonly kind: "read"; readonly state: CheckoutState } | NotDone>;
+  /** Only the commits, while the agent goes on. */
+  tips(where: Tip & Hurry): Promise<{ readonly kind: "read"; readonly tips: TipsRead } | NotDone>;
   /**
    * Makes a commit over `base` with all the files that no `.gitignore` covers, and with the ones that are in the index of the agent. Without anything
-   * more to save, answers `base`. What the agent has there stays as it is. A repository inside the code is not in the commit.
+   * more to save, answers `base`. What the agent has there stays as it is. A repository inside the code is not in the commit. `names`: the first
+   * files that cannot be in it, when that is why there is none.
    */
   commitRest(where: {
     readonly sandbox: string;
     readonly base: string;
     readonly message: string;
-  }): Promise<{ readonly kind: "committed"; readonly commit: string } | NotDone>;
+  }): Promise<
+    | { readonly kind: "committed"; readonly commit: string }
+    | { readonly kind: "silent" }
+    | { readonly kind: "refused"; readonly names: readonly string[] }
+  >;
   /** Writes in `into` a file of Git with these commits, without what the Installation already has: the `known` ones, and what comes before them. */
-  take(what: {
-    readonly sandbox: string;
-    readonly commits: readonly string[];
-    readonly known: readonly string[];
-    readonly into: string;
-  }): Promise<InSandbox | { readonly kind: "too-large" }>;
+  take(
+    what: Hurry & {
+      readonly sandbox: string;
+      readonly commits: readonly string[];
+      readonly known: readonly string[];
+      readonly into: string;
+    },
+  ): Promise<InSandbox | { readonly kind: "too-large" }>;
 };
 
 /**

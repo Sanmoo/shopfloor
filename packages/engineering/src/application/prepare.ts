@@ -20,7 +20,7 @@ import {
   versionDamaged,
   workRefused,
 } from "../domain/fact.ts";
-import { isChanged } from "../domain/inspection.ts";
+import { isChanged, keptBy } from "../domain/inspection.ts";
 import type { BringTarget } from "./bring-target.ts";
 import type { InTurn } from "./in-turn.ts";
 import type {
@@ -138,7 +138,8 @@ export function createPrepare(deps: {
   ): Promise<InSandbox> {
     const checked = await threeSteps(() => workspace.check({ sandbox }));
     if (checked.kind !== "done" || !isOfAnother) return checked;
-    const where = { sandbox, branch: change.branch, accepted: entryOf(change) };
+    const { branch } = change;
+    const where = { sandbox, branch, known: keptBy(change), accepted: entryOf(change) };
     const read = await threeSteps(() => workspace.read(where));
     if (read.kind !== "read") return read;
     return { kind: isChanged(read.state, commit) ? "refused" : "done" };
