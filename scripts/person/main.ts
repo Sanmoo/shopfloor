@@ -1,6 +1,7 @@
 import { anthropic } from "./0.1/anthropic.ts";
 import { githubApp } from "./0.1/github-app.ts";
 import { githubProofs } from "./0.1/github-proofs.ts";
+import { lastGithubProofs } from "./0.1/last-github-proofs.ts";
 import { lizard } from "./0.1/lizard.ts";
 import { lizardAdapter } from "./0.1/lizard-adapter.ts";
 import { lizardProofs } from "./0.1/lizard-proofs.ts";
@@ -26,6 +27,7 @@ const stages = new Map<string, readonly Part[]>([
       lizardProofs,
       lizardAdapter,
       subscription,
+      lastGithubProofs,
     ],
   ],
 ]);

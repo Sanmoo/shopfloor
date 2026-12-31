@@ -53,6 +53,11 @@ export function createSamples() {
       samples.set(name, sample);
     },
 
+    /** What to erase stays known. */
+    forget: (): void => {
+      samples.clear();
+    },
+
     isKept: (name: string): boolean => samples.has(name),
 
     /** The bodies of the comments: the samples and, at the end, the report. Throws if one of them cannot be public. */

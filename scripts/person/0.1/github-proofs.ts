@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gh, owner } from "../github-cli.ts";
-import { interruptible, isPublished, publish, runProofs } from "../proofs.ts";
+import { interruptible, isPublished, type Proof, publish, runProofs } from "../proofs.ts";
 import type { Part } from "../run-parts.ts";
 import { load } from "../secret-store.ts";
 import { confirm } from "../terminal.ts";
@@ -33,7 +33,7 @@ import {
   transferred,
   writesOnTicket,
 } from "./github-proofs/steering.ts";
-import { createSteps } from "./github-proofs/steps.ts";
+import { createSteps, type Steps } from "./github-proofs/steps.ts";
 import { missingRepositories } from "./repositories.ts";
 
 const destination = { issue: 69, title: "## Resultado das provas no GitHub real", mark };
@@ -105,17 +105,10 @@ const loadApp = () => load(["ACCEPTANCE_APP_ID", "ACCEPTANCE_APP_PRIVATE_KEY"]);
 export const githubProofs: Part = {
   name: "Provas do GitHub",
   writes: [],
-  missing: async () => {
-    const missing = [...(await missingRepositories())];
-    if (loadApp() === undefined)
-      missing.push("a cópia local da chave do App, que a parte «GitHub App» grava");
-    if (missing.length > 0) return missing;
-    console.log(introduction);
-    return (await confirm("Começar?")) ? [] : ["o seu sim"];
-  },
+  missing: () => missingFor(introduction),
   isDone: () => isPublished(destination),
   run: async () => {
-    const { rows, isRestored } = await proveAll();
+    const { rows, isRestored } = await proveAll(proofs);
     await publish(destination, rows, wanted, samples);
     if (!isRestored)
       throw new Error(
@@ -124,8 +117,22 @@ export const githubProofs: Part = {
   },
 };
 
+/** With nothing missing, tells the person what comes and asks for a yes. */
+export async function missingFor(introduction: string): Promise<readonly string[]> {
+  const missing = [...(await missingRepositories())];
+  if (loadApp() === undefined)
+    missing.push("a cópia local da chave do App, que a parte «GitHub App» grava");
+  if (missing.length > 0) return missing;
+  console.log(introduction);
+  return (await confirm("Começar?")) ? [] : ["o seu sim"];
+}
+
 /** Whatever happens, takes the repositories and the App back to how they were. */
-async function proveAll(): Promise<{ rows: readonly string[]; isRestored: boolean }> {
+export async function proveAll(
+  proofs: readonly ((steps: Steps) => Proof)[],
+): Promise<{ rows: readonly string[]; isRestored: boolean }> {
+  // Another part of this execution may have kept its own.
+  samples.forget();
   const stored = loadApp();
   if (stored === undefined) throw new Error("a cópia local da chave do App sumiu");
   const folder = mkdtempSync(join(tmpdir(), `${mark}-`));

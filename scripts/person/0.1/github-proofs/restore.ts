@@ -44,7 +44,7 @@ export async function restore(app: App, git: Git, person: string): Promise<boole
       (name) =>
         [`apagar as branches de ${name}`, () => deleteOurBranches(git, person, name)] as const,
     ),
-    ...[privateRepository, otherRepository].map(
+    ...[privateRepository, otherRepository, publicRepository].map(
       (name) => [`apagar as issues de ${name}`, () => deleteIssues(name)] as const,
     ),
     ["apagar a label", deleteLabel],

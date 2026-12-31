@@ -51,8 +51,8 @@ type Permissions = Readonly<Record<string, string>>;
 /** The App of the acceptance. Each call signs again: a person may take longer than the signature lasts. */
 export function appWith(id: string, privateKey: string) {
   protect(privateKey.trim());
-  const asApp = <Body>(method: string, path: string): Promise<Body> =>
-    bodyOf<Body>(call(protect(createToken(id, privateKey)), method, path));
+  const asApp = <Body>(method: string, path: string, body?: object): Promise<Body> =>
+    bodyOf<Body>(call(protect(createToken(id, privateKey)), method, path, body));
   const installation = async () => {
     const [found] = await asApp<readonly { id: number; permissions: Permissions }[]>(
       "GET",
@@ -63,12 +63,16 @@ export function appWith(id: string, privateKey: string) {
   };
   return {
     slug: async () => (await asApp<{ slug: string }>("GET", "/app")).slug,
-    /** A new one, with what the installation can do now. */
-    token: async () =>
+    /** A new one, with what the installation can do now, or with less. */
+    token: async (less?: {
+      readonly permissions?: Permissions;
+      readonly repositories?: readonly string[];
+    }) =>
       (
         await asApp<{ token: string }>(
           "POST",
           `/app/installations/${(await installation()).id}/access_tokens`,
+          less,
         )
       ).token,
     /** `asked` is what the App wants, and `granted` what the person accepted in the installation. */
