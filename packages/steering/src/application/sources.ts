@@ -35,5 +35,5 @@ export function currentSources(
   for (const { id, ticket } of tickets.observed())
     if (ticket.open === null && labelOf(sources, ticket.source) === null)
       tickets.update(id, leftOut);
-  return inUse(sources, new Set(tickets.observed().map(({ ticket }) => ticket.source)));
+  return inUse(sources, tickets.observedSources());
 }

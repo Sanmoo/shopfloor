@@ -206,6 +206,12 @@ export function ticketsIn(
       tickets
         .where("is_observed = 1 ORDER BY id")
         .flatMap((found) => ("damaged" in found ? [] : { id: found.id, ticket: found.aggregate })),
+    observedSources: () =>
+      new Set(
+        database.read
+          .all("SELECT DISTINCT source FROM tickets WHERE is_observed = 1")
+          .map(({ source }) => Number(source)),
+      ),
     owing: () =>
       database.read
         .all("SELECT id, observation FROM tickets WHERE owes = 1 ORDER BY id")

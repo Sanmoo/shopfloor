@@ -38,6 +38,8 @@ export type TicketRepository = {
   mentioned(): ReadonlySet<string> | null;
   /** Without the damaged ones. By the identity. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
+  /** The numbers of the repositories of the observed ones. Also of the damaged ones. */
+  observedSources(): ReadonlySet<number>;
   /** The ones whose last observation is still to be followed, with its number. Also the damaged ones. */
   owing(): readonly { readonly id: string; readonly observations: number }[];
   /** The ones with an effect that has another step to come. Also the damaged ones. */
