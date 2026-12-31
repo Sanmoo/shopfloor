@@ -5,10 +5,10 @@ import type { RecordedRun, RunHistory } from "../src/api/run-history.ts";
 const definition = "acme/definitions@4f1c2a9d0b6e8f7a3c5d1e2f4a6b8c0d2e4f6a8b";
 const nothing = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
 
-/** Three runs of one unit. One that got to its end, after a first attempt that failed; one that is damaged; and one that goes on. */
+/** Three runs of one unit, in the order of their starts, and not of their identities. One that got to its end, after a first attempt that failed; one that is damaged; and one that goes on. */
 export const sampleHistory: readonly RecordedRun[] = [
   {
-    run: "5a1e0c4d-0000-4000-8000-0000000000a1",
+    run: "9b3e0c4d-0000-4000-8000-0000000000a1",
     unreadable: false,
     definition,
     process: "standard",
@@ -67,6 +67,7 @@ export const sampleHistory: readonly RecordedRun[] = [
                   { tool: "bash", count: 12 },
                   { tool: "edit", count: 4 },
                   { tool: "delegate", count: 2 },
+                  { tool: "deliverResult", count: 2 },
                 ],
                 session: { session: "019438a1-0000-7000-8000-0000000000c1", code: null },
                 delegations: [
@@ -129,7 +130,10 @@ export const sampleHistory: readonly RecordedRun[] = [
                 model: "claude-opus-5-5",
                 turns: [{ from: "2026-12-30T12:05:00.000Z", to: "2026-12-30T12:14:00.000Z" }],
                 end: "level",
-                calls: [{ tool: "bash", count: 1 }],
+                calls: [
+                  { tool: "bash", count: 1 },
+                  { tool: "delegate", count: 1 },
+                ],
                 session: {
                   session: "019438a1-0000-7000-8000-0000000000c3",
                   code: "session-altered",

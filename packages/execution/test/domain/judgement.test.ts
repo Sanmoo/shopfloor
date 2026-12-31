@@ -340,6 +340,7 @@ describe("the result", () => {
       {
         position: "2",
         step: "publish",
+        since: now,
         attempt: 0,
         // What the agent left out is not asked.
         publication: {

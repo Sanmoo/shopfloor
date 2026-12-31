@@ -24,3 +24,16 @@ test("what the team reads about a wait: the first model to have quota again, and
   });
   expect(quotas.delay([opus])).toMatchObject({ until: "2026-12-30T12:01:00.000Z" });
 });
+
+test("the clock went back: who only reads the wait records nothing", () => {
+  const kept = nothing();
+  const { records } = recordsInMemory(kept, endless());
+  const quotas = createQuotas({ records, now: () => "2026-12-30T08:00:00.000Z" });
+  const quota = { failedAt: "2026-12-30T09:00:00.000Z", until: "2026-12-30T12:00:00.000Z" };
+  kept.quotas.set(modelKey(profile), quota);
+  expect(quotas.delay([profile])).toMatchObject({ until: "2026-12-30T11:00:00.000Z" });
+  expect(kept.quotas.get(modelKey(profile))).toBe(quota);
+  // Who is going to use the model does.
+  expect(quotas.until(profile)).toBe("2026-12-30T11:00:00.000Z");
+  expect(kept.quotas.get(modelKey(profile))).not.toBe(quota);
+});

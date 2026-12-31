@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type TestContext, test } from "vitest";
 import { runSessionsContractTests, runSessionsStandIn } from "../../api-test/run-sessions.ts";
@@ -71,6 +71,15 @@ test("nobody knows where the session of a damaged record is", async (t) => {
   expect(await copy()).toEqual({ kind: "unavailable", code: "session-unreadable" });
   damage("r1");
   expect(await copy()).toEqual({ kind: "unavailable", code: "session-missing" });
+});
+
+test("a link to nothing is already something: nobody writes where it points", async (t) => {
+  const { module, folder } = await keeping(t);
+  const into = join(folder, "link");
+  await symlink(join(folder, "elsewhere"), into);
+  const { session } = activity;
+  expect(await module().runSessions.copy({ session, into })).toEqual({ kind: "file-exists" });
+  expect(await readdir(folder)).toEqual(["link"]);
 });
 
 test("a path that is not absolute is a defect: it would go to a folder of the Controller", async (t) => {

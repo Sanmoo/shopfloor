@@ -176,6 +176,8 @@ export async function executionFor(
         .map(({ parentPath, name }) => readFile(join(parentPath, name), "utf8"));
       const all = JSON.stringify([rows, answers, logged, told, await Promise.all(sessions)]);
       expect(all).not.toContain(secret);
+      // Where the substitute of Resources puts each one: the module knows the path, and never the value.
+      expect(all).not.toContain("/credentials/");
     } finally {
       module.close();
       database.close();

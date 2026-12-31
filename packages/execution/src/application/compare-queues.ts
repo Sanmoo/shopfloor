@@ -110,7 +110,7 @@ export function createCompareQueues({
     // Without the agent, the work says what is missing.
     const hasChanged =
       queue.kind === "agent-missing" || (queue.kind === "offered" && queue.id !== known.queue);
-    if (hasChanged || quotas.delay(known.models) === null)
+    if (hasChanged || known.models.some((model) => quotas.until(model) === null))
       runs.update(id, (current) => endWait(current, position));
     // Whoever set the limit does not have to wait for the quota to know that nothing is left of it.
     else if (!hasBalance(found.run, position) && !isStopped(found.run, position, "run-activity"))

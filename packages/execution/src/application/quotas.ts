@@ -1,12 +1,18 @@
 import type { Fact } from "../api/types.ts";
 import { quotaDelay } from "../domain/delays.ts";
-import { accountOf, type ModelOfAccount, quotaAfter, quotaNow } from "../domain/quota.ts";
+import {
+  accountOf,
+  type ModelOfAccount,
+  type Quota,
+  quotaAfter,
+  quotaNow,
+} from "../domain/quota.ts";
 import type { RunRecord, TechnicalRecords } from "./ports.ts";
 
 export type Quotas = {
   /** Until when the model has no quota. null: it may be used. */
   until(model: ModelOfAccount): string | null;
-  /** Why nobody can go on with these models, and until when: of the first one to have quota again. null: one of them may already be used. */
+  /** Why nobody can go on with these models, and until when: of the first one to have quota again. null: one of them may already be used. Records nothing. */
   delay(
     models: readonly ModelOfAccount[],
   ): { readonly reason: Fact; readonly until: string } | null;
@@ -23,19 +29,20 @@ export function createQuotas({
   readonly records: TechnicalRecords;
   readonly now: () => string;
 }): Quotas {
-  function until(model: ModelOfAccount): string | null {
-    const kept = records.quota(model);
-    if (!kept) return null;
-    const quota = quotaNow(kept, now());
-    if (quota !== kept) records.keepQuota(model, quota);
-    return quota.until > now() ? quota.until : null;
-  }
+  const endOf = (quota: Quota) => (quota.until > now() ? quota.until : null);
   return {
-    until,
+    until(model) {
+      const kept = records.quota(model);
+      if (!kept) return null;
+      const quota = quotaNow(kept, now());
+      if (quota !== kept) records.keepQuota(model, quota);
+      return endOf(quota);
+    },
     delay(models) {
       const known = models.flatMap((each) => {
-        const instant = until(each);
-        return instant === null ? [] : [{ model: each.model, until: instant }];
+        const kept = records.quota(each);
+        const until = kept ? endOf(quotaNow(kept, now())) : null;
+        return until === null ? [] : [{ model: each.model, until }];
       });
       if (known.length < models.length) return null;
       const first = known.reduce((one, other) => (other.until < one.until ? other : one));

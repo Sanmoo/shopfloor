@@ -52,7 +52,17 @@ const cases: readonly Case[] = [
     runWith({}, { ...level("ended"), invocations: [invocation()] }),
     "in-progress",
   ],
+  [
+    "its agent is gone, and its conversation was not kept yet",
+    runWith({}, { ...level("ended"), invocations: [invocation({ goneAt: at })] }),
+    "in-progress",
+  ],
   ["its agent is there, and it stops", stopped(runWith({}, { invocations: [over] })), "stopped"],
+  [
+    "the whole run stops",
+    stopFor(runWith({}), ["reserve-exhausted"], { now: at, newId: () => "s1" }),
+    "stopped",
+  ],
   [
     "the agent of another one is there",
     runWith({ delay: slot }, { invocations: [invocation({ position: "2" })] }),
@@ -129,6 +139,19 @@ describe("since when an activity is as it is", () => {
     expect(sinceOf(dateStates(stopped(known), known, free, now))).toEqual([at]);
     // The Installation holds it, and nothing of the record says it.
     expect(sinceOf(dateStates(runWith({}), known, stopping, now))).toEqual([first]);
+  });
+
+  test("why it does not go on, when nothing recorded it, is as old as its state", () => {
+    const run = runWith({ since: at });
+    const [held] = run.occurrences as readonly [Occurrence];
+    const isLeft = { sandbox: sandbox({ isLost: true }) };
+    for (const change of [level("suspended"), isLeft])
+      expect(delayOf({ ...run, ...change }, held, free)).toMatchObject({ since: at });
+  });
+
+  test("only the one that changed is dated", () => {
+    const two = { ...known, occurrences: [...known.occurrences, occurrence({ position: "2" })] };
+    expect(sinceOf(dateStates(stopped(two), two, free, now))).toEqual([at, first]);
   });
 
   test("a change that does not touch it leaves the run as it was", () => {

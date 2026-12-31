@@ -11,8 +11,8 @@ import { started } from "../started.ts";
 
 const at = "2026-12-30T10:05:00.000Z";
 
-/** The agent that goes on with the conversation ends while somebody looks at the file of the one before it, and that file goes away. */
-async function replacing() {
+/** The agent that goes on with the conversation ends while the file of the one before it is looked at, or copied, and that file goes away. */
+async function replacing(during: "check" | "copy" = "check") {
   const files = memoryFiles();
   const { sessions } = sessionsInMemory({ ...agentMachine(() => [], { files }), files }, endless());
   const kept = nothing();
@@ -29,27 +29,37 @@ async function replacing() {
     invocations: [invocation(over)],
   });
   kept.runs.set("r1", runWith(first));
-  let looks = 0;
-  const check = async (digest: string) => {
-    if (looks++ === 0) {
-      kept.runs.set("r1", runWith(await keep("one, and two")));
-      await sessions.remove(first.digest);
-    }
-    return await sessions.check(digest);
+  let isReplaced = false;
+  async function replace(moment: typeof during) {
+    if (isReplaced || moment !== during) return;
+    isReplaced = true;
+    kept.runs.set("r1", runWith(await keep("one, and two")));
+    await sessions.remove(first.digest);
+  }
+  const replaced: typeof sessions = {
+    ...sessions,
+    async check(digest) {
+      await replace("check");
+      return await sessions.check(digest);
+    },
+    async copy(digest, into) {
+      await replace("copy");
+      return await sessions.copy(digest, into);
+    },
   };
-  const lookAtSession = createLookAtSession({
-    sessions: { ...sessions, check },
-    log: () => undefined,
-  });
-  return { files, runs, sessions, lookAtSession };
+  const lookAtSession = createLookAtSession({ sessions: replaced, log: () => undefined });
+  return { files, runs, sessions: replaced, lookAtSession };
 }
 
-test("the copy is of the conversation that took the place of the one that it found", async () => {
-  const place = await replacing();
-  const copied = await createRunSessions(place).copy({ session: "s1", into: "/copy" });
-  expect(copied).toEqual({ kind: "copied" });
-  expect(place.files.texts.get("/copy")).toBe("one, and two");
-});
+test.each(["check", "copy"] as const)(
+  "the copy is of the conversation that took the place of the one that it found, in the middle of the %s",
+  async (moment) => {
+    const place = await replacing(moment);
+    const copied = await createRunSessions(place).copy({ session: "s1", into: "/copy" });
+    expect(copied).toEqual({ kind: "copied" });
+    expect(place.files.texts.get("/copy")).toBe("one, and two");
+  },
+);
 
 test("the history does not say that a session is missing because another one took its place", async () => {
   const place = await replacing();

@@ -20,8 +20,8 @@ export async function openSessionStore(directory: string): Promise<SessionStore>
       } catch (error) {
         const { code } = error as NodeJS.ErrnoException;
         if (code === "EEXIST") return "file-exists";
-        // The next conversation may have taken its place in the meantime: then, who asks again gets that one.
-        if ((code === "ENOENT" || code === "ENOTDIR") && existsSync(kept)) return "not-a-folder";
+        if (code === "ENOENT" || code === "ENOTDIR")
+          return existsSync(kept) ? "not-a-folder" : "missing";
         throw error;
       }
     },

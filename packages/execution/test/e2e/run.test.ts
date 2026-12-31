@@ -5,7 +5,7 @@ import { scenarios } from "@factory/shared/scenarios";
 import { assert, expect } from "vitest";
 import { sampleOutcomes } from "../../api-test/publish-activity.ts";
 import { onceOnly } from "../once-only.ts";
-import { secret } from "./execution.ts";
+import { instant, secret } from "./execution.ts";
 import { realAgentsFor } from "./real-agent.ts";
 
 const sample = join(import.meta.dirname, "../samples/session.jsonl");
@@ -105,7 +105,12 @@ scenarios(import.meta.filename, realAgentsFor, {
     async (world) => {
       const over = await history(world);
       const now = await situation(world);
-      expect(over).toMatchObject({ state: "concluded", finishedAt: expect.any(String) });
+      const { at: finishedAt } = world.endings.steering.received[0]!;
+      expect(over).toMatchObject({ state: "concluded", startedAt: instant, finishedAt });
+      // What comes next is due as soon as the result is accepted.
+      expect(now.occurrences.map(({ since }) => since)).toEqual(
+        over.occurrences.map(({ acceptedAt }) => acceptedAt),
+      );
       expect([now.state, now.spent]).toEqual([over.state, over.spent]);
       expect(over.spent).toEqual(world.endings.steering.received[0]!.spent);
       // The two that the agent never told are in its conversation.

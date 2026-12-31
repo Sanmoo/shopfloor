@@ -134,8 +134,11 @@ export type SessionStore = {
   pathOf(digest: string): string;
   /** Whether the file is there with that content. Throws when it cannot be read. */
   check(digest: string): Promise<"intact" | "missing" | "altered">;
-  /** `into`: a path of anyone. Never writes over anything. */
-  copy(digest: string, into: string): Promise<"copied" | "file-exists" | "not-a-folder">;
+  /** `into`: a path of anyone. Never writes over anything. `missing`: the kept file went away. */
+  copy(
+    digest: string,
+    into: string,
+  ): Promise<"copied" | "file-exists" | "not-a-folder" | "missing">;
   remove(digest: string): Promise<void>;
   keepOnly(digests: ReadonlySet<string>): Promise<void>;
 };
