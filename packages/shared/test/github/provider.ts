@@ -21,6 +21,9 @@ export const newKey = () =>
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
   });
 
+/** Of every test: to make one takes longer than what most of them do. */
+const firstKey = newKey();
+
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
 /** What `fetch` rejects with. */
@@ -44,7 +47,7 @@ export async function startProvider() {
   const folder = await mkdtemp(join(tmpdir(), "github-"));
   onTestFinished(() => rm(folder, { recursive: true }));
   const clock = controlledClock(today("10:00:00"));
-  const keys = [newKey()];
+  const keys = [firstKey];
   const keyPath = join(folder, "app.pem");
   await writeFile(keyPath, keys[0]!.privateKey, { mode: 0o600 });
   const file = join(folder, "provider-limits.json");
