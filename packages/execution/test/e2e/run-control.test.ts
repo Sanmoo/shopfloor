@@ -1,4 +1,4 @@
-import { assert, describe, vi } from "vitest";
+import { assert, describe } from "vitest";
 import { runControlContractTests, runControlStandIn } from "../../api-test/run-control.ts";
 import { working } from "../invocation.ts";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
@@ -32,16 +32,12 @@ function environment({
   runs,
   images,
   definitionContent,
-  clock,
+  advanceUntil,
 }: Awaited<ReturnType<typeof executionFor>>) {
   const asked = async (run: string) => {
     module().start();
-    return await vi.waitFor(async () => {
-      await clock.advance(1000);
-      const { need } = runs.find(run)!;
-      assert(need !== null);
-      return need;
-    });
+    await advanceUntil(() => runs.find(run)!.need !== null);
+    return runs.find(run)!.need!;
   };
   return {
     needEnvironment: async (run: string) => {

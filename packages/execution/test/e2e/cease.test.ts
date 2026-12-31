@@ -30,14 +30,9 @@ async function fallen(t: TestContext) {
 }
 
 test("with the loop, an agent in memory ends, and its session is kept on the disk", async (t) => {
-  const { runs, clock, directory, process, next } = await fallen(t);
+  const { runs, advanceUntil, directory, process, next } = await fallen(t);
   next.start();
-  await expect
-    .poll(async () => {
-      await clock.advance(250);
-      return runs.find("r1")!.invocations[0]!.commands;
-    })
-    .toBe("stopped");
+  await advanceUntil(() => runs.find("r1")!.invocations[0]!.commands === "stopped");
   expect(process.isAlive).toBe(false);
   const [occurrence] = runs.find("r1")!.occurrences;
   expect(occurrence).toMatchObject({ spent: { costMicroUsd: 10_000 } });

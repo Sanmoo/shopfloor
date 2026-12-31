@@ -35,8 +35,8 @@ async function begin(t: TestContext) {
 type World = Awaited<ReturnType<typeof begin>>;
 
 /** Without the clock: who gave the order woke the loop. */
-const ends = async ({ e1, machine }: World) => {
-  await vi.waitFor(() => expect(e1().invocations[0]!.commands).toBe("stopped"));
+const ends = async ({ e1, machine, recorded }: World) => {
+  await recorded(() => expect(e1().invocations[0]!.commands).toBe("stopped"));
   expect(machine.processes.get("i1")!.isAlive).toBe(false);
 };
 scenarios(import.meta.filename, begin, {
@@ -132,20 +132,20 @@ scenarios(import.meta.filename, begin, {
       return { kind: "stopped" };
     };
   },
-  "o time retoma E1, com o processo do agente já encerrado": async ({ e1, module }) => {
-    await vi.waitFor(() => expect(e1().invocations[0]!.endedAt).not.toBeNull());
+  "o time retoma E1, com o processo do agente já encerrado": async ({ e1, module, recorded }) => {
+    await recorded(() => expect(e1().invocations[0]!.endedAt).not.toBeNull());
     const order = { run: "r1", version: 2, level: "free" } as const;
     expect(await module().runControl.setLevel(order)).toEqual({ kind: "set" });
   },
-  "nada começa na Sandbox": async ({ e1 }) => {
-    await vi.waitFor(() =>
+  "nada começa na Sandbox": async ({ e1, recorded }) => {
+    await recorded(() =>
       expect(e1().occurrences[0]!.delay?.reason.code).toBe("earlier-commands-ending"),
     );
   },
   "o comando enfim para": ({ command }) => command.resolve(),
   // Without the clock: the end of the command woke the loop.
-  "a mesma Tentativa volta a andar na mesma hora": async ({ e1 }) => {
-    await vi.waitFor(() => expect(e1().occurrences[0]!.code).not.toBeNull());
+  "a mesma Tentativa volta a andar na mesma hora": async ({ e1, recorded }) => {
+    await recorded(() => expect(e1().occurrences[0]!.code).not.toBeNull());
     expect(e1().occurrences[0]).toMatchObject({ attempt: 2, isAttemptOpen: true });
   },
 });

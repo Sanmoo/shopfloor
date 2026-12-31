@@ -64,12 +64,11 @@ async function keptBy(world: World) {
 }
 
 scenarios(import.meta.filename, begin, {
-  "que um agente trabalha na Execução do processo E1": async ({ module, heard, e1 }) => {
+  "que um agente trabalha na Execução do processo E1": async ({ module, heard, e1, recorded }) => {
     module().start();
     await module().workRuns.implement({ ...requestOf("r1", "u1"), allocation: "a1" });
-    await vi.waitFor(() => expect(heard).toHaveLength(1), { timeout: 8000 });
-    const cost = () => e1().occurrences[0]!.spent.costMicroUsd;
-    await vi.waitFor(() => expect(cost()).toBe(10_000), { timeout: 8000 });
+    await recorded(() => expect(e1().occurrences[0]!.spent.costMicroUsd).toBe(10_000));
+    expect(heard).toHaveLength(1);
   },
   "ele vê a cópia do código e as skills dele": ({ orders }) => {
     expect(orders[0]!.views.map(({ from, at }) => [at, readdirSync(from).toSorted()])).toEqual([
@@ -113,7 +112,7 @@ scenarios(import.meta.filename, begin, {
   "o Controlador cai e parte de novo": async ({ restart }) => (await restart()).start(),
   "outro agente continua a conversa de onde ela parou": async (world) => {
     expect(await another(world)).toMatchObject({ context: { kind: "resumed", recovery: [] } });
-    await vi.waitFor(() =>
+    await world.recorded(() =>
       // The messages of the first one did not count again.
       expect(world.e1().occurrences[0]!.spent.costMicroUsd).toBe(20_000),
     );

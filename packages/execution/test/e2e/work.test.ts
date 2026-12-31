@@ -7,21 +7,18 @@ import { requestOf } from "../request.ts";
 import { executionFor } from "./execution.ts";
 
 test("a start and an environment wake the loop, which was asleep", async (t) => {
-  const { module, runs, definitionContent } = await executionFor(t);
+  const { module, runs, definitionContent, recorded } = await executionFor(t);
   definitionContent.keep(sampleDefinition());
   const { workRuns, runControl } = module();
   module().start();
   // The clock does not move: nothing but the wake makes the loop look again.
   await new Promise((resolve) => setImmediate(resolve));
   await workRuns.implement(requestOf("r1", "u1"));
-  const need = await vi.waitFor(() => {
-    const asked = runs.find("r1")!.need;
-    assert(asked !== null);
-    return asked;
-  });
-  await vi.waitFor(() => expect(runs.find("r1")!.occurrences[0]!.delay).not.toBeNull());
+  await recorded(() => expect(runs.find("r1")!.need).not.toBeNull());
+  const need = runs.find("r1")!.need!;
+  await recorded(() => expect(runs.find("r1")!.occurrences[0]!.delay).not.toBeNull());
   await runControl.provideEnvironment({ run: "r1", need, allocation: "a1" });
-  await vi.waitFor(() => expect(runs.find("r1")!.occurrences[0]!.inputs).not.toBeNull());
+  await recorded(() => expect(runs.find("r1")!.occurrences[0]!.inputs).not.toBeNull());
 });
 
 const ticketOf = (run: string) => ({ path: "request/ticket.json", text: `{"of":"${run}"}` });
@@ -116,7 +113,7 @@ test("the agent finds its inputs and its skills in the sandbox, and the copy of 
 });
 
 test("two runs in the same position, with the copy of one held in the middle: nothing is mixed", async (t) => {
-  const { begin, ready, materialsOf, change, occurrenceOf, runs } = await preparing(t);
+  const { begin, ready, materialsOf, change, occurrenceOf, runs, recorded } = await preparing(t);
   const held = Promise.withResolvers<void>();
   const copy = change.copyCode.bind(change);
   change.copyCode = async (request) => {
@@ -124,7 +121,7 @@ test("two runs in the same position, with the copy of one held in the middle: no
     return await copy(request);
   };
   await begin("r1", "u1");
-  await vi.waitFor(() => expect(occurrenceOf("r1").code).not.toBeNull());
+  await recorded(() => expect(occurrenceOf("r1").code).not.toBeNull());
   change.commits.set("c2", { "a.ts": "two" });
   change.declarations.set("c2", { Dockerfile: "FROM debian:13" });
   change.target = "c2";
@@ -132,13 +129,13 @@ test("two runs in the same position, with the copy of one held in the middle: no
   await ready("r2");
   held.resolve();
   // Without the clock: a minute later, the folder of the other one is put together again.
-  await vi.waitFor(() => expect(runs.find("r1")!.invocations[0]?.turns).toHaveLength(1));
+  await recorded(() => expect(runs.find("r1")!.invocations[0]?.turns).toHaveLength(1));
   expect(materialsOf("r1")).toEqual(materials("r1", "c1", "one"));
   expect(materialsOf("r2")).toEqual(materials("r2", "c2", "two"));
 });
 
 test("a copy that stopped in the middle leaves nothing in the next one", async (t) => {
-  const { begin, ready, materialsOf, change, occurrenceOf } = await preparing(t);
+  const { begin, ready, materialsOf, change, occurrenceOf, recorded } = await preparing(t);
   const copy = change.copyCode.bind(change);
   change.copyCode = async ({ into }) => {
     await writeFile(join(into, "half.ts"), "");
@@ -146,7 +143,7 @@ test("a copy that stopped in the middle leaves nothing in the next one", async (
     return { kind: "inconclusive" };
   };
   await begin("r1", "u1");
-  await vi.waitFor(() =>
+  await recorded(() =>
     expect(occurrenceOf("r1").delay?.reason.code).toBe("preparation-inconclusive"),
   );
   await ready("r1");
@@ -155,7 +152,7 @@ test("a copy that stopped in the middle leaves nothing in the next one", async (
 });
 
 test("the bound copy is damaged while the code is prepared: the run stops, and the other one goes on", async (t) => {
-  const { begin, ready, runs, change, definitionContent } = await preparing(t);
+  const { begin, ready, runs, change, definitionContent, recorded } = await preparing(t);
   const { version } = sampleDefinition();
   const prepare = change.prepare.bind(change);
   change.prepare = async (request) => {
@@ -163,7 +160,7 @@ test("the bound copy is damaged while the code is prepared: the run stops, and t
     return await prepare(request);
   };
   await begin("r1", "u1");
-  await vi.waitFor(() => expect(runs.find("r1")!.stops).toHaveLength(1));
+  await recorded(() => expect(runs.find("r1")!.stops).toHaveLength(1));
   expect(runs.find("r1")).toMatchObject({
     allocation: "of-r1",
     sandbox: { resource: expect.any(String) as string },

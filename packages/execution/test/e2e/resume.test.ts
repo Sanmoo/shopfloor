@@ -1,6 +1,6 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { scenarios } from "@factory/shared/scenarios";
-import { expect, type TestContext, vi } from "vitest";
+import { expect, type TestContext } from "vitest";
 import type { Level } from "../../src/api/types.ts";
 import { flush } from "../application/ceasing.ts";
 import { requestOf } from "../request.ts";
@@ -11,12 +11,14 @@ async function begin(t: TestContext) {
   const { change, sandboxes, sandboxSituation, module } = place;
   place.definitionContent.keep(sampleDefinition());
   place.definitionContent.apply(sampleDefinition().version);
+  const preparing = Promise.withResolvers<void>();
   const answer = Promise.withResolvers<void>();
   const prepare = change.prepare.bind(change);
   /** What was asked of who prepares the sandbox. */
   const asked: string[] = [];
   change.prepare = async (request) => {
     asked.push("prepare");
+    preparing.resolve();
     await answer.promise;
     return await prepare(request);
   };
@@ -27,6 +29,7 @@ async function begin(t: TestContext) {
   };
   return {
     ...place,
+    preparing,
     answer,
     asked,
     e1: () => place.runs.find("r1")!,
@@ -45,10 +48,12 @@ scenarios(import.meta.filename, begin, {
   "que a Engenharia está pondo o código na Sandbox da Execução do processo E1": async ({
     module,
     asked,
+    preparing,
   }) => {
     module().start();
     await module().workRuns.implement({ ...requestOf("r1", "u1"), allocation: "a1" });
-    await vi.waitFor(() => expect(asked).toEqual(["create", "prepare"]));
+    await preparing.promise;
+    expect(asked).toEqual(["create", "prepare"]);
   },
   "o time suspende E1": ({ setLevel }) => setLevel(1, "suspended"),
   "o time interrompe E1": ({ setLevel }) => setLevel(1, "interrupted"),
@@ -74,17 +79,18 @@ scenarios(import.meta.filename, begin, {
     await clock.advance(1000);
     await flush();
   },
-  "nada mais vai para a Sandbox": async ({ e1 }) => {
+  "nada mais vai para a Sandbox": async ({ e1, recorded }) => {
     // It waits, instead of going on.
-    await vi.waitFor(() => expect(e1().occurrences[0]!.delay).not.toBeNull());
+    await recorded(() => expect(e1().occurrences[0]!.delay).not.toBeNull());
     expect(e1().occurrences[0]).toMatchObject({ attempt: 1, inputs: null });
   },
   // Without the clock: who takes the order back wakes the loop.
   "a preparação termina na mesma hora, na mesma Sandbox e na mesma Tentativa": async ({
     e1,
     asked,
+    recorded,
   }) => {
-    await vi.waitFor(() => expect(e1().occurrences[0]!.inputs).not.toBeNull());
+    await recorded(() => expect(e1().occurrences[0]!.inputs).not.toBeNull());
     expect(e1()).toMatchObject({
       occurrences: [{ attempt: 1, isAttemptOpen: true, declarations: 1, delay: null }],
       stops: [],
