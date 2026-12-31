@@ -14,12 +14,12 @@ const hour = 60 * minute;
 /** `r1` is ready, and nobody used it. It is 22:00:00. */
 async function offered(t: TestContext) {
   const place = resourcesFor(t);
+  place.clock.set("2026-12-28T21:59:00.000Z");
   place.images.create("m1", {
     aggregate: readyImage(),
     answer: { kind: "ready" },
   });
   const module = await place.open();
-  await place.clock.advance(12 * hour - minute);
   await module.slots.request(s1);
   await module.sandboxes.request(r1);
   await place.clock.advance(minute);
