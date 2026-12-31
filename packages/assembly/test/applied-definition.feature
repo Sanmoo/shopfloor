@@ -72,3 +72,10 @@ Funcionalidade: Da Configuração à Definição aplicada
     E o time digita `factory definition check`
     Então a Definição é recusada, e a resposta traz:
       | O agente `builder` usa `claude-bridge`, que o alvo `shop` não permite. |
+
+  Cenário: Uma Definição que pede um modelo que não existe não serve
+    Dado que o `config.yaml` aponta para o repositório da Definição, em que um perfil pede o modelo `claude-sonet`
+    Quando o time digita `factory config apply`
+    E o time digita `factory definition check`
+    Então a Definição é recusada, e a resposta traz:
+      | Esta Release não conhece o modelo `claude-sonet` no provider `claude-bridge`. |

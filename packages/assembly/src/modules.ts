@@ -2,6 +2,7 @@ import { join } from "node:path";
 import * as administration from "@factory/administration/module";
 import { usedFunctions } from "@factory/cli/module";
 import * as definition from "@factory/definition/module";
+import * as execution from "@factory/execution/module";
 import { createQueries } from "@factory/queries/module";
 import * as resources from "@factory/resources/module";
 import type { Clock } from "@factory/shared/clock";
@@ -32,6 +33,8 @@ export type Modules = {
   /** '<subject>.<function>' of everything the CLI may call. */
   readonly exposed: readonly string[];
   readonly records: Readonly<Record<string, ModuleRecords>>;
+  /** What the machine lacks for them to work: one text for each. */
+  readonly machineChecks: () => Promise<readonly string[]>;
   create(
     context: Context,
     open: Open,
@@ -39,12 +42,14 @@ export type Modules = {
     Readonly<Record<string, administration.Lifecycle>> & {
       readonly administration: administration.Lifecycle &
         Pick<administration.Administration, "stopRequested">;
+      readonly execution: administration.Lifecycle &
+        Pick<execution.Execution, "appliedDefinitionChecks">;
     }
   >;
 };
 
 // A new module enters in three places: here, in the questions that it answers, and in `create`.
-const records = { administration, definition, resources };
+const records = { administration, definition, resources, execution };
 
 /** Compiled, beside `factory.mjs`. In a worktree it does not exist: only the construction of an image reads it. */
 const sandboxPrograms = join(import.meta.dirname, "../../../sandbox-program");
@@ -52,10 +57,10 @@ const sandboxPrograms = join(import.meta.dirname, "../../../sandbox-program");
 /** Who has to answer each question of Administration and of Definition. */
 type RequiredParticipant = {
   configurationValidation: "definition" | "resources";
-  installationChanges: "definition" | "resources";
-  safeStop: "resources";
-  recordsClosure: "definition" | "resources";
-  candidateValidation: "resources";
+  installationChanges: "definition" | "resources" | "execution";
+  safeStop: "resources" | "execution";
+  recordsClosure: "definition" | "resources" | "execution";
+  candidateValidation: "resources" | "execution";
   liveBindings: never;
 };
 type Participants = {
@@ -65,10 +70,11 @@ type Participants = {
   >;
 };
 
-/** In the place of what a module gives that this Release does not have yet. It never answers. */
-const missing = (module: string) => ({
-  changed: () => Promise.reject(new Error(`this Release does not have ${module}`)),
-});
+/** In the place of a contract of a module that this Release does not have yet. It never answers: whatever is called in it throws. */
+const missing = <Contract extends object>(module: string) =>
+  new Proxy({} as Contract, {
+    get: () => () => Promise.reject(new Error(`this Release does not have ${module}`)),
+  });
 
 /** Of who has no database nor loop: nothing happens at any stage. */
 const withoutLife: administration.Lifecycle = {
@@ -81,6 +87,7 @@ const withoutLife: administration.Lifecycle = {
 export const modules = {
   exposed: usedFunctions,
   records,
+  machineChecks: execution.machineChecks,
   async create({ root, release, mode, clock, logOf, exit }, open) {
     const folderOf = (module: keyof typeof records) => join(root, "records", module);
     const limits = join(root, "records", "provider-limits.json");
@@ -94,16 +101,26 @@ export const modules = {
       installationChanges: {
         definition: { changed: () => ofDefinition.installationChanges.changed() },
         resources: { changed: () => ofResources.installationChanges.changed() },
+        execution: { changed: () => ofExecution.installationChanges.changed() },
       },
-      safeStop: { resources: { check: () => ofResources.safeStop.check() } },
+      safeStop: {
+        resources: { check: () => ofResources.safeStop.check() },
+        execution: { check: () => ofExecution.safeStop.check() },
+      },
       recordsClosure: {
         definition: { check: () => ofDefinition.recordsClosure.check() },
         resources: { check: () => ofResources.recordsClosure.check() },
+        execution: { check: () => ofExecution.recordsClosure.check() },
       },
       candidateValidation: {
         resources: { validate: (asked) => ofResources.candidateValidation.validate(asked) },
+        execution: { validate: (asked) => ofExecution.candidateValidation.validate(asked) },
       },
       liveBindings: {},
+    };
+    const resourceChanges: resources.Deps["resourceChanges"] = {
+      execution: { changed: (asked) => ofExecution.resourceChanges.changed(asked) },
+      engineering: missing("Engineering"),
     };
 
     const created = await open("administration", () =>
@@ -149,7 +166,30 @@ export const modules = {
         epoch: created.epoch,
         definitionContent: ofDefinition.definitionContent,
         slotChanges: missing("Steering"),
-        resourceChanges: { execution: missing("Execution"), engineering: missing("Engineering") },
+        resourceChanges,
+      }),
+    );
+    const ofExecution = await open("execution", () =>
+      execution.createExecution({
+        directory: folderOf("execution"),
+        clock,
+        log: logOf("execution"),
+        operatingCondition: created.operatingCondition,
+        harnessSettings: created.harnessSettings,
+        definitionContent: ofDefinition.definitionContent,
+        modelQueue: ofDefinition.modelQueue,
+        images: ofResources.images,
+        sandboxes: ofResources.sandboxes,
+        sandboxOperation: ofResources.sandboxOperation,
+        sandboxSituation: ofResources.sandboxSituation,
+        accessGrants: ofResources.accessGrants,
+        advanceAuthorization: { steering: missing("Steering") },
+        ticketReading: { steering: missing("Steering") },
+        changeAroundActivity: { engineering: missing("Engineering") },
+        changeTools: { engineering: missing("Engineering") },
+        publishActivity: { engineering: missing("Engineering") },
+        runEvents: { steering: missing("Steering") },
+        runEndings: { steering: missing("Steering"), engineering: missing("Engineering") },
       }),
     );
     const { administrationFailures, installationView, configurationView } = created;
@@ -171,12 +211,14 @@ export const modules = {
         imageList,
         resourceAttention,
         resourceFailures,
+        executionFailures: ofExecution.executionFailures,
       }),
     };
     return {
       administration: created,
       definition: ofDefinition,
       resources: ofResources,
+      execution: ofExecution,
       queries,
     } satisfies Record<keyof typeof records | "queries", administration.Lifecycle>;
   },

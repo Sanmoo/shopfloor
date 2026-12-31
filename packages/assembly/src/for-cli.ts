@@ -42,7 +42,7 @@ export async function openForCli(
 
   /** As the start of a Controller would. undefined: they are there. */
   async function refusalToCreate(): Promise<Opened | undefined> {
-    const reasons = await machineProblems(installation.socket());
+    const reasons = await machineProblems(installation.socket(), modules);
     if (reasons.length > 0) return { kind: "machine-refused", reasons };
     const checked = await declared(false);
     if (checked.answer.kind !== "valid") return checked;

@@ -34,10 +34,10 @@ Nos exemplos, a pessoa se chama `ana`, e a Instalação fica em `/home/ana/facto
 
 - **Node:** está em <https://nodejs.org/en/download>. A Factory usa o que estiver no `PATH`.
 - **Git:** o Debian 13 e o Ubuntu 26.04 já trazem um que serve. O Debian 12 e o Ubuntu 24.04 trazem um mais antigo: instale outro, como diz o [site do Git](https://git-scm.com/downloads/linux).
-- **`bubblewrap`:** isola os agentes do resto da máquina. Esta Release ainda não o usa nem confere se ele está lá.
+- **`bubblewrap`:** isola os agentes do resto da máquina. Sem ele, a Factory não inicia.
 - **systemd:** não é obrigatório. Serve para [deixar a Factory rodando](#deixar-rodando-com-o-systemd).
 
-**No Ubuntu, libere os namespaces de usuário.** O sistema os bloqueia, e o `bwrap` falha. Os dois comandos abaixo liberam agora e depois de cada reboot. Eles tiram essa proteção da máquina inteira, e não só para a Factory. Esta Release ainda não usa o `bwrap`: isto pode esperar a que usar.
+**No Ubuntu, libere os namespaces de usuário.** O sistema os bloqueia, e o `bwrap` falha. Os dois comandos abaixo liberam agora e depois de cada reboot. Eles tiram essa proteção da máquina inteira, e não só para a Factory.
 
 ```sh
 echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-factory.conf
@@ -86,7 +86,9 @@ As Releases ficam em <https://github.com/Sanmoo/shopfloor/releases>. A primeira 
    (cd releases/0.1.0 && npm ci --omit=dev)
    ```
 
-   Sem ele, a Factory funciona. Só não começa um agente que o usa, e a mensagem traz este comando. Esta Release ainda não chama agentes: isto pode esperar a que chamar.
+   Sem ele, a Factory recusa uma Definição que usa a assinatura da Anthropic, e não parte com uma assim já aplicada. A mensagem traz este comando.
+
+   Se ele falha no meio, por exemplo sem rede, nenhum comando `factory` funciona até ele terminar: rode-o de novo, ou extraia a Release outra vez.
 
 6. Escolha esta Release como a que está em uso. É o que o link `factory` diz.
 
@@ -540,6 +542,8 @@ Não é preciso reiniciar nada. Corrigida a chave ou a cota, a Factory percebe e
 | O provedor não confirmou se a Sandbox foi criada.        | A Lizard responder. Se demorar, siga `factory problem`       |
 | O provedor não confirmou o fim da Sandbox.               | O mesmo                                                      |
 | Um processo de agente ainda pode usar credenciais.       | O processo do agente terminar                                |
+| O processo do agente ainda não terminou.                 | O mesmo. Se demorar, encerre-o na máquina                    |
+| Uma ferramenta da Factory ainda não respondeu.           | A ferramenta que o agente chamou responder                   |
 | A Sandbox está sendo criada.                             | Nada a fazer: leva poucos minutos                            |
 | A imagem está sendo construída.                          | O mesmo                                                      |
 | A imagem está sendo verificada.                          | O mesmo                                                      |
@@ -759,7 +763,7 @@ Os passos 2 a 5 e o 9 são sobre o trabalho com Tickets, que ainda não está ne
 
    Se a resposta é outra, veja se `factory status` diz «O Controlador está parado.»: basta para seguir.
 
-   Se o registro estragado é o de uma Sandbox ou o de uma Concessão, a parada começa e nunca termina. Force a saída: com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s; sem ele, feche o terminal em que a Factory roda.
+   Se o registro estragado é o de uma Sandbox, o de uma Concessão ou o de uma Execução do processo com um agente sem fim confirmado, a parada começa e nunca termina. Force a saída: com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s; sem ele, feche o terminal em que a Factory roda.
 
 2. Exporte os commits que interessam. Ainda não está nesta Release.
 3. Copie, pela Lizard, o que só existe numa Sandbox, ou aceite perdê-lo.
