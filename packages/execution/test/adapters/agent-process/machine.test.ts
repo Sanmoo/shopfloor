@@ -18,10 +18,15 @@ async function put(path: string, content: string): Promise<void> {
   await writeFile(join(proc, path), content);
 }
 /** A process with that instant of start. The name tries to look like the end of the name. */
-async function putProcess(pid: number, environment: string, state = "S"): Promise<void> {
+async function putProcess(
+  pid: number,
+  environment: string,
+  { state = "S", command = "" } = {},
+): Promise<void> {
   const fields = [state, ...Array.from({ length: 18 }, () => "0"), "777", "0"];
   await put(`${pid}/stat`, `${pid} (a) Z 1 (b) ${fields.join(" ")}\n`);
   await put(`${pid}/environ`, environment);
+  await put(`${pid}/cmdline`, command);
 }
 
 const mark = "0123456789abcdef/i1";
@@ -56,11 +61,16 @@ test.each([
 });
 
 test.each([
-  { what: "no process", environ: undefined, state: "S", says: "gone" },
-  { what: "an empty `environ`: it is ending", environ: "", state: "S", says: "unknown" },
-  { what: "the empty `environ` of a zombie", environ: "", state: "Z", says: "gone" },
-])("without an identity, with $what: $says", async ({ environ, state, says }) => {
-  if (environ !== undefined) await putProcess(10, environ, state);
+  { what: "no process", found: undefined, says: "gone" },
+  { what: "an empty `environ` and no command: it is ending", found: {}, says: "unknown" },
+  { what: "the empty `environ` of a zombie", found: { state: "Z" }, says: "gone" },
+  {
+    what: "a program that somebody began without any variable",
+    found: { command: "sleep\x0060\0" },
+    says: "gone",
+  },
+])("without an identity, with $what: $says", async ({ found, says }) => {
+  if (found) await putProcess(10, "", found);
   expect(read(null)).toBe(says);
 });
 
@@ -71,7 +81,7 @@ test("ignores a process whose `environ` is denied", async () => {
 });
 
 test("a process that ended is gone, even if nobody collected it", async () => {
-  await putProcess(10, "", "Z");
+  await putProcess(10, "", { state: "Z" });
   expect(read(identity)).toBe("gone");
 });
 
