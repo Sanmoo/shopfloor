@@ -21,6 +21,7 @@ import {
   workRefused,
 } from "../domain/fact.ts";
 import { isChanged, keptBy } from "../domain/inspection.ts";
+import { leftIn } from "../domain/episode.ts";
 import type { BringTarget } from "./bring-target.ts";
 import type { InTurn } from "./in-turn.ts";
 import type {
@@ -200,5 +201,14 @@ export function createPrepare(deps: {
 
   const hasEnded = (unit: string) => (changes.find(unit)?.endedAt ?? null) !== null;
 
-  return (request) => deps.inTurn(request.sandbox, () => answerTo(request));
+  /** The team gave up what is there, or it ended: what an agent did in it from now on, nobody would save. */
+  function isLeft({ unit, sandbox }: Around): boolean {
+    const change = changes.find(unit);
+    return change !== undefined && leftIn(change, sandbox) !== undefined;
+  }
+
+  return (request) =>
+    deps.inTurn(request.sandbox, () =>
+      isLeft(request) ? reasonOf("refused", request.sandbox) : answerTo(request),
+    );
 }

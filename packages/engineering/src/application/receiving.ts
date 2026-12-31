@@ -18,7 +18,7 @@ import {
   sandboxSilent,
 } from "../domain/fact.ts";
 import { keptBy, type Received, type Tips } from "../domain/inspection.ts";
-import { refusedWork, savedWork, workIn } from "../domain/preservation.ts";
+import { refusedWork, savedWork, withLossSeen, workIn } from "../domain/preservation.ts";
 import type { BringTarget } from "./bring-target.ts";
 import type { LocalRepositories, SandboxWorkspace } from "./ports.ts";
 import type { ThreeSteps } from "./three-steps.ts";
@@ -29,7 +29,6 @@ export type NotReceived = { readonly kind: "not-received"; readonly cause: Fact 
 /** What the change is after the work in a sandbox was looked at, from what it is then. */
 export type Decide = (change: StartedChange) => StartedChange;
 type Where = { readonly unit: string; readonly sandbox: string };
-type Missing = { readonly commit: string; readonly isKnown: boolean };
 type Remembered = {
   readonly decide: Decide;
   readonly unsaved: Unsaved;
@@ -152,17 +151,17 @@ export function createReceiving(deps: {
     return (current) => savedWork(current, occurrenceIn(current), received, made, hasWorked);
   }
 
-  /** The first commit of the record that is not here, whole. The folder may be gone, or have come back from GitHub for another unit. */
-  async function missingIn(unit: string, change: StartedChange): Promise<Missing | null> {
+  /** Whether all the commits of the record are here. The folder may be gone, or have come back from GitHub for another unit. `unknown`: one that may be. */
+  async function recordIn(unit: string, change: StartedChange) {
     const { startCommit, identity } = change;
     const { number } = identity!;
     for (const commit of keptBy(change).filter((each) => each !== startCommit)) {
       const { kind } = repositories.has(number)
         ? await repositories.check({ number, unit, commit, startCommit })
         : { kind: "damaged" };
-      if (kind !== "whole") return { commit, isKnown: kind === "damaged" };
+      if (kind !== "whole") return { isHere: false, unknown: kind === "damaged" ? null : commit };
     }
-    return null;
+    return { isHere: true, unknown: null };
   }
 
   /** A fall may have come after the commits, and before their record. `unknown`: one that may be here, and has no reference. */
@@ -201,11 +200,10 @@ export function createReceiving(deps: {
     change: StartedChange,
     { seen, hasWorked }: { readonly seen: Look | undefined; readonly hasWorked: boolean },
   ): Promise<Remembered> {
-    const missing = await missingIn(unit, change);
-    const unknown = missing?.isKnown === false ? missing.commit : null;
+    const { isHere, unknown } = await recordIn(unit, change);
     const look = seen ?? lookIn(change, sandbox);
     if (look === undefined) {
-      const isSafe = !hasWorked && missing === null && openEpisodeIn(change, sandbox) === undefined;
+      const isSafe = !hasWorked && isHere && openEpisodeIn(change, sandbox) === undefined;
       return {
         decide: (current) => current,
         unsaved: { ...nothing, isDataMissing: !isSafe },
@@ -215,10 +213,12 @@ export function createReceiving(deps: {
     const came = await alreadyHere(unit, change, look);
     const apply = await applied(change, cameOf(look, came), hasWorked);
     // Also without an agent, something wrote there after all was safe.
-    const unsaved = unsavedOf(look, came, seen !== undefined || look.isLast);
+    const left = unsavedOf(look, came, seen !== undefined || look.isLast);
+    const unsaved = { ...left, isDataMissing: left.isDataMissing || !isHere };
+    const decide: Decide = (current) => apply(withCame(current, look, came));
     return {
-      decide: (current) => apply(withCame(current, look, came)),
-      unsaved: missing === null ? unsaved : { ...unsaved, isDataMissing: true },
+      decide: seen ? (current) => withLossSeen(decide(current), sandbox, unsaved) : decide,
+      unsaved,
       unknown: unknown ?? came.unknown,
     };
   }

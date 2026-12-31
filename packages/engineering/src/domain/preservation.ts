@@ -115,6 +115,18 @@ export function withLeft(change: Change, left: Left): Change {
     : next;
 }
 
+/** It was given up, or it ended, while somebody looked at it, and that one saw all that there was. */
+export const withLossSeen = <Any extends Change>(
+  change: Any,
+  sandbox: string,
+  unsaved: Unsaved,
+): Any => ({
+  ...change,
+  occurrences: change.occurrences.map((each) => ({
+    ...each,
+    losses: each.losses.map((loss) => (loss.sandbox === sandbox ? { ...loss, ...unsaved } : loss)),
+  })),
+});
 /** For who knows better what was lost. */
 export const withoutLoss = <Any extends Change>(change: Any, sandbox: string): Any => ({
   ...change,

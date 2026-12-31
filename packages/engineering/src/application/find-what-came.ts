@@ -30,8 +30,9 @@ export function createFindWhatCame(deps: {
             { seen: undefined, hasWorked },
           );
           changes.update(unit, (current) => {
-            const { commits: atRisk } = unsaved;
-            const next = withEpisode(decide(current as StartedChange), sandbox, { atRisk });
+            const { commits: atRisk, isDataMissing } = unsaved;
+            const known = isDataMissing ? { atRisk } : { atRisk, isDataMissing };
+            const next = withEpisode(decide(current as StartedChange), sandbox, known);
             return isOver && unknown === null ? withoutLook(next, sandbox) : next;
           });
           if (unknown !== null)

@@ -22,6 +22,7 @@ import {
   keptBy,
   reasonsIn,
 } from "../domain/inspection.ts";
+import { withLossSeen } from "../domain/preservation.ts";
 import type { Debts } from "./debts.ts";
 import type { Episodes } from "./episodes.ts";
 import type { InTurn } from "./in-turn.ts";
@@ -62,21 +63,30 @@ export function createInspect(deps: {
     look: Look,
     received: Received | null,
     decide: (change: StartedChange) => { readonly change: Change; readonly judgement: Judgement },
-  ): Promise<Judgement> {
+  ): Promise<Answer> {
     episodes.mayRecord();
     const { unit, sandbox } = request;
     // Nothing waits from here on: what is read is what is changed.
     const { change, judgement } = decide(preparedChange(request));
     const isActive = judgement.kind === "correctable";
+    const goesOn = isActive ? { isActive, isDataMissing: true } : { isActive };
     const after = () => {
-      if (received === null) return withEpisode(change, sandbox, { isActive });
-      if (received.kind === "kept") return withCommits(change, look);
+      if (received === null) return withEpisode(change, sandbox, goesOn);
+      if (received.kind === "kept") {
+        const unsaved = unsavedOf(look, { tips: tipsOf(look), commits: [] }, true);
+        return withLossSeen(withCommits(change, look), sandbox, unsaved);
+      }
       const { cause } = received;
       const unsaved = unsavedOf(look, { tips: [], commits: [] }, true);
       return cause === null
-        ? withEpisode(change, sandbox, { isActive })
+        ? withEpisode(change, sandbox, goesOn)
         : triedAgain(change, sandbox, { at: deps.now(), cause, unsaved, isActive });
     };
+    // The team gave it up meanwhile, or it ended: the agent does not go back there.
+    if (isActive && leftIn(change, sandbox) !== undefined) {
+      changes.update(unit, after);
+      return { kind: "not-inspectable" };
+    }
     const isAccepted = judgement.kind === "acceptable";
     changes.update(unit, () => withAcceptance(after(), sandbox, isAccepted), {
       request,

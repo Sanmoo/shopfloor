@@ -25,6 +25,8 @@ export function createPreservationRisk(deps: {
     act: string,
   ): "recorded" | "already-closed" {
     if (!episode.isOpen) return episode.discardedBy === act ? "recorded" : "already-closed";
+    // Nobody saw what it is doing now. Who asks again gets an answer when it stops.
+    if (episode.isActive) throw new Error(`the agent still works on what ${episode.id} has`);
     changes.update(unit, () => discarded(change, episode, { act, at: deps.now() }));
     return "recorded";
   }
