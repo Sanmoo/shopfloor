@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -396,6 +397,9 @@ test("a `git` that does not obey the signal holds the start, which says so", asy
   const { folder: cwd, repositories } = await repositoryFor(t);
   const child = spawn("git", ["--git-dir=.", "cat-file", "--batch"], { cwd });
   t.onTestFinished(() => void child.kill("SIGKILL"));
+  // Until it answers, the process may not have the name of `git` yet.
+  child.stdin.write("nothing\n");
+  await once(child.stdout, "data");
   vi.spyOn(systemClock, "sleep").mockResolvedValue();
   const kill = vi.spyOn(process, "kill").mockReturnValue(true);
   t.onTestFinished(() => void vi.restoreAllMocks());
