@@ -36,8 +36,13 @@ const cut =
       : [says, commits(turn), deliver];
 
 /** The team interrupts it, and lets it go on while Engineering still saves the work. */
-async function freedMeanwhile(): Promise<Conducted> {
-  const engine = await beginning(cut(({ interrupt }) => interrupt()));
+async function freedMeanwhile(isReached = true): Promise<Conducted> {
+  const engine = await beginning(
+    cut(async ({ silence, interrupt }) => {
+      if (!isReached) await silence();
+      await interrupt();
+    }),
+  );
   const { engineering, orders, free } = engine;
   const preserve = engineering.preserve.bind(engineering);
   engineering.preserve = async (request) => {
@@ -91,6 +96,23 @@ async function unsaved(): Promise<Conducted> {
   return engine;
 }
 
+/** The same, and Engineering does not reach the sandbox, until it answers again. */
+async function comingBack(): Promise<Conducted> {
+  const engine = await freedMeanwhile(false);
+  const { run, comeBack, resolveStops, engineering, accusations } = engine;
+  const isAtRisk = () =>
+    run().stops.some(({ causes }) => causes.some(({ code }) => code === "not-preserved"));
+  let isBack = false;
+  engine.whenStopped = async () => {
+    if (isBack || !isAtRisk()) return await resolveStops();
+    isBack = true;
+    await comeBack();
+    if (isAtRisk() && engineering.silent.size === 0)
+      accusations.push("the sandbox answers again, and its work is still at risk");
+  };
+  return engine;
+}
+
 test("freed while its work is saved: nobody goes back there, and the next agent gets the work in another sandbox", async () => {
   const engine = await follow(await freedMeanwhile());
   expect([...engine.problems(), ...engine.failures]).toEqual([]);
@@ -106,6 +128,31 @@ test("freed while its work is saved: nobody goes back there, and the next agent 
     "environmentNeeded",
     "environmentReleased",
   ]);
+});
+
+test("the sandbox answers again: its work is saved, and the slot comes back, without the team", async () => {
+  const engine = await comingBack();
+  const seen = watch(engine);
+  await follow(engine);
+  expect([...engine.problems(), ...engine.failures]).toEqual([]);
+  expect(seen).toEqual([["not-preserved"], []]);
+  expect(engine.kept.acts.size).toBe(0);
+  expect(engine.occurrence()).toMatchObject({ attempt: 1, preservations: 3 });
+});
+
+test("the sandbox comes and goes, and Engineering never reaches it: it is asked about once more, and then only the team asks", async () => {
+  const engine = await comingBack();
+  const { until, run, comeBack, points, resolveStops, engineering } = engine;
+  await until(() => run().stops.length > 0);
+  const asked = () => points.filter((name) => name.startsWith("preserve"));
+  for (let times = 0; times < 4; times++) await comeBack({ isWell: false });
+  expect(asked()).toEqual(["preserve 1 final", "preserve 2 final"]);
+  expect(run()).toMatchObject({ allocation: "a1", stops: [{ causes: [{}] }] });
+  engineering.silent.clear();
+  await resolveStops();
+  await until(() => run().sandbox?.resource !== "sb1");
+  expect(engine.accusations).toEqual([]);
+  expect(asked()).toEqual(["preserve 1 final", "preserve 2 final", "preserve 3 final"]);
 });
 
 test("the requester ends it, and the work is at risk: the slot stays", async () => {
@@ -162,7 +209,7 @@ const freed = (["asked", "answered"] as const).map((moment) => ({
 }));
 prove(
   "freed while its work is saved",
-  freedMeanwhile,
+  () => freedMeanwhile(),
   { from: "preserve 1 final", until: "prepare" },
   // To suspend it, or to have no time left, keeps it from going on as an interruption does.
   casesOf().filter(({ name }) => !/suspends|no time|every stop/.test(name)),
@@ -188,6 +235,19 @@ prove("a sandbox that opens late", openingLate, { until: "assemble" }, [
     "the Controller falls, and the agent takes long to die",
   ]),
 ]);
+prove(
+  "the sandbox answers again",
+  comingBack,
+  { from: "preserve 1 final", until: "prepare" },
+  casesOf([
+    "the team asks about every stop",
+    "the requester ends it",
+    "the Installation stops",
+    "the sandbox is gone",
+    "Engineering cannot look, and the team gives it up",
+    "the Controller falls, and the agent takes long to die",
+  ]),
+);
 prove(
   "Engineering breaks",
   unsaved,

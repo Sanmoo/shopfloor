@@ -343,6 +343,146 @@ describe("Engineering does not say that the work is safe", () => {
   });
 });
 
+describe("the sandbox answers again, and the team did not come yet", () => {
+  /** What is due, as the loop does it, until nothing is. */
+  async function settle({ accept, leave }: Controller) {
+    const dueNow = () => accept.plan("run/r1/0").due[0] ?? leave.plan("run/r1").due[0];
+    // A question that is due again and again would never let the test end.
+    for (let due = dueNow(), times = 0; due && times < 9; due = dueNow(), times++)
+      await due.run(new AbortController().signal);
+  }
+  /** Resources says that it is alive. */
+  const tell = ({ resourceChanges }: Controller) =>
+    resourceChanges.changed({ owner: { type: "work", unit: "u1" } });
+  const questionsIn = ({ calls }: Place) => calls.filter((call) => /preserve|inspect/.test(call));
+
+  /** Engineering could not reach the sandbox, and the run stopped. The team interrupted it before, or does it now. */
+  async function atRisk(change: Partial<Run>) {
+    const place = await worked(change);
+    place.engineering.silent.add("sb1");
+    await settle(place.controller());
+    place.set({ level: interrupted });
+    const { stop } = place.run().stops[0]!;
+    place.calls.length = 0;
+    return { ...place, stop };
+  }
+  const delivery = { number: 1, output: {}, judgement: null };
+
+  describe.each<[string, Partial<Run>, string]>([
+    ["it was being left", { level: interrupted }, "preserve 2 final"],
+    ["it was going on", {}, "preserve 2"],
+    [
+      "a delivery could not be judged",
+      { occurrences: [occurrence({ delivery })], sandbox: sandbox({ savedTurns: 1 }) },
+      "inspect 2",
+    ],
+  ])("%s", (_name, change, question) => {
+    test("it is asked once more: the work is safe, and the slot goes", async () => {
+      const place = await atRisk(change);
+      place.engineering.silent.clear();
+      const controller = place.controller();
+      // Who tells does not wait for Engineering.
+      expect(await tell(controller)).toEqual({ kind: "noted" });
+      expect(questionsIn(place)).toEqual([]);
+      await settle(controller);
+      expect(questionsIn(place)[0]).toBe(question);
+      expect(questionsIn(place).filter((call) => call === question)).toHaveLength(1);
+      expect(place.engineering.isAtRisk("sb1")).toBe(false);
+      expect(place.run()).toMatchObject({ ...left, stops: [], resolvedStops: [place.stop] });
+    });
+
+    test("it is at risk again: the same stop says why, and from then on only the team asks", async () => {
+      const place = await atRisk(change);
+      const controller = place.controller();
+      place.engineering.points.set("u1", "c9");
+      for (let times = 0; times < 11; times++) {
+        await tell(controller);
+        await settle(controller);
+      }
+      expect(questionsIn(place)).toEqual([question]);
+      const { stop } = place;
+      const details = { risk: { safePoint: "c9" } };
+      const { stops, owed } = place.run();
+      expect(stops).toMatchObject([{ stop, causes: [{ code: "not-preserved", details }] }]);
+      const opened = { kind: "stop-opened", stop: { stop } };
+      expect(owed).toMatchObject([opened, opened]);
+      await controller.stopActs.checkAgain({ run: "r1", stop, act: "act-1" });
+      await settle(controller);
+      expect(questionsIn(place)).toHaveLength(2);
+    });
+
+    test("a fall before it is recorded, and one before the answer: one question", async () => {
+      for (const last of [0, 1]) {
+        const place = await atRisk(change);
+        const writes = { done: 0, last };
+        await tell(place.controller(writes)).catch(() => undefined);
+        expect(writes.done).toBe(last);
+        const controller = place.controller();
+        await tell(controller);
+        await settle(controller);
+        await tell(controller);
+        await settle(controller);
+        expect(questionsIn(place)).toEqual([question]);
+      }
+    });
+  });
+
+  test("the question of the team is under way: nothing else is asked, and it may still be asked later", async () => {
+    const place = await atRisk({ level: interrupted });
+    const controller = place.controller();
+    await controller.stopActs.checkAgain({ run: "r1", stop: place.stop, act: "act-1" });
+    place.during.set("preserve 2 final", () => tell(controller).then(() => undefined));
+    await settle(controller);
+    expect(questionsIn(place)).toEqual(["preserve 2 final"]);
+    await tell(controller);
+    await settle(controller);
+    expect(questionsIn(place)).toEqual(["preserve 2 final", "preserve 3 final"]);
+  });
+
+  test("it is gone again when the notice is heard: nothing is asked, and the next notice asks", async () => {
+    const place = await atRisk({ level: interrupted });
+    const controller = place.controller();
+    for (const [kind, questions] of [
+      ["verifying", []],
+      ["alive", ["preserve 2 final"]],
+    ] as const) {
+      place.situation.situations.set("sb1", { kind });
+      await tell(controller);
+      await settle(controller);
+      expect(questionsIn(place)).toEqual(questions);
+    }
+  });
+
+  test("the team gives it up meanwhile: the sandbox is left, and what comes later does not count", async () => {
+    const place = await atRisk({ level: interrupted });
+    const controller = place.controller();
+    place.during.set("preserve 2 final", async () => {
+      const on = { run: "r1", stop: place.stop, act: "act-1" };
+      const answer = await controller.stopActs.continueFromSafePoint(on);
+      expect(answer).toEqual({ kind: "done", remaining: [] });
+    });
+    await tell(controller);
+    await settle(controller);
+    expect(questionsIn(place)).toEqual(["preserve 2 final"]);
+    expect(place.run()).toMatchObject({ ...left, stops: [], retained: null });
+  });
+
+  test.each([
+    ["suspended", { level: { version: 2, level: "suspended" } }, false],
+    ["with the Installation stopping", { level: { version: 2, level: "free" } }, true],
+  ] as const)("%s: it is saved all the same", async (_name, change, isStopping) => {
+    const place = await atRisk({ level: interrupted });
+    place.set(change);
+    place.condition.isStopping = isStopping;
+    place.engineering.silent.clear();
+    const controller = place.controller();
+    await controller.installationChanges.changed();
+    await tell(controller);
+    await settle(controller);
+    expect(place.run()).toMatchObject({ ...left, stops: [] });
+  });
+});
+
 describe("the loop gives it up", () => {
   const failure = { object: "run/r1", operation: "leave", times: 6 };
   test("nobody knows whether the work is safe: it stays, and only asking again goes on", async () => {

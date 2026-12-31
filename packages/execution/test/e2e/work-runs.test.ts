@@ -82,6 +82,7 @@ test("the first activity is due in the same record, and nothing began", async (t
     retained: null,
     invocations: [],
     resolvedStops: [],
+    askedAlone: [],
     occurrences: [
       {
         position: "0",

@@ -106,6 +106,45 @@ const isUnsettled = (delivery: Delivery | null): delivery is Delivery =>
   delivery !== null && (delivery.judgement === null || delivery.judgement.kind === "not-preserved");
 
 /**
+ * The work that could not be brought stays at risk until somebody can: who saves it, once the sandbox is asked about, or else who judges what was
+ * delivered. `asked`: with the question made again. The new number makes it another one. `isUnderWay`: the last one has no answer yet. null: the
+ * stop is not about that, or nobody can look any more.
+ */
+function lookAgain(
+  run: Run,
+  { position, causes }: Stop,
+): { readonly asked: Run; readonly isUnderWay: boolean } | null {
+  if (!causes.some(({ code }) => code === "not-preserved")) return null;
+  const { sandbox } = run;
+  if (sandbox?.preservation) {
+    // Somebody else may have asked just before.
+    const isUnderWay = riskIn(sandbox) === null;
+    return { isUnderWay, asked: isUnderWay ? run : saveAgain(run) };
+  }
+  const { delivery } = occurrenceAt(run, position!);
+  if (!isUnsettled(delivery)) return null;
+  const asked = changeOccurrence(run, position!, (each) => ({
+    ...each,
+    delivery: { ...delivery, number: delivery.number + 1, judgement: null },
+  }));
+  return { asked, isUnderWay: delivery.judgement === null };
+}
+
+/**
+ * That sandbox answers again, and what is at risk there may be saved now: it is asked about once more, without the team. Only once for each stop,
+ * recorded with the question: a sandbox that comes and goes would be asked forever. A question that is under way comes first, and spends nothing.
+ */
+export function askAlone(run: Run, resource: string): Run {
+  if (run.sandbox?.resource !== resource || run.level.level === "ended") return run;
+  for (const open of run.stops) {
+    const work = lookAgain(run, open);
+    if (work && !work.isUnderWay && !run.askedAlone.includes(open.stop))
+      return { ...work.asked, askedAlone: [...run.askedAlone, open.stop] };
+  }
+  return run;
+}
+
+/**
  * What the team fixed is asked about again, by who asked before. `process`: as it can be read now. null: it still cannot. `failed`: the operations
  * that begin another series.
  */
@@ -122,28 +161,12 @@ export function checkAgain(
   // Who publishes looks again only at a new request, and it begins by the rules of always.
   const isHeld = causes.some(({ code }) => code === "native-held");
   const isUnread = causes.some(({ code }) => code === "process-unreadable");
-  const delivery = position === null ? null : occurrenceAt(run, position).delivery;
-  // The work that could not be brought stays at risk until somebody can: who saves it, once the sandbox is asked about, or else who judges what was
-  // delivered. The new number makes the question another one.
-  const isAtRisk = causes.some(({ code }) => code === "not-preserved");
-  const isSaving = isAtRisk && !!run.sandbox?.preservation;
-  const isJudging = isAtRisk && !isSaving && isUnsettled(delivery);
-  const isAsked = isSaving || isJudging;
-  function askWho(): Run {
-    // Somebody else may have asked just before.
-    if (isSaving) return riskIn(run.sandbox!) ? saveAgain(run) : run;
-    if (isJudging)
-      return changeOccurrence(run, position!, (each) => ({
-        ...each,
-        delivery: { ...delivery, number: delivery.number + 1, judgement: null },
-      }));
-    return isHeld ? askAgain(run, position!) : run;
-  }
-  const asked = askWho();
+  const work = lookAgain(run, open);
+  const asked = work?.asked ?? (isHeld ? askAgain(run, position!) : run);
   const resolved = resolveCauses(
     asked,
     stop,
-    ({ code, acts }) => acts.includes("checkAgain") && !(isAsked && code === "not-preserved"),
+    ({ code, acts }) => acts.includes("checkAgain") && !(work && code === "not-preserved"),
   );
   const read = isUnread ? readAgain(resolved, process, moment) : resolved;
   return { ...done(read, open), failed };

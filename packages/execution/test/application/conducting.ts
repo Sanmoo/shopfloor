@@ -1,5 +1,6 @@
 import { textOf } from "@factory/shared/clock";
 import { sampleOutcomes } from "../../api-test/publish-activity.ts";
+import type { ChangeAroundActivity } from "../../src/api/change-around-activity.ts";
 import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
 import type { Stop, StopCause, StopCode, Value } from "../../src/api/types.ts";
 import { queuesObject } from "../../src/application/compare-queues.ts";
@@ -17,6 +18,7 @@ import { definition, preparing } from "./preparing.ts";
 /** With this one, nothing is ever wrong with the form of the result. */
 export const right: Value = { alerts: [], title: "A title", body: "A body", justification: "Why." };
 const isRight = (output: Value | undefined) => JSON.stringify(output) === JSON.stringify(right);
+type PreserveRequest = Parameters<ChangeAroundActivity["preserve"]>[0];
 /** What has to become of a delivery, after its inspection. `waits`: nobody could look at it yet. */
 type Fate = "is right" | "comes back" | "is refused" | "waits";
 /** The orders after which what an agent delivered does not count. */
@@ -152,7 +154,24 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     if (isFailed && left.has(resourceOf(before)))
       accusations.push("an attempt fails because of a sandbox where nobody works any more");
   }
-  place.witness.preserves = ({ sandbox, final, nothingRan }) => {
+  /** How many times Engineering was asked again about the work of each stop that nobody asked anything about, and the last number that it got. */
+  const askedAlone = new Map<string, number>();
+  let lastQuestion = 0;
+  function noteQuestion({ sandbox, cessation }: PreserveRequest): void {
+    const { stops, level } = place.run();
+    const isAtRisk = ({ causes }: Stop) => causes.some(({ code }) => code === "not-preserved");
+    const stop = stops.find(isAtRisk)?.stop;
+    const isRepeated = cessation === lastQuestion;
+    lastQuestion = cessation;
+    if (!stop || isRepeated || named.has(stop) || gone.has(sandbox) || level.level === "ended")
+      return;
+    askedAlone.set(stop, (askedAlone.get(stop) ?? 0) + 1);
+    if (askedAlone.get(stop)! > 1)
+      accusations.push("Engineering is asked again and again, and the team did not ask");
+  }
+  place.witness.preserves = (request) => {
+    noteQuestion(request);
+    const { sandbox, final, nothingRan } = request;
     const isGivenUpOn = place.run().invocations.some((each) => each.commands === "abandoned");
     const isBusy = [...commands].some(({ resource }) => resource === sandbox);
     const facts: Facts = [
@@ -633,6 +652,9 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     ];
   }
 
+  const tellOfSandbox = () =>
+    order(() => controller.resourceChanges.changed({ owner: { type: "work", unit: "u1" } }));
+
   return {
     ...place,
     /** It is over, everybody knows it, and nothing is left. */
@@ -710,6 +732,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       await resolveStops();
     },
     team,
+    /** What happens to a run that stopped, and that nothing else takes forward. */
+    whenStopped: resolveStops,
     resolveStops,
     /** The team does not wait for the quota. */
     retryQuota: () => order(() => controller.retryQuota({ run: "r1" })),
@@ -719,15 +743,21 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       situation.situations.set(resource, { kind: "ceased" });
       operation.end(resource);
       engineering.gone.add(resource);
-      await order(() =>
-        controller.resourceChanges.changed({ owner: { type: "work", unit: "u1" } }),
-      );
+      await tellOfSandbox();
       gone.add(resource);
     },
     /** Engineering cannot look at what is in the sandbox. */
     silence: async () => {
       const resource = place.run().sandbox?.resource;
       if (resource) engineering.silent.add(resource);
+    },
+    /** Resources finds out that it runs, goes on losing it and finding it, and tells it each time. `isWell`: Engineering can look again too. */
+    comeBack: async ({ isWell = true } = {}) => {
+      if (isWell) engineering.silent.clear();
+      for (let times = 0; times < 3; times++) {
+        await tellOfSandbox();
+        await pass(15);
+      }
     },
     answerAgain: async () => {
       engineering.silent.clear();
