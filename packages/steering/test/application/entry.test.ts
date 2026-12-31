@@ -4,7 +4,12 @@ import { factory, type Issue } from "../doubles/github.ts";
 import { openUnit } from "../open-unit.ts";
 import { at, definitionOf, idOf, installation, label, minute } from "./installation.ts";
 
-const member = { __typename: "User", login: "ana", association: "MEMBER" };
+const member = {
+  __typename: "User",
+  login: "ana",
+  association: "MEMBER",
+  permission: "write",
+} as const;
 const stranger = { __typename: "User", login: "eve" };
 type Place = ReturnType<typeof installation>;
 
@@ -34,6 +39,9 @@ async function asking(prepare: (issue: Issue, place: Place) => void = () => {}) 
     /** What was asked for about tickets that ask to enter. */
     readings: () =>
       tracker.asked.map(({ what }) => what).filter((what) => /^(whole|comments)/.test(what)),
+    /** Of whom the access was asked for. */
+    questions: () =>
+      tracker.asked.map(({ what }) => what).filter((what) => what.startsWith("access")),
   };
 }
 const codesOf = (place: Awaited<ReturnType<typeof asking>>) =>
@@ -221,6 +229,68 @@ test("a claim of another Installation refuses, and one of a unit of this one doe
   });
   // Neither is part of what the team asked for.
   expect([...place.files.values()][0]).not.toContain("factory:claim");
+});
+
+test("each author is asked for once, and the owner and the programs are not", async () => {
+  const people = [
+    member,
+    { ...member, login: "bia", association: "CONTRIBUTOR" },
+    { ...member, login: "caio", permission: "read" },
+  ] as const;
+  const place = await asking((issue, { world }) => {
+    for (let index = 0; index < 500; index += 1) {
+      const author = people[index % 3]!;
+      world.comment(issue, author, `Said by ${author.login}.`, at("09:00:00"));
+    }
+    const owner = { ...member, login: "dona", association: "OWNER" };
+    world.comment(issue, owner, "Said by dona.", at("09:00:00"));
+    const program = { ...member, __typename: "Bot", login: "robot" };
+    world.comment(issue, program, "Said by robot.", at("09:00:00"));
+  });
+  await place.enter();
+  expect(place.questions()).toEqual(["access ana", "access bia", "access caio"]);
+  const [text] = [...place.files.values()];
+  const count = (login: string) => text!.split(`Said by ${login}.`).length - 1;
+  expect(["ana", "bia", "caio", "dona", "robot"].map(count)).toEqual([167, 167, 0, 1, 0]);
+});
+
+test("a refused ticket asks for nobody", async () => {
+  const place = await asking((issue, { world }) => {
+    issue.subIssues = 1;
+    world.comment(issue, member, "Hi", at("09:00:00"));
+  });
+  await place.enter();
+  await place.cycle();
+  expect(codesOf(place)).toEqual(["has-sub-issues"]);
+  expect(place.questions()).toEqual([]);
+});
+
+test("who cannot be checked now makes the ticket wait, and it enters whole later", async () => {
+  const place = await asking((issue, { world }) => {
+    world.comment(issue, member, "Pay by card.", at("09:00:00"));
+    const colleague = { ...member, login: "bia", association: "CONTRIBUTOR" };
+    world.comment(issue, colleague, "Do NOT touch the refunds.", at("09:01:00"));
+  });
+  const { tracker, clock, enter, ticket, files } = place;
+  for (const refusal of [
+    { kind: "failed", notBefore: null },
+    { kind: "limited", until: at("10:02:00") },
+  ] as const) {
+    tracker.refuse = ([what]) => (what === "access bia" ? refusal : null);
+    await enter();
+    expect(ticket()).toMatchObject({
+      open: null,
+      evaluation: { waits: { code: "reading-failed" }, refusals: [] },
+    });
+    expect(files.size).toBe(0);
+    await clock.advance(minute);
+  }
+  tracker.refuse = () => null;
+  await enter();
+  expect(ticket().open).not.toBeNull();
+  expect([...files.values()].join()).toContain("Do NOT touch the refunds.");
+  // An answer serves only the reading that asked for it.
+  expect(place.questions()).toEqual(Array(3).fill(["access ana", "access bia"]).flat());
 });
 
 test.for([

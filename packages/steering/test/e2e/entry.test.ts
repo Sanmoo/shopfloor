@@ -11,7 +11,12 @@ import { factory } from "../doubles/github.ts";
 import { openUnit } from "../open-unit.ts";
 import { steeringFor } from "./steering.ts";
 
-const member = { __typename: "User", login: "ana", association: "MEMBER" };
+const member = {
+  __typename: "User",
+  login: "ana",
+  association: "MEMBER",
+  permission: "write",
+} as const;
 const until = { interval: 1, timeout: 5_000 };
 
 test("a ticket enters, the claim comes out, and what a fall left behind goes away at the next start", async (t) => {
@@ -45,6 +50,7 @@ test("a ticket enters, the claim comes out, and what a fall left behind goes awa
     { cost: 1 },
     { request: "GET /repos/acme/a/issues/41/comments?per_page=100" },
     { request: "GET /repos/acme/a/issues/41/comments?per_page=100&page=2" },
+    { request: "GET /repos/acme/a/collaborators/ana/permission" },
   ]);
   const counters = { id: 1, admissions: 1, bindings: 1 };
   expect(database.read.all("SELECT * FROM counters")).toEqual([counters]);

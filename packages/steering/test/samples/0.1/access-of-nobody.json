@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/repos/Sanmoo/shopfloor/collaborators/shopfloor-nobody-230-zz/permission"
+  },
+  "status": 404,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4994",
+    "x-ratelimit-resource": "core"
+  },
+  "body": {
+    "message": "shopfloor-nobody-230-zz is not a user",
+    "documentation_url": "https://docs.github.com/rest/collaborators/collaborators#get-repository-permissions-for-a-user",
+    "status": "404"
+  }
+}

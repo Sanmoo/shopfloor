@@ -160,6 +160,13 @@ export type Tracker = {
       }
     | Refusal
   >;
+  /** Whether a person may write in the repository `name`. */
+  readAccess(request: {
+    readonly name: string;
+    readonly login: string;
+    readonly purpose: Purpose;
+    readonly signal: AbortSignal;
+  }): Promise<{ readonly kind: "read"; readonly mayWrite: boolean } | Refusal>;
   /** `confirm` is called at the last moment, and only if everything else is ready. */
   send(
     request: Place & {

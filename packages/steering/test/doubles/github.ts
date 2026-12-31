@@ -4,11 +4,12 @@ import type { Batch, ReadItem, Sent, Tracker, Write } from "../../src/applicatio
 import type { Refusal } from "../../src/domain/trouble.ts";
 import { reach, type Writes } from "./writes.ts";
 
-/** `association`: what GitHub says that it is in the repository. Without it, nothing. */
+/** `association`: what GitHub says that it is to the repository. Without it, nothing. `permission`: without it, only to read. */
 type Author = {
   readonly __typename: string;
   readonly login: string;
   readonly association?: string;
+  readonly permission?: "admin" | "write" | "read" | "none";
 };
 type Repository = {
   readonly number: number;
@@ -151,6 +152,11 @@ function shownComments({ comments }: Issue, since: string | null): readonly Writ
   for (const comment of comments) comment.hiddenFor = Math.max(0, comment.hiddenFor - 1);
   return shown.filter(({ updatedAt }) => since === null || updatedAt >= since);
 }
+
+/** Of who commented. */
+const permissionOf = ({ issues }: Tracked, login: string) =>
+  issues.flatMap(({ comments }) => comments).find(({ author }) => author?.login === login)!.author!
+    .permission ?? "read";
 
 /** false: it does not have the label. */
 function unlabel(issue: Issue, label: string): boolean {
@@ -316,9 +322,20 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
           body,
           author: author?.login ?? "ghost",
           isOwn: author === factory,
-          isOfTeam: author?.association === "MEMBER",
+          isPerson: author?.__typename === "User",
+          association: author?.association ?? "NONE",
         }));
       return { kind: "read", comments, hasMore: shown.length > pageSize };
+    },
+
+    async readAccess({ name, login }) {
+      tracker.asked.push({ at: now(), what: `access ${login}` });
+      const refusal = tracker.refuse([`access ${login}`]);
+      const isThere = same(world.byName(name)!.name, name);
+      const permission = permissionOf(world, login);
+      await tracker.wait();
+      if (refusal || !isThere) return refusal ?? nobodyKnows;
+      return { kind: "read", mayWrite: permission === "admin" || permission === "write" };
     },
 
     async send({ name, number, write, confirm }) {
@@ -472,6 +489,8 @@ export function worldOf(world: Tracked, clock: Clock): World {
   return {
     rest({ method, path, body }) {
       const url = new URL(path, "https://api.github.com");
+      const [, login] = /^\/repos\/acme\/\w+\/collaborators\/(\w+)\/permission$/.exec(path) ?? [];
+      if (login) return { status: 200, body: { permission: permissionOf(world, login) } };
       const [, owner, name, number, rest = ""] =
         /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)(\/.*)?$/.exec(url.pathname) ?? [];
       if (!owner) throw new Error(`nobody asks for ${method} ${path}`);

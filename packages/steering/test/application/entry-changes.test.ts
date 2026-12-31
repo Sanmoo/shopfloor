@@ -3,7 +3,12 @@ import { expect, test } from "vitest";
 import type { Issue } from "../doubles/github.ts";
 import { at, idOf, installation, label, minute } from "./installation.ts";
 
-const member = { __typename: "User", login: "ana", association: "MEMBER" };
+const member = {
+  __typename: "User",
+  login: "ana",
+  association: "MEMBER",
+  permission: "write",
+} as const;
 
 /** The ticket 41, with two pages of comments, which asks to enter after the first cycle. */
 async function asking() {
@@ -31,6 +36,7 @@ function actAt(place: Place, index: number, act: () => unknown): () => number {
   };
   const readIssue = tracker.readIssue.bind(tracker);
   const readComments = tracker.readComments.bind(tracker);
+  const readAccess = tracker.readAccess.bind(tracker);
   Object.assign(tracker, {
     async readIssue(request: Parameters<typeof readIssue>[0]) {
       await reach();
@@ -41,6 +47,12 @@ function actAt(place: Place, index: number, act: () => unknown): () => number {
     async readComments(request: Parameters<typeof readComments>[0]) {
       await reach();
       const answer = await readComments(request);
+      await reach();
+      return answer;
+    },
+    async readAccess(request: Parameters<typeof readAccess>[0]) {
+      await reach();
+      const answer = await readAccess(request);
       await reach();
       return answer;
     },
@@ -59,8 +71,8 @@ function actAt(place: Place, index: number, act: () => unknown): () => number {
   return () => moment;
 }
 
-/** The two questions, the three readings, and the applied version. */
-const moments = 9;
+/** The two questions, the four readings, and the applied version. */
+const moments = 11;
 const everyMoment = Array.from({ length: moments }, (_, index) => index);
 
 test("an entry has as many moments as the changes below", async () => {

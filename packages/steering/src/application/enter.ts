@@ -25,6 +25,7 @@ import { later, type Refusal } from "../domain/trouble.ts";
 import { readAllComments } from "./comments.ts";
 import { type Found, sightingOf } from "./observe.ts";
 import type { Contents, CycleRecords, TicketRepository, Tracker } from "./ports.ts";
+import { judge, teamOf } from "./team.ts";
 import { readTicket } from "./ticket.ts";
 
 type Whole = Extract<Awaited<ReturnType<Tracker["readIssue"]>>, { kind: "read" }>;
@@ -124,7 +125,9 @@ export function createEnter(deps: {
 
     const readAt = item.sentAt;
     // The ones that were there with the rest. Another one is not part of what the label authorized.
-    const there = written.filter(({ id }) => id <= lastComment);
+    const before = written.filter(({ id }) => id <= lastComment);
+    const there = await judge(before, teamOf(tracker, place));
+    if ("kind" in there) return there;
     if (there.some((comment) => comment.isOfTeam && mayBeAfter(comment, readAt))) return failed;
     return {
       item,

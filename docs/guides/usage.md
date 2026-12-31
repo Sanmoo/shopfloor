@@ -316,6 +316,8 @@ A mensagem começa por «O Controlador está com a Instalação» e diz que ele 
 
 Ainda não está nesta Release.
 
+**Só entra no pedido o comentário de quem pode escrever no repositório.** O de outra pessoa, ou de um programa, fica de fora, sem aviso no Ticket. Se ele importa, alguém do time o repete num comentário antes de pôr a label.
+
 **Não mude o nome da label de admissão no GitHub.** Para a Factory, é como tirá-la de todos os Tickets do repositório: ela cancela os Trabalhos abertos, e desfazer a mudança não os traz de volta. Para trocar de label:
 
 1. Crie a label nova no GitHub, sem mexer na antiga.

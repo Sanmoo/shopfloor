@@ -18,8 +18,8 @@ const commentsShape = z.array(
   }),
 );
 const longestMessage = 500;
-/** How GitHub relates to the repository the ones that are of it. */
-const team = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+/** The other levels come as the nearest one below: `maintain` is `write`, and `triage` is `read`. */
+const accessShape = z.object({ permission: z.enum(["admin", "write", "read", "none"]) });
 
 /** One second before it: GitHub does not say whether what was written at that very second also comes. */
 const sinceOf = (from: string) =>
@@ -68,7 +68,7 @@ export function issueAccess({
 }: {
   readonly github: GitHub;
   readonly log: Log;
-}): Pick<Tracker, "readComments" | "send"> {
+}): Pick<Tracker, "readComments" | "readAccess" | "send"> {
   /** The repositories that refused the last request. The access may be newer than the token in memory. */
   const refused = new Set<string>();
   async function renewAccess(name: string) {
@@ -99,10 +99,28 @@ export function issueAccess({
         author: user?.login ?? "ghost",
         // By the number: the App may receive another name. A person may also write through it.
         isOwn: user?.type === "Bot" && comment.performed_via_github_app?.id === self.appId,
-        isOfTeam: user?.type === "User" && team.has(comment.author_association),
+        isPerson: user?.type === "User",
+        association: comment.author_association,
         body: text ?? "",
       }));
       return { kind: "read", comments, hasMore: following !== null };
+    },
+
+    async readAccess({ name, login, purpose, signal }) {
+      const path = `/repos/${name}/collaborators/${login}/permission`;
+      const reply = await github.rest({ purpose, method: "GET", path, signal });
+      if (reply.kind !== "answered") return refusalOf(reply, log);
+      const { status, body } = reply;
+      const message = messageOf(reply);
+      // Any other 404 is of the repository, which the Factory may have stopped reaching: it says nothing of the person.
+      if (status === 404 && message.endsWith(" is not a user"))
+        return { kind: "read", mayWrite: false };
+      const { data, error } = accessShape.safeParse(body);
+      if (status !== 200 || error) {
+        log({ code: "access-not-read", repository: name, login, status, message, error });
+        return { kind: "failed", notBefore: null };
+      }
+      return { kind: "read", mayWrite: ["admin", "write"].includes(data.permission) };
     },
 
     async send({ name, number, write, confirm, signal }) {
