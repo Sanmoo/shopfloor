@@ -83,15 +83,17 @@ scenarios(import.meta.filename, begin, {
   "que o agente de W1 entregou o commit {code}, e a queda chegou entre guardá-lo e registrar a conferência":
     async (world, commit) => {
       const { answered, inside, database } = world;
-      const { prepare, inspect } = world.module().changeAroundActivity;
-      assert.equal((await answered(prepare(request))).kind, "ready");
+      const { changeAroundActivity } = world.module();
+      assert.equal((await answered(changeAroundActivity.prepare(request))).kind, "ready");
       await inside(`echo ${commit} > code.txt; git commit --quiet --all --message ${commit}`);
       world.commits[commit] = await inside("git rev-parse HEAD");
       database.transaction((db) =>
         db.run(`CREATE TRIGGER fall BEFORE UPDATE ON changes
         BEGIN SELECT RAISE(ABORT, 'the process fell'); END`),
       );
-      await expect(answered(inspect({ ...request, delivery: 1 }))).rejects.toThrow("process fell");
+      await expect(
+        answered(changeAroundActivity.inspect({ ...request, delivery: 1 })),
+      ).rejects.toThrow("process fell");
       database.transaction((db) => db.run("DROP TRIGGER fall"));
     },
   "que a queda deixou um `git` rodando no repositório guardado": async (world) => {
@@ -125,8 +127,8 @@ scenarios(import.meta.filename, begin, {
 
   "o Controlador parte de novo": async ({ restart }) => (await restart()).start(),
   "a Factory confere de novo a entrega": async ({ module, answered }) => {
-    const { inspect } = module().changeAroundActivity;
-    const answer = await answered(inspect({ ...request, delivery: 1 }));
+    const { changeAroundActivity } = module();
+    const answer = await answered(changeAroundActivity.inspect({ ...request, delivery: 1 }));
     assert.equal(answer.kind, "acceptable");
   },
   "a `main` avança para {code}, e o Trabalho W2 começa dela": async (world, commit) => {

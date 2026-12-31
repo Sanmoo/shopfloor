@@ -8,6 +8,7 @@ import {
 } from "@factory/definition/api-test/definition-content";
 import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
+import { sandboxPreservationStandIn } from "@factory/resources/api-test/sandbox-preservation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { runGit } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
@@ -56,6 +57,13 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const operatingCondition = operatingConditionStandIn();
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
   const sandboxSituation = sandboxSituationStandIn();
+  const sandboxPreservation = sandboxPreservationStandIn();
+  const release = sandboxPreservation.release.bind(sandboxPreservation);
+  // As the real one: an identity that nobody knows is a defect.
+  sandboxPreservation.release = async ({ resource }) => {
+    assert(sandboxSituation.situations.has(resource), `${resource} never existed`);
+    return await release({ resource });
+  };
   const run = vi.fn<typeof runGit>(runGit);
   const deps = {
     directory,
@@ -69,6 +77,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
       declarationCheck: declarationCheckStandIn(),
       sandboxOperation,
       sandboxSituation,
+      sandboxPreservation,
     },
   };
   const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
@@ -108,6 +117,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     operatingCondition,
     sandboxOperation,
     sandboxSituation,
+    sandboxPreservation,
     credentials,
     /** Every `git` of the module. */
     run,

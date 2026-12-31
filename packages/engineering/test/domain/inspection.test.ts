@@ -98,6 +98,7 @@ function changeWith(other: Partial<StartedChange>, points: readonly Point[] = []
       { ...builder, isOpen: true, mayModify: true, entry: "a1", points, losses: [] },
     ],
     sandboxes: [],
+    left: [],
     endedAt: null,
     ...other,
   };

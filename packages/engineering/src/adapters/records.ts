@@ -11,14 +11,17 @@ import type {
   Inspected,
   InspectionRequest,
   PreparationRequest,
+  PreservationRequest,
   Ready,
   RepositoryRecords,
 } from "../application/ports.ts";
-import type { Change } from "../domain/change.ts";
+import type { Change, Outcome } from "../domain/change.ts";
+import { isOwing } from "../domain/preservation.ts";
 import type { PendingCopy } from "../domain/repository.ts";
 
 /**
  * `changes.id`: the unit. `changes.repository`: in lower case, because GitHub does not tell the case apart.
+ * `changes.is_owing`: 1 while another module still has to be told something.
  * `repositories.pending`: the first copy, in JSON, while it is still to be done.
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
  */
@@ -31,6 +34,7 @@ export const steps: readonly Step[] = [
      branch TEXT NOT NULL,
      definition TEXT NOT NULL,
      ended_at TEXT,
+     is_owing INTEGER NOT NULL,
      UNIQUE (repository, branch)
    ) STRICT;
    CREATE TABLE repositories (
@@ -73,6 +77,12 @@ const inspectionKey = (request: InspectionRequest): Asked => [
   "inspect",
   String(request.delivery),
 ];
+const preservationKey = (request: PreservationRequest): Asked => [
+  request.unit,
+  attemptOf(request),
+  "preserve",
+  String(request.cessation),
+];
 const keepAnswer = (db: Connection, key: Asked, given: unknown) =>
   db.run(
     "INSERT INTO answers (unit, attempt, act, request, answer) VALUES (?, ?, ?, ?, ?)",
@@ -85,16 +95,19 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
     database,
     clock,
     table: "changes",
-    columns: ({ repository, branch, asked, endedAt }) => ({
-      repository: repository.toLowerCase(),
-      branch,
-      definition: asked.definition,
-      ended_at: endedAt,
+    columns: (change) => ({
+      repository: change.repository.toLowerCase(),
+      branch: change.branch,
+      definition: change.asked.definition,
+      ended_at: change.endedAt,
+      is_owing: Number(isOwing(change)),
     }),
-    apply: (db, answered) =>
-      "ready" in answered
-        ? keepAnswer(db, preparationKey(answered.request), answered.ready)
-        : keepAnswer(db, inspectionKey(answered.request), answered.inspected),
+    apply(db, answered) {
+      if ("ready" in answered) keepAnswer(db, preparationKey(answered.request), answered.ready);
+      else if ("inspected" in answered)
+        keepAnswer(db, inspectionKey(answered.request), answered.inspected);
+      else keepAnswer(db, preservationKey(answered.request), answered.outcome);
+    },
   });
   return {
     find: (unit) => changes.find(unit),
@@ -172,5 +185,6 @@ export function answersIn(database: Database): AnswerRecords {
     },
     readyIn: (request) => find(preparationKey(request)) as Ready | undefined,
     inspectedIn: (request) => find(inspectionKey(request)) as Inspected | undefined,
+    preservedIn: (request) => find(preservationKey(request)) as Outcome | undefined,
   };
 }

@@ -3,9 +3,16 @@ import type { SandboxOperation } from "@factory/resources/api/sandbox-operation"
 import type { Log } from "@factory/shared/log";
 import type { InSandbox, NotDone, SandboxWorkspace } from "../application/ports.ts";
 import { looseRef } from "../domain/delivery.ts";
-import type { CheckoutState, Listed } from "../domain/inspection.ts";
+import type { Listed } from "../domain/fact.ts";
+import type { CheckoutState } from "../domain/inspection.ts";
 import { unitRef } from "./repositories.ts";
-import { bundleProgram, checkProgram, fillProgram, readProgram } from "./sandbox-programs.ts";
+import {
+  bundleProgram,
+  checkProgram,
+  emergencyProgram,
+  fillProgram,
+  readProgram,
+} from "./sandbox-programs.ts";
 
 const root = "/workspace";
 const checkout = `${root}/checkout`;
@@ -172,6 +179,17 @@ export function createSandboxWorkspace({
         (answer) => {
           const state = stateIn(outputOf(answer) ?? "", branch);
           return state && { kind: "read", state };
+        },
+      ),
+
+    commitRest: ({ sandbox, base, message }) =>
+      ask(
+        sandbox,
+        "commit",
+        () => run(sandbox, randomUUID(), emergencyProgram, [checkout, control, base, message]),
+        (answer) => {
+          const commit = /^([0-9a-f]{40})\n$/.exec(outputOf(answer) ?? "")?.[1];
+          return commit === undefined ? undefined : { kind: "committed", commit };
         },
       ),
 

@@ -7,7 +7,7 @@ import type {
   Point,
   SandboxCode,
 } from "./change.ts";
-import { type Fact, listed, quoted, shortOf } from "./fact.ts";
+import { type Fact, type Listed, listed, quoted, shortOf } from "./fact.ts";
 
 /** A change whose code goes to a sandbox. */
 export type StartedChange = Change & { readonly startCommit: string };
@@ -48,16 +48,23 @@ function refusedFact(points: readonly Point[], commit: string): Fact[] {
   return [{ code: "commits-refused", text: sentences.join(" ") }];
 }
 
+/** All that the lists have, each name once. */
+function together(lists: readonly Listed[]): Listed {
+  const names = [...new Set(lists.flatMap((list) => list.names))];
+  const others = lists.reduce((sum, list) => sum + list.total - list.names.length, 0);
+  return { names, total: names.length + others };
+}
+
 function lossFacts(losses: readonly Loss[]): Fact[] {
   const facts: Fact[] = [];
-  const nested = losses.flatMap((loss) => loss.nested);
+  const nested = together(losses.map((loss) => loss.nested));
   const commits = losses.flatMap((loss) => loss.commits);
   if (losses.some(({ hasStash }) => hasStash))
     facts.push({ code: "stash-lost", text: "Your stash was not saved." });
-  if (nested.length > 0)
+  if (nested.total > 0)
     facts.push({
       code: "nested-repository",
-      text: `The Git repository in ${listed(nested.map(quoted))}, inside the code, was not saved.`,
+      text: `The Git repository in ${listed(nested.names.map(quoted), nested.total)}, inside the code, was not saved.`,
     });
   if (commits.length > 0)
     facts.push({ code: "commits-lost", text: `These commits were lost: ${commitsIn(commits)}.` });

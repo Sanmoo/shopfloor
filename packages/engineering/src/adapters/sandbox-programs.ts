@@ -1,3 +1,5 @@
+import { factoryEmail } from "../domain/inspection.ts";
+
 /**
  * The programs that the Factory runs in a sandbox, with `sh`. The paths come as arguments. What the image or the agent configured
  * for `git` does not count: with it goes every hook, filter and monitor.
@@ -54,6 +56,36 @@ printf '%08192d' 0 > "$probe"
 echo there
 `;
 
+/** Git does not look for files in the folder of a submodule that nobody brought. `submodules`: a commit and a folder in each line. */
+const leaveOutEmpty = `while IFS= read -r line; do
+  path=\${line#*\t}
+  if test -d "$path" && ! test -e "$path/.git"; then git update-index --force-remove -- "$path"; fi
+done < "$control/submodules"
+`;
+
+/** From here on, no conversion of a file counts. */
+const onlyBytes = `mkdir -p "$control/info"
+echo '* -text -ident !eol !filter !working-tree-encoding' > "$control/info/attributes"
+`;
+
+/** The lines that `grep` picks. 1 is only that there is none. */
+const chosen = `chosen() { grep "$@" || test $? = 1; }
+`;
+
+/** The files that are not in the index, in `others`. `git` only warns about a folder that it cannot open, and goes on. */
+const listOthers = `git ls-files --others --exclude-per-directory=.gitignore > "$control/others" 2> "$control/warned"
+sed -n "s/^warning: could not open directory '\\(.*\\)': .*/\\1/p" "$control/warned" > "$control/closed"
+`;
+
+/** The files that are not as in the index, in `unlike`. Of the ones that it cannot look at, `git` only says so, and goes on. */
+const listUnlike = `unlike() {
+  git diff-files --name-only --ignore-submodules=dirty "$@" > "$control/unlike" 2> "$control/warned"
+  sed -n 's/^\\(.*\\): Permission denied$/\\1/p' "$control/warned" > "$control/unseen"
+}
+`;
+/** What of a list is a file. A repository inside the code comes as a folder, between quotes if its name needs them. */
+const folder = String.raw`/"\{0,1\}$`;
+
 const longestList = 20;
 const longestName = 255;
 
@@ -104,21 +136,15 @@ done < "$control/submodules" > "$control/nested"
 
 export GIT_DIR="$control" GIT_WORK_TREE="$PWD"
 git read-tree "$tree"
-# Git does not look for files in the folder of a submodule that nobody brought.
-while IFS= read -r line; do
-  path=\${line#*\t}
-  if test -d "$path" && ! test -e "$path/.git"; then git update-index --force-remove -- "$path"; fi
-done < "$control/submodules"
-differ() {
+${leaveOutEmpty}${listUnlike}differ() {
   git update-index -q --refresh > "$control/refreshed" || true
-  git diff-files --name-only --ignore-submodules=dirty
+  unlike
+  cat "$control/unlike"
 }
 # A checkout converts some files, as in the ends of their lines, and some it only would if they were committed again.
 # A file is as in the commit if it has the same bytes, or if a commit of it would have them.
-mkdir -p "$control/info"
 cp "$control/index" "$control/untouched"
-echo '* -text -ident !eol !filter !working-tree-encoding' > "$control/info/attributes"
-differ > "$control/bytes"
+${onlyBytes}differ > "$control/bytes"
 # Each list of patterns has an empty line, because there are versions of grep that do not read an empty list.
 echo > "$control/converted"
 if test -s "$control/bytes"; then
@@ -127,22 +153,79 @@ if test -s "$control/bytes"; then
   differ >> "$control/converted"
 fi
 
-# 1 is only that no line passes.
-chosen() { grep "$@" || test $? = 1; }
-chosen -Fxf "$control/converted" "$control/bytes" > "$control/changed"
-git ls-files --others --exclude-per-directory=.gitignore > "$control/others"
-# Only a repository of its own comes as a folder.
-chosen -v '/$' "$control/others" > "$control/untracked"
-chosen '/$' "$control/others" >> "$control/nested"
+${chosen}chosen -Fxf "$control/converted" "$control/bytes" > "$control/changed"
+${listOthers}# Only a repository of its own comes as a folder.
+chosen -v '${folder}' "$control/others" > "$control/untracked"
+cat "$control/closed" >> "$control/untracked"
+chosen '${folder}' "$control/others" >> "$control/nested"
 echo > "$control/new"
 cat "$control/others" >> "$control/new"
 chosen -vFxf "$control/new" "$control/staged" >> "$control/changed"
+cat "$control/unseen" >> "$control/changed"
 sort -u "$control/changed" > "$control/uncommitted"
 for list in uncommitted untracked nested; do
   echo "$list $(($(wc -l < "$control/$list")))"
   head -n ${longestList} "$control/$list" | sed 's/^\\(.\\{${longestName}\\}\\).*/\\1/; s/^/- /'
 done
 echo end
+`;
+
+/**
+ * Writes a commit, over `base`, with all that is in the folder and no .gitignore covers, or `base` itself when it has all that. The folder and the
+ * index of the agent stay as they are. The objects go to the repository of the agent, because the control one is made again before they leave.
+ */
+export const emergencyProgram = `
+set -eu
+checkout=$1 control=$2 base=$3 message=$4
+${ownGit}${newControl}
+${chosen}${listUnlike}cd "$checkout"
+# The agent put them in its index, maybe because a .gitignore covers them.
+git diff-index --cached --name-only --diff-filter=A --ignore-submodules=all "$base" > "$control/added"
+export GIT_DIR="$control" GIT_WORK_TREE="$PWD" GIT_OBJECT_DIRECTORY="$objects"
+git read-tree "$base"
+git ls-tree -r "$base" > "$control/tree"
+sed -n 's/^160000 commit //p' "$control/tree" > "$control/submodules"
+${leaveOutEmpty}
+# They enter as empty files, and what each one is comes from the folder, as with the ones that changed. Only a repository of its own is a folder.
+# Each step has a file of its own, because a failure in the middle of a pipe would go unseen.
+empty=$(git hash-object -w -t blob /dev/null)
+enter() {
+  chosen -v '${folder}' "$1" > "$control/files"
+  sed "s/^/100644 $empty\t/" "$control/files" > "$control/entries"
+  git update-index --index-info < "$control/entries"
+}
+enter "$control/added"
+${listOthers}test ! -s "$control/closed"
+enter "$control/others"
+# A name that Git refuses is passed over, without a failure: what was seen and is not in the index would be lost.
+echo > "$control/seen"
+cat "$control/others" >> "$control/seen"
+${listOthers}chosen -v '${folder}' "$control/others" > "$control/left"
+chosen -Fxf "$control/seen" "$control/left" > "$control/refused"
+test ! -s "$control/refused"
+
+# What a checkout converted did not change.
+git update-index -q --refresh > "$control/refreshed" || true
+unlike --diff-filter=D
+mv "$control/unlike" "$control/gone"
+unlike --diff-filter=d
+test ! -s "$control/unseen"
+# The bytes of the folder are the ones that come back in another one.
+${onlyBytes}
+git update-index --force-remove --stdin < "$control/gone"
+git update-index --remove --stdin < "$control/unlike"
+while IFS= read -r line; do
+  inside=$(git ls-files -- ":(literal)\${line#*\t}")
+  if test -z "$inside" && test -d "\${line#*\t}"; then
+    git update-index --add --cacheinfo "160000,\${line%%\t*},\${line#*\t}"
+  fi
+done < "$control/submodules"
+
+tree=$(git write-tree)
+if test "$tree" = "$(git rev-parse "$base^{tree}")"; then echo "$base"; exit; fi
+export GIT_AUTHOR_NAME=Factory GIT_AUTHOR_EMAIL=${factoryEmail}
+export GIT_COMMITTER_NAME=Factory GIT_COMMITTER_EMAIL=${factoryEmail}
+printf '%s\\n' "$message" | git commit-tree "$tree" -p "$base"
 `;
 
 /** Puts in the bundle the commits that are in `tips`, separated by spaces, without what comes before the others. Writes `bundled`. */

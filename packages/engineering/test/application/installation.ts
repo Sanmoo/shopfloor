@@ -9,6 +9,8 @@ import { createCopies } from "../../src/application/copies.ts";
 import { createInTurn } from "../../src/application/in-turn.ts";
 import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
+import { createPreserve } from "../../src/application/preserve.ts";
+import { createReceiving } from "../../src/application/receiving.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
@@ -28,6 +30,7 @@ import {
 } from "../doubles/records.ts";
 import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
 import { type SandboxState, workspaceInMemory } from "../doubles/workspace.ts";
+import { preservationInMemory } from "../doubles/preservation.ts";
 import { endless } from "../doubles/writes.ts";
 
 const dockerfile = (tag: number) => ({ ".factory/Dockerfile": `FROM debian:${tag}\n` });
@@ -44,6 +47,7 @@ const graph: Graph = new Map([
   ["d1", { parents: ["a1"], files: { "pay.ts": "d" } }],
   ["e1", { parents: ["c1"], files: { "pay.ts": "e" }, isEmergency: true }],
   ["e2", { parents: ["e1"], files: { "pay.ts": "e2" }, largeFiles: ["big.bin"] }],
+  ["e3", { parents: ["c2"], files: { "pay.ts": "e3" }, isEmergency: true }],
   // The history of the target was written again.
   ["b1", { parents: [], files: dockerfile(3) }],
 ]);
@@ -75,6 +79,7 @@ export function installation() {
     loose: [],
     occurrences: [],
     sandboxes: [],
+    left: [],
     endedAt: null,
   };
   const changes = new Map([
@@ -100,9 +105,11 @@ export function installation() {
     declared: new Map(),
     ready: new Map(),
     inspected: new Map(),
+    preserved: new Map(),
   };
   const sandboxes = new Map<string, SandboxState>();
   const sandboxSituation = sandboxSituationStandIn();
+  const released: string[] = [];
   let ids = 0;
   const definition: DefinitionState = new Map();
   const operatingCondition = operatingConditionStandIn();
@@ -137,15 +144,25 @@ export function installation() {
       bringTarget,
       declarationCheck: declarationCheckStandIn(),
     });
+    const threeSteps = createThreeSteps(clock, stopping.signal);
     const around = {
       ...doubles,
       bringTarget,
       sandboxSituation,
+      sandboxPreservation: preservationInMemory(sandboxSituation, released, writes),
       inTurn: createInTurn(),
-      threeSteps: createThreeSteps(clock, stopping.signal),
+      threeSteps,
+      receiving: createReceiving({
+        ...doubles,
+        bringTarget,
+        threeSteps,
+        stopping: stopping.signal,
+      }),
+      now: () => textOf(clock.now()),
       stopping: stopping.signal,
     };
-    const inspect = createInspect({ ...around, now: () => textOf(clock.now()) });
+    const inspect = createInspect(around);
+    const preserve = createPreserve(around);
     const prepare = createPrepare({
       ...around,
       newId: () => `command-${(ids += 1)}`,
@@ -166,6 +183,7 @@ export function installation() {
       effectiveDeclaration,
       prepare,
       inspect,
+      preserve,
       stop: () => stopping.abort(),
       work,
       /** The next try of the copy, which is not before this. */
@@ -184,6 +202,7 @@ export function installation() {
     answers,
     sandboxes,
     sandboxSituation,
+    released,
     definition,
     operatingCondition,
     create,

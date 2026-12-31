@@ -1,7 +1,7 @@
 import type { Around, ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { ActivityRef } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
-import type { Change } from "../domain/change.ts";
+import type { Change, Outcome } from "../domain/change.ts";
 import type { CheckoutState, Faults } from "../domain/inspection.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
@@ -34,9 +34,12 @@ export type Inspected = Extract<
   Awaited<ReturnType<ChangeAroundActivity["inspect"]>>,
   { readonly kind: "acceptable" | "correctable" | "integrity-lost" }
 >;
+/** One question about what a sandbox of an attempt has. */
+export type PreservationRequest = ActivityRef & { readonly cessation: number };
 export type Answered =
   | { readonly request: PreparationRequest; readonly ready: Ready }
-  | { readonly request: InspectionRequest; readonly inspected: Inspected };
+  | { readonly request: InspectionRequest; readonly inspected: Inspected }
+  | { readonly request: PreservationRequest; readonly outcome: Outcome };
 /** What was answered for good, by the request. */
 export type AnswerRecords = {
   /** The commit whose Declaration was the answer. */
@@ -47,6 +50,7 @@ export type AnswerRecords = {
   lastDeclaredIn(attempt: ActivityRef): string | undefined;
   readyIn(request: PreparationRequest): Ready | undefined;
   inspectedIn(request: InspectionRequest): Inspected | undefined;
+  preservedIn(request: PreservationRequest): Outcome | undefined;
 };
 
 /** The local repositories that somebody asked for, by the number. */
@@ -287,6 +291,15 @@ export type SandboxWorkspace = {
     /** The current version or, without one, where the unit starts. */
     readonly accepted: string;
   }): Promise<{ readonly kind: "read"; readonly state: CheckoutState } | NotDone>;
+  /**
+   * Makes a commit over `base` with all the files that no `.gitignore` covers, and with the ones that are in the index of the agent. Without anything
+   * more to save, answers `base`. What the agent has there stays as it is. A repository inside the code is not in the commit.
+   */
+  commitRest(where: {
+    readonly sandbox: string;
+    readonly base: string;
+    readonly message: string;
+  }): Promise<{ readonly kind: "committed"; readonly commit: string } | NotDone>;
   /** Writes in `into` a file of Git with these commits, without what the Installation already has: the `known` ones, and what comes before them. */
   take(what: {
     readonly sandbox: string;
