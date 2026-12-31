@@ -1,5 +1,5 @@
 import type { WorkRepository } from "../../src/application/ports.ts";
-import type { Work } from "../../src/domain/work/work.ts";
+import { owedReceivers, type Work } from "../../src/domain/work/work.ts";
 import type { Kept } from "./records.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -32,6 +32,13 @@ export function worksInMemory(kept: Kept, writes: Writes): WorkRepository {
     going() {
       reach(writes);
       return [...works].filter(([, { status }]) => status !== "ended").map(([unit]) => unit);
+    },
+    owing() {
+      reach(writes);
+      return [...works].flatMap(([unit, work]) => {
+        const receivers = owedReceivers(work);
+        return receivers.length > 0 ? { unit, receivers } : [];
+      });
     },
     toBeBorn() {
       reach(writes);

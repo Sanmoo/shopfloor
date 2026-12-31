@@ -12,7 +12,9 @@ import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
 import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
+import { createListening } from "../../src/application/listen.ts";
 import { createObserve } from "../../src/application/observe.ts";
+import { createPay } from "../../src/application/pay.ts";
 import { createRecover } from "../../src/application/recover.ts";
 import { createRunAuthorization } from "../../src/application/run-authorization.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
@@ -31,6 +33,7 @@ import {
 } from "../doubles/records.ts";
 import { worksInMemory } from "../doubles/works.ts";
 import { endless } from "../doubles/writes.ts";
+import { neighbors } from "../neighbors.ts";
 import { openUnit } from "../open-unit.ts";
 
 export const label = "ready-for-agent";
@@ -70,6 +73,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   const definitionContent = definitionContentStandIn();
   const definitionBinding = definitionBindingStandIn();
   const files = new Map<string, string>();
+  const others = neighbors();
+  let ids = 0;
   const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
     const definition = definitionOf(digit, wanted);
     definitionContent.keep(definition);
@@ -111,7 +116,9 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       now,
     });
     const giveBirth = createBirth({ tickets, works });
-    const control = createControl({ tickets, records, works, now });
+    const newId = () => `act${(ids += 1)}`;
+    const control = createControl({ tickets, records, works, operatingCondition, newId, now });
+    const debts = createPay({ works, ...others });
     const work = createWork({
       tickets,
       records,
@@ -121,6 +128,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       send,
       giveBirth,
       control,
+      debts,
     });
     const planOf = (object: string): Plan => work.plan(object, clock.now());
     /** One look at the objects that begin so. */
@@ -162,6 +170,18 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       },
       giveBirth,
       controlNow: control.run,
+      ...createListening({ works, wake: () => {}, now }),
+      checkAgain: control.checkAgain,
+      pay: debts.pay,
+      nextTo: debts.next,
+      /** What is still to go out, in the order in which the loop finds it. */
+      owed: () =>
+        work
+          .objects()
+          .filter((object) => object.startsWith("work-debts/"))
+          .flatMap((object) => planOf(object).due.map(({ mark }) => [object, mark])),
+      /** What the loop does in one look at the debts of the Works. Answers with what it did. */
+      settle: () => doAll("work-debts/"),
       authorization: createAuthorization({ tickets, records }),
       ...createRunAuthorization({ tickets, records, works }),
       /** When the next cycle starts, if it is not now. */
@@ -213,6 +233,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     definitionContent,
     definitionBinding,
     files,
+    ...others,
     apply,
     create,
     admit,

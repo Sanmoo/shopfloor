@@ -2,9 +2,10 @@ import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database } from "@factory/shared/sqlite";
 import { forget } from "@factory/shared/work-loop";
-import { ofWork } from "../application/objects.ts";
+import { debtsTo, ofWork } from "../application/objects.ts";
 import type { WorkRepository } from "../application/ports.ts";
-import { owesLevel, type Work } from "../domain/work/work.ts";
+import { type Receiver, receivers } from "../domain/work/debts.ts";
+import { dueTo, keyOf, owedReceivers, type Work } from "../domain/work/work.ts";
 
 const answer = { kind: "kept" };
 
@@ -15,8 +16,19 @@ export const workColumnsOf = (work: Work) => ({
   ticket: work.ticket,
   cycle: work.cycle,
   status: work.status,
-  owes: Number(owesLevel(work)),
+  owes: owedReceivers(work).join(),
 });
+
+/** What failed before with what is not the next thing to go out any more: it is over, and the next one does not wait for it. */
+function forgotten(unit: string, before: Work, after: Work) {
+  const nextOf = (work: Work, receiver: Receiver) => {
+    const due = dueTo(work, receiver);
+    return due && keyOf(due);
+  };
+  return receivers
+    .filter((receiver) => nextOf(before, receiver) !== nextOf(after, receiver))
+    .map((receiver) => ({ kind: "forget", object: debtsTo(unit, receiver) }) as const);
+}
 
 export function worksIn(database: Database, clock: Clock): WorkRepository {
   const works = documentRepository<Work, never>({
@@ -40,13 +52,21 @@ export function worksIn(database: Database, clock: Clock): WorkRepository {
         const aggregate = decide(current);
         // Nobody asks the work loop for it any more: what failed before is over too.
         const isOver = aggregate.status === "ended";
-        const records = isOver ? [{ kind: "forget", object: `${ofWork}${unit}` } as const] : [];
+        const over = isOver ? [{ kind: "forget", object: `${ofWork}${unit}` } as const] : [];
+        const records = [...over, ...forgotten(unit, current, aggregate)];
         return { aggregate, answer, records };
       }),
     going: () =>
       database.read
         .all("SELECT id FROM works WHERE status <> 'ended' ORDER BY id")
         .map(({ id }) => String(id)),
+    owing: () =>
+      database.read
+        .all("SELECT id, owes FROM works WHERE owes <> '' ORDER BY id")
+        .map(({ id, owes }) => ({
+          unit: String(id),
+          receivers: String(owes).split(",") as Receiver[],
+        })),
     toBeBorn: () =>
       database.read
         .all(

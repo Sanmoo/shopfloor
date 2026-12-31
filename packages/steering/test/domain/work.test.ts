@@ -3,18 +3,24 @@ import {
   born,
   canceled,
   controlled,
+  dueTo,
   ended,
   interrupted,
   type Level,
   mergeSeen,
-  owesLevel,
+  owing,
+  paid,
+  registered,
+  reserved,
   type Restriction,
   resumed,
   runAsked,
   runOver,
+  spentOf,
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
+import { asked, over, spent } from "../runs.ts";
 
 const at = (time: string) => `2026-12-26T${time}.000Z`;
 const first = at("10:00:00");
@@ -24,7 +30,13 @@ const unread: Standing = { ...authorized, isKnown: false };
 const withdrawn = (code: string): Standing => ({ ...authorized, withdrawal: { code, text: code } });
 const deliveredElsewhere: Standing = { ...authorized, isDeliveredElsewhere: true };
 
-const running = runAsked(born("github:1:7", 1), "r1");
+const merges = {
+  undetermined: "undetermined",
+  target: { pullRequest: 7, branch: null },
+  elsewhere: { pullRequest: 7, branch: "release/2.x" },
+} as const;
+
+const running = runAsked(born("github:1:7", 1), asked("r1"));
 type Step = (work: Work) => Work;
 const interrupt: Step = (work) => interrupted(work, first);
 const says =
@@ -32,9 +44,9 @@ const says =
   (work) =>
     controlled(work, standing, now);
 const isMerged =
-  (where: "undetermined" | "elsewhere"): Step =>
+  (where: keyof typeof merges): Step =>
   (work) =>
-    mergeSeen(work, where, first);
+    mergeSeen(work, merges[where], first);
 const after = (steps: readonly Step[], work = running) =>
   steps.reduce((current, step) => step(current), work);
 const codesOf = ({ restrictions }: Work) => restrictions.map(({ code }) => code);
@@ -53,6 +65,14 @@ test.for<[string, readonly Step[], readonly Code[], Level]>([
     "suspended",
   ],
   ["merged, nobody knows where", [isMerged("undetermined")], ["checking-integration"], "suspended"],
+  // Until somebody reads it: the Work is delivered, and nothing else may be sent.
+  ["merged where it should", [isMerged("target")], ["checking-integration"], "suspended"],
+  [
+    "merged where it should, and the ticket is read again",
+    [isMerged("target"), says(unread), says(authorized)],
+    ["checking-integration"],
+    "suspended",
+  ],
   ["merged elsewhere", [isMerged("elsewhere")], [], "ended"],
 
   [
@@ -135,15 +155,15 @@ test("a canceled Work never goes back, and keeps its first cause", () => {
   ];
   for (const step of steps) expect(step(ending)).toBe(ending);
   // What is learned of the merge is kept, and holds nothing.
-  for (const where of ["undetermined", "elsewhere"] as const)
-    expect(isMerged(where)(ending)).toEqual({ ...ending, integration: where });
+  for (const where of ["undetermined", "target", "elsewhere"] as const)
+    expect(isMerged(where)(ending)).toEqual({ ...ending, integration: merges[where] });
 
-  expect(() => ended(ending)).toThrow("cannot end yet");
-  expect(() => ended(running)).toThrow("cannot end yet");
-  const over = ended(runOver(ending, "r1"));
-  expect(over).toMatchObject({ status: "ended", outcome: { cause } });
-  expect(() => ended(over)).toThrow("cannot end yet");
-  for (const step of steps) expect(step(over)).toBe(over);
+  expect(() => ended(ending, later)).toThrow("cannot end yet");
+  expect(() => ended(running, later)).toThrow("cannot end yet");
+  const last = ended(runOver(ending, "r1", over), later);
+  expect(last).toMatchObject({ status: "ended", outcome: { cause } });
+  expect(() => ended(last, later)).toThrow("cannot end yet");
+  for (const step of steps) expect(step(last)).toBe(last);
 });
 
 test("a restriction keeps the instant when it began, and the same facts change nothing", () => {
@@ -157,7 +177,8 @@ test("a restriction keeps the instant when it began, and the same facts change n
 });
 
 test("each change of the level has the next version, and is owed until Execution has it", () => {
-  expect(owesLevel(runOver(running, "r1"))).toBe(false);
+  const owesLevel = (work: Work) => dueTo(work, "execution")?.kind === "level";
+  expect(owesLevel(runOver(after([interrupt]), "r1", over))).toBe(false);
   expect(owesLevel(running)).toBe(false);
   const versions = [says(unread), says(authorized), interrupt].reduce(
     (all, step) => [...all, step(all.at(-1)!)],
@@ -177,19 +198,87 @@ test("each change of the level has the next version, and is owed until Execution
 });
 
 test("a run is the current one alone, and only of an active Work", () => {
-  expect(() => runAsked(running, "r2")).toThrow("the run r2 cannot be the current one");
+  expect(() => runAsked(running, asked("r2"))).toThrow("the run r2 cannot be the current one");
   const cause = { code: "one", text: "one" };
-  const without = runOver(running, "r1");
-  expect(() => runAsked(canceled(without, cause), "r2")).toThrow("cannot be the current one");
-  expect(runAsked(without, "r2").currentRun).toEqual({
+  const without = runOver(running, "r1", over);
+  expect(() => runAsked(canceled(without, cause), asked("r2"))).toThrow(
+    "cannot be the current one",
+  );
+  const next = runAsked(without, asked("r2"));
+  expect(next.currentRun).toEqual({
     run: "r2",
     level: "free",
     version: 0,
     confirmed: 0,
+    reserve: { version: 1, confirmed: 1, minutes: 240, costMicroUsd: 30_000_000 },
   });
   // The end of the one before, told again.
-  const next = runAsked(without, "r2");
-  expect(runOver(next, "r1")).toBe(next);
+  expect(runOver(next, "r1", over)).toBe(next);
+  expect(() => runOver(next, "r3", over)).toThrow("the run r3 was never asked for");
   // One that begins with something in the way does not go on either.
-  expect(runAsked(interrupt(without), "r2").currentRun).toMatchObject({ level: "interrupted" });
+  expect(runAsked(interrupt(without), asked("r2")).currentRun).toMatchObject({
+    level: "interrupted",
+  });
+});
+
+test("the spent of each run that is over counts once", () => {
+  expect(spentOf(running)).toEqual({ seconds: 0, costMicroUsd: 0, unknownMessages: 0 });
+  const next = runAsked(runOver(running, "r1", over), asked("r2"));
+  expect(spentOf(next)).toEqual(spent);
+  expect(spentOf(runOver(runOver(next, "r1", over), "r2", over))).toEqual({
+    seconds: 10_800,
+    costMicroUsd: 6_400_000,
+    unknownMessages: 2,
+  });
+});
+
+test("a reserve is owed in the next version, only of the current run", () => {
+  const balance = { minutes: 0, costMicroUsd: 1 };
+  const more = reserved(reserved(running, { minutes: 1, costMicroUsd: 0 }), balance);
+  expect(dueTo(more, "execution")).toMatchObject({ kind: "reserve", version: 3, ...balance });
+  const without = runOver(more, "r1", over);
+  expect(dueTo(without, "execution")).toBeUndefined();
+  expect(reserved(without, balance)).toBe(without);
+});
+
+test("whatever else is owed to Execution, the level goes out first", () => {
+  const work = owing(reserved(running, { minutes: 1, costMicroUsd: 1 }), {
+    to: "execution",
+    kind: "check-again",
+    run: "r1",
+    stop: "p1",
+    act: "act1",
+  });
+  const kinds: string[] = [];
+  let left = interrupt(work);
+  for (;;) {
+    const due = dueTo(left, "execution");
+    if (due === undefined) break;
+    kinds.push(due.kind);
+    left = paid(left, due);
+    // Told twice, it is paid once.
+    expect(paid(left, due)).toEqual(left);
+  }
+  expect(kinds).toEqual(["level", "reserve", "check-again"]);
+});
+
+test("what took the place of the one that was paid, or is of another run, is still owed", () => {
+  const before = interrupt(running);
+  const due = dueTo(before, "execution")!;
+  expect(dueTo(paid(resumed(before), due), "execution")).toMatchObject({ version: 2 });
+  const next = runAsked(runOver(before, "r1", over), asked("r2"));
+  expect(paid(next, due)).toBe(next);
+});
+
+test("Execution hears of the end of the unit only after Engineering, and nobody does of one that was never registered", () => {
+  const ending = canceled(runOver(running, "r1", over), { code: "one", text: "one" });
+  const others = ({ debts }: Work) => debts.queue.filter(({ to }) => to !== "ticket");
+  expect(others(ended(ending, later))).toEqual([]);
+  const last = ended(registered(ending), later);
+  expect(others(last)).toMatchObject([{ to: "engineering", kind: "unit-ended", endedAt: later }]);
+  const due = dueTo(last, "engineering")!;
+  const told = paid(last, due);
+  expect(others(told)).toMatchObject([{ to: "execution", kind: "unit-ended", endedAt: later }]);
+  expect(paid(told, due)).toBe(told);
+  expect(others(paid(told, dueTo(told, "execution")!))).toEqual([]);
 });

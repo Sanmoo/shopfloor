@@ -7,6 +7,7 @@ import type { Drawn } from "../domain/ticket/entry.ts";
 import type { Outcome, Readings } from "../domain/readings.ts";
 import type { Binding, Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
+import type { Receiver } from "../domain/work/debts.ts";
 import type { Work } from "../domain/work/work.ts";
 
 /** A unit that did not end. `use`: how the team knows it, as `acme/app#41 (w1)`. Only `binding` needs the document. */
@@ -76,6 +77,8 @@ export type WorkRepository = {
   update(unit: string, decide: (current: Work) => Work): void;
   /** The ones that did not end. Also the damaged ones. */
   going(): readonly string[];
+  /** The ones that owe something to somebody, also after they ended. Also the damaged ones. */
+  owing(): readonly { readonly unit: string; readonly receivers: readonly Receiver[] }[];
   /** The open units that have no Work yet. That one is missing is all that the ticket owes to it: nothing else has to be recorded. */
   toBeBorn(): readonly { readonly ticket: string; readonly unit: string }[];
 };

@@ -5,8 +5,20 @@ import { expect, test, type TestContext } from "vitest";
 import { steps, ticketsIn } from "../../src/adapters/records.ts";
 import { worksIn } from "../../src/adapters/works.ts";
 import { newTicket, unitEnded } from "../../src/domain/ticket/ticket.ts";
-import { born, canceled, ended, runAsked } from "../../src/domain/work/work.ts";
+import { runEnded } from "../../src/domain/work/events.ts";
+import {
+  born,
+  canceled,
+  dueTo,
+  ended,
+  interrupted,
+  paid,
+  registered,
+  reserved,
+  runAsked,
+} from "../../src/domain/work/work.ts";
 import { openUnit } from "../open-unit.ts";
+import { asked, over } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "one", text: "one" };
@@ -19,7 +31,13 @@ function recordsFor(t: TestContext) {
     memory.discard();
   });
   const clock = controlledClock(now);
-  return { database, works: worksIn(database, clock), tickets: ticketsIn(database, clock) };
+  return {
+    memory,
+    clock,
+    database,
+    works: worksIn(database, clock),
+    tickets: ticketsIn(database, clock),
+  };
 }
 
 test("a cycle of a ticket has one Work, also with another unit", (t) => {
@@ -47,10 +65,10 @@ test("a level that Execution does not know yet is found in the column", (t) => {
   const { works, database } = recordsFor(t);
   works.create("u1", born("41", 1));
   const owes = () => database.read.one("SELECT status, owes FROM works");
-  works.update("u1", (work) => runAsked(work, "r1"));
-  expect(owes()).toEqual({ status: "active", owes: 0 });
+  works.update("u1", (work) => runAsked(work, asked("r1")));
+  expect(owes()).toEqual({ status: "active", owes: "" });
   works.update("u1", (work) => canceled(work, cause));
-  expect(owes()).toEqual({ status: "ending", owes: 1 });
+  expect(owes()).toEqual({ status: "ending", owes: "execution" });
 });
 
 test("who ends takes along what failed before, and nothing else", (t) => {
@@ -76,11 +94,55 @@ test("who ends takes along what failed before, and nothing else", (t) => {
   works.update("u1", (work) => canceled(work, cause));
   tickets.update("41", (current) => ({ ...current, hadToClose: true }));
   expect(failed()).toHaveLength(3);
-  works.update("u1", ended);
+  works.update("u1", (work) => ended(work, now));
   expect(failed()).toEqual(["ticket/41", "work/u2"]);
   expect(works.going()).toEqual([]);
   tickets.update("41", unitEnded);
   expect(failed()).toEqual(["work/u2"]);
   // The Work of a unit that ended is not to be born again.
   expect(works.toBeBorn()).toEqual([]);
+});
+
+test("what is owed to each receiver is found after the records are opened again, also of a Work that ended", (t) => {
+  const { works, memory, clock } = recordsFor(t);
+  const run = asked("r1");
+  works.create("u1", runAsked(born("41", 1), run));
+  works.create("u2", registered(born("42", 1)));
+  works.create("u3", born("43", 1));
+  const found = () => {
+    const database = memory.open();
+    const owing = worksIn(database, clock).owing();
+    database.close();
+    return owing;
+  };
+  expect(found()).toEqual([]);
+  works.update("u1", (work) => canceled(work, cause));
+  works.update("u2", (work) => ended(canceled(work, cause), now));
+  expect(found()).toEqual([
+    { unit: "u1", receivers: ["execution"] },
+    { unit: "u2", receivers: ["engineering"] },
+  ]);
+  works.update("u1", (work) => runEnded(work, { run: "r1", number: 1 }, over, {}));
+  works.update("u2", (work) => paid(work, dueTo(work, "engineering")!));
+  expect(found()).toEqual([
+    { unit: "u1", receivers: ["resources", "ticket"] },
+    { unit: "u2", receivers: ["execution"] },
+  ]);
+});
+
+test("what failed with a debt is over as soon as another one goes out first, and only with that receiver", (t) => {
+  const { works, database } = recordsFor(t);
+  works.create("u1", runAsked(born("41", 1), asked("r1")));
+  works.update("u1", (work) => interrupted(work, now));
+  const objects = ["work-debts/u1/execution", "work-debts/u1/resources", "work-debts/u2/execution"];
+  for (const object of objects)
+    database.transaction((db) =>
+      db.run("INSERT INTO failures VALUES (?, 'pay', 5, ?, ?, 'one', 0)", object, now, now),
+    );
+  const failed = () => failures(database).map(({ object }) => object);
+  // It goes out after the level.
+  works.update("u1", (work) => reserved(work, { minutes: 1, costMicroUsd: 1 }));
+  expect(failed()).toEqual(objects);
+  works.update("u1", (work) => canceled(work, cause));
+  expect(failed()).toEqual(objects.slice(1));
 });

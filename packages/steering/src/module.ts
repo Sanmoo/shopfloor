@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
@@ -7,9 +8,18 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { LiveBindings } from "@factory/definition/api/live-bindings";
+import type { ObservedIntegration } from "@factory/engineering/api/observed-integration";
 import type { WorkAuthorization } from "@factory/engineering/api/work-authorization";
+import type { WorkUnits } from "@factory/engineering/api/work-units";
 import type { AdvanceAuthorization } from "@factory/execution/api/advance-authorization";
+import type { RunControl } from "@factory/execution/api/run-control";
+import type { RunEndings } from "@factory/execution/api/run-endings";
+import type { RunEvents } from "@factory/execution/api/run-events";
+import type { RunReserve } from "@factory/execution/api/run-reserve";
+import type { RunUnits } from "@factory/execution/api/run-units";
+import type { StopActs } from "@factory/execution/api/stop-acts";
 import type { TicketReading } from "@factory/execution/api/ticket-reading";
+import type { Slots } from "@factory/resources/api/slots";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
@@ -34,7 +44,10 @@ import { createCandidateValidation } from "./application/candidate-validation.ts
 import { createControl } from "./application/control.ts";
 import { createEnter } from "./application/enter.ts";
 import { createLiveBindings } from "./application/live-bindings.ts";
+import { createListening } from "./application/listen.ts";
+import { ofWork } from "./application/objects.ts";
 import { createObserve } from "./application/observe.ts";
+import { createPay } from "./application/pay.ts";
 import { createRecover } from "./application/recover.ts";
 import { createRunAuthorization } from "./application/run-authorization.ts";
 import { createSend } from "./application/send.ts";
@@ -76,6 +89,14 @@ export type Deps = {
   github: GitHub;
   administration: { operatingCondition: OperatingCondition; pollingCadence: PollingCadence };
   definition: { definitionContent: DefinitionContent; definitionBinding: DefinitionBinding };
+  resources: { slots: Slots };
+  execution: {
+    runControl: RunControl;
+    runReserve: RunReserve;
+    stopActs: StopActs;
+    runUnits: RunUnits;
+  };
+  engineering: { workUnits: WorkUnits };
 };
 
 export type Adapters = {
@@ -89,12 +110,15 @@ export type Module = {
   ticketReading: TicketReading;
   advanceAuthorization: AdvanceAuthorization;
   workAuthorization: WorkAuthorization;
+  runEvents: RunEvents;
+  runEndings: RunEndings;
+  observedIntegration: ObservedIntegration;
   /** Not a contract: what the last readings say of a ticket with an open unit. */
   authorization: ReturnType<typeof createAuthorization>;
 };
 
 export async function createSteering(
-  { directory, clock, log, github, administration, definition }: Deps,
+  { directory, clock, log, github, administration, definition, ...others }: Deps,
   { openDatabase: open = openDatabase }: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
   const contents = await openContents(join(directory, "contents"), log);
@@ -141,7 +165,8 @@ export async function createSteering(
     enter,
     send,
     giveBirth: createBirth({ tickets, works }),
-    control: createControl({ tickets, records, works, now }),
+    control: createControl({ tickets, records, works, operatingCondition, newId: randomUUID, now }),
+    debts: createPay({ works, ...others }),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
@@ -156,6 +181,7 @@ export async function createSteering(
     liveBindings: createLiveBindings(tickets),
     ticketReading,
     ...createRunAuthorization({ tickets, records, works }),
+    ...createListening({ works, wake: (unit) => loop?.wake(`${ofWork}${unit}`), now }),
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {

@@ -1,4 +1,15 @@
 import type { Fact } from "../ticket/observation.ts";
+import {
+  type Debt,
+  type Debts,
+  noDebts,
+  type Owed,
+  type Receiver,
+  receivers,
+  withDebt,
+  withoutCurrentRun,
+} from "./debts.ts";
+import type { KnownRun, Over, Spent } from "./run.ts";
 
 /** What the current run may still do. */
 export type Level = "free" | "suspended" | "interrupted" | "ended";
@@ -9,6 +20,9 @@ export type Restriction = {
   readonly since: string;
 };
 
+/** How much a run may spend. Absolute. */
+export type Balance = { readonly minutes: number; readonly costMicroUsd: number };
+
 /** The run that was asked for, and is not final yet. */
 export type CurrentRun = {
   readonly run: string;
@@ -17,7 +31,12 @@ export type CurrentRun = {
   readonly version: number;
   /** The last version that Execution confirmed. Until it is `version`, the level is owed. */
   readonly confirmed: number;
+  /** It begins at 1, which goes with the request of the run. Until `confirmed` is `version`, it is owed. */
+  readonly reserve: Balance & { readonly version: number; readonly confirmed: number };
 };
+
+/** `branch`: where its own pull request went, or null when it is where the binding says. */
+export type Merge = { readonly pullRequest: number; readonly branch: string | null };
 
 /** By the unit. What the entry fixed stays in the ticket, which keeps the unit open until the Work ends. */
 export type Work = {
@@ -30,8 +49,14 @@ export type Work = {
   /** While it is active. The oldest first. */
   readonly restrictions: readonly Restriction[];
   readonly currentRun: CurrentRun | null;
-  /** What is known of the merge of its own pull request. `elsewhere`: not where the binding says. */
-  readonly integration: "undetermined" | "elsewhere" | null;
+  /** Every one that was asked for, in order. */
+  readonly runs: readonly KnownRun[];
+  /** What is known of the merge of its own pull request. `undetermined`: nobody knows where it went. */
+  readonly integration: "undetermined" | Merge | null;
+  /** Engineering has the unit, and has to know when it ends. */
+  readonly isRegistered: boolean;
+  /** What others still have to hear, besides what `currentRun` says that is owed. */
+  readonly debts: Debts;
   /** null: it is active. */
   readonly outcome: { readonly kind: "canceled"; readonly cause: Fact } | null;
 };
@@ -53,18 +78,89 @@ export const born = (ticket: string, cycle: number): Work => ({
   status: "active",
   restrictions: [],
   currentRun: null,
+  runs: [],
   integration: null,
+  isRegistered: false,
+  debts: noDebts,
   outcome: null,
 });
 
 export const isRestricted = ({ restrictions }: Work, code: Restriction["code"]): boolean =>
   restrictions.some((restriction) => restriction.code === code);
 
-export const owesLevel = ({ currentRun }: Work): boolean =>
-  currentRun !== null && currentRun.confirmed < currentRun.version;
+/** Only the last version counts: the ones before it, if they were not confirmed, never go out any more. */
+export type Order = {
+  readonly to: "execution";
+  readonly run: string;
+  readonly version: number;
+} & ({ readonly kind: "level"; readonly level: Level } | ({ readonly kind: "reserve" } & Balance));
+export type Due = Debt | Order;
+
+function ordersOf({ currentRun }: Work): readonly Order[] {
+  if (currentRun === null) return [];
+  const { run, level, version, confirmed, reserve } = currentRun;
+  const { minutes, costMicroUsd } = reserve;
+  const order = { to: "execution", run } as const;
+  return [
+    { ...order, kind: "level" as const, version, level, isOwed: confirmed < version },
+    {
+      ...order,
+      kind: "reserve" as const,
+      version: reserve.version,
+      minutes,
+      costMicroUsd,
+      isOwed: reserve.confirmed < reserve.version,
+    },
+  ].filter(({ isOwed }) => isOwed);
+}
+
+/** What goes out next to a receiver. The level first of all: whatever else fails, an agent that has to stop does. */
+export const dueTo = <To extends Receiver>(
+  work: Work,
+  receiver: To,
+): Extract<Due, { readonly to: To }> | undefined =>
+  [...ordersOf(work), ...work.debts.queue].find(
+    (due): due is Extract<Due, { readonly to: To }> => due.to === receiver,
+  );
+
+/** Two dues of a Work never have the same one. */
+export const keyOf = (due: Due): string =>
+  "number" in due ? String(due.number) : `${due.kind} ${due.version} ${due.run}`;
+
+export const owedReceivers = (work: Work): readonly Receiver[] =>
+  receivers.filter((receiver) => dueTo(work, receiver) !== undefined);
+
+export const owing = (work: Work, owed: Owed): Work => ({
+  ...work,
+  debts: withDebt(work.debts, owed),
+});
+
+/** Who it was owed to has it. What took its place in the meantime is still owed. */
+export function paid(work: Work, due: Due): Work {
+  if ("number" in due) {
+    const queue = work.debts.queue.filter(({ number }) => number !== due.number);
+    // Somebody confirmed it before.
+    if (queue.length === work.debts.queue.length) return work;
+    const rest = { ...work, debts: { ...work.debts, queue } };
+    return due.kind === "unit-ended" && due.to === "engineering"
+      ? owing(rest, { ...due, to: "execution" })
+      : rest;
+  }
+  const { currentRun } = work;
+  if (currentRun?.run !== due.run) return work;
+  const { reserve } = currentRun;
+  const confirmed =
+    due.kind === "level"
+      ? { ...currentRun, confirmed: due.version }
+      : { ...currentRun, reserve: { ...reserve, confirmed: due.version } };
+  return { ...work, currentRun: confirmed };
+}
+
+const isElsewhere = ({ integration }: Work): boolean =>
+  integration !== null && integration !== "undetermined" && integration.branch !== null;
 
 function levelOf(work: Work): Level {
-  if (work.status !== "active" || work.integration === "elsewhere") return "ended";
+  if (work.status !== "active" || isElsewhere(work)) return "ended";
   if (isRestricted(work, "interrupted")) return "interrupted";
   return work.restrictions.length > 0 ? "suspended" : "free";
 }
@@ -74,7 +170,6 @@ function levelled(work: Work): Work {
   const { currentRun: run } = work;
   const level = levelOf(work);
   if (run === null || run.level === level) return work;
-  // A version that was not confirmed is never sent any more: only the last one counts.
   return { ...work, currentRun: { ...run, level, version: run.version + 1 } };
 }
 
@@ -103,16 +198,16 @@ export const interrupted = (work: Work, now: string): Work =>
 /** Somebody told it to go on. Whatever else holds it still does. */
 export const resumed = (work: Work): Work => levelled(restricted(work, "interrupted", null));
 
-/** Its own pull request was merged, and not where the binding says, or nobody knows where yet. */
+/** Its own pull request was merged. Who decides what that makes of the Work reads the pull request first. */
 export function mergeSeen(
   work: Work,
   integration: NonNullable<Work["integration"]>,
   now: string,
 ): Work {
   // It was merged once: what was proved of it does not change.
-  if (work.integration === "elsewhere") return work;
+  if (work.integration !== null && work.integration !== "undetermined") return work;
   const next = { ...work, integration };
-  return work.status === "active" && integration === "undetermined"
+  return work.status === "active" && !isElsewhere(next)
     ? levelled(restricted(next, "checking-integration", now))
     : levelled(next);
 }
@@ -124,25 +219,78 @@ export function controlled(work: Work, standing: Standing, now: string): Work {
   // A merge closes the ticket: before anybody calls it canceled, the pull request has to be read.
   const mayBeDelivered = isDeliveredElsewhere || withdrawal?.code === "ticket-closed";
   if (withdrawal !== null && !mayBeDelivered) return canceled(work, withdrawal);
-  const isChecking = mayBeDelivered || work.integration === "undetermined";
+  const isChecking = mayBeDelivered || (work.integration !== null && !isElsewhere(work));
   const read = restricted(work, "authorization-inconclusive", isKnown ? null : now);
   return levelled(restricted(read, "checking-integration", isChecking ? now : null));
 }
 
+/** Engineering answered that it has the unit. */
+export const registered = (work: Work): Work => ({ ...work, isRegistered: true });
+
 /** From here on, `run` may have begun, also without an answer. */
-export function runAsked(work: Work, run: string): Work {
+export function runAsked(
+  work: Work,
+  { run, allocation, ...balance }: { readonly run: string; readonly allocation: string } & Balance,
+): Work {
   if (work.status !== "active" || work.currentRun !== null)
     throw new Error(`the run ${run} cannot be the current one`);
-  return levelled({ ...work, currentRun: { run, level: "free", version: 0, confirmed: 0 } });
+  const reserve = { ...balance, version: 1, confirmed: 1 };
+  const known = { run, heard: 0, allocation, need: null, stops: [], over: null, ending: null };
+  return levelled({
+    ...work,
+    currentRun: { run, level: "free", version: 0, confirmed: 0, reserve },
+    runs: [...work.runs, known],
+  });
 }
 
-/** Nothing of `run` acts any more. The end of an older one, told again, does not reach the current one. */
-export const runOver = (work: Work, run: string): Work =>
-  work.currentRun?.run === run ? { ...work, currentRun: null } : work;
+/** What the current run may spend from now on, in all. */
+export function reserved(work: Work, balance: Balance): Work {
+  const { currentRun } = work;
+  if (currentRun === null) return work;
+  const reserve = { ...currentRun.reserve, ...balance, version: currentRun.reserve.version + 1 };
+  return { ...work, currentRun: { ...currentRun, reserve } };
+}
+
+export function knownRun({ runs }: Work, run: string): KnownRun {
+  const known = runs.find((each) => each.run === run);
+  if (known === undefined) throw new Error(`the run ${run} was never asked for`);
+  return known;
+}
+export const withRun = (work: Work, known: KnownRun): Work => ({
+  ...work,
+  runs: work.runs.map((each) => (each.run === known.run ? known : each)),
+});
+
+/**
+ * Nothing of `run` acts any more, and it has no stops. `work` itself if that was known: the end of an older run, told again, does not reach the current
+ * one. Only its last event says what became of its allocation.
+ */
+export function runOver(work: Work, run: string, over: Over): Work {
+  const known = knownRun(work, run);
+  if (known.over !== null) return work;
+  const next = withRun(work, { ...known, over, stops: [], need: null });
+  const rest = { ...next, currentRun: null, debts: withoutCurrentRun(work.debts) };
+  return owing(rest, { to: "ticket", kind: "run-over", run });
+}
+
+/** By the runs that are over. Each one counts once, however many times its end comes. */
+export const spentOf = ({ runs }: Work): Spent =>
+  runs.reduce<Spent>(
+    (all, { over }) =>
+      over === null
+        ? all
+        : {
+            seconds: all.seconds + over.spent.seconds,
+            costMicroUsd: all.costMicroUsd + over.spent.costMicroUsd,
+            unknownMessages: all.unknownMessages + over.spent.unknownMessages,
+          },
+    { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
+  );
 
 /** The last step of a Work whose outcome is decided. */
-export function ended(work: Work): Work {
+export function ended(work: Work, endedAt: string): Work {
   if (work.status !== "ending" || work.currentRun !== null)
     throw new Error("the Work cannot end yet");
-  return { ...work, status: "ended" };
+  const over = { ...work, status: "ended" } as const;
+  return work.isRegistered ? owing(over, { to: "engineering", kind: "unit-ended", endedAt }) : over;
 }

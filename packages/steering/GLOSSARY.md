@@ -23,6 +23,10 @@ _Avoid_: autorização, que é o efeito dela
 
 **Execução corrente** (`currentRun`): A Execução do processo do Trabalho que já foi pedida a Execução e ainda não é final. Há no máximo uma.
 
+**Execução à espera**: A corrente cuja única pendência é uma publicação incerta.
+
+**Execução parada**: A que não tem nada em curso, devido nem em espera, e tem ao menos uma Parada aberta.
+
 **Restrição** (`restriction`): Fato que impede o Trabalho de avançar enquanto vale. Restrições se somam.
 _Avoid_: bloqueado, Impedimento
 
