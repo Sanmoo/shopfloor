@@ -109,7 +109,8 @@ jobs:
         id: script
         # Less than the job, so that there is time left for the next step.
         timeout-minutes: 105
-        run: node "acceptance/0.1/$SCRIPT.ts"
+        # The runner only sends the signals of a cancellation to the shell: without `exec`, the script goes on behind the clean-up.
+        run: exec node "acceptance/0.1/$SCRIPT.ts"
         env:
           SCRIPT: ${{ matrix.script }}
           ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}

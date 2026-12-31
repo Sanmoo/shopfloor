@@ -5,7 +5,7 @@ import { clean } from "./clean.ts";
 import { takeCredentials } from "./credentials.ts";
 import { encryptedRecords, environment, folder, installation } from "./machine.ts";
 import { encrypt, pack } from "./records.ts";
-import { conduct, detailOf, note, say } from "./report.ts";
+import { conduct, detailOf, Failure, note, say } from "./report.ts";
 
 /** All that goes in the file. The credentials are not here, and by now they are not even in the machine. */
 const kept = [
@@ -28,8 +28,12 @@ await conduct(async () => {
     note(detailOf(error));
   }
 
+  // Also after a success: a wrong key would only show itself in the first failure, and lose its records.
+  const { RECORDS_ENCRYPTION_KEY } = takeCredentials("RECORDS_ENCRYPTION_KEY");
+  if (Buffer.from(RECORDS_ENCRYPTION_KEY, "base64").length !== 32)
+    throw new Failure("RECORDS_ENCRYPTION_KEY não tem 32 bytes em base64: nada foi cifrado");
+
   if (failure !== undefined || process.env["OUTCOME"] !== "success") {
-    const { RECORDS_ENCRYPTION_KEY } = takeCredentials("RECORDS_ENCRYPTION_KEY");
     const paths = kept.filter((path) => existsSync(join(folder, path)));
     const records = pack(folder, paths, environment);
     await writeFile(encryptedRecords, encrypt(records, RECORDS_ENCRYPTION_KEY));
