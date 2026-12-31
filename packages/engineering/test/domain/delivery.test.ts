@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
-import type { Loss, OpenOccurrence, Point, SandboxCode } from "../../src/domain/change.ts";
-import { deliveryTo, filling, prepared, type StartedChange } from "../../src/domain/delivery.ts";
+import type { Loss, Occurrence, Point, SandboxCode } from "../../src/domain/change.ts";
+import {
+  begun,
+  deliveryTo,
+  filling,
+  prepared,
+  type StartedChange,
+} from "../../src/domain/delivery.ts";
 
 const change: StartedChange = {
   asked: { definition: "acme/factory-definition@1", target: "app", ticketSlug: "42", footer: "" },
@@ -25,8 +31,9 @@ const point = (commit: string, other: Partial<Point> = {}): Point => ({
   refusal: null,
   ...other,
 });
-const open = (points: readonly Point[], other: Partial<OpenOccurrence> = {}): OpenOccurrence => ({
+const open = (points: readonly Point[], other: Partial<Occurrence> = {}): Occurrence => ({
   ...builder,
+  isOpen: true,
   mayModify: true,
   entry: "a1",
   points,
@@ -47,7 +54,11 @@ const inS1 = (commit: string, texts: readonly string[] = []): SandboxCode => ({
   commit,
   recovery: texts.map((text) => ({ code: "restored", text })),
 });
-const versions = [{ tip: "v1" }, { tip: "v2" }];
+const promotedAt = "2026-12-26T10:00:00.000Z";
+const versions = [
+  { tip: "v1", promotedAt },
+  { tip: "v2", promotedAt },
+];
 const back = (commit: string) => `Your earlier work on this task is back, at commit ${commit}.`;
 
 test.for<{
@@ -56,6 +67,7 @@ test.for<{
   to?: { run: string; position: string; sandbox?: string };
   commit: string;
   isThere?: boolean;
+  isOfAnother?: boolean;
   told?: readonly string[];
 }>([
   { when: "nothing was done", has: {}, commit: "a1" },
@@ -178,6 +190,7 @@ test.for<{
     to: reviewer,
     commit: "v2",
     isThere: true,
+    isOfAnother: true,
   },
   {
     when: "another sandbox has it",
@@ -191,11 +204,14 @@ test.for<{
     has: { sandboxes: [{ kind: "filling", sandbox: "S1", command: "k1" }] },
     commit: "a1",
   },
-])("the commit to deliver, when $when", ({ has, to, commit, isThere = false, told = [] }) => {
-  const delivery = deliveryTo({ ...change, ...has }, { sandbox: "S1", ...(to ?? builder) });
-  expect(delivery).toMatchObject({ commit, isThere });
-  expect(delivery.recovery.map(({ text }) => text)).toEqual(told);
-});
+])(
+  "the commit to deliver, when $when",
+  ({ has, to, commit, isThere = false, isOfAnother = false, told = [] }) => {
+    const delivery = deliveryTo({ ...change, ...has }, { sandbox: "S1", ...(to ?? builder) });
+    expect(delivery).toMatchObject({ commit, isThere, isOfAnother });
+    expect(delivery.recovery.map(({ text }) => text)).toEqual(told);
+  },
+);
 
 test("an occurrence keeps where it began, and what it may do, in every sandbox that it gets", () => {
   const delivery = { commit: "a1", recovery: [] };
@@ -209,8 +225,29 @@ test("an occurrence keeps where it began, and what it may do, in every sandbox t
 
   const next = { ...second, startCommit: "a1" };
   const third = prepared(next, { ...reviewer, sandbox: "S1", mayModify: false }, delivery);
+  expect(third.occurrences[0]).toEqual(open([], { isOpen: false }));
   expect(third.occurrences[1]).toEqual({ ...open([]), ...reviewer, mayModify: false, entry: "v2" });
   expect(third.sandboxes).toHaveLength(2);
+});
+
+test("when another occurrence begins, what the one before did, and is in no version, stays aside", () => {
+  const to = { ...reviewer, sandbox: "S2", mayModify: true };
+  const refused = point("x1", { refusal: "unrelated-history" });
+  const next = (occurrence: Occurrence, other: Partial<StartedChange> = {}) =>
+    begun({ ...change, versions, occurrences: [occurrence], ...other }, to);
+
+  const left = next(open([point("v2"), point("c1"), refused]), { loose: ["l1"] });
+  expect(left.loose).toEqual(["l1", "c1"]);
+  expect(left.occurrences).toEqual([open([point("v2"), point("c1"), refused], { isOpen: false })]);
+  expect(next(open([point("v2")])).loose).toEqual([]);
+  expect(next(open([])).loose).toEqual([]);
+
+  // Only once, and the same occurrence goes on.
+  expect(begun(left, to)).toEqual(left);
+  const same = { ...change, occurrences: [open([point("c1")])] };
+  expect(begun(same, builder)).toEqual(same);
+  // It would begin again, from what is current by then.
+  expect(deliveryTo(left, { ...builder, sandbox: "S3" })).toMatchObject({ commit: "v2" });
 });
 
 test("a unit never starts at two commits", () => {

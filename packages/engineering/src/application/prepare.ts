@@ -2,9 +2,11 @@ import type { Around, ChangeAroundActivity } from "@factory/execution/api/change
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import type { Change, Delivery } from "../domain/change.ts";
 import {
+  begun,
   commandIn,
   currentVersion,
   deliveryTo,
+  entryOf,
   filling,
   prepared,
   type StartedChange,
@@ -18,6 +20,7 @@ import {
   versionDamaged,
   workRefused,
 } from "../domain/fact.ts";
+import { isChanged } from "../domain/inspection.ts";
 import type { BringTarget } from "./bring-target.ts";
 import type { InTurn } from "./in-turn.ts";
 import type {
@@ -61,7 +64,7 @@ export function createPrepare(deps: {
     const startCommit = change.startCommit ?? answers.lastDeclaredIn(request);
     if (startCommit === undefined)
       throw new Error(`the unit ${unit} got no Declaration in the position ${position}`);
-    return { ...change, startCommit };
+    return begun({ ...change, startCommit }, request);
   }
 
   async function fill(
@@ -127,6 +130,20 @@ export function createPrepare(deps: {
     }
   }
 
+  /** The code that is in the sandbox stays. The one that another occurrence left may not be the one that this one would be told. */
+  async function checkCode(
+    sandbox: string,
+    change: StartedChange,
+    { commit, isOfAnother }: ReturnType<typeof deliveryTo>,
+  ): Promise<InSandbox> {
+    const checked = await threeSteps(() => workspace.check({ sandbox }));
+    if (checked.kind !== "done" || !isOfAnother) return checked;
+    const where = { sandbox, branch: change.branch, accepted: entryOf(change) };
+    const read = await threeSteps(() => workspace.read(where));
+    if (read.kind !== "read") return read;
+    return { kind: isChanged(read.state, commit) ? "refused" : "done" };
+  }
+
   /** Who refuses may have ended, and who is silent may be alive. */
   async function reasonOf(kind: "silent" | "refused", resource: string): Promise<NotReady> {
     const situation = await deps.sandboxSituation.verify({ resource });
@@ -170,7 +187,7 @@ export function createPrepare(deps: {
     const change = startedChange(request);
     const delivery = deliveryTo(change, request);
     const put = delivery.isThere
-      ? await threeSteps(() => workspace.check({ sandbox }))
+      ? await checkCode(sandbox, change, delivery)
       : await putCode(request, change, delivery.commit);
     // The records may be closed from now on. Nobody works in the sandbox yet, and the next start does it again.
     if (stopping.aborted) return inconclusive;

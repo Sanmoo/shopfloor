@@ -8,6 +8,8 @@ import type {
   AnswerRecords,
   ChangeRepository,
   DeclarationRequest,
+  Inspected,
+  InspectionRequest,
   PreparationRequest,
   Ready,
   RepositoryRecords,
@@ -65,6 +67,12 @@ const preparationKey = (request: PreparationRequest): Asked => [
   "prepare",
   request.sandbox,
 ];
+const inspectionKey = (request: InspectionRequest): Asked => [
+  request.unit,
+  attemptOf(request),
+  "inspect",
+  String(request.delivery),
+];
 const keepAnswer = (db: Connection, key: Asked, given: unknown) =>
   db.run(
     "INSERT INTO answers (unit, attempt, act, request, answer) VALUES (?, ?, ?, ?, ?)",
@@ -83,7 +91,10 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       definition: asked.definition,
       ended_at: endedAt,
     }),
-    apply: (db, { request, ready }) => keepAnswer(db, preparationKey(request), ready),
+    apply: (db, answered) =>
+      "ready" in answered
+        ? keepAnswer(db, preparationKey(answered.request), answered.ready)
+        : keepAnswer(db, inspectionKey(answered.request), answered.inspected),
   });
   return {
     find: (unit) => changes.find(unit),
@@ -160,5 +171,6 @@ export function answersIn(database: Database): AnswerRecords {
       return row && String(row["declared"]);
     },
     readyIn: (request) => find(preparationKey(request)) as Ready | undefined,
+    inspectedIn: (request) => find(inspectionKey(request)) as Inspected | undefined,
   };
 }

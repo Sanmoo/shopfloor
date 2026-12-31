@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
-import { systemClock } from "@factory/shared/clock";
 import { assert, expect, test, type TestContext, vi } from "vitest";
 import type { Change } from "../../src/domain/change.ts";
 import { commitOnly, commitTo, git } from "../git.ts";
 import { engineeringFor, w1 } from "./engineering.ts";
+import { sandboxesOf } from "./sandboxes.ts";
 
 const activity = { unit: w1, run: "r1", position: "0", attempt: 1 };
 const request = { ...activity, sandbox: "S1", mayModify: true };
@@ -13,7 +12,7 @@ const branch = "factory/42-9f3a1c2e";
 /** W1 has its Declaration, and there are two sandboxes, without code. */
 async function begin(t: TestContext, image?: Record<string, string>) {
   const place = await engineeringFor(t, image);
-  const { sandboxOperation, sandboxSituation, clock, database, folderOf } = place;
+  const { database, folderOf } = place;
   const { path } = await place.publish("acme/shop", 777);
   const commit = await commitOnly(path, "refs/heads/main", {
     "code.txt": "a2",
@@ -25,34 +24,8 @@ async function begin(t: TestContext, image?: Record<string, string>) {
   });
   await place.register(w1);
   place.module().start();
-  for (const sandbox of ["S1", "S2"]) {
-    sandboxOperation.open(sandbox);
-    sandboxSituation.situations.set(sandbox, { kind: "alive" });
-  }
+  const { inside, answered } = sandboxesOf(place);
   assert("commit" in (await place.bring(w1)));
-
-  /** The output of a script that runs there, as the agent would. */
-  async function inside(script: string, resource = "S1", cwd = "/workspace/checkout") {
-    const command = { resource, id: randomUUID(), invocation: null, cwd, seconds: 60 };
-    const argv = ["sh", "-c", script];
-    const answer = await sandboxOperation.run({ ...command, argv, maxOutputBytes: 100_000 });
-    assert(answer.kind === "finished", answer.kind);
-    const [stdout, stderr] = [answer.stdout, answer.stderr].map((each) =>
-      Buffer.from(each).toString().trim(),
-    );
-    expect([answer.exitCode, stderr]).toEqual([0, ""]);
-    return stdout!;
-  }
-  /** The answer, while the clock goes on for who waits between two steps. */
-  async function answered<Answer>(asked: Promise<Answer>): Promise<Answer> {
-    let isOver = false;
-    const over = asked.finally(() => (isOver = true));
-    while (!isOver) {
-      await clock.advance(10_000);
-      await systemClock.sleep(5);
-    }
-    return await over;
-  }
   return {
     ...place,
     path,

@@ -39,8 +39,10 @@ export type Loss = {
   readonly nested: readonly string[];
 };
 export type OccurrenceId = { readonly run: string; readonly position: string };
-/** An occurrence that was prepared, and is not over. */
-export type OpenOccurrence = OccurrenceId & {
+/** An occurrence that was prepared. */
+export type Occurrence = OccurrenceId & {
+  /** Until another one begins. A delivery that is accepted does not end it: Execution may still return it to the agent. */
+  readonly isOpen: boolean;
   readonly mayModify: boolean;
   /** Where it began: the current version of then or, without one, where the unit starts. */
   readonly entry: string;
@@ -65,10 +67,10 @@ export type Change = Omit<Target, "branchPrefix"> & {
   /** Of the target, where the unit starts. null: its code was not in a sandbox yet. */
   readonly startCommit: string | null;
   /** The promoted ones, from the first to the current. */
-  readonly versions: readonly { readonly tip: string }[];
+  readonly versions: readonly { readonly tip: string; readonly promotedAt: string }[];
   /** Commits that are kept, and are not in the versions nor in the points of an open occurrence. */
   readonly loose: readonly string[];
-  readonly occurrences: readonly OpenOccurrence[];
+  readonly occurrences: readonly Occurrence[];
   readonly sandboxes: readonly SandboxCode[];
   /** null: the unit did not end. */
   readonly endedAt: string | null;
@@ -121,6 +123,10 @@ export function newChange(
     },
   };
 }
+
+/** Whether something of the unit exists only in the Installation. */
+export const isWorkKept = ({ versions, loose, occurrences }: Change): boolean =>
+  versions.length + loose.length + occurrences.flatMap(({ points }) => points).length > 0;
 
 export const isRepeated = ({ asked }: Change, again: Registration): boolean =>
   asked.definition === again.definition &&

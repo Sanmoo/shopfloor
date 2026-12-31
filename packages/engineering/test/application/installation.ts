@@ -7,6 +7,7 @@ import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createCopies } from "../../src/application/copies.ts";
 import { createInTurn } from "../../src/application/in-turn.ts";
+import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
@@ -38,6 +39,11 @@ const graph: Graph = new Map([
   // What an agent makes from it. The other one is of a history of its own.
   ["c1", { parents: ["a1"], files: { "pay.ts": "1" } }],
   ["x1", { parents: [], files: { "pay.ts": "x" } }],
+  ["c2", { parents: ["c1"], files: { "pay.ts": "2" } }],
+  // Beside `c1`.
+  ["d1", { parents: ["a1"], files: { "pay.ts": "d" } }],
+  ["e1", { parents: ["c1"], files: { "pay.ts": "e" }, isEmergency: true }],
+  ["e2", { parents: ["e1"], files: { "pay.ts": "e2" }, largeFiles: ["big.bin"] }],
   // The history of the target was written again.
   ["b1", { parents: [], files: dockerfile(3) }],
 ]);
@@ -90,7 +96,11 @@ export function installation() {
     receiving: null,
     studying: null,
   };
-  const answers: AnswerState = { declared: new Map(), ready: new Map() };
+  const answers: AnswerState = {
+    declared: new Map(),
+    ready: new Map(),
+    inspected: new Map(),
+  };
   const sandboxes = new Map<string, SandboxState>();
   const sandboxSituation = sandboxSituationStandIn();
   let ids = 0;
@@ -127,14 +137,18 @@ export function installation() {
       bringTarget,
       declarationCheck: declarationCheckStandIn(),
     });
-    const prepare = createPrepare({
+    const around = {
       ...doubles,
       bringTarget,
       sandboxSituation,
       inTurn: createInTurn(),
       threeSteps: createThreeSteps(clock, stopping.signal),
-      newId: () => `command-${(ids += 1)}`,
       stopping: stopping.signal,
+    };
+    const inspect = createInspect({ ...around, now: () => textOf(clock.now()) });
+    const prepare = createPrepare({
+      ...around,
+      newId: () => `command-${(ids += 1)}`,
     });
     /** What the loop does in one look. */
     async function work() {
@@ -151,6 +165,7 @@ export function installation() {
       bringTarget,
       effectiveDeclaration,
       prepare,
+      inspect,
       stop: () => stopping.abort(),
       work,
       /** The next try of the copy, which is not before this. */

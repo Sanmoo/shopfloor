@@ -1,7 +1,9 @@
+import type { ActivityRef } from "@factory/execution/api/types";
 import type {
   AnswerRecords,
   ChangeRepository,
-  PreparationRequest,
+  Inspected,
+  InspectionRequest,
   Ready,
   RepositoryRecords,
 } from "../../src/application/ports.ts";
@@ -14,14 +16,21 @@ export type AnswerState = {
   /** The commit of each Declaration, by the request, in the order that they were kept. */
   readonly declared: Map<string, string>;
   readonly ready: Map<string, Ready>;
+  readonly inspected: Map<string, Inspected>;
 };
-const attemptIn = ({ unit, run, position, attempt }: Omit<PreparationRequest, "sandbox">) =>
+const attemptIn = ({ unit, run, position, attempt }: ActivityRef) =>
   `${unit}/${run}/${position}/${attempt}`;
+
+const inspectionIn = (request: InspectionRequest) => `${attemptIn(request)}/${request.delivery}`;
+function keepOnce<Answer>(answers: Map<string, Answer>, id: string, answer: Answer): void {
+  if (answers.has(id)) throw new Error(`${id} is already answered`);
+  answers.set(id, answer);
+}
 
 /** `kept`: what a small database would have, by the unit. */
 export function changesInMemory(
   kept: Map<string, Change>,
-  { ready }: AnswerState,
+  { ready, inspected }: AnswerState,
   writes: Writes,
 ): Pick<ChangeRepository, "find" | "update"> {
   return {
@@ -32,11 +41,13 @@ export function changesInMemory(
     update(unit, decide, answered) {
       reach(writes);
       kept.set(unit, decide(kept.get(unit)!));
-      if (answered) {
-        const id = `${attemptIn(answered.request)}/${answered.request.sandbox}`;
-        if (ready.has(id)) throw new Error(`${id} is already answered`);
-        ready.set(id, answered.ready);
-      }
+      if (answered && "ready" in answered)
+        keepOnce(
+          ready,
+          `${attemptIn(answered.request)}/${answered.request.sandbox}`,
+          answered.ready,
+        );
+      else if (answered) keepOnce(inspected, inspectionIn(answered.request), answered.inspected);
       writes.done += 1;
     },
   };
@@ -64,7 +75,10 @@ export function repositoriesInMemory(
   };
 }
 
-export function answersInMemory({ declared, ready }: AnswerState, writes: Writes): AnswerRecords {
+export function answersInMemory(
+  { declared, ready, inspected }: AnswerState,
+  writes: Writes,
+): AnswerRecords {
   const keyOf = (request: Parameters<AnswerRecords["declaredIn"]>[0]) =>
     `${attemptIn(request)}/${request.request}`;
   return {
@@ -90,6 +104,10 @@ export function answersInMemory({ declared, ready }: AnswerState, writes: Writes
     readyIn(request) {
       reach(writes);
       return ready.get(`${attemptIn(request)}/${request.sandbox}`);
+    },
+    inspectedIn(request) {
+      reach(writes);
+      return inspected.get(inspectionIn(request));
     },
   };
 }

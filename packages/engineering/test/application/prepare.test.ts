@@ -2,7 +2,7 @@ import { setImmediate } from "node:timers/promises";
 import type { Around } from "@factory/execution/api/change-around-activity";
 import { assert, expect, test } from "vitest";
 import type { Change, Point } from "../../src/domain/change.ts";
-import { emptySandbox } from "../doubles/workspace.ts";
+import { type Checkout, emptySandbox } from "../doubles/workspace.ts";
 import { installation, minute, w1, w2 } from "./installation.ts";
 
 const activity = { unit: w1, run: "r1", position: "0", attempt: 1 };
@@ -21,6 +21,8 @@ const unusable = {
   fact: { code: "work-refused", text: "o ambiente recusou os arquivos do código" },
 };
 const damaged = blocked("version-damaged", "a versão guardada não está íntegra");
+
+const silence = { troubles: ["silent", "silent", "silent"] } as const;
 
 /** W1 has the Declaration of `a1`, and two sandboxes, without code. */
 async function declared(place = installation()) {
@@ -149,6 +151,64 @@ test("another sandbox gets the last good point, also after a refused one, and th
   expect(again).toEqual(answer);
 });
 
+test("the next activity gets what the one before did, and is in no version, outside the branch", async () => {
+  const { create, s2, keep, changes } = await declared();
+  await create().prepare(request);
+  keep({ commit: "c1" });
+
+  const next = { ...request, position: "1", sandbox: "S2" };
+  await create().declare({ ...activity, position: "1", request: 1 });
+  const answer = await create().prepare(next);
+  expect(answer).toMatchObject({
+    checkouts: [{ commit: "a1" }],
+    recovery: [{ code: "loose-work" }],
+  });
+  expect(s2.checkout).toMatchObject({ commit: "a1", loose: ["c1"] });
+  expect(changes.get(w1)).toMatchObject({
+    loose: ["c1"],
+    occurrences: [{ isOpen: false }, { position: "1", isOpen: true }],
+  });
+});
+
+test.for<{ when: string; leave: (checkout: Checkout) => void; expected: object }>([
+  { when: "is as it was", leave: () => {}, expected: ready("a1") },
+  {
+    when: "is at another commit",
+    leave: (checkout) => void (checkout.commit = "c1"),
+    expected: unusable,
+  },
+  {
+    when: "has a changed file",
+    leave: (checkout) => void (checkout.left = { uncommitted: { total: 1, names: ["pay.ts"] } }),
+    expected: unusable,
+  },
+  {
+    when: "has a new file, which it can delete",
+    leave: (checkout) => void (checkout.left = { untracked: { total: 1, names: ["log"] } }),
+    expected: ready("a1"),
+  },
+])("the next activity in the same sandbox, whose code $when", async ({ leave, expected }) => {
+  const place = await declared();
+  const { create, s1 } = place;
+  const { prepare } = create();
+  await prepare(request);
+  leave(s1.checkout!);
+  const next = { ...request, position: "1" };
+  expect(await afterSteps(place, prepare(next))).toEqual(expected);
+});
+
+test("the next activity in the same sandbox, when it does not answer what it has", async () => {
+  const place = await declared();
+  const { prepare } = place.create();
+  await prepare(request);
+  // The check is answered, and none of the three readings.
+  place.s1.onCheck = () => void place.s1.troubles.push(...silence.troubles);
+  expect(await afterSteps(place, prepare({ ...request, position: "1" }))).toMatchObject({
+    kind: "blocked",
+    fact: { code: "transfer-failed" },
+  });
+});
+
 test("a point that is not whole goes to no sandbox", async () => {
   const { create, s2, keep, local } = await declared();
   await create().prepare(request);
@@ -159,7 +219,6 @@ test("a point that is not whole goes to no sandbox", async () => {
 });
 
 type Place = Awaited<ReturnType<typeof declared>>;
-const silence = { troubles: ["silent", "silent", "silent"] } as const;
 test.for<{
   when: string;
   begin: (place: Place) => void;

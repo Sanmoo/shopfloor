@@ -55,7 +55,7 @@ test("the last Declaration is of the attempt or of one before it, in the same oc
   expect(answers.lastDeclaredIn(activity)).toBe("of the last request");
 });
 
-test("the answer of a preparation is kept with the change, or neither is", (t) => {
+test("the answer of a preparation, or of a delivery, is kept with the change, or neither is", (t) => {
   const database = databaseFor(t);
   const changes = changesIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
   const answers = answersIn(database);
@@ -71,4 +71,13 @@ test("the answer of a preparation is kept with the change, or neither is", (t) =
   expect(answers.readyIn({ ...request, sandbox: "S2" })).toBeUndefined();
   expect(() => startAt("a2")).toThrow("UNIQUE");
   expect(changes.find(unit)).toMatchObject({ startCommit: "a1" });
+
+  const delivery = { unit, run: "r1", position: "0", attempt: 1, delivery: 1 };
+  const inspected = { kind: "correctable", reasons: [{ code: "x", text: "y" }] } as const;
+  const judge = () => changes.update(unit, (current) => current, { request: delivery, inspected });
+  judge();
+  expect(answers.inspectedIn(delivery)).toEqual(inspected);
+  expect(answers.inspectedIn({ ...delivery, delivery: 2 })).toBeUndefined();
+  expect(answers.inspectedIn({ ...delivery, attempt: 2 })).toBeUndefined();
+  expect(judge).toThrow("UNIQUE");
 });
