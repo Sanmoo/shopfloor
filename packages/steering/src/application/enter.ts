@@ -22,7 +22,7 @@ import { hasLabel } from "../domain/ticket/observation.ts";
 import { capture, type Captured, type WrittenComment } from "../domain/ticket/request.ts";
 import { type Binding, isRecorded, type Ticket } from "../domain/ticket/ticket.ts";
 import { later, type Refusal } from "../domain/trouble.ts";
-import { changeIn } from "./authorship.ts";
+import { outsiderIn } from "./authorship.ts";
 import { readAllComments } from "./comments.ts";
 import { type Found, sightingOf } from "./observe.ts";
 import type { Contents, CycleRecords, TicketRepository, Tracker } from "./ports.ts";
@@ -124,8 +124,8 @@ export function createEnter(deps: {
     const isSeen = isRecorded(ticket, sightingOf(item, ticket.source));
     if (refusal) return { ...refusal, isOfCycle: !isSeen };
     const isOfTeam = teamOf(tracker, place);
-    const change = await changeIn(whole.authorship, binding.label, isOfTeam);
-    if (change) return change;
+    const opened = await outsiderIn(whole.authorship, binding.label, isOfTeam);
+    if (!("outsider" in opened)) return opened;
 
     const readAt = item.sentAt;
     // The ones that were there with the rest. Another one is not part of what the label authorized.
@@ -143,6 +143,7 @@ export function createEnter(deps: {
         url,
         readAt,
         version: "R1",
+        ...opened,
         body,
         comments: there,
       }),

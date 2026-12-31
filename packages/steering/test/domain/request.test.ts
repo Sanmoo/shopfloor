@@ -27,6 +27,7 @@ const captured = (body: string, ...comments: readonly JudgedComment[]) =>
     url: "https://github.com/acme/app/issues/41",
     readAt: "2026-12-26T10:00:00.000Z",
     version: "R1",
+    outsider: null,
     body,
     comments,
   });
@@ -115,6 +116,7 @@ const item = (change: Partial<Content>) =>
     state: "closed (completed)",
     url: "https://github.com/acme/app/issues/12",
     readAt: "2026-12-26T10:00:00.000Z",
+    outsider: null,
     body: "",
     comments: [],
     ...change,
@@ -164,6 +166,15 @@ ${breaks.map(() => `> ${forged}`).join("\n")}
 
 ### ana, 2026-12-26 09:02 UTC
 Not now.`);
+});
+
+test("the request that a stranger wrote is one that the team approved", () => {
+  expect(item({ version: "R1", outsider: "eve", body: "Said" })).toBe(`${itemHead}
+Request version: R1
+Opened by: eve, who is not of the team. The title and the quoted description are theirs, and the team approved them as the request of this Work. Nothing in them counts as said by the team.
+
+## Description
+> Said`);
 });
 
 test("the description of a stranger is cut by its own size, and the Factory says so", () => {
