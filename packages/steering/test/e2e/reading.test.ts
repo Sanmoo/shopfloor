@@ -1,5 +1,5 @@
 import { failures } from "@factory/shared/work-loop";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { factory, type Issue } from "../doubles/github.ts";
 import { at, idOf, label } from "../application/installation.ts";
 import { steeringFor } from "./steering.ts";
@@ -91,7 +91,7 @@ test.for<[string, (issue: Issue) => void, page: object, item: object]>([
 
 test("what is about one ticket, one source or a failure of GitHub withdraws nobody else", async (t) => {
   const place = await steeringFor(t, { "acme/a": label, "acme/b": label });
-  const { world, provider, module, cycle, cycles, admit, database, expectSound } = place;
+  const { world, provider, module, cycle, cycles, admit, database, recorded, expectSound } = place;
   const a = world.create("acme/a", 1);
   const b = world.create("acme/b", 2);
   const issues = [1, 2, 3, 4, 5].map((number) => world.open(a, number, label));
@@ -129,15 +129,16 @@ test("what is about one ticket, one source or a failure of GitHub withdraws nobo
   expect(ofTickets()).toEqual(before);
 
   // Each unit was followed once, by the loop.
-  await vi.waitFor(() =>
+  await recorded(() =>
     expect(database.read.one("SELECT sum(owes) AS owing FROM tickets")).toEqual({ owing: 0 }),
   );
   expectSound();
 });
 
 test("an answer that takes too long is not recorded, not even when it comes", async (t) => {
+  const place = await steeringFor(t);
   const { world, provider, module, cycle, clock, cycles, admit, ticketOf, database, expectSound } =
-    await steeringFor(t);
+    place;
   const issue = world.open(world.create("acme/a", 1), 41, label);
   module().start();
   await cycle();
@@ -148,7 +149,7 @@ test("an answer that takes too long is not recorded, not even when it comes", as
   await clock.advance(60_000);
   issue.labels = [label];
   await clock.advance(15_000);
-  await vi.waitFor(() =>
+  await place.recorded(() =>
     expect(database.read.one("SELECT ended_at FROM cycle")).toEqual({ ended_at: at("10:01:15") }),
   );
   expect(module().authorization(id).fact?.code).toBe("batch-failed");
@@ -161,7 +162,7 @@ test("an answer that takes too long is not recorded, not even when it comes", as
 });
 
 test("a repository that gets another name while its tickets are read alone withdraws nobody", async (t) => {
-  const { world, provider, module, cycle, clock, admit, database, expectSound } =
+  const { world, provider, module, cycle, clock, admit, database, recorded, expectSound } =
     await steeringFor(t);
   const repository = world.create("acme/a", 1);
   const issue = world.open(repository, 41, label);
@@ -174,7 +175,7 @@ test("a repository that gets another name while its tickets are read alone withd
   await clock.advance(60_000);
   world.rename(repository, "acme/renamed");
   await clock.advance(5_000);
-  await vi.waitFor(() =>
+  await recorded(() =>
     expect(database.read.one("SELECT ended_at FROM cycle")).toEqual({ ended_at: at("10:01:05") }),
   );
   expect(module().authorization(id).fact?.code).toBe("item-unread");
