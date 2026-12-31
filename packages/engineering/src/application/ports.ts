@@ -1,3 +1,4 @@
+import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change } from "../domain/change.ts";
 import type { Repository } from "../domain/repository.ts";
 
@@ -71,4 +72,23 @@ export type LocalRepositories = {
   ): Promise<{ readonly kind: "whole" | "damaged" | "failed" }>;
   /** Ends what a fall left running, and deletes what it left by halves. Once, before anything else. */
   recover(): Promise<void>;
+};
+
+/** The files of a commit of a local repository, as they are in Git. `damaged`: something of it is missing. `failed`: nobody knows. */
+export type CommittedFiles = {
+  /** `path`: from `folder`. More than 1 MiB comes without the content, and with a length above it. `too-large`: so many files that nobody lists them. */
+  readFolder(from: {
+    readonly number: number;
+    readonly commit: string;
+    readonly folder: string;
+  }): Promise<
+    | { readonly kind: "read"; readonly files: readonly DeclarationFile[] }
+    | { readonly kind: "missing" | "damaged" | "too-large" | "failed" }
+  >;
+  /** `into`: an empty folder. Throws if a path of the commit cannot be written inside it. */
+  writeAll(from: {
+    readonly number: number;
+    readonly commit: string;
+    readonly into: string;
+  }): Promise<{ readonly kind: "written" | "damaged" | "failed" }>;
 };

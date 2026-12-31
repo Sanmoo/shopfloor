@@ -2,33 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, globSync, rmSync } from "node:fs";
 import { glob, mkdir, mkdtempDisposable, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Outcome, runGit } from "@factory/shared/command";
+import type { runGit } from "@factory/shared/command";
 import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import type { LocalRepositories, NotBrought } from "../application/ports.ts";
+import { type Command, createGit, minute } from "./git.ts";
 import { endGitIn } from "./leftovers.ts";
 
-type Command = {
-  readonly env?: Record<string, string>;
-  readonly input?: string;
-  readonly timeoutSeconds?: number;
-  readonly signal?: AbortSignal;
-};
-/** `refused`: `git` itself said no. `failed`: it did not get to say anything. */
-type Ran =
-  | { readonly kind: "done"; readonly output: string }
-  | { readonly kind: "refused" | "failed" };
-
-const minute = 60;
 const copySeconds = 30 * minute;
-const otherSeconds = 4 * minute;
-/** No command here writes a list that grows with the repository. */
-const largestOutput = 1024 * 1024;
-const settings = [
-  "core.filesRefLockTimeout=30000",
-  "core.packedRefsTimeout=30000",
-  "gc.auto=0",
-].flatMap((setting) => ["-c", setting]);
 
 const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
   `refs/units/${unit}/${commit}`;
@@ -36,22 +17,11 @@ const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
 const targetRef = (branch: string) =>
   `refs/targets/${createHash("sha256").update(branch).digest("hex").slice(0, 16)}`;
 
-function reasonOf(outcome: Exclude<Outcome, { kind: "aborted" }>): string {
-  switch (outcome.kind) {
-    case "exited": {
-      const lines = outcome.stderr.trim().split("\n");
-      // The first one is the cause. After it, `git` writes advice.
-      return lines.find((line) => /^(fatal|error): /.test(line)) ?? `code ${outcome.code}`;
-    }
-    case "killed":
-      return outcome.signal;
-    case "not-started":
-      return outcome.reason;
-    case "timed-out":
-    case "output-too-large":
-      return outcome.kind;
-  }
-}
+/** Where the repository of this number is. `directory`: of the module. */
+export const folderIn = (directory: string, number: number) =>
+  join(directory, "repositories", `${number}.git`);
+
+const lineIn = (output: Buffer) => output.toString().trim();
 
 /** `directory`: of the module. */
 export function createLocalRepositories(deps: {
@@ -63,25 +33,8 @@ export function createLocalRepositories(deps: {
   const { directory, github, log } = deps;
   const repositories = join(directory, "repositories");
   const incoming = join(directory, "incoming");
-  const folderOf = (number: number) => join(repositories, `${number}.git`);
-
-  async function run(cwd: string, args: readonly string[], command: Command = {}): Promise<Ran> {
-    const outcome = await deps.runGit({
-      env: {},
-      timeoutSeconds: otherSeconds,
-      ...command,
-      // Without the folder in the arguments, `git` would look around a damaged repository, and could write in one of the user.
-      args: ["--git-dir=.", ...settings, ...args],
-      cwd,
-      maxOutputBytes: largestOutput,
-    });
-    if (outcome.kind === "exited" && outcome.code === 0)
-      return { kind: "done", output: Buffer.from(outcome.stdout).toString().trim() };
-    // The stop cut it: it did not fail.
-    if (outcome.kind !== "aborted")
-      log({ code: "git-failed", command: args[0], folder: cwd, reason: reasonOf(outcome) });
-    return { kind: outcome.kind === "exited" ? "refused" : "failed" };
-  }
+  const folderOf = (number: number) => folderIn(directory, number);
+  const run = createGit(deps);
 
   /** The token lives only in the environment of this command. */
   async function bring(
@@ -151,7 +104,7 @@ export function createLocalRepositories(deps: {
       if (brought.kind !== "brought") return brought;
       const read = await run(cwd, ["rev-parse", "--verify", provisional], { signal });
       if (read.kind !== "done") return { kind: "failed" };
-      const commit = read.output;
+      const commit = lineIn(read.output);
       const updated = await updateRefs(cwd, [
         `update ${unitRef({ unit, commit })} ${commit}`,
         `update ${targetRef(from.branch)} ${commit}`,
@@ -170,13 +123,13 @@ export function createLocalRepositories(deps: {
     async check({ number, unit, commit, startCommit }) {
       const cwd = folderOf(number);
       const kept = await run(cwd, ["rev-parse", "--verify", unitRef({ unit, commit })]);
-      if (kept.kind === "done" && kept.output !== commit) return { kind: "damaged" };
+      if (kept.kind === "done" && lineIn(kept.output) !== commit) return { kind: "damaged" };
       const walked =
         kept.kind === "done"
           ? await run(cwd, ["rev-list", "--objects", "--quiet", commit, "--not", startCommit])
           : kept;
-      const verdicts = { done: "whole", refused: "damaged", failed: "failed" } as const;
-      return { kind: verdicts[walked.kind] };
+      if (walked.kind === "done") return { kind: "whole" };
+      return { kind: walked.kind === "refused" ? "damaged" : "failed" };
     },
 
     async recover() {
@@ -195,7 +148,8 @@ export function createLocalRepositories(deps: {
           "refs/incoming/",
         ]);
         // A damaged repository holds only the units it has, and not the start.
-        if (listed.kind === "done" && listed.output !== "") await updateRefs(cwd, [listed.output]);
+        const deletions = listed.kind === "done" ? lineIn(listed.output) : "";
+        if (deletions !== "") await updateRefs(cwd, [deletions]);
       }
     },
   };
