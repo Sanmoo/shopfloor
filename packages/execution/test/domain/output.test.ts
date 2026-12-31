@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Value } from "../../src/api/types.ts";
-import { outputProblems, returnedText, type ChangeFacts } from "../../src/domain/output.ts";
+import type { ChangeFacts } from "../../src/api/change-around-activity.ts";
+import { outputProblems, returnedText } from "../../src/domain/output.ts";
 import type { Field } from "../../src/domain/process.ts";
 
 const text = (presence: Field["presence"] = "required", maxLength = 5): Field => ({

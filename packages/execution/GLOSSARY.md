@@ -13,6 +13,8 @@
 **Tentativa** (`attempt`): Um esforço de realizar uma Ocorrência. A primeira conta.
 _Avoid_: retry
 
+**Conferência** (`inspect`): A verificação, pelo dono da Mudança, do estado que uma atividade deixou, antes de aceitar o resultado dela.
+
 **Resultado aceito**: A saída de uma Tentativa que passou pela Conferência e pelo contrato da atividade. É imutável.
 
 **Saída declarada**: Um dos fins que o processo declara. Conclui a Execução do processo, com ou sem pedido de intervenção.
