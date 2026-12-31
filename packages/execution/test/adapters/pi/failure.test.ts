@@ -106,3 +106,12 @@ test("less than 1 hour ago may be yesterday", () => {
   const text = "Claude quota exceeded — rate limit — resets 11:30:00 PM: no more";
   expect(classify(text, justAfterMidnight).resetsAt).toBeNull();
 });
+
+test.each([
+  { what: "in another year", day: "Jan 3, 2027, 10am", resetsAt: "2027-01-03T13:00:00.000Z" },
+  { what: "in this year", day: "Dec 31, 10am", resetsAt: "2026-12-31T13:00:00.000Z" },
+  { what: "that has passed", day: "Dec 29, 10am", resetsAt: null },
+])("the quota of the week comes back on the day it says, $what", ({ day, resetsAt }) => {
+  const text = `Claude quota exceeded — rate limit (seven_day) — resets 10:00:00 AM: You've hit your weekly limit · resets ${day} (America/Sao_Paulo)`;
+  expect(classify(text)).toEqual({ category: "quota", text, resetsAt });
+});
