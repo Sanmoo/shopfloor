@@ -7,6 +7,8 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { LiveBindings } from "@factory/definition/api/live-bindings";
+import type { WorkAuthorization } from "@factory/engineering/api/work-authorization";
+import type { AdvanceAuthorization } from "@factory/execution/api/advance-authorization";
 import type { TicketReading } from "@factory/execution/api/ticket-reading";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { GitHub } from "@factory/shared/github";
@@ -34,6 +36,7 @@ import { createEnter } from "./application/enter.ts";
 import { createLiveBindings } from "./application/live-bindings.ts";
 import { createObserve } from "./application/observe.ts";
 import { createRecover } from "./application/recover.ts";
+import { createRunAuthorization } from "./application/run-authorization.ts";
 import { createSend } from "./application/send.ts";
 import { createTicketReading } from "./application/ticket-reading.ts";
 import { createWork } from "./application/work.ts";
@@ -84,7 +87,9 @@ export type Module = {
   candidateValidation: CandidateValidation;
   liveBindings: LiveBindings;
   ticketReading: TicketReading;
-  /** Not a contract: the ones that answer who asks for an authorization will call it. */
+  advanceAuthorization: AdvanceAuthorization;
+  workAuthorization: WorkAuthorization;
+  /** Not a contract: what the last readings say of a ticket with an open unit. */
   authorization: ReturnType<typeof createAuthorization>;
 };
 
@@ -150,6 +155,7 @@ export async function createSteering(
     candidateValidation: createCandidateValidation({ tickets, ...definition }),
     liveBindings: createLiveBindings(tickets),
     ticketReading,
+    ...createRunAuthorization({ tickets, records, works }),
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {
