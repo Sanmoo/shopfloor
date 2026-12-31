@@ -318,6 +318,12 @@ Ainda não está nesta Release.
 
 **Só entra no pedido o comentário de quem pode escrever no repositório.** O de outra pessoa, ou de um programa, fica de fora, sem aviso no Ticket. Se ele importa, alguém do time o repete num comentário antes de pôr a label.
 
+**A label vale para o texto que estava no Ticket quando ela foi posta.** Se alguém de fora do time muda o título ou a descrição depois disso, o Ticket não entra, sem aviso nele, mesmo que o time também mexa no texto depois. Leia o texto de agora: se ele serve, retire a label e ponha-a de novo. O que só o time muda não pede isso.
+
+- **Recarregue a página antes de pôr a label.** A Factory não sabe se alguém mudou o texto enquanto você o lia.
+- **Se o autor não para de mudar o texto,** abra você um Ticket com o que foi aprovado.
+- **Numa issue que veio de outro repositório,** o GitHub às vezes não diz quando a label foi posta. Se quem a abriu não é do time, retire a label e ponha-a de novo.
+
 **Não mude o nome da label de admissão no GitHub.** Para a Factory, é como tirá-la de todos os Tickets do repositório: ela cancela os Trabalhos abertos, e desfazer a mudança não os traz de volta. Para trocar de label:
 
 1. Crie a label nova no GitHub, sem mexer na antiga.

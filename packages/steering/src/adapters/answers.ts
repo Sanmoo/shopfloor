@@ -1,6 +1,7 @@
 import type { Log } from "@factory/shared/log";
 import { z } from "zod";
 import type { Batch, ReadItem, SourceToRead } from "../application/ports.ts";
+import type { Authorship, Person } from "../domain/ticket/authorship.ts";
 
 // It becomes part of an address.
 export const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
@@ -27,8 +28,35 @@ const sourceShape = z.object({
     .default({ nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }),
 });
 export const digits = z.coerce.string().regex(/^\d+$/);
+/** Two of them are compared as text. */
+const second = z.iso.datetime({ precision: 0 });
+// null: the account was deleted.
+export const actorShape = z.object({ __typename: z.string(), login: z.string() }).nullable();
 const contentShape = z.object({
   body: z.string(),
+  author: actorShape,
+  authorAssociation: z.string(),
+  createdAt: second,
+  lastEditedAt: second.nullable(),
+  userContentEdits: z.object({
+    nodes: z.array(z.object({ editedAt: second, editor: actorShape })),
+  }),
+  timelineItems: z.object({
+    nodes: z.array(
+      z.discriminatedUnion("__typename", [
+        z.object({
+          __typename: z.literal("LabeledEvent"),
+          createdAt: second,
+          label: z.object({ name: z.string() }),
+        }),
+        z.object({
+          __typename: z.literal("RenamedTitleEvent"),
+          createdAt: second,
+          actor: actorShape,
+        }),
+      ]),
+    ),
+  }),
   comments: z
     .object({
       totalCount: z.int().nonnegative(),
@@ -37,6 +65,12 @@ const contentShape = z.object({
     // Without the newest one, nobody knows which comments were already there.
     .refine(({ totalCount, nodes }) => totalCount === 0 || nodes.length > 0),
 });
+const wholeContent = contentShape
+  // Without the newest one, nobody knows who changed the text.
+  .refine(
+    ({ lastEditedAt, userContentEdits }) =>
+      lastEditedAt === (userContentEdits.nodes[0]?.editedAt ?? null),
+  );
 const ticketShape = z.object({
   // `databaseId` has 32 bits in the schema, and the issues of today no longer fit.
   fullDatabaseId: digits,
@@ -176,14 +210,42 @@ export function readItems(
   return items;
 }
 
+/** GitHub does not say the association of who changed something. */
+export const personOf = (actor: z.infer<typeof actorShape>, association = "NONE"): Person => ({
+  author: actor?.login ?? "ghost",
+  isPerson: actor?.__typename === "User",
+  association,
+});
+
+function authorshipOf(content: z.infer<typeof contentShape>): Authorship {
+  const { author, authorAssociation, createdAt, userContentEdits, timelineItems } = content;
+  const { nodes } = timelineItems;
+  return {
+    openedBy: personOf(author, authorAssociation),
+    changes: [
+      ...userContentEdits.nodes
+        // The first text is there too, with the instant of the issue.
+        .filter(({ editedAt }) => editedAt !== createdAt)
+        .map(({ editor, editedAt }) => ({ ...personOf(editor), at: editedAt })),
+      ...nodes
+        .filter((node) => node.__typename === "RenamedTitleEvent")
+        .map(({ actor, createdAt }) => ({ ...personOf(actor), at: createdAt })),
+    ],
+    labelings: nodes
+      .filter((node) => node.__typename === "LabeledEvent")
+      .map(({ label, createdAt }) => ({ label: label.name, at: createdAt })),
+  };
+}
+
 /** What was written in a ticket, except the comments. null: it came in a form that nobody expects. */
 export function readContent(row: unknown, node: string, log: Log) {
-  const { data, error } = contentShape.safeParse(row);
+  const { data, error } = wholeContent.safeParse(row);
   if (error) {
     log({ code: "tickets-not-read", nodes: [node], error });
     return null;
   }
   const { totalCount: comments, nodes } = data.comments;
   // GitHub counts them up, and all of them fit in a number.
-  return { body: data.body, comments, lastComment: Number(nodes[0]?.fullDatabaseId ?? 0) };
+  const lastComment = Number(nodes[0]?.fullDatabaseId ?? 0);
+  return { body: data.body, authorship: authorshipOf(data), comments, lastComment };
 }

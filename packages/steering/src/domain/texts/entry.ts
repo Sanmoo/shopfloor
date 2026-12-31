@@ -41,6 +41,15 @@ export const refusals = {
     text: "Este Ticket tem mais de 1 000 comentários, e a Factory não os lê todos. Abra outro Ticket.",
     howToRetry: another,
   },
+  changedAfterLabel: (account: string | null, label: string): Reason => ({
+    code: "changed-after-label",
+    text: `${
+      account === null
+        ? "O GitHub não diz quando a label foi posta, e quem abriu este Ticket não é do time."
+        : `${quoted(account)}, que não é do time, mudou este Ticket depois da label.`
+    } Leia o texto de agora. Se ele serve, retire a label ${quoted(label)} e ponha-a de novo.`,
+    howToRetry: "Retire a label e ponha-a de novo.",
+  }),
   reservedMarker: (line: string): Reason => ({
     code: "reserved-marker",
     text: `O texto deste Ticket tem um marcador da Factory que ela não publicou. Retire a linha ${quoted(line)}.`,

@@ -3,10 +3,12 @@ import type { Log } from "@factory/shared/log";
 import { z } from "zod";
 import type { Tracker } from "../application/ports.ts";
 import {
+  actorShape,
   answerShape,
   digits,
   isDeleted,
   isTransferred,
+  personOf,
   repositoryName,
   repositoryNumber,
 } from "./answers.ts";
@@ -17,8 +19,7 @@ const purpose = "agent-read";
 const failed = { kind: "failed", notBefore: null } as const;
 
 const written = {
-  // null: the account was deleted.
-  author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
+  author: actorShape,
   authorAssociation: z.string(),
   body: z.string(),
 };
@@ -45,13 +46,6 @@ const sourceShape = z.object({
   item: z.discriminatedUnion("__typename", [pullRequest, issue]).nullable(),
 });
 
-type Written = Pick<z.infer<typeof issue>, "author" | "authorAssociation">;
-const personOf = ({ author, authorAssociation: association }: Written) => ({
-  author: author?.login ?? "ghost",
-  isPerson: author?.__typename === "User",
-  association,
-});
-
 /** `closed (not planned)`. The reason of an open one is that it was closed before. */
 const stateOf = ({ state, stateReason }: z.infer<typeof issue>): string =>
   state === "OPEN" || stateReason === null
@@ -69,9 +63,9 @@ function contentOf(item: z.infer<typeof issue>) {
     state: stateOf(item),
     url,
     body,
-    opener: personOf(item),
+    opener: personOf(item.author, item.authorAssociation),
     comments: nodes.map((comment) => ({
-      ...personOf(comment),
+      ...personOf(comment.author, comment.authorAssociation),
       // GitHub counts them up, and all of them fit in a number.
       id: Number(comment.fullDatabaseId),
       createdAt: comment.createdAt,

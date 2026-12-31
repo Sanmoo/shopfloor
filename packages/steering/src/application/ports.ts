@@ -1,6 +1,7 @@
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
+import type { Authorship } from "../domain/ticket/authorship.ts";
 import type { WrittenComment } from "../domain/ticket/request.ts";
 import type { Drawn } from "../domain/ticket/entry.ts";
 import type { Outcome, Readings } from "../domain/readings.ts";
@@ -177,6 +178,7 @@ export type Tracker = {
         readonly kind: "read";
         readonly item: Extract<ReadItem, { kind: "found" }>;
         readonly body: string;
+        readonly authorship: Authorship;
         readonly comments: number;
         readonly lastComment: number;
       }

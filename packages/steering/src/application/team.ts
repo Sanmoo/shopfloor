@@ -1,8 +1,6 @@
-import type { WrittenComment } from "../domain/ticket/request.ts";
+import type { Person } from "../domain/ticket/authorship.ts";
 import type { Refusal } from "../domain/trouble.ts";
 import type { Tracker } from "./ports.ts";
-
-type Person = Pick<WrittenComment, "author" | "isPerson" | "association">;
 
 /** Says who may write in a repository: only they tell the Factory what to do. It asks once for each person, and what it returns remembers the answers: it serves one reading. */
 export function teamOf(

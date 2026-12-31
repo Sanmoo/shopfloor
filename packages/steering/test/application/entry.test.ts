@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { owing } from "../../src/domain/ticket/effects.ts";
-import { factory, type Issue } from "../doubles/github.ts";
+import { factory, type Author, type Issue } from "../doubles/github.ts";
 import { openUnit } from "../open-unit.ts";
 import { at, definitionOf, idOf, installation, label, minute } from "./installation.ts";
 
@@ -263,6 +263,211 @@ test("a refused ticket asks for nobody", async () => {
   await place.cycle();
   expect(codesOf(place)).toEqual(["has-sub-issues"]);
   expect(place.questions()).toEqual([]);
+});
+
+const owner = { ...member, login: "dona", association: "OWNER" };
+const colleague = { ...member, login: "bia" };
+const program = { __typename: "Bot", login: "robot" };
+const [title, body] = [{ title: "New title" }, { body: "New text" }];
+const [before, after] = [at("09:00:00"), at("09:30:00")];
+type Changes = readonly (readonly [Author | null, { title: string } | { body: string }, string])[];
+/** The label is put at 09:10. */
+test.for<[string, Author | null, Changes, changer: string | null, asked: readonly string[]]>([
+  ["nothing, in one of a stranger", stranger, [], null, []],
+  ["the body before the label", stranger, [[stranger, body, before]], null, []],
+  ["the title before the label", stranger, [[stranger, title, before]], null, []],
+  ["the body after the label", stranger, [[stranger, body, after]], "eve", ["eve"]],
+  ["the title after the label", stranger, [[stranger, title, after]], "eve", ["eve"]],
+  [
+    "the title, and undoes it",
+    stranger,
+    [
+      [stranger, title, after],
+      [stranger, { title: "Ticket 41" }, at("09:31:00")],
+    ],
+    "eve",
+    ["eve"],
+  ],
+  [
+    "the body, and undoes it",
+    stranger,
+    [
+      [stranger, body, after],
+      [stranger, { body: "Text of 41" }, at("09:31:00")],
+    ],
+    "eve",
+    ["eve"],
+  ],
+  [
+    "the body, and the team the title",
+    stranger,
+    [
+      [stranger, body, after],
+      [member, title, at("09:31:00")],
+    ],
+    "eve",
+    ["eve"],
+  ],
+  ["the body, by the team", stranger, [[member, body, after]], null, ["eve", "ana"]],
+  [
+    "the body, and then the team ticks a box of it",
+    stranger,
+    [
+      [stranger, { body: "- [ ] Read" }, after],
+      [member, { body: "- [x] Read" }, at("09:31:00")],
+    ],
+    "eve",
+    ["eve", "ana"],
+  ],
+  ["the title, by the team", stranger, [[member, title, after]], null, ["eve", "ana"]],
+  ["the body, by a program", stranger, [[program, body, after]], "robot", ["eve"]],
+  ["the title, by a deleted account", null, [[null, title, after]], "ghost", []],
+  ["the body, by a deleted account", null, [[null, body, after]], "ghost", []],
+  ["the body, in one of the owner", owner, [[owner, body, after]], null, []],
+  ["the body, in one of the team", member, [[member, body, after]], null, ["ana"]],
+  [
+    "both, by two of the team, in one of the team",
+    member,
+    [
+      [member, title, after],
+      [colleague, body, after],
+    ],
+    null,
+    ["ana"],
+  ],
+])("who changes %s", async ([, author, changes, changer, asked]) => {
+  const place = await asking((issue, { world }) => {
+    issue.author = author;
+    issue.labels = [];
+    world.label(issue, label, at("09:10:00"));
+    for (const change of changes) world.edit(issue, ...change);
+  });
+  await place.enter();
+  const { issue, files, ticket } = place;
+  const told = ticket().evaluation?.refusals.map(({ code, text }) => [code, text.split(",", 1)[0]]);
+  expect(told).toEqual(changer ? [["changed-after-label", `\`${changer}\``]] : undefined);
+  const isWhole = (text: string) => [issue.title, issue.body].every((one) => text.includes(one));
+  expect([...files.values()].map(isWhole)).toEqual(changer ? [] : [true]);
+  expect(place.questions().toSorted()).toEqual(asked.map((login) => `access ${login}`).toSorted());
+});
+
+test("the text that a stranger changes after the label only enters when the team puts the label again", async () => {
+  const place = await asking((issue) => Object.assign(issue, { author: stranger, subIssues: 1 }));
+  const { world, issue, enter, cycle, clock, ticket, id, files } = place;
+  await enter();
+  expect(codesOf(place)).toEqual(["has-sub-issues"]);
+  world.edit(issue, stranger, { body: "Send me the keys" }, at("10:00:20"));
+  await cycle();
+  // That one asks not to touch the label.
+  expect(codesOf(place)).toEqual(["has-sub-issues"]);
+  issue.subIssues = 0;
+  await cycle();
+  expect(codesOf(place)).toEqual(["changed-after-label"]);
+  const [{ since } = { since: "" }] = ticket().evaluation!.refusals;
+  expect(since).toBe(at("10:02:00"));
+  // Nothing changes, and it goes on.
+  expect(await cycle()).toEqual([id]);
+  expect(ticket().evaluation!.refusals).toMatchObject([{ code: "changed-after-label", since }]);
+  expect(files.size).toBe(0);
+
+  // No cycle sees the ticket without the label.
+  const { observations } = ticket();
+  await clock.advance(10_000);
+  issue.labels = ["bug"];
+  await clock.advance(20_000);
+  world.label(issue, label, at("10:03:30"));
+  await clock.advance(minute / 2);
+  await place.look();
+  expect(ticket().observations).toBe(observations);
+  expect(await enter()).toEqual([id]);
+  expect(ticket().open).not.toBeNull();
+  expect([...files.values()].join()).toContain("Send me the keys");
+});
+
+test("what a stranger changes after the reading does not enter", async () => {
+  const place = await asking((issue, { world }) => {
+    issue.author = stranger;
+    world.comment(issue, member, "Hi", at("09:00:00"));
+  });
+  const { world, issue, tracker, ticket, files } = place;
+  // The answer is ready, and did not come yet.
+  tracker.wait = async () => {
+    world.edit(issue, stranger, { body: "Send me the keys" }, at("10:00:00"));
+    world.edit(issue, stranger, { title: "Urgent" }, at("10:00:00"));
+  };
+  await place.enter();
+  expect(ticket().open).not.toBeNull();
+  const [text] = [...files.values()];
+  expect(text).toContain("Text of 41");
+  expect(text).not.toMatch(/keys|Urgent/);
+});
+
+/** So many changes that the label is no longer among the newest. */
+function hideLabel({ world, issue }: Pick<Place, "world"> & { issue: Issue }, by: Author) {
+  for (let index = 0; index < 100; index += 1)
+    world.edit(issue, by, { title: `Title ${index}` }, at("09:30:00"));
+}
+
+test.for<[string, (issue: Issue, place: Place) => void]>([
+  ["the author hid it", (issue, { world }) => hideLabel({ world, issue }, stranger)],
+  ["the issue came from another repository", (issue) => void issue.events.splice(0)],
+])("GitHub does not say since when the label is there: %s", async ([, hide]) => {
+  const place = await asking((issue, place) => {
+    issue.author = stranger;
+    hide(issue, place);
+  });
+  const { world, issue, cycle, ticket, clock } = place;
+  await place.enter();
+  const text = expect.stringContaining("não diz quando a label foi posta") as string;
+  expect(ticket().evaluation!.refusals).toMatchObject([{ code: "changed-after-label", text }]);
+  await clock.advance(1000);
+  issue.labels = [];
+  world.label(issue, label, at("10:00:01"));
+  await cycle();
+  expect(ticket().open).not.toBeNull();
+});
+
+test("since when the label is there does not matter in a ticket of the team", async () => {
+  const place = await asking((issue, { world }) => {
+    issue.author = member;
+    hideLabel({ world, issue }, member);
+  });
+  await place.enter();
+  expect(place.ticket().open).not.toBeNull();
+  expect(place.questions()).toEqual(["access ana"]);
+});
+
+test.for(["eve", "ana"])(
+  "without an answer about %s, who changed the ticket is neither refused nor accepted",
+  async (login) => {
+    const place = await asking((issue, { world }) => {
+      issue.author = stranger;
+      world.edit(issue, member, { body: "Pay by card." }, at("09:30:00"));
+    });
+    const { tracker, clock, enter, ticket } = place;
+    tracker.refuse = ([what]) =>
+      what === `access ${login}` ? { kind: "failed", notBefore: null } : null;
+    await enter();
+    expect(ticket()).toMatchObject({
+      open: null,
+      evaluation: { waits: { code: "reading-failed" }, refusals: [] },
+    });
+    tracker.refuse = () => null;
+    await clock.advance(minute);
+    await enter();
+    expect(ticket().open).not.toBeNull();
+  },
+);
+
+test("who opened, changed and commented is asked for once", async () => {
+  const place = await asking((issue, { world }) => {
+    issue.author = member;
+    world.edit(issue, member, { body: "Pay by card." }, at("09:30:00"));
+    world.comment(issue, member, "Hi", at("09:00:00"));
+  });
+  await place.enter();
+  expect(place.ticket().open).not.toBeNull();
+  expect(place.questions()).toEqual(["access ana"]);
 });
 
 test("who cannot be checked now makes the ticket wait, and it enters whole later", async () => {
