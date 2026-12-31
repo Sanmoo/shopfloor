@@ -239,6 +239,41 @@ test("given up when nobody could look, while a question sees what there is, and 
   expect(lossesIn(place)).toMatchObject([{ ...lost, isDiscarded: true }]);
 });
 
+test("given up while there is no room for the reference of a commit: a start that has room finds it", async () => {
+  const place = await failed({}, { final: false });
+  const { local, preserve, create, changeOf } = place;
+  meanwhile(place, async () => {
+    await discard(place);
+    local.repositories.get(777)!.objects.add("c1");
+    local.keeping = "full";
+  });
+  const asked = { cessation: 2, final: false };
+  expect(await preserve(asked)).toEqual({ kind: "loss-recorded" });
+  await create().findWhatCame();
+  expect(place.logged).toHaveLength(1);
+  expect(lossesIn(place)).toMatchObject([{ ...none, commits: commits("c1") }]);
+  local.keeping = null;
+  await create().findWhatCame();
+  expect(place.logged).toHaveLength(1);
+  expect(lossesIn(place)).toMatchObject([{ ...none, isDiscarded: true }]);
+  expect(changeOf()).toMatchObject({ loose: ["c1"], looks: [] });
+});
+
+test("given up while a question sees that the Installation does not have what was accepted: there may be more", async () => {
+  const place = await begin();
+  const { leave, inspect, local, preserve } = place;
+  leave("c1");
+  await inspect();
+  leave("c2");
+  local.receiving = "damaged";
+  await preserve({ final: false });
+  expect(await read(place)).toMatchObject({ atRisk: commits("c2"), dataMissing: false });
+  local.repositories.get(777)!.objects.delete("c1");
+  meanwhile(place, () => discard(place));
+  await preserve({ cessation: 2 });
+  expect(lossesIn(place)).toMatchObject([{ commits: commits("c2"), isDataMissing: true }]);
+});
+
 test("given up while the last question brings all of it: nothing is told as lost", async () => {
   const place = await begin();
   const { leave, s1, local, preserve } = place;
@@ -685,6 +720,29 @@ test("the start goes on when nobody can say what came, and it is said", async ()
   await place.preserve();
   await place.create().findWhatCame();
   expect(place.logged).toHaveLength(1);
+});
+
+test("what came is found also when nobody can say whether an older one is here, and nothing is lost until somebody can", async () => {
+  const place = await begin();
+  const { leave, inspect, local, preserve, create, changeOf } = place;
+  leave("c1");
+  await inspect();
+  leave("c2");
+  local.receiving = "damaged";
+  await preserve({ nothingRan: true });
+  local.repositories.get(777)!.objects.add("c2");
+  local.checking = "failed";
+  await create().findWhatCame();
+  expect(place.logged).toMatchObject([{ unit: w1, sandbox: "S1" }]);
+  // The last delivery was accepted: what came after it stays aside.
+  expect(changeOf()).toMatchObject({ loose: ["c2"], episodes: [{ isOpen: true, atRisk: [] }] });
+  place.cease();
+  await notice(place);
+  const asked = { cessation: 2, nothingRan: true };
+  await expect(preserve(asked)).rejects.toThrow("nobody knows whether the commit c1 is here");
+  local.checking = null;
+  expect(await preserve(asked)).toEqual({ kind: "preserved" });
+  expect(lossesIn(place)).toEqual([]);
 });
 
 test("given up while the commit came, and then a fall: at the next start it stays aside, and is not lost", async () => {
