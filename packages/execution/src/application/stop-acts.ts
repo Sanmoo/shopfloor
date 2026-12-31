@@ -1,12 +1,13 @@
 import type { Act, OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { DefinitionVersion } from "@factory/definition/api/types";
-import type { ActOn, StopActs } from "../api/stop-acts.ts";
+import type { ActAnswer, ActOn, StopActs } from "../api/stop-acts.ts";
 import type { Stop, Withheld } from "../api/types.ts";
 import type { Run } from "../domain/run.ts";
 import {
   actOn,
   checkAgain,
+  continueFromSafePoint,
   type Decided,
   grantAttempt,
   proceed,
@@ -69,6 +70,9 @@ export function createStopActs({
       answer(request, "setLimit", await isWithheld("accept"), (run, open) =>
         setLimit(run, open, request),
       ),
+    // Also in a stop: nothing else lets go of the sandbox then.
+    continueFromSafePoint: async (request) =>
+      answer(request, "continueFromSafePoint", false, continueFromSafePoint) as ActAnswer,
     async checkAgain(request) {
       const read = () => {
         const found = runs.find(request.run);

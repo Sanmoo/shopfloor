@@ -22,6 +22,10 @@ export type StopActsSetup = {
   ) => Promise<readonly { readonly stop: string; readonly causes: readonly StopCode[] }[]>;
   /** The work that nobody could bring from the sandbox is safe, once it is asked about again. */
   save: (run: string) => Promise<void>;
+  /** The run stops because a defect kept its work from being saved: nobody knows of an episode. Answers the identity of the stop. */
+  stopWithoutEpisode: (run: string) => Promise<string>;
+  /** With the Controller at work, until the run has no sandbox any more. Fails if somebody is asked to save what is in it. */
+  leave: (run: string) => Promise<void>;
 };
 
 type Lacking = Extract<
@@ -51,6 +55,7 @@ const applies = {
   proceed: { causes: ["time-exhausted", "cost-exhausted", "reserve-exhausted"], stays: false },
   setLimit: { causes: ["time-exhausted", "cost-exhausted"], stays: true },
   restartQueue: { causes: ["queue-exhausted"], stays: false },
+  continueFromSafePoint: { causes: ["not-preserved"], stays: false },
 } as const satisfies Readonly<
   Record<Name, { readonly causes: readonly StopCode[]; readonly stays: boolean }>
 >;
@@ -61,6 +66,7 @@ const others: Readonly<Record<Name, Ask<{ readonly kind: string }>>> = {
   proceed: (acts, on) => acts.setLimit({ ...on, limit: "minutes", value: 120 }),
   setLimit: (acts, on) => acts.setLimit({ ...on, limit: "minutes", value: 121 }),
   restartQueue: (acts, on) => acts.grantAttempt(on),
+  continueFromSafePoint: (acts, on) => acts.checkAgain(on),
 };
 
 /** The cases of every act. Each one answers what the case is about. */
@@ -188,6 +194,11 @@ const common = {
   restartQueue: casesOf("restartQueue", (acts, on) => acts.restartQueue(on)),
 };
 
+/** A stop of the Installation does not keep it from being taken. */
+const { withheld: _, ...commonOfDiscard } = casesOf("continueFromSafePoint", (acts, on) =>
+  acts.continueFromSafePoint(on),
+);
+
 const lacks = async (acts: StopActs, on: ActOn, lacking: Lacking) => {
   const answer = await acts.proceed(on);
   assert.deepEqual(answer, { kind: "no-balance", lacking });
@@ -308,6 +319,24 @@ export const stopActsContractTests = contractTests<StopActs, StopActsSetup>(
       },
     },
     restartQueue: common.restartQueue,
+    continueFromSafePoint: {
+      ...commonOfDiscard,
+      done: {
+        ...commonOfDiscard.done,
+        "also in a stop, and when nobody knows of an episode: the sandbox is left as it is": async (
+          setup,
+        ) => {
+          const acts = await setup.open();
+          const stop = await setup.stopWithoutEpisode(run);
+          await setup.stop();
+          const answer = await acts.continueFromSafePoint({ run, stop, act: "act-1" });
+          assert.deepEqual(answer, { kind: "done", remaining: [] });
+          assert.deepEqual(await setup.stopsOf(run), []);
+          await setup.leave(run);
+          return answer;
+        },
+      },
+    },
   },
 );
 
@@ -360,6 +389,8 @@ export function stopActsStandIn(): StopActs & StopActsControls {
     (applies[name].causes as readonly StopCode[]).includes(cause);
   const isAtRisk = (name: Name, causes: readonly StopCode[]) =>
     name === "checkAgain" && causes.includes("not-preserved");
+  const isTakenInStop = (name: Name, causes: readonly StopCode[]) =>
+    name === "continueFromSafePoint" || isAtRisk(name, causes);
 
   /** `decide`: only on an open stop with a cause for the act. */
   async function answer<Answer>(
@@ -373,7 +404,7 @@ export function stopActsStandIn(): StopActs & StopActsControls {
     if (kept) return isDeepStrictEqual(kept.asked, asked) ? kept.answer : { kind: "conflict" };
     const causes = standIn.runs.get(id)?.stops.get(stop);
     if (!causes && resolved.get(stop) !== id) throw new Error(`${id} never had the stop ${stop}`);
-    if (standIn.isStopping && !isAtRisk(name, causes ?? [])) return { kind: "withheld" };
+    if (standIn.isStopping && !isTakenInStop(name, causes ?? [])) return { kind: "withheld" };
     const given = causes ? take(name, causes, () => decide(runOf(id), causes)) : alreadyResolved;
     answers.set(act, { asked, answer: given as ActAnswer });
     return given;
@@ -432,6 +463,10 @@ export function stopActsStandIn(): StopActs & StopActsControls {
       }),
     restartQueue: (request) =>
       answer("restartQueue", request, () => resolving("restartQueue", request)),
+    continueFromSafePoint: (request) =>
+      answer("continueFromSafePoint", request, () =>
+        resolving("continueFromSafePoint", request),
+      ) as Promise<ActAnswer>,
   };
   return standIn;
 }

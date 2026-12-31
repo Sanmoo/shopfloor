@@ -128,7 +128,7 @@ export function passOf(
     const current = others();
     const occurrence = occurrenceAt(current, position);
     const { attempt } = occurrence;
-    const asked = { position, attempt, hasBalance: true, mustLeaveSandbox: false };
+    const asked = { position, attempt, hasBalance: true };
     if (!isDue(current, occurrence) || !mayStart(current, runs.restriction(), asked))
       return wait(current.level.level === "free" ? delays.stopping : delays.level);
     const isOver = invocation !== undefined && invocationOf(run(), invocation)?.end !== null;

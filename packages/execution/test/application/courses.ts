@@ -19,24 +19,27 @@ export async function beginning(
       const told = message.kind === "correct" ? message.text : message.context.returned;
       return course({ engine, place: engine.run().sandbox!.resource!, told: told ?? "" });
     },
-    { sandbox: sandbox(), occurrences: [occurrence({ attempt: 1, queue: null, ...change })] },
+    {
+      sandbox: sandbox({ user: { position: "0", attempt: 1, mayModify: true } }),
+      occurrences: [occurrence({ attempt: 1, queue: null, ...change })],
+    },
   );
   await engine.startUnit();
   return engine;
 }
 
-/** Until its end, with what the team does about each stop; and with what nobody does yet: a sandbox that is over is left. */
+/** Until its end, with nothing in use any more, and with what the team does about each stop. */
 export async function follow(engine: Conducted): Promise<Conducted> {
-  const { until, run, isDone, isOver, leaveSandbox, resolveStops } = engine;
-  const isStopped = () =>
-    isOver() && (run().stops.length > 0 || run().sandbox?.isLost || run().sandbox?.hasRefused);
-  while (!isDone()) {
-    await until(() => isDone() || isStopped() === true);
-    if (isDone()) break;
-    await leaveSandbox();
-    await resolveStops();
+  const { until, run, orders, isDone, isOver, isLeft, isPublishing, publish, resolveStops } =
+    engine;
+  const isStopped = () => isOver() && run().stops.length > 0 && !orders.has("ended");
+  const isEnough = () => isDone() && (isLeft() || isPublishing());
+  for (;;) {
+    await until(() => isStopped() || isEnough());
+    if (isEnough() && isLeft()) return engine;
+    if (isEnough()) await publish();
+    else await resolveStops();
   }
-  return engine;
 }
 
 export type Act = (engine: Conducted) => Promise<void>;
@@ -55,6 +58,13 @@ const events = {
   "no time is left": [({ endTime }) => endTime(), ({ giveTime }) => giveTime()],
   "the sandbox is gone": [({ loseSandbox }) => loseSandbox(), nothing],
   "Engineering cannot look": [({ silence }) => silence(), ({ answerAgain }) => answerAgain()],
+  "Engineering cannot look, and the team gives it up": [
+    ({ silence }) => silence(),
+    async ({ discard, answerAgain }) => {
+      await discard();
+      await answerAgain();
+    },
+  ],
   "the Controller falls, and the agent takes long to die": [
     async ({ machine, fallAfter, writes }) => {
       for (const process of machine.processes.values()) process.isDeaf = true;

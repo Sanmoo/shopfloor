@@ -35,6 +35,7 @@ async function begin(t: TestContext) {
     );
     return machines[0].agents();
   });
+  place.giveSlots();
   place.definitionContent.keep(sampleDefinition());
   place.definitionContent.apply(sampleDefinition().version);
   const first = Promise.withResolvers<readonly Move[]>();
@@ -96,14 +97,21 @@ scenarios(import.meta.filename, begin, {
   "chega 04:00": ({ pass }) => pass("04:00"),
   "chega 04:02": ({ pass }) => pass("04:02"),
   "chega 05:02": ({ pass }) => pass("05:02"),
-  "as duas esperam, e E2 nem pediu Sandbox": async ({ runs, born }) => {
+  "as duas esperam e devolveram a Vaga, e E2 nem pediu Sandbox": async ({ runs, born }) => {
     expect(born).toHaveLength(1);
-    for (const run of ["r1", "r2"])
+    for (const [run, allocation] of [
+      ["r1", "a1"],
+      ["r2", "a2"],
+    ] as const)
       expect(runs.find(run)).toMatchObject({
         stops: [],
         occurrences: [{ waiting: { kind: "quota" } }],
+        allocation: null,
+        sandbox: null,
+        need: null,
+        environmentEvents: [{ kind: "environment-released", allocation }],
       });
-    expect(runs.find("r2")).toMatchObject({ sandbox: null, need: null });
+    expect(runs.find("r2")!.occurrences[0]!.declarations).toBe(0);
   },
   "as duas têm um agente, cada uma na Tentativa em que estava": async (world) => {
     await goesOn(world, 3);

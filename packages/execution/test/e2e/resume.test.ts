@@ -9,6 +9,7 @@ import { executionFor } from "./execution.ts";
 async function begin(t: TestContext) {
   const place = await executionFor(t);
   const { change, sandboxes, sandboxSituation, module } = place;
+  place.giveSlots();
   place.definitionContent.keep(sampleDefinition());
   place.definitionContent.apply(sampleDefinition().version);
   const preparing = Promise.withResolvers<void>();
@@ -84,6 +85,30 @@ scenarios(import.meta.filename, begin, {
     await recorded(() => expect(e1().occurrences[0]!.delay).not.toBeNull());
     expect(e1().occurrences[0]).toMatchObject({ attempt: 1, inputs: null });
   },
+  "nada mais vai para a Sandbox, e E1 devolve a Vaga": async ({
+    e1,
+    recorded,
+    asked,
+    sandboxes,
+  }) => {
+    await recorded(() => expect(e1().allocation).toBeNull());
+    expect(e1()).toMatchObject({
+      sandbox: null,
+      occurrences: [{ attempt: 1, inputs: null }],
+      environmentEvents: [{ kind: "environment-released", allocation: "a1" }],
+    });
+    expect(sandboxes.released.size).toBe(1);
+    expect(asked).toEqual(["create", "prepare"]);
+  },
+  "a preparação termina noutra Sandbox, na mesma Tentativa": async ({ e1, asked, recorded }) => {
+    await recorded(() => expect(e1().occurrences[0]!.inputs).not.toBeNull());
+    expect(e1()).toMatchObject({
+      allocation: "slot-1",
+      occurrences: [{ attempt: 1, isAttemptOpen: true, declarations: 2, delay: null }],
+      stops: [],
+    });
+    expect(asked).toEqual(["create", "prepare", "create", "prepare"]);
+  },
   // Without the clock: who takes the order back wakes the loop.
   "a preparação termina na mesma hora, na mesma Sandbox e na mesma Tentativa": async ({
     e1,
@@ -97,12 +122,11 @@ scenarios(import.meta.filename, begin, {
     });
     expect(asked).toEqual(["create", "prepare"]);
   },
-  "a Tentativa falhou, e só ela": ({ e1, asked }) => {
-    expect(e1()).toMatchObject({
-      sandbox: { isLost: true },
-      occurrences: [{ attempt: 1, isAttemptOpen: false, delay: null, inputs: null }],
-      stops: [],
-    });
-    expect(asked).toEqual(["create", "prepare"]);
+  "a Tentativa falhou, e só ela": async ({ e1, recorded, asked }) => {
+    // The next one goes on in another sandbox.
+    await recorded(() => expect(e1().occurrences[0]).toMatchObject({ attempt: 2 }));
+    await recorded(() => expect(e1().occurrences[0]!.inputs).not.toBeNull());
+    expect(e1()).toMatchObject({ occurrences: [{ attempt: 2, isAttemptOpen: true }], stops: [] });
+    expect(asked).toEqual(["create", "prepare", "create", "prepare"]);
   },
 });

@@ -20,6 +20,12 @@ const changePublication = (run: Run, position: Position, change: Partial<Publica
     publication: each.publication && { ...each.publication, ...change },
   }));
 
+/** Whether who publishes is still at it. */
+export const isUnderWay = ({ publication }: Occurrence): boolean =>
+  publication?.answer?.kind === "under-way" &&
+  // Otherwise it is the answer to a request before the last one.
+  (publication.phase === "answered" || publication.phase === "applied");
+
 /** Whether the next thing of the run is to ask for this publication, now or when what delays it goes away. */
 export const isWaitingToPublish = (run: Run, { position, publication }: Occurrence): boolean =>
   (publication?.phase === "due" || publication?.phase === "asked") &&

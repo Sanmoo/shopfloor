@@ -20,6 +20,7 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   session: null,
   delivery: null,
   resends: 0,
+  preservations: 0,
   publication: null,
   result: null,
   ...change,
@@ -52,6 +53,11 @@ export const sandbox = (change: Partial<Sandbox> = {}): Sandbox => ({
   isLost: false,
   hasRefused: false,
   isSilent: false,
+  isDiscarded: false,
+  user: { position: "0", attempt: 2, mayModify: true },
+  inspectedTurns: 0,
+  savedTurns: 0,
+  preservation: null,
   ...change,
 });
 

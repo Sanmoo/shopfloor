@@ -29,10 +29,6 @@ const refused: Course = (turn) => {
 };
 
 const lost = expect.objectContaining({ code: "failed" }) as object;
-const courses = {
-  "a delivery corrected, and out of the contract": corrected,
-  "code refused": refused,
-};
 
 test("a delivery corrected, and out of the contract: the same agent, in three turns", async () => {
   const engine = await follow(await beginning(corrected));
@@ -48,7 +44,7 @@ test("a delivery corrected, and out of the contract: the same agent, in three tu
     decisions: [{ position: "1", case: "otherwise" }],
     occurrences: [
       { attempt: 1, resends: 1, result: { output: right, version: "c2" } },
-      { step: "publish", result: null },
+      { step: "publish", result: { version: "c2" } },
     ],
   });
 });
@@ -69,10 +65,10 @@ test("code refused: no other agent begins there, and the next attempt starts fro
   expect(engine.occurrence().code!.checkouts).toMatchObject([{ commit: "c1" }]);
 });
 
-/** What only this file proves: to prepare a first agent and to start it is of `engine.test.ts`. */
-const own = { from: "turn", until: "prepare 2 " };
-for (const [name, course] of Object.entries(courses))
-  prove(name, () => beginning(course), own, casesOf());
+/** What only this file proves: to prepare a first agent and to start it is of `engine.test.ts`, and to publish, of `engine-publish.test.ts`. */
+const own = { from: "turn", until: "request" };
+prove("a delivery corrected, and out of the contract", () => beginning(corrected), own, casesOf());
+prove("code refused", () => beginning(refused), { ...own, until: "prepare 2 " }, casesOf());
 
 describe("a lie that the module cannot see, and who proves accuses it", () => {
   /** What the records say of the last delivery changes, and the agent has to end. */
@@ -155,7 +151,7 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
   test("the team gave another attempt", async () => {
     const engine = await beginning(refused);
     await engine.until(() => engine.run().stops.length > 0);
-    await engine.leaveSandbox();
+    await engine.until(engine.isLeft);
     engine.set({ stops: [] });
     engine.bell.wake();
     await follow(engine);

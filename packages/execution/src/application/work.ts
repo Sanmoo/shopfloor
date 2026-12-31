@@ -2,6 +2,7 @@ import type { DefinitionContent } from "@factory/definition/api/definition-conte
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import { internalFailure } from "@factory/shared/retry";
 import type { Position } from "../api/types.ts";
+import { isBeingLeft } from "../domain/cessation.ts";
 import { delays } from "../domain/delays.ts";
 import {
   beginPreparation,
@@ -27,6 +28,7 @@ import {
   passOf,
   untilHeld,
 } from "./pass.ts";
+import type { InUse } from "./in-use.ts";
 import type { RunRepository, Supervisors } from "./ports.ts";
 
 export const objectOfOccurrence = (run: string, position: Position): string =>
@@ -64,6 +66,7 @@ export function createWork(
   deps: {
     readonly runs: RunRepository;
     readonly supervisors: Supervisors;
+    readonly inUse: InUse;
     readonly authorize: Authorize;
     readonly definitionContent: DefinitionContent;
     readonly chooseProfile: ChooseProfile;
@@ -76,7 +79,7 @@ export function createWork(
   readonly objects: () => readonly string[];
   readonly plan: (object: string) => { readonly due: readonly Operation[] };
 } {
-  const { runs, supervisors } = deps;
+  const { runs, supervisors, inUse } = deps;
   const moment = () => ({ now: deps.now(), newId: deps.newId });
   const obtainSandbox = createSandboxRequests(deps);
   const { checkSandbox, equipSandbox } = createEquipment(deps);
@@ -95,14 +98,14 @@ export function createWork(
   }
 
   /** Without an environment, asks for one. With one, opens the attempt that is going to use it. Without balance, neither. */
-  function begin(pass: Pass): Over | null {
+  function begin(pass: Pass, { modifiesChange }: BoundActivity["step"]): Over | null {
     const withoutBalance = pass.spent();
     if (withoutBalance) return withoutBalance;
     const { allocation, need, sandbox } = pass.run();
     if (allocation === null)
       return (need === null ? pass.begin(needEnvironment) : null) ?? pass.wait(delays.allocation);
     if (sandbox && pass.occurrence().isAttemptOpen) return null;
-    return pass.begin((run, now) => beginPreparation(run, pass.position, now));
+    return pass.begin((run, now) => beginPreparation(run, pass.position, modifiesChange, now));
   }
 
   async function work(pass: Pass): Promise<Over> {
@@ -113,7 +116,7 @@ export function createWork(
     const chosen = await deps.chooseProfile(pass, activity);
     if (isOver(chosen)) return chosen;
     // Before an attempt opens: what is known only now would spend it.
-    const notBegun = (await checkSandbox(pass)) ?? begin(pass);
+    const notBegun = (await checkSandbox(pass)) ?? begin(pass, activity.step);
     if (notBegun) return notBegun;
     const sandbox = await obtainSandbox(pass);
     if (isOver(sandbox)) return sandbox;
@@ -170,11 +173,21 @@ export function createWork(
             series: internalFailure,
             stopsWhenExhausted: true,
             async run(signal) {
-              const again = await endingWith(signal, () =>
-                correction
-                  ? correction.correct(signal)
-                  : untilHeld(() => work(passOf({ id, position }, signal, { runs, moment }))),
-              );
+              // It did not begin: the sandbox began to be left in the meantime.
+              if (isBeingLeft(runs.find(id) as Run)) return { waitSeconds: 1 };
+              inUse.begun.add(asked);
+              let again: Over["again"];
+              try {
+                again = await inUse.during(id, () =>
+                  endingWith(signal, () =>
+                    correction
+                      ? correction.correct(signal)
+                      : untilHeld(() => work(passOf({ id, position }, signal, { runs, moment }))),
+                  ),
+                );
+              } finally {
+                if (!again) inUse.begun.delete(asked);
+              }
               if (!again && !signal.aborted) outlive(id, position);
               return again;
             },

@@ -74,6 +74,17 @@ export async function executionFor(
   /** What it offers runs, and answers. */
   const sandboxes = {
     ...offered,
+    /** One that the run has since before the test. */
+    async offer(resource: string) {
+      offered.answers.set(resource, { kind: "ready", resource });
+      const image = { image: "image-1", preparation: 1 };
+      await sandboxes.request({
+        id: resource,
+        owner: { type: "work", unit: "u1" },
+        slot: "a1",
+        image,
+      });
+    },
     async request(request: Parameters<typeof offered.request>[0]) {
       const answer = await offered.request(request);
       if (answer.kind === "ready" && !sandboxSituation.situations.has(answer.resource)) {
@@ -194,6 +205,22 @@ export async function executionFor(
         await clock.advance(250);
         await systemClock.sleep(5);
       }
+    },
+    /** The requester gives a slot for each need, as soon as the run says it. */
+    giveSlots() {
+      const given = new Set<string>();
+      looks.add(() => {
+        for (const found of runsIn(database, clock).open()) {
+          const need = "run" in found ? found.run.need : null;
+          if (need === null || given.has(need)) continue;
+          given.add(need);
+          const slot = { run: found.id, need, allocation: `slot-${given.size}` };
+          // Who said it ends first.
+          setImmediate(() => {
+            module.runControl.provideEnvironment(slot).catch(log);
+          });
+        }
+      });
     },
     stop: async () => void (operatingCondition.isStopping = true),
     /** Until the end of the test, the module only does what it is asked for. */

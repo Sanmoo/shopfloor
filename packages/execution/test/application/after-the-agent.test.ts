@@ -14,21 +14,27 @@ async function working(script: readonly Move[]) {
   await place.clock.advance(10_000);
   const next = preparing({ ...place.run(), allocation: "a1" }, place.kept);
   await next.startUnit();
-  return { ...place, ...controller, ...attended, next, look: next.controller().look };
+  const { look, leave } = next.controller();
+  /** What the agent did is saved, as the loop has it done before another one begins. */
+  const save = async () => {
+    await leave.plan("run/r1").due[0]!.run(new AbortController().signal);
+  };
+  return { ...place, ...controller, ...attended, next, look, save };
 }
 
 test("interrupted in the middle of a command, and free again: the same attempt goes on in the same sandbox", async () => {
-  const { runControl, first, work, look, run, occurrence } = await working([bash]);
+  const { runControl, first, work, look, save, run, occurrence } = await working([bash]);
   await runControl.setLevel({ run: "r1", version: 1, level: "interrupted" });
   // Before its end is recorded, nothing takes the place of the agent.
   expect(await look()).toBeNull();
   await first;
   await work();
-  expect(await look()).toBe(60);
-  expect(occurrence()).toMatchObject({ code: null, delay: { reason: { code: "level" } } });
+  expect(occurrence()).toMatchObject({ code: null });
   await runControl.setLevel({ run: "r1", version: 2, level: "free" });
+  expect(await look()).toBeNull();
+  await save();
   expect(await look()).toBe(60);
-  expect(run()).toMatchObject({ sandbox: sandbox(), stops: [] });
+  expect(run()).toMatchObject({ sandbox: sandbox({ savedTurns: 1 }), stops: [] });
   expect(occurrence()).toMatchObject({
     attempt: 2,
     isAttemptOpen: true,
@@ -59,7 +65,8 @@ describe("the sandbox stops answering in the middle of a command", () => {
   }
 
   test("and answers again: the same attempt goes on once the command is proved to have stopped", async () => {
-    const { operation, situation, next, work, look, run, occurrence, commands } = await silent();
+    const place = await silent();
+    const { operation, situation, next, work, look, run, occurrence, commands } = place;
     for (const each of [situation, next.situation]) each.situations.set("sb1", { kind: "alive" });
     next.operation.reconnect("sb1");
     expect(await look()).toBe(60);
@@ -69,8 +76,9 @@ describe("the sandbox stops answering in the middle of a command", () => {
     });
     operation.reconnect("sb1");
     expect((await work())!.again).toBeUndefined();
+    await place.save();
     expect(await look()).toBe(60);
-    expect(run()).toMatchObject({ sandbox: sandbox(), stops: [] });
+    expect(run()).toMatchObject({ sandbox: sandbox({ savedTurns: 1 }), stops: [] });
     expect(occurrence()).toMatchObject({
       attempt: 2,
       isAttemptOpen: true,

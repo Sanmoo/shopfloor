@@ -1,6 +1,16 @@
 import type { ChangeFacts } from "../api/change-around-activity.ts";
 import type { PublishAnswer } from "../api/publish-activity.ts";
-import type { Position, RunEnd, ShownItem, Spent, Stop, StopCause, Value } from "../api/types.ts";
+import type {
+  Fact,
+  Position,
+  Risk,
+  RunEnd,
+  ShownItem,
+  Spent,
+  Stop,
+  StopCause,
+  Value,
+} from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
 import { advance, type Advance } from "./advance.ts";
 import type {
@@ -123,12 +133,22 @@ export type Occurrence = {
   readonly delivery: Delivery | null;
   /** How many outputs of the attempt came back for not being what the process asks. */
   readonly resends: number;
+  /** The number of the last time that Engineering was asked to save its work. It grows with each one, also in another attempt. */
+  readonly preservations: number;
   /** null: an agent does the activity. */
   readonly publication: Publication | null;
   readonly result: Result | null;
 };
 
-/** The sandbox in use, or that was asked for. The three facts are independent: a later one does not erase another. */
+/** What was asked last about the work that is only in the sandbox. */
+export type Preservation = {
+  /** The sandbox is being left: nothing begins in it any more, whatever orders come. */
+  readonly isFinal: boolean;
+  /** null: nobody knows it yet. `safe`: nothing there is still to be saved. Otherwise, what may be lost. */
+  readonly answer: "safe" | Risk | null;
+};
+
+/** The sandbox in use, or that was asked for. The facts are independent: a later one does not erase another. */
 export type Sandbox = {
   /** Made here, and recorded before it is asked for. */
   readonly request: string;
@@ -142,6 +162,20 @@ export type Sandbox = {
   readonly hasRefused: boolean;
   /** Nothing proves that it runs, nor that it stopped. */
   readonly isSilent: boolean;
+  /** The team gave up what may be only in it. */
+  readonly isDiscarded: boolean;
+  /** The last attempt that asked for it, or for the code in it: its work is saved in this name. */
+  readonly user: {
+    readonly position: Position;
+    readonly attempt: number;
+    readonly mayModify: boolean;
+  };
+  /** How many turns began in it until the last delivery that Engineering accepted. */
+  readonly inspectedTurns: number;
+  /** The same, until the last time that Engineering saved what was there. */
+  readonly savedTurns: number;
+  /** null: nothing, or it was saved, and the sandbox goes on. */
+  readonly preservation: Preservation | null;
 };
 
 /** Where a run is in its process. */
@@ -172,6 +206,12 @@ export type Run = Progress & {
   /** What the requester has to know about its environment, in order. */
   readonly environmentEvents: readonly EnvironmentEvent[];
   readonly sandbox: Sandbox | null;
+  /** What was in use when the run had to end with work that nobody saved: it stays as it is. */
+  readonly retained: {
+    readonly allocation: string;
+    readonly episode: string | null;
+    readonly cause: Fact;
+  } | null;
   /** In the order in which they began. */
   readonly invocations: readonly Invocation[];
   /** null: it is not final. */
@@ -231,6 +271,7 @@ const newOccurrence = (
   session: null,
   delivery: null,
   resends: 0,
+  preservations: 0,
   publication: newPublication(step, occurrences),
   result: null,
 });
@@ -321,6 +362,7 @@ export function newRun(
     provided: [],
     environmentEvents: [],
     sandbox: null,
+    retained: null,
     invocations: [],
     resolvedStops: [],
     ...progress,

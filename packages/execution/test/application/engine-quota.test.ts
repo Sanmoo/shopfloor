@@ -34,7 +34,7 @@ test("the quota ends for an agent that it called: another one goes on when it is
 
 const again: Act = ({ retryQuota }) => retryQuota();
 const nothing: Act = async () => undefined;
-prove("the quota ends, and comes back", withoutQuota, { from: "turn", until: "situation" }, [
+prove("the quota ends, and comes back", withoutQuota, { from: "turn", until: "prepare" }, [
   // Nothing stops here, and Engineering is not asked.
   ...casesOf().filter(({ name }) => !/suspends|Engineering|every stop/.test(name)),
   ...(["asked", "answered"] as const).map((moment) => ({

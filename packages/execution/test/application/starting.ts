@@ -42,8 +42,15 @@ export async function starting(
   }
   /** Without the clock: until it is so. What goes to a sandbox is copied from real folders. */
   const reach = (isSo: () => boolean) => vi.waitUntil(isSo, { timeout: 5000, interval: 1 });
+  /** What is due of the environment, as the loop does it: what the last agent did is saved, or the sandbox is left. */
+  async function tend() {
+    for (const object of controller.leave.objects())
+      for (const operation of controller.leave.plan(object).due)
+        await operation.run(new AbortController().signal);
+  }
   /** The next agent is in its first turn. */
   async function work() {
+    await tend();
     const count = place.run().invocations.length;
     const working = controller.look();
     await reach(() =>
@@ -65,6 +72,7 @@ export async function starting(
     ...controller,
     heard,
     cease,
+    tend,
     reach,
     work,
     context,

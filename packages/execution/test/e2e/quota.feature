@@ -11,7 +11,7 @@ Funcionalidade: Esperar a cota do modelo, e voltar sozinha
     Quando a cota do modelo dele acaba, e volta às 04:00
     E a Execução do processo E2 começa, com uma Vaga e o mesmo modelo
     E chega 04:00
-    Então as duas esperam, e E2 nem pediu Sandbox
+    Então as duas esperam e devolveram a Vaga, e E2 nem pediu Sandbox
     Quando chega 04:02
     Então as duas têm um agente, cada uma na Tentativa em que estava
 

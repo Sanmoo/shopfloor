@@ -52,7 +52,7 @@ test("the work breaks before it begins: it goes on from there when the team asks
   await follow(engine);
   expect(engine.problems()).toEqual([]);
   expect(seen).toEqual([["internal-failure"], []]);
-  expect(engine.occurrence()).toMatchObject({ attempt: 1, declarations: 1 });
+  expect(engine.occurrence()).toMatchObject({ attempt: 1, declarations: 2 });
   expect(engine.run().invocations).toHaveLength(1);
 });
 

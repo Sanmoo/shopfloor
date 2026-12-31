@@ -18,6 +18,8 @@ type CodeRequest = Parameters<ChangeAroundActivity["copyCode"]>[0];
 type Declared = Awaited<ReturnType<ChangeAroundActivity["effectiveDeclaration"]>>;
 type Prepared = Awaited<ReturnType<ChangeAroundActivity["prepare"]>>;
 type Judged = Awaited<ReturnType<ChangeAroundActivity["inspect"]>>;
+type PreserveRequest = Parameters<ChangeAroundActivity["preserve"]>[0];
+type Preserved = Awaited<ReturnType<ChangeAroundActivity["preserve"]>>;
 /** By path. A link says where it points to. */
 export type CommitFiles = Readonly<
   Record<string, string | { readonly link: string } | { readonly executable: string }>
@@ -119,14 +121,18 @@ async function prepared(setup: ChangeAroundActivitySetup, mayModify = true) {
   const request = { ...setup.activity, sandbox: await setup.sandbox(), mayModify };
   const ready = isReady(await change.prepare(request));
   const { path } = ready.checkout;
+  const asked = { ...request, cessation: 1, final: true, nothingRan: false };
   return {
     change,
     commit,
     request,
+    asked,
     ...ready,
     commitIn: (files: TextFiles) => setup.commitIn(request.sandbox, path, files),
     commitAloneIn: (files: TextFiles) => setup.commitAloneIn(request.sandbox, path, files),
     inspect: (delivery: number) => change.inspect({ ...request, delivery }),
+    /** The first time, an agent worked there, and nothing else is going to. */
+    preserve: (own: Partial<PreserveRequest> = {}) => change.preserve({ ...asked, ...own }),
   };
 }
 
@@ -517,9 +523,227 @@ export const changeAroundActivityContractTests = contractTests<
         await setup.vanish(request.sandbox);
         return await inspect(1);
       },
+      "its work was saved, and the sandbox let go of, also while it still answers: only what was judged before has an answer":
+        async (setup) => {
+          const { inspect, preserve, request, file } = await prepared(setup);
+          await setup.writeIn(request.sandbox, file, "of the agent");
+          const judged = saysWhatToCorrect(await inspect(1));
+          assert.equal((await preserve()).kind, "preserved");
+          assert.deepEqual(await inspect(1), judged);
+          return await inspect(2);
+        },
+    },
+  },
+  preserve: {
+    preserved: {
+      "nothing else runs there: also what is in no commit, and the next sandbox gets it all":
+        async (setup) => {
+          const { commitIn, preserve, asked, request, file } = await prepared(setup);
+          const commit = await commitIn({ "a.ts": "of the agent", "b.ts": "whole" });
+          await setup.writeIn(request.sandbox, file, "of the agent, later");
+          const answer = await preserve();
+          await setup.vanish(request.sandbox);
+          const change = await setup.open();
+          assert.deepEqual(await change.preserve(asked), answer);
+          const next = await preparedAgain(setup, change, true);
+          // The Factory made this one.
+          assert.notEqual(next.checkout.commit, commit);
+          assert.equal(await setup.readIn(next.sandbox, next.file), "of the agent, later");
+          assert.equal(await setup.readIn(next.sandbox, `${next.checkout.path}/b.ts`), "whole");
+          assert.isNotEmpty(next.answer.recovery);
+          return answer;
+        },
+      "the sandbox goes on: only the commits, and nothing there is touched": async (setup) => {
+        const { change, commitIn, inspect, preserve, request, file } = await prepared(setup);
+        const commit = await commitIn({ "a.ts": "of the agent" });
+        await setup.writeIn(request.sandbox, file, "of the agent, later");
+        const answer = await preserve({ final: false });
+        assert.equal(await setup.readIn(request.sandbox, file), "of the agent, later");
+        saysWhatToCorrect(await inspect(1));
+        await setup.vanish(request.sandbox);
+        const next = await preparedAgain(setup, change, true);
+        assert.equal(next.checkout.commit, commit);
+        return answer;
+      },
+      "each number asks about what is there by then, also after the sandbox went on": async (
+        setup,
+      ) => {
+        const { change, preserve, request, file } = await prepared(setup);
+        await preserve({ final: false });
+        await setup.writeIn(request.sandbox, file, "of the agent, later");
+        const answer = await preserve({ cessation: 2 });
+        const next = await preparedAgain(setup, change, true);
+        assert.equal(await setup.readIn(next.sandbox, next.file), "of the agent, later");
+        return answer;
+      },
+      "another attempt took the sandbox, and never got the code there: what the one before left is saved":
+        async (setup) => {
+          const { change, preserve, request, file } = await prepared(setup);
+          await setup.writeIn(request.sandbox, file, "of the agent");
+          const answer = await preserve({ attempt: 2 });
+          const next = await preparedAgain(setup, change, true);
+          assert.equal(await setup.readIn(next.sandbox, next.file), "of the agent");
+          return answer;
+        },
+      "the next activity took the sandbox, and never got the code there: the version stays": async (
+        setup,
+      ) => {
+        const { change, inspect, commitIn, preserve } = await prepared(setup);
+        const commit = await commitIn({ "a.ts": "of the agent" });
+        await inspect(1);
+        const own = { position: "1", mayModify: false, nothingRan: true };
+        const answer = await preserve(own);
+        const next = await preparedNext(setup, change);
+        assert.equal(next.checkout.commit, commit);
+        return answer;
+      },
+      "the same number, of another activity, is another question": async (setup) => {
+        const { change, inspect, commitIn, preserve, request, file } = await prepared(setup);
+        await commitIn({ "a.ts": "of the first" });
+        await preserve({ final: false });
+        await inspect(1);
+        await change.prepare({ ...request, position: "1" });
+        await setup.writeIn(request.sandbox, file, "of the second");
+        const answer = await preserve({ position: "1" });
+        const next = await preparedNext(setup, change);
+        assert.equal(await setup.readIn(next.request.sandbox, next.file), "of the second");
+        return answer;
+      },
+      "the code was refused: it is kept, and the next sandbox gets the last good point": async (
+        setup,
+      ) => {
+        const { change, inspect, commitAloneIn, preserve } = await prepared(setup);
+        const point = await setup.keepPoint({ "a.ts": "a good point" });
+        await commitAloneIn({ "a.ts": "of the agent" });
+        assert.equal((await inspect(1)).kind, "integrity-lost");
+        const answer = await preserve();
+        const next = await preparedAgain(setup, change, true);
+        assert.equal(next.checkout.commit, point);
+        return answer;
+      },
+      "an activity that may only read changed the code, and nobody judged it: the next sandbox does not get it":
+        async (setup) => {
+          const { change, commit, commitIn, preserve } = await prepared(setup, false);
+          await commitIn({ "a.ts": "of the agent" });
+          const answer = await preserve();
+          const next = await preparedAgain(setup, change, false);
+          assert.equal(next.checkout.commit, commit);
+          return answer;
+        },
+      "nobody worked there after the accepted delivery: what was left running does not change the version":
+        async (setup) => {
+          const { change, checkout, inspect, commitIn, preserve } = await prepared(setup);
+          const commit = await commitIn({ "a.ts": "of the agent" });
+          await inspect(1);
+          const later = await commitIn({ "a.ts": "of something that still ran" });
+          const answer = await preserve({ nothingRan: true });
+          // It is kept all the same.
+          const { unit } = setup.activity;
+          const kept = { unit, repository: checkout.repository, commit: later };
+          const into = await setup.folder();
+          assert.equal((await change.copyCode({ ...kept, into })).kind, "copied");
+          const next = await preparedNext(setup, change);
+          assert.equal(next.checkout.commit, commit);
+          return answer;
+        },
+      "nobody worked there after the accepted delivery, and the sandbox refuses everything": async (
+        setup,
+      ) => {
+        const { inspect, commitIn, preserve, request } = await prepared(setup);
+        await commitIn({ "a.ts": "of the agent" });
+        await inspect(1);
+        await setup.refuse(request.sandbox);
+        return await preserve({ nothingRan: true });
+      },
+      "the same, and the sandbox is gone": async (setup) => {
+        const { inspect, commitIn, preserve, request } = await prepared(setup);
+        await commitIn({ "a.ts": "of the agent" });
+        await inspect(1);
+        await setup.vanish(request.sandbox);
+        return await preserve({ nothingRan: true });
+      },
+    },
+    "nothing-to-preserve": {
+      "the agent changed nothing: the next sandbox gets the same code": async (setup) => {
+        const { commit, preserve, asked } = await prepared(setup);
+        const answer = await preserve();
+        const change = await setup.open();
+        assert.deepEqual(await change.preserve(asked), answer);
+        const next = await preparedAgain(setup, change, true);
+        assert.equal(next.checkout.commit, commit);
+        return answer;
+      },
+      "nobody asked for the code there": async (setup) => {
+        const { change } = await declared(setup);
+        const request = { ...setup.activity, sandbox: await setup.sandbox(), mayModify: true };
+        return await change.preserve({ ...request, cessation: 1, final: true, nothingRan: true });
+      },
+      "no agent ever worked there, and the sandbox refuses everything": async (setup) => {
+        const { preserve, request } = await prepared(setup);
+        await setup.refuse(request.sandbox);
+        return await preserve({ nothingRan: true });
+      },
+    },
+    "loss-recorded": {
+      "the sandbox is gone, with what the agent did: the next one gets the last safe point": async (
+        setup,
+      ) => {
+        const { commitIn, preserve, asked, request } = await prepared(setup);
+        const point = await commitIn({ "a.ts": "of the agent" });
+        await preserve({ final: false });
+        await commitIn({ "a.ts": "of the agent, later" });
+        await setup.vanish(request.sandbox);
+        const answer = await preserve({ cessation: 2 });
+        const change = await setup.open();
+        assert.deepEqual(await change.preserve({ ...asked, cessation: 2 }), answer);
+        const next = await preparedAgain(setup, change, true);
+        assert.equal(next.checkout.commit, point);
+        return answer;
+      },
+    },
+    "not-preserved": {
+      "the sandbox does not answer: what may be lost, and the same question is asked again when it does":
+        async (setup) => {
+          const { change, commitIn, inspect, preserve, request, file } = await prepared(setup);
+          await commitIn({ "a.ts": "of the agent" });
+          await setup.writeIn(request.sandbox, file, "of the agent, later");
+          await setup.silence(request.sandbox);
+          const answer = isAtRisk(await preserve());
+          // Nobody let go of it.
+          assert.equal((await inspect(1)).kind, "not-preserved");
+          assert.deepEqual((await preserve({ cessation: 2 })).kind, answer.kind);
+          await setup.answersAgain(request.sandbox);
+          assert.equal((await preserve({ cessation: 2 })).kind, "preserved");
+          const next = await preparedAgain(setup, change, true);
+          assert.equal(await setup.readIn(next.sandbox, next.file), "of the agent, later");
+          return answer;
+        },
+      "the sandbox refuses everything, and an agent worked there": async (setup) => {
+        const { commitIn, preserve, request } = await prepared(setup);
+        await commitIn({ "a.ts": "of the agent" });
+        // What is safe since before says nothing of what came later.
+        await preserve({ final: false });
+        await commitIn({ "a.ts": "of the agent, later" });
+        await setup.refuse(request.sandbox);
+        return isAtRisk(await preserve({ cessation: 2 }));
+      },
+      "the sandbox that goes on does not answer": async (setup) => {
+        const { commitIn, preserve, request } = await prepared(setup);
+        await commitIn({ "a.ts": "of the agent" });
+        await setup.silence(request.sandbox);
+        return isAtRisk(await preserve({ final: false }));
+      },
     },
   },
 });
+
+/** With an episode, that the team can see and give up. */
+function isAtRisk(answer: Preserved): Preserved {
+  assert(answer.kind === "not-preserved", answer.kind);
+  assert.isNotEmpty(answer.risk.episode);
+  saysWhy({ kind: answer.kind, fact: answer.risk.cause });
+  return answer;
+}
 
 /** null: a link, which has none. */
 function textOf(file: CommitFiles[string]): string | null {
@@ -554,6 +778,8 @@ export type ChangeAroundActivityControls = {
   readonly refusing: Set<string>;
   readonly silent: Set<string>;
   readonly gone: Set<string>;
+  /** Whether something that an agent did is only in that sandbox. */
+  isAtRisk(sandbox: string): boolean;
   /** What an agent commits there, with only these files. `isAlone`: nothing of what it got comes before. Answers which commit. */
   commitIn(sandbox: string, files: CommitFiles, isAlone?: boolean): string;
 };
@@ -570,6 +796,13 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
   /** The last commit in each sandbox where an agent made one. */
   const heads = new Map<string, { readonly commit: string; readonly isAlone: boolean }>();
   const judged = new Map<string, Judged>();
+  const preserved = new Map<string, Preserved>();
+  /** The sandboxes that a final `preserve` let go of. */
+  const left = new Set<string>();
+  /** The commits that the Factory made of what was in none. */
+  const emergencies = new Set<string>();
+  /** What was in each sandbox the last time that all of it was safe. */
+  const safe = new Map<string, string>();
   /** By activity: the commits that are not good. */
   const refused = new Map<string, string[]>();
   const attemptOf = ({ unit, run, position, attempt }: ActivityRef) =>
@@ -585,6 +818,10 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
       ]),
     );
 
+  const contentOf = (sandbox: string) =>
+    JSON.stringify([heads.get(sandbox), ...(standIn.sandboxes.get(sandbox) ?? [])]);
+  const noteSafe = (sandbox: string) => void safe.set(sandbox, contentOf(sandbox));
+
   function deliver(
     activity: ActivityRef,
     sandbox: string,
@@ -594,7 +831,10 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
     const point = standIn.points.get(unit);
     const currentCommit = standIn.versions.get(unit) ?? null;
     const commit = point ?? currentCommit ?? startCommit;
-    if (!standIn.sandboxes.has(sandbox)) standIn.sandboxes.set(sandbox, filesIn(commit));
+    if (!standIn.sandboxes.has(sandbox)) {
+      standIn.sandboxes.set(sandbox, filesIn(commit));
+      noteSafe(sandbox);
+    }
     const restored = `Your earlier work on this task is back, at commit ${commit}.`;
     const bad = refused.get(placeOf(activity)) ?? [];
     const without = `These commits were refused, and they are not here: ${bad.join(", ")}. The code is at commit ${commit}.`;
@@ -613,16 +853,22 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
   function refuse(activity: ActivityRef, sandbox: string, given: string): void {
     const commit = heads.get(sandbox)?.commit ?? given;
     const place = placeOf(activity);
-    if (commit !== given) refused.set(place, [...(refused.get(place) ?? []), commit]);
+    const known = refused.get(place) ?? [];
+    if (commit !== given && !known.includes(commit)) refused.set(place, [...known, commit]);
   }
 
-  /** What is in a sandbox that answers, for an agent that got the commit `given` there. */
-  function judge(unit: string, sandbox: string, given: string, mayModify: boolean): Judged {
+  /** What is in a sandbox that answers, for an agent that got the commit `given` there. `changed`: the files that are not as in the commit. */
+  function look(sandbox: string, given: string) {
     const { commit, isAlone } = heads.get(sandbox) ?? { commit: given, isAlone: false };
     const [files, committed] = [standIn.sandboxes.get(sandbox)!, filesIn(commit)];
     const changed = [...new Set([...files.keys(), ...committed.keys()])]
       .filter((path) => files.get(path) !== committed.get(path))
       .map((path) => path.slice(checkoutPath.length + 1));
+    return { commit, isAlone, changed };
+  }
+
+  function judge(unit: string, sandbox: string, given: string, mayModify: boolean): Judged {
+    const { commit, isAlone, changed } = look(sandbox, given);
     const lost = (code: string, text: string) =>
       ({ kind: "integrity-lost", fact: { code, text } }) as const;
     if (!mayModify && (commit !== given || changed.length > 0))
@@ -632,6 +878,10 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
     if (changed.length > 0) {
       const text = `These files have changes that are not committed: ${changed.join(", ")}. Commit or undo them.`;
       return { kind: "correctable", reasons: [{ code: "uncommitted-changes", text }] };
+    }
+    if (emergencies.has(commit)) {
+      const text = `The factory made the commit ${commit} to save work you had not committed. Redo its content in commits of your own.`;
+      return { kind: "correctable", reasons: [{ code: "emergency-commit", text }] };
     }
     const version = commit === starts.get(unit) ? null : commit;
     standIn.points.delete(unit);
@@ -643,6 +893,71 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
       version,
       change: { produced: exists, exists, hasPullRequest: false },
     };
+  }
+
+  function riskOf(unit: string, sandbox: string) {
+    const cause = { code: "sandbox-silent", text: "o ambiente não responde" };
+    const atRisk = [{ code: "unknown", text: "o que o Builder fez depois do último ponto" }];
+    const safePoint = standIn.points.get(unit) ?? null;
+    const risk = { episode: `episode of ${sandbox}`, cause, safePoint, atRisk, dataMissing: true };
+    return { kind: "not-preserved", risk } as const;
+  }
+
+  function newCommit(files: CommitFiles): string {
+    const commit = `c${standIn.commits.size + 1}`;
+    standIn.commits.set(commit, files);
+    return commit;
+  }
+
+  /** A commit of all that is in the sandbox, or the one before when it has it all. A file that did not change stays as it was, with its kind. */
+  function commitAll(sandbox: string, before: string): string {
+    if (look(sandbox, before).changed.length === 0) return before;
+    const known = standIn.commits.get(before)!;
+    const files = [...standIn.sandboxes.get(sandbox)!].map(([path, text]) => {
+      const name = path.slice(checkoutPath.length + 1);
+      const file = known[name];
+      return [name, file !== undefined && textOf(file) === text ? file : text!] as const;
+    });
+    const commit = newCommit(Object.fromEntries(files));
+    emergencies.add(commit);
+    return commit;
+  }
+
+  /** One that never got the code there found it as the activity before left it. */
+  const givenTo = (activity: ActivityRef, sandbox: string): string =>
+    delivered.get(placeOf(activity, sandbox))?.checkouts[0]!.commit ??
+    standIn.versions.get(activity.unit) ??
+    starts.get(activity.unit)!;
+
+  /** Brings what is in a sandbox that answers. What is not good, or nobody worked for, goes aside. Answers whether there was something. */
+  function bring({ sandbox, mayModify, final, nothingRan, ...activity }: PreserveRequest): boolean {
+    const given = givenTo(activity, sandbox);
+    const { commit, isAlone, changed } = look(sandbox, given);
+    const isWhole = changed.length === 0;
+    if (final || isWhole) noteSafe(sandbox);
+    if (commit === given && isWhole) return false;
+    const point = final ? commitAll(sandbox, commit) : commit;
+    if (isAlone || !mayModify) refuse(activity, sandbox, given);
+    else if (!nothingRan && point !== given) standIn.points.set(activity.unit, point);
+    return true;
+  }
+
+  /** `empty`: nobody put code there. `mute`: it does not answer, or refuses everything. */
+  function stateOf(sandbox: string): "empty" | "gone" | "mute" | "answers" {
+    if (!standIn.sandboxes.has(sandbox)) return "empty";
+    if (standIn.gone.has(sandbox)) return "gone";
+    return standIn.silent.has(sandbox) || standIn.refusing.has(sandbox) ? "mute" : "answers";
+  }
+  /** null: nobody can tell now. */
+  function save(request: PreserveRequest): Exclude<Preserved["kind"], "not-preserved"> | null {
+    const { unit, sandbox, nothingRan } = request;
+    const state = stateOf(sandbox);
+    // Where nobody worked, what is recorded is enough.
+    if (state === "gone" && !nothingRan) return "loss-recorded";
+    if (state === "mute" && !nothingRan) return null;
+    const hasBrought = state === "answers" && bring(request);
+    const hasCode = standIn.points.has(unit) || standIn.versions.has(unit);
+    return hasBrought || hasCode ? "preserved" : "nothing-to-preserve";
   }
 
   const standIn: ChangeAroundActivity & ChangeAroundActivityControls = {
@@ -657,9 +972,9 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
     refusing: new Set(),
     silent: new Set(),
     gone: new Set(),
+    isAtRisk: (sandbox) => safe.has(sandbox) && safe.get(sandbox) !== contentOf(sandbox),
     commitIn(sandbox, files, isAlone = false) {
-      const commit = `c${standIn.commits.size + 1}`;
-      standIn.commits.set(commit, files);
+      const commit = newCommit(files);
       heads.set(sandbox, { commit, isAlone });
       standIn.sandboxes.set(sandbox, filesIn(commit));
       return commit;
@@ -700,6 +1015,7 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
       const attempt = attemptOf(activity);
       const known = ready.get(`${attempt}/${sandbox}`);
       if (known) return known;
+      assert(!left.has(sandbox), `nothing else runs in ${sandbox}`);
       const { unit } = activity;
       if (standIn.over.has(unit)) return unitEnded;
       if (!standIn.readable) return { kind: "inconclusive" };
@@ -733,21 +1049,26 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
       const identity = `${attemptOf(activity)}/${delivery}`;
       const known = judged.get(identity);
       if (known) return known;
-      if (standIn.gone.has(sandbox)) return { kind: "not-inspectable" };
-      if (standIn.silent.has(sandbox) || standIn.refusing.has(sandbox)) {
-        const cause = { code: "sandbox-silent", text: "o ambiente não responde" };
-        const atRisk = [{ code: "unknown", text: "o que o Builder fez depois do último ponto" }];
-        const safePoint = standIn.points.get(activity.unit) ?? null;
-        const risk = { episode: `episode of ${sandbox}`, cause, safePoint, atRisk };
-        return { kind: "not-preserved", risk: { ...risk, dataMissing: true } };
-      }
+      if (standIn.gone.has(sandbox) || left.has(sandbox)) return { kind: "not-inspectable" };
+      if (stateOf(sandbox) === "mute") return riskOf(activity.unit, sandbox);
       const code = delivered.get(placeOf(activity, sandbox));
       assert(code !== undefined, `the activity got no code in ${sandbox}`);
       const given = code.checkouts[0]!.commit;
       const answer = judge(activity.unit, sandbox, given, mayModify);
       judged.set(identity, answer);
       if (answer.kind === "integrity-lost") refuse(activity, sandbox, given);
+      if (answer.kind === "acceptable") noteSafe(sandbox);
       return answer;
+    },
+    async preserve(request) {
+      const identity = `${attemptOf(request)}/${request.cessation}`;
+      const known = preserved.get(identity);
+      if (known) return known;
+      const kind = save(request);
+      if (kind === null) return riskOf(request.unit, request.sandbox);
+      preserved.set(identity, { kind });
+      if (request.final) left.add(request.sandbox);
+      return { kind };
     },
   };
   return standIn;

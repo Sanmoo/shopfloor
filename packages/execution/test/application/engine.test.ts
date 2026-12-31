@@ -1,38 +1,45 @@
 import { describe, expect, test } from "vitest";
-import type { AgentScript } from "../doubles/agent-script.ts";
 import { conducting, type Conducted, right } from "./conducting.ts";
+import { follow as toTheEnd } from "./courses.ts";
 import { bash, says } from "./starting.ts";
 
-/** The first agent waits for a command, and the ones after it deliver. */
-const script: AgentScript = ({ number }) =>
-  number === 1 ? [says, bash] : [says, { deliver: right }];
-
-/** Nothing more happens alone. */
-const isDone = ({ occurrence, orders, isOver }: Conducted) =>
-  occurrence().result !== null || (orders.has("ended") && isOver());
-
-/** An agent works, the team interrupts it and lets it go on, and another one takes its place, until the result of the activity. */
-async function follow(engine: Conducted): Promise<Conducted> {
-  const { until, commands, interrupt, free, isOver } = engine;
-  await until(() => commands.size > 0 || isDone(engine));
-  if (!isDone(engine)) {
-    await interrupt();
-    await until(() => isOver() || isDone(engine));
-    await free();
-  }
-  await until(() => isDone(engine));
+const file = "/workspace/checkout/a.ts";
+/** The first agent changes a file and waits for a command, and the ones after it make a commit and deliver. */
+function working(): Conducted {
+  const engine: Conducted = conducting(({ number }) => {
+    const { engineering } = engine;
+    const place = engine.run().sandbox!.resource!;
+    const change = async () =>
+      void engineering.sandboxes.get(place)!.set(file, `of the agent, ${number}`);
+    if (number === 1) return [says, { act: change }, bash];
+    const commit = async () =>
+      void engineering.commitIn(place, { "a.ts": `of the agent, ${number}` });
+    return [says, { act: commit }, { deliver: right }];
+  });
   return engine;
 }
 
+/** An agent works, the team interrupts it and lets it go on, and another one takes its place, until the result of the activity. */
+async function follow(engine: Conducted): Promise<Conducted> {
+  const { until, commands, interrupt, free, isOver, isDone } = engine;
+  await until(() => commands.size > 0 || isDone());
+  if (!isDone()) {
+    await interrupt();
+    await until(() => isOver() || isDone());
+    await free();
+  }
+  return await toTheEnd(engine);
+}
+
 test("from the start to the end, with an interruption: two agents, one after the other", async () => {
-  const engine = await follow(conducting(script));
+  const engine = await follow(working());
   expect([...engine.problems(), ...engine.failures]).toEqual([]);
   expect(engine.run().invocations).toMatchObject([
     { end: { cause: "level" }, commands: "stopped" },
     { end: { cause: "delivered" }, turns: [{ to: expect.any(String) as string }] },
   ]);
   expect(engine.occurrence()).toMatchObject({ attempt: 1, result: { output: right } });
-  expect(engine.run()).toMatchObject({ end: { position: "1/c0/0" }, stops: [] });
+  expect(engine.run()).toMatchObject({ end: { position: "3" }, stops: [] });
 });
 
 type Act = (engine: Conducted) => Promise<void>;
@@ -49,11 +56,7 @@ const events: Readonly<Record<string, readonly [Act, Act, readonly number[]]>> =
   ],
   "no time is left": [({ endTime }) => endTime(), ({ giveTime }) => giveTime(), [1]],
   // The loss is a real failure, and spends one.
-  "the sandbox is gone": [
-    ({ loseSandbox }) => loseSandbox(),
-    ({ leaveSandbox }) => leaveSandbox(),
-    [1, 2],
-  ],
+  "the sandbox is gone": [({ loseSandbox }) => loseSandbox(), nothing, [1, 2]],
   "the Controller falls, and the agent takes long to die": [
     async ({ machine, fallAfter, writes }) => {
       for (const process of machine.processes.values()) process.isDeaf = true;
@@ -72,10 +75,10 @@ test.each(
 )(
   "$name, while anything is $moment: never two agents, and none after an order",
   async ({ moment, event: [happen, takeBack, attempts] }) => {
-    const { points } = await follow(conducting(script));
+    const { points } = await follow(working());
     const each = await Promise.all(
       points.map(async (name, index) => {
-        const engine = conducting(script);
+        const engine = working();
         engine.meanwhile(index + 1, moment, async (answer) => {
           await happen(engine);
           await engine.pass(15);
@@ -97,11 +100,11 @@ test.each(
 );
 
 test("a fall after each write, with the agent alive: another Controller goes on from there", async () => {
-  const total = (await follow(conducting(script))).writes();
+  const total = (await follow(working())).writes();
   expect(total).toBeGreaterThan(50);
   await Promise.all(
     Array.from({ length: total + 1 }, async (_, last) => {
-      const engine = conducting(script);
+      const engine = working();
       engine.fallAfter(last);
       await follow(engine);
       expect([...engine.problems(), ...engine.failures], `after ${last} writes`).toEqual([]);
@@ -111,12 +114,12 @@ test("a fall after each write, with the agent alive: another Controller goes on 
 });
 
 test("the disk is full for some writes in a row, from each one on: it goes on as soon as there is space", async () => {
-  const total = (await follow(conducting(script))).writes();
+  const total = (await follow(working())).writes();
   const found: string[] = [];
   await Promise.all(
     Array.from({ length: total - 1 }, async (_, index) => {
       const after = index + 1;
-      const engine = conducting(script);
+      const engine = working();
       engine.fillDisk({ after, times: 2 });
       await follow(engine).catch((error: unknown) => found.push(`${after}: ${String(error)}`));
       found.push(...engine.problems().map((problem) => `${after}: ${problem}`));
@@ -174,7 +177,7 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
       async tell({ operation }) {
         operation.interrupt = async () => ({ kind: "stopped" });
       },
-      accused: "an agent is born beside a command of another one",
+      accused: "work is saved while something may still change it",
     },
     {
       lie: "an access was given, and it was not",
@@ -200,8 +203,8 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
       accused: "the messages that count",
     },
   ])("$lie", async ({ at, tell, accused }) => {
-    const { points } = await follow(conducting(script));
-    const engine = conducting(script);
+    const { points } = await follow(working());
+    const engine = working();
     engine.meanwhile(points.indexOf(at) + 1, "answered", () => tell(engine));
     // Some keep it from ever getting to the end.
     await follow(engine).catch(() => undefined);

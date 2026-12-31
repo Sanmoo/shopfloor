@@ -31,4 +31,6 @@ export type StopActs = {
     request: ActOn & { readonly limit: "minutes" | "cost"; readonly value: number },
   ): Promise<ActAnswer | Withheld | { readonly kind: "invalid"; readonly reason: string }>;
   restartQueue(request: ActOn): Promise<ActAnswer | Withheld>;
+  /** Only after the requester recorded the discard that the team authorized. Taken also while the Installation stops: without it, the sandbox would never be left. */
+  continueFromSafePoint(request: ActOn): Promise<ActAnswer>;
 };

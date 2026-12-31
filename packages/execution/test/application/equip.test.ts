@@ -233,7 +233,10 @@ describe("who waits does not spend, and the same is asked again", () => {
 
   test("a command of the invocation before may still run there: nothing goes to the sandbox", async () => {
     const over = { endedAt: start, commands: "unproven" } as const;
-    const place = await equipping({ invocations: [invocation(over)] });
+    const place = await equipping({
+      sandbox: sandbox({ savedTurns: 1 }),
+      invocations: [invocation(over)],
+    });
     const { look } = place.controller();
     expect(await look()).toBe(60);
     expect(asked(place)).toEqual([]);
@@ -344,7 +347,7 @@ describe("what really failed spends the attempt, once, and nothing else begins i
     expect(mark()).toBe("3/0/0");
     expect(await look()).toBeUndefined();
     expect(place.run()).toMatchObject({
-      sandbox: sandbox(marks),
+      sandbox: marks,
       occurrences: [{ attempt: 3, isAttemptOpen: false, inputs: null }],
       stops: [{ causes: [{ code: "attempts-exhausted", fact, attempts: { used: 3, limit: 3 } }] }],
     });

@@ -4,6 +4,7 @@ import {
   applyRefusal,
   changeOccurrence,
   discarded,
+  isBeingLeft,
   occurrenceAt,
   requireEndOf,
 } from "./cessation.ts";
@@ -13,12 +14,14 @@ import { returnedText } from "./output.ts";
 import type { Process } from "./process.ts";
 import {
   advanceFrom,
+  type Delivery,
   follow,
   type Inspected,
   type Judgement,
   type Result,
   type Run,
 } from "./run.ts";
+import { noteInspected } from "./saving.ts";
 import { type Moment, resolveAt, stopForCondition } from "./stops.ts";
 
 /** How many outputs of an attempt may come back for not being what the process asks. */
@@ -56,11 +59,11 @@ export function nextOf(
   const agent = serving(run);
   if (delivery.judgement?.kind === "approved") return agent ? null : "accept";
   if (delivery.judgement !== null) return null;
-  const isStill = agent
-    ? agent.end === null && isAttended(agent.id)
-    : !run.invocations.some(isCeasing);
+  const isStill = agent ? agent.end === null && isAttended(agent.id) : isReadable(run);
   return isStill ? "judge" : null;
 }
+/** Nobody else is at the sandbox: neither a command that was left there, nor who saves the work before it is left. */
+const isReadable = (run: Run) => !run.invocations.some(isCeasing) && !isBeingLeft(run);
 
 const decide = (run: Run, position: Position, judgement: Judgement): Run =>
   changeOccurrence(run, position, (each) => ({
@@ -93,8 +96,9 @@ export function judge(
     code === "not-preserved" && inspection.kind !== "not-preserved";
   const run = resolveAt(asked, position, isOver);
   const at = moment.now;
+  const { delivery, resends } = occurrenceAt(run, position);
   if (inspection.kind === "acceptable" && problems.length === 0)
-    return approve(run, position, inspection, at);
+    return approve(looked(run, delivery), position, inspection, at);
   const agent = serving(run);
   if (agent?.end) return run;
 
@@ -103,11 +107,11 @@ export function judge(
     agent
       ? requireEndOf(current, agent.id, { at, ...refused })
       : applyRefusal(current, position, refused, moment);
-  const { delivery, resends } = occurrenceAt(run, position);
 
   switch (inspection.kind) {
     case "acceptable": {
-      const returned = decide(run, position, { kind: "returned", text: returnedText(problems) });
+      const text = returnedText(problems);
+      const returned = decide(looked(run, delivery), position, { kind: "returned", text });
       if (resends < maxResends)
         return changeOccurrence(returned, position, (each) => ({ ...each, resends: resends + 1 }));
       const fact = delivery?.output === undefined ? nothingDelivered : wrongResult;
@@ -137,6 +141,10 @@ export function judge(
   }
 }
 
+/** Engineering accepted what is there. Without an output it was not asked. */
+const looked = (run: Run, delivery: Delivery | null) =>
+  delivery?.output === undefined ? run : noteInspected(run);
+
 /** Nothing begins in it any more. */
 const markSandbox = (
   run: Run,
@@ -164,7 +172,9 @@ export function accept(run: Run, position: Position, process: Process, moment: M
  * activity that has its result.
  */
 export function goOnFrom(run: Run, position: Position, process: Process, moment: Moment): Run {
-  const resolved = resolveAt(run, position, () => true);
+  // What was brought from the sandbox is not all that is there: only the team says what becomes of the rest.
+  const isRest = ({ code }: StopCause) => code === "not-preserved" && !!run.sandbox?.preservation;
+  const resolved = resolveAt(run, position, (cause) => !isRest(cause));
   const next = advanceFrom(process, resolved);
   const followed = follow(resolved, next);
   if (next.withoutValue !== null) return stopForCondition(followed, next.withoutValue, moment);
