@@ -104,6 +104,19 @@ export function createLocalRepositories(deps: {
     }
   }
 
+  /**
+   * A reference counts only after this. `git` writes the content to the disk, and not the names: a machine that falls right after could come back
+   * without them.
+   */
+  async function syncNames(cwd: string, unit: string): Promise<void> {
+    // `packed-refs` is in the first one, and may have all the references of the unit.
+    const folders = [".", "objects/pack", "refs", "refs/units", `refs/units/${unit}`];
+    for (const folder of folders.map((each) => join(cwd, each)).filter(existsSync)) {
+      await using place = await open(folder);
+      await place.sync();
+    }
+  }
+
   /** All of them, or none. */
   const updateRefs = (cwd: string, updates: readonly string[]) =>
     run(cwd, ["update-ref", "--stdin"], { input: updates.map((line) => `${line}\n`).join("") });
@@ -154,7 +167,9 @@ export function createLocalRepositories(deps: {
     }
     const kept = commits.map((each) => `${deliveredRef(each)}:${unitRef({ unit, commit: each })}`);
     const brought = await transfer(cwd, () => run(cwd, [...fetch, apart, ...kept], command));
-    return brought.kind === "done" ? { kind: "kept" } : notReceived(brought);
+    if (brought.kind !== "done") return notReceived(brought);
+    await syncNames(cwd, unit);
+    return { kind: "kept" };
   }
 
   const has = (number: number) => existsSync(folderOf(number));
@@ -246,7 +261,9 @@ export function createLocalRepositories(deps: {
       const listed = await listAll(cwd, commit);
       if (listed.kind !== "done") return notReceived(listed);
       const { kind } = await updateRefs(cwd, [`update ${unitRef({ unit, commit })} ${commit}`]);
-      return { kind: kind === "done" ? "kept" : "failed" };
+      if (kind !== "done") return { kind: "failed" };
+      await syncNames(cwd, unit);
+      return { kind: "kept" };
     },
 
     async receive(what, take) {

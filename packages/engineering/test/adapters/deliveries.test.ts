@@ -1,7 +1,15 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  type FileHandle,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  readlink,
+  writeFile,
+} from "node:fs/promises";
+import { join, relative } from "node:path";
 import { type Outcome, runGit } from "@factory/shared/command";
-import { expect, test, type TestContext } from "vitest";
+import { expect, test, type TestContext, vi } from "vitest";
 import { createLocalRepositories } from "../../src/adapters/repositories.ts";
 import { programOf } from "../e2e/engineering.ts";
 import { temporaryFolder } from "../folder.ts";
@@ -103,6 +111,30 @@ test("the commits come, whole, each one with a reference, and nothing else stays
   expect(objects).toContain("in-pack: 6");
   for (const commit of [tip, aside, start]) expect(await keep(commit)).toEqual({ kind: "kept" });
   await git(folder, ["fsck", "--strict"]);
+});
+
+test("a commit is only kept when the names of its files are in the disk too", async (t) => {
+  const { repositories, folder, what, tip, receive } = await begin(t);
+  // No test can take the power from the machine: this one sees what goes to the disk, and when.
+  const synced: string[] = [];
+  await using some = await open(folder);
+  const files = Object.getPrototypeOf(some) as { sync: (this: FileHandle) => Promise<void> };
+  const sync = Reflect.get(files, "sync") as (this: FileHandle) => Promise<void>;
+  const spy = vi.spyOn(files, "sync").mockImplementation(async function (this: FileHandle) {
+    const place = await readlink(`/proc/self/fd/${this.fd}`);
+    const names = await readdir(place);
+    synced.push(...names.map((name) => join(relative(folder, place), name)));
+    await sync.call(this);
+  });
+  t.onTestFinished(() => spy.mockRestore());
+
+  const reference = ["refs/units", `refs/units/${unit}`, `refs/units/${unit}/${tip}`];
+  await receive();
+  expect(synced).toEqual(expect.arrayContaining(reference));
+  expect(synced.filter((name) => name.endsWith(".pack"))).toHaveLength(1);
+  synced.length = 0;
+  await repositories.keepWhole({ ...what, commit: tip });
+  expect(synced).toEqual(expect.arrayContaining(reference));
 });
 
 test("a commit that is there without a file of it comes again", async (t) => {
