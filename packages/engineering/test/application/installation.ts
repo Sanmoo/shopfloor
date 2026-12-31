@@ -85,6 +85,10 @@ export function installation() {
     checking: null,
     bundling: null,
     bundles: new Map(),
+    deliveries: new Map(),
+    keeping: null,
+    receiving: null,
+    studying: null,
   };
   const answers: AnswerState = { declared: new Map(), ready: new Map() };
   const sandboxes = new Map<string, SandboxState>();

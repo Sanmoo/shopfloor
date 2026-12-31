@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, globSync, rmSync } from "node:fs";
-import { glob, mkdir, mkdtempDisposable, open, rename, rm } from "node:fs/promises";
+import { glob, mkdir, mkdtempDisposable, open, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { runGit } from "@factory/shared/command";
 import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import type { LocalRepositories, NotBrought } from "../application/ports.ts";
-import { type Command, createGit, minute } from "./git.ts";
+import { emergencyTrailer, factoryEmail } from "../domain/inspection.ts";
+import { type Command, createGit, minute, type Ran } from "./git.ts";
 import { endGitIn } from "./leftovers.ts";
 
 const copySeconds = 30 * minute;
@@ -23,12 +24,33 @@ export const folderIn = (directory: string, number: number) =>
 
 /** On GitHub. */
 export const addressOf = (name: string) => `https://github.com/${name}.git`;
+/** Where the bundle of a delivery has the commit. */
+export const deliveredRef = (commit: string) => `refs/factory/${commit}`;
+
+const largestFile = 100 * 1024 * 1024;
+/** Lists that grow with what the agent did. */
+const largestList = 64 * 1024 * 1024;
+
+/**
+ * For what comes from a sandbox: a badly formed object is refused. With it, `git` also keeps everything in a pack. Out of one, a few small
+ * changes of a large file would each take the room of the whole.
+ */
+const strict = {
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "transfer.fsckObjects",
+  GIT_CONFIG_VALUE_0: "true",
+};
+
+const linesIn = (output: Buffer) => output.toString().split("\n").slice(0, -1);
 
 const lineIn = (output: Buffer) => output.toString().trim();
 
 /** The words of `git`, and the ones of the system. */
 const isFull = (reason: string) =>
   /Out of diskspace|No space left on device|Disk quota exceeded/.test(reason);
+
+const hasNoRoom = (error: unknown) =>
+  error instanceof Error && "code" in error && /^(ENOSPC|EDQUOT)$/.test(String(error.code));
 
 /** `directory`: of the module. */
 export function createLocalRepositories(deps: {
@@ -88,6 +110,51 @@ export function createLocalRepositories(deps: {
   const isDamaged = async (cwd: string) =>
     (await run(cwd, ["rev-list", "--quiet", "--max-count=1", "--all"])).kind === "refused";
 
+  /** What ended without a file, or with one that is not good. */
+  const notReceived = (ran: Exclude<Ran, { kind: "done" }>) => {
+    if (ran.kind === "failed") return { kind: "failed" } as const;
+    return { kind: ran.kind === "refused" && isFull(ran.reason) ? "full" : "damaged" } as const;
+  };
+
+  /** A few bytes can say a commit with millions of files. Who writes them, or only makes an index of them, fills the memory or the disk. */
+  const listAll = (cwd: string, commit: string, command: Command = {}) =>
+    run(cwd, ["ls-tree", "-r", "-t", commit], { ...command, maxOutputBytes: largestList });
+
+  /** Checks the file in a repository apart, which sees the objects of the other, and only then brings the commits to it. */
+  async function bringChecked(
+    { number, unit, commits, signal }: Parameters<LocalRepositories["receive"]>[0],
+    place: { readonly folder: string; readonly bundle: string },
+  ): Promise<{ readonly kind: "kept" | "damaged" | "full" | "failed" }> {
+    const cwd = folderOf(number);
+    const apart = join(place.folder, "apart.git");
+    await mkdir(apart);
+    const command = { env: strict, signal };
+    const created = await run(
+      apart,
+      ["init", "--quiet", "--bare", "--object-format=sha1"],
+      command,
+    );
+    if (created.kind !== "done") return notReceived(created);
+    await writeFile(join(apart, "objects/info/alternates"), `${join(cwd, "objects")}\n`);
+    const fetch = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
+    const refs = commits.map((each) => `${deliveredRef(each)}:${deliveredRef(each)}`);
+    const checked = await run(apart, [...fetch, place.bundle, ...refs], command);
+    if (checked.kind !== "done") return notReceived(checked);
+    // Its room is for the copy that comes next.
+    await rm(place.bundle);
+    for (const commit of commits) {
+      const listed = await listAll(apart, commit, command);
+      if (listed.kind !== "done") return notReceived(listed);
+      // The name of the reference comes from the sandbox, and so does what it points to.
+      const tip = `${deliveredRef(commit)}^{commit}`;
+      const read = await run(apart, ["rev-parse", "--verify", tip], command);
+      if (read.kind !== "done" || lineIn(read.output) !== commit) return { kind: "damaged" };
+    }
+    const kept = commits.map((each) => `${deliveredRef(each)}:${unitRef({ unit, commit: each })}`);
+    const brought = await transfer(cwd, () => run(cwd, [...fetch, apart, ...kept], command));
+    return brought.kind === "done" ? { kind: "kept" } : notReceived(brought);
+  }
+
   const has = (number: number) => existsSync(folderOf(number));
 
   return {
@@ -96,7 +163,11 @@ export function createLocalRepositories(deps: {
     async copy({ number, signal, ...from }) {
       // What a fall leaves there is not a repository yet, and `recover` deletes it.
       await using folder = await mkdtempDisposable(join(incoming, "copy-"));
-      const created = await run(folder.path, ["init", "--quiet", "--bare"], { signal });
+      const created = await run(
+        folder.path,
+        ["init", "--quiet", "--bare", "--object-format=sha1"],
+        { signal },
+      );
       if (created.kind !== "done") return { kind: "failed" };
       const command = { timeoutSeconds: copySeconds, signal };
       const brought = await bring(folder.path, from, targetRef(from.branch), command);
@@ -162,6 +233,80 @@ export function createLocalRepositories(deps: {
       if (made.kind !== "refused") return { kind: "failed" };
       if (isFull(made.reason)) return { kind: "full" };
       return { kind: made.reason.startsWith("error: invalid path ") ? "path-refused" : "damaged" };
+    },
+
+    async keepWhole({ number, unit, commit, startCommit }) {
+      const cwd = folderOf(number);
+      const input = `${commit}\n`;
+      const found = await run(cwd, ["cat-file", "--batch-check=%(objecttype)"], { input });
+      if (found.kind !== "done") return { kind: "failed" };
+      if (lineIn(found.output) !== "commit") return { kind: "missing" };
+      const walk = ["rev-list", "--objects", "--quiet", commit, "--not", startCommit];
+      const walked = await run(cwd, walk);
+      if (walked.kind !== "done") return { kind: walked.kind === "refused" ? "missing" : "failed" };
+      // It may have come behind another one, which was the only one that was looked at.
+      const listed = await listAll(cwd, commit);
+      if (listed.kind !== "done") return notReceived(listed);
+      const { kind } = await updateRefs(cwd, [`update ${unitRef({ unit, commit })} ${commit}`]);
+      return { kind: kind === "done" ? "kept" : "failed" };
+    },
+
+    async receive(what, take) {
+      try {
+        await using folder = await mkdtempDisposable(join(incoming, "delivery-"));
+        const bundle = join(folder.path, "delivery.bundle");
+        const taken = await take(bundle);
+        if (taken.kind !== "done") return taken as Exclude<typeof taken, { kind: "done" }>;
+        return await bringChecked(what, { folder: folder.path, bundle });
+      } catch (error) {
+        if (!hasNoRoom(error)) throw error;
+        log({ code: "delivery-not-received", error });
+        return { kind: "full" };
+      }
+    },
+
+    async commitsIn({ number, commit, without }) {
+      const args = ["rev-list", "--boundary", commit, ...without.map((each) => `^${each}`)];
+      const command = { maxOutputBytes: largestList };
+      const listed = await run(folderOf(number), args, command);
+      if (listed.kind !== "done") return { kind: "failed" };
+      const lines = linesIn(listed.output);
+      const commits = lines.filter((line) => !line.startsWith("-"));
+      // Where they meet comes marked. With none of its own, the commit is itself one of the other.
+      const isRelated = commits.length === 0 || commits.length < lines.length;
+      return { kind: "read", commits, isRelated };
+    },
+
+    async faultsIn({ number, commit, without }) {
+      const cwd = folderOf(number);
+      const range = [commit, `^${without}`];
+      const command = { maxOutputBytes: largestList };
+      const byAuthor = await run(
+        cwd,
+        ["rev-list", `--author=<${factoryEmail}>`, ...range],
+        command,
+      );
+      const byTrailer = await run(
+        cwd,
+        ["rev-list", `--grep=^${emergencyTrailer}`, ...range],
+        command,
+      );
+      const objects = await run(cwd, ["rev-list", "--objects", ...range], command);
+      if (byAuthor.kind !== "done" || byTrailer.kind !== "done" || objects.kind !== "done")
+        return { kind: "failed" };
+      // Only the size: the content is not read.
+      const sizes = await run(
+        cwd,
+        ["cat-file", "--batch-check=%(objecttype) %(objectsize) %(rest)"],
+        { ...command, input: objects.output },
+      );
+      if (sizes.kind !== "done") return { kind: "failed" };
+      const files = linesIn(sizes.output).map((line) => /^blob (\d+) ([^\n]*)$/.exec(line));
+      const largeFiles = files.flatMap((file) =>
+        Number(file?.[1]) > largestFile ? file![2]! : [],
+      );
+      const emergencies = [...linesIn(byAuthor.output), ...linesIn(byTrailer.output)];
+      return { kind: "read", emergencies: [...new Set(emergencies)], largeFiles };
     },
 
     async recover() {

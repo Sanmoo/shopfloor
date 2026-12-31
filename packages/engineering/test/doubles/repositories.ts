@@ -9,6 +9,8 @@ export type Graph = ReadonlyMap<
     readonly parents: readonly string[];
     /** The text, by the path. null: a link. */
     readonly files: Readonly<Record<string, string | null>>;
+    readonly isEmergency?: true;
+    readonly largeFiles?: readonly string[];
   }
 >;
 
@@ -29,14 +31,27 @@ export type LocalState = {
   bundling: "damaged" | "full" | "path-refused" | "failed" | null;
   /** The commits of each bundle that is lent now, by its path. */
   readonly bundles: Map<string, ReadonlySet<string>>;
+  /** The same, of what comes from a sandbox. */
+  readonly deliveries: Map<string, ReadonlySet<string>>;
+  /** What every try to keep a commit that is already there answers. null: it works. */
+  keeping: "damaged" | "full" | "failed" | null;
+  /** What every delivery that arrives answers, and every reading of commits. null: it works. */
+  receiving: "damaged" | "full" | "failed" | null;
+  /** What of the commits cannot be read. */
+  studying: "commits" | "files" | null;
 };
+
+/** The commit, and all that comes before it. */
+export const historyIn =
+  (graph: Graph) =>
+  (commit: string): string[] => [commit, ...graph.get(commit)!.parents.flatMap(historyIn(graph))];
 
 export function localRepositoriesInMemory(
   graph: Graph,
   provider: GitHubState,
   state: LocalState,
   writes: Writes,
-): Pick<LocalRepositories, "has" | "copy" | "fetch" | "keep" | "check" | "bundle"> {
+): Omit<LocalRepositories, "recover"> {
   const refOf = ({ unit, commit }: { unit: string; commit: string }) =>
     `refs/units/${unit}/${commit}`;
   const at = (number: number) => {
@@ -44,11 +59,11 @@ export function localRepositoriesInMemory(
     if (found === undefined) throw new Error(`the repository ${number} is not there`);
     return found;
   };
-  /** The commit, and all that comes before it. */
-  const historyOf = (commit: string): string[] => [
-    commit,
-    ...graph.get(commit)!.parents.flatMap(historyOf),
-  ];
+  const historyOf = historyIn(graph);
+  const between = (commit: string, without: readonly string[]) => {
+    const others = without.flatMap(historyOf);
+    return historyOf(commit).filter((each) => !others.includes(each));
+  };
   async function tipOf({ name, branch }: { name: string; branch: string }) {
     await state.wait();
     reach(writes);
@@ -101,6 +116,47 @@ export function localRepositoriesInMemory(
       const isKept = refs.get(refOf({ unit, commit })) === commit;
       const isWhole = isKept && historyOf(commit).every((each) => objects.has(each));
       return { kind: isWhole ? "whole" : "damaged" };
+    },
+    async keepWhole({ number, unit, commit }) {
+      reach(writes);
+      if (state.keeping) return { kind: state.keeping };
+      const { objects, refs } = at(number);
+      if (!historyOf(commit).every((each) => objects.has(each))) return { kind: "missing" };
+      refs.set(refOf({ unit, commit }), commit);
+      writes.done += 1;
+      return { kind: "kept" };
+    },
+    async receive({ number, unit, commits }, take) {
+      reach(writes);
+      const path = `incoming/${state.deliveries.size}`;
+      const taken = await take(path);
+      const brought = state.deliveries.get(path);
+      state.deliveries.delete(path);
+      if (taken.kind !== "done") return taken as Exclude<typeof taken, { kind: "done" }>;
+      if (state.receiving) return { kind: state.receiving };
+      const { objects, refs } = at(number);
+      for (const commit of commits) {
+        if (!brought!.has(commit)) throw new Error(`${commit} is not in the delivery`);
+        for (const each of historyOf(commit)) objects.add(each);
+        refs.set(refOf({ unit, commit }), commit);
+      }
+      writes.done += 1;
+      return { kind: "kept" };
+    },
+    async commitsIn({ commit, without }) {
+      reach(writes);
+      if (state.studying === "commits") return { kind: "failed" };
+      const commits = between(commit, without);
+      const isRelated = historyOf(commit).length > commits.length;
+      return { kind: "read", commits, isRelated };
+    },
+    async faultsIn({ commit, without }) {
+      reach(writes);
+      if (state.studying === "files") return { kind: "failed" };
+      const commits = between(commit, [without]);
+      const emergencies = commits.filter((each) => graph.get(each)!.isEmergency);
+      const largeFiles = commits.flatMap((each) => graph.get(each)!.largeFiles ?? []);
+      return { kind: "read", emergencies, largeFiles };
     },
     async bundle({ number, unit, commit, others }, use) {
       reach(writes);

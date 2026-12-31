@@ -1,18 +1,23 @@
 import { randomUUID } from "node:crypto";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { Log } from "@factory/shared/log";
-import type { InSandbox, SandboxWorkspace } from "../application/ports.ts";
+import type { InSandbox, NotDone, SandboxWorkspace } from "../application/ports.ts";
 import { looseRef } from "../domain/delivery.ts";
+import type { CheckoutState, Listed } from "../domain/inspection.ts";
 import { unitRef } from "./repositories.ts";
-import { checkProgram, fillProgram } from "./sandbox-programs.ts";
+import { bundleProgram, checkProgram, fillProgram, readProgram } from "./sandbox-programs.ts";
 
 const root = "/workspace";
 const checkout = `${root}/checkout`;
+const control = `${root}/control`;
 const bundlePath = `${root}/transfer/code.bundle`;
+const deliveryPath = `${root}/transfer/delivery.bundle`;
 const probePath = `${root}/transfer/probe`;
 
 const programSeconds = 5 * 60;
 const putSeconds = 30 * 60;
+const takeSeconds = 5 * 60;
+const largestDelivery = 1024 ** 3;
 const largestOutput = 128 * 1024;
 const longestDetail = 500;
 
@@ -27,25 +32,61 @@ function detailOf(answer: object): string | undefined {
   return text.trim().slice(-longestDetail);
 }
 
+const stateForm = new RegExp(
+  [
+    "^head (?<head>[0-9a-f]{40}|-)",
+    "branch (?<branch>[0-9a-f]{40}|-)",
+    "at (?<at>[^\\n]+)",
+    "stash (?<stash>yes|no)",
+    "operation (?<operation>yes|no)",
+    // A dot would not take every character that a name may have.
+    ...["uncommitted", "untracked", "nested"].map(
+      (list) => `${list} (?<${list}>\\d+)(?<${list}Names>(\\n- [^\\n]*){0,20})`,
+    ),
+    "end\\n$",
+  ].join("\\n"),
+);
+function listedIn(total: string, names: string): Listed {
+  return { total: Number(total), names: names.split("\n- ").slice(1) };
+}
+/** undefined: it is not what the program writes. */
+function stateIn(output: string, branch: string): CheckoutState | undefined {
+  const found = stateForm.exec(output)?.groups as Record<string, string> | undefined;
+  if (found === undefined) return undefined;
+  const commitOf = (value: string) => (value === "-" ? null : value);
+  const [head, tip] = [commitOf(found["head"]!), commitOf(found["branch"]!)];
+  return {
+    head,
+    branch: tip,
+    isOnBranch: found["at"] === `refs/heads/${branch}` && head !== null && head === tip,
+    hasStash: found["stash"] === "yes",
+    isOperationPending: found["operation"] === "yes",
+    uncommitted: listedIn(found["uncommitted"]!, found["uncommittedNames"]!),
+    untracked: listedIn(found["untracked"]!, found["untrackedNames"]!),
+    nested: listedIn(found["nested"]!, found["nestedNames"]!),
+  };
+}
+
 export function createSandboxWorkspace({
   sandboxOperation,
   log,
 }: {
-  readonly sandboxOperation: Pick<SandboxOperation, "run" | "putFile" | "interrupt">;
+  readonly sandboxOperation: Pick<SandboxOperation, "run" | "putFile" | "takeFile" | "interrupt">;
   readonly log: Log;
 }): SandboxWorkspace {
   /** The team reads only that the sandbox refused. The cause stays in the log. */
-  function refused(sandbox: string, act: string, why: Record<string, unknown>): InSandbox {
+  function refused(sandbox: string, act: string, why: Record<string, unknown>): NotDone {
     log({ code: "sandbox-refused", sandbox, act, ...why });
     return { kind: "refused" };
   }
 
-  async function ask<Answer extends { readonly kind: string }>(
+  /** `done`: what the answer means, if it is the one of who did it. */
+  async function ask<Answer extends { readonly kind: string }, Done>(
     sandbox: string,
     act: string,
     call: () => Promise<Answer>,
-    isDone: (answer: Answer) => boolean,
-  ): Promise<InSandbox> {
+    done: (answer: Answer) => Done | undefined,
+  ): Promise<Done | NotDone> {
     let answer: Answer;
     try {
       answer = await call();
@@ -54,16 +95,20 @@ export function createSandboxWorkspace({
       if (error instanceof Error && "code" in error) throw error;
       return refused(sandbox, act, { error });
     }
-    if (isDone(answer)) return { kind: "done" };
+    const known = done(answer);
+    if (known !== undefined) return known;
     if (answer.kind === "unreachable") return { kind: "silent" };
     return refused(sandbox, act, { answer: answer.kind, detail: detailOf(answer) });
   }
 
+  const doneIf = (isDone: boolean): InSandbox | undefined =>
+    isDone ? { kind: "done" } : undefined;
+  const outputOf = (answer: RunAnswer) =>
+    answer.kind === "finished" && answer.exitCode === 0
+      ? Buffer.from(answer.stdout).toString()
+      : undefined;
   /** It worked only if this line, and nothing else, is what it wrote. */
-  const isLine = (line: string) => (answer: RunAnswer) =>
-    answer.kind === "finished" &&
-    answer.exitCode === 0 &&
-    Buffer.from(answer.stdout).toString() === `${line}\n`;
+  const isLine = (line: string) => (answer: RunAnswer) => doneIf(outputOf(answer) === `${line}\n`);
 
   const run = (sandbox: string, id: string, program: string, args: readonly string[]) =>
     sandboxOperation.run({
@@ -85,7 +130,7 @@ export function createSandboxWorkspace({
         sandbox,
         "put",
         () => sandboxOperation.putFile(file),
-        ({ kind }) => kind === "put",
+        ({ kind }) => doneIf(kind === "put"),
       );
       if (put.kind !== "done") return put;
       const from = (each: string) => unitRef({ unit, commit: each });
@@ -108,7 +153,7 @@ export function createSandboxWorkspace({
         sandbox,
         "end",
         () => sandboxOperation.interrupt({ resource: sandbox, id: command }),
-        ({ kind }) => kind === "stopped",
+        ({ kind }) => doneIf(kind === "stopped"),
       ),
 
     check: ({ sandbox }) =>
@@ -118,5 +163,35 @@ export function createSandboxWorkspace({
         () => run(sandbox, randomUUID(), checkProgram, [checkout, probePath]),
         isLine("there"),
       ),
+
+    read: ({ sandbox, branch, accepted }) =>
+      ask(
+        sandbox,
+        "read",
+        () => run(sandbox, randomUUID(), readProgram, [checkout, control, branch, accepted]),
+        (answer) => {
+          const state = stateIn(outputOf(answer) ?? "", branch);
+          return state && { kind: "read", state };
+        },
+      ),
+
+    async take({ sandbox, commits, known, into }) {
+      const args = [checkout, control, deliveryPath, commits.join(" "), ...known];
+      const bundled = await ask(
+        sandbox,
+        "bundle",
+        () => run(sandbox, randomUUID(), bundleProgram, args),
+        isLine("bundled"),
+      );
+      if (bundled.kind !== "done") return bundled;
+      const maxBytes = largestDelivery;
+      const file = { resource: sandbox, path: deliveryPath, into, maxBytes, seconds: takeSeconds };
+      return await ask(
+        sandbox,
+        "take",
+        () => sandboxOperation.takeFile(file),
+        ({ kind }) => (kind === "too-large" ? { kind } : doneIf(kind === "taken")),
+      );
+    },
   };
 }

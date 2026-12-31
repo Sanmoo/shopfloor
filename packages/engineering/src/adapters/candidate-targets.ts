@@ -182,7 +182,9 @@ export function createCandidateTargets(deps: {
       const directory = temporary.path;
       const cwd = folderIn(directory, 0);
       await mkdir(cwd, { recursive: true });
-      const created = await run(cwd, ["init", "--quiet", "--bare"], { signal });
+      const created = await run(cwd, ["init", "--quiet", "--bare", "--object-format=sha1"], {
+        signal,
+      });
       if (created.kind !== "done") return notReadIn(created);
       // Only the files of the tip, and nothing of the history.
       const fetch = ["fetch", "--quiet", "--depth=1", "--no-tags"];
