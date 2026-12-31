@@ -1,10 +1,11 @@
+import { textOf } from "@factory/shared/clock";
 import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
 import type { StopCause, StopCode, Value } from "../../src/api/types.ts";
 import { queuesObject } from "../../src/application/compare-queues.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Run } from "../../src/domain/run.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
-import { nothing } from "../doubles/records.ts";
+import { modelKey, nothing } from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
 import { verify } from "../domain/verify.ts";
 import { flush } from "./ceasing.ts";
@@ -143,6 +144,10 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       ],
       [known?.end !== null || !supervisors.has(id), "an agent that the records do not know"],
       [
+        (kept.quotas.get(modelKey(known!.profile))?.until ?? "") > textOf(clock.now()),
+        "an agent is born with a model that has no quota",
+      ],
+      [
         !known?.grants.length || known.grants.some((grant) => !grants.granted.has(grant)),
         "an agent without its access",
       ],
@@ -279,7 +284,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         if (await step()) quiet = 0;
         if (isSo()) return;
       }
-      await clock.advance(every * 1000);
+      // Nothing else happens while it waits for quota.
+      await clock.advance((place.occurrence().waiting ? 15 : every) * 1000);
     }
     throw new Error(`it is not so after ${most} s: ${JSON.stringify(place.run())}`);
   }
@@ -452,6 +458,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     },
     team,
     resolveStops,
+    /** The team does not wait for the quota. */
+    retryQuota: () => order(() => controller.retryQuota({ run: "r1" })),
     loseSandbox: async () => {
       const resource = place.run().sandbox?.resource;
       if (!resource) return;

@@ -162,8 +162,9 @@ export function watch(engine: Conducted): readonly (readonly StopCode[])[] {
 
 type Begin = () => Promise<Conducted>;
 type Part = Parameters<typeof partOf>[1];
+type Case = Omit<ReturnType<typeof casesOf>[number], "name"> & { readonly name: string };
 /** At each point of that part, each event; and a fall after each write of it. */
-export function prove(name: string, begin: Begin, part: Part, cases: ReturnType<typeof casesOf>) {
+export function prove(name: string, begin: Begin, part: Part, cases: readonly Case[]) {
   describe.each([name])("%s", () => {
     test.each(cases)("$name, while anything is $moment", async ({ moment, event }) => {
       const { points } = await partOf(begin, part);
