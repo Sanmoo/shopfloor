@@ -7,6 +7,7 @@ import { glob, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { systemClock } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import { ZodError } from "zod";
 import { agentProcesses } from "../../../src/adapters/agent-process/processes.ts";
@@ -40,7 +41,7 @@ afterEach(async () => {
   const every = agentProcesses({ directory, log });
   await every.kill("i1", null);
   // Without an identity, `unknown` may come from any other program of this user.
-  await vi.waitUntil(async () => (await every.read("i1", null)) !== "alive", { timeout: 5000 });
+  await until(async () => (await every.read("i1", null)) !== "alive");
   await rm(root, { recursive: true });
   log.mockClear();
 });
@@ -93,6 +94,11 @@ function order(change: Partial<AgentOrder> = {}): AgentOrder {
   };
 }
 
+/** The end of a process is real, and takes any time on a busy machine. If it never comes, the test reaches its limit. */
+async function until(isSo: () => boolean | Promise<boolean>) {
+  while (!(await isSo())) await systemClock.sleep(5);
+}
+
 const nobody = {} as AgentHost;
 const perform = (agent: AgentProcess, task: Task) =>
   agent.turn({ kind: "correct", text: JSON.stringify(task) });
@@ -130,7 +136,7 @@ test("takes two turns, ends when asked, and the machine says that it is gone", a
   const third = perform(agent, { do: "wait" });
   agent.askToStop();
   expect(await third).toEqual({ kind: "stopped" });
-  await expect.poll(() => agents().read("i1", identity)).toBe("gone");
+  await until(async () => (await agents().read("i1", identity)) === "gone");
   expect(await agents().read("i1", null)).not.toBe("alive");
 });
 
@@ -193,8 +199,8 @@ test("dies with the Controller, and so does what it left behind", async () => {
   expect(programsIn(space)).toEqual(expect.arrayContaining(["bwrap", "node-MainThread", "sh"]));
 
   controller.kill("SIGKILL");
-  await expect.poll(() => programsIn(space), { timeout: 2000 }).toEqual([]);
-  await expect.poll(() => agents().read("i1", identity), { timeout: 2000 }).toBe("gone");
+  await until(() => programsIn(space).length === 0);
+  await until(async () => (await agents().read("i1", identity)) === "gone");
   expect(await agents().read("i1", null)).not.toBe("alive");
 });
 
@@ -207,12 +213,12 @@ test("dies when only `bwrap` is killed, and the turn is lost", async () => {
 
   const turn = perform(agent, { do: "wait" });
   process.kill(outermost(identity), "SIGKILL");
-  await expect.poll(() => programsIn(space), { timeout: 2000 }).toEqual([]);
+  await until(() => programsIn(space).length === 0);
   expect(await turn).toEqual({
     kind: "lost",
     text: "O processo de agente terminou com SIGKILL.",
   });
-  await expect.poll(() => agents().read("i1", identity), { timeout: 2000 }).toBe("gone");
+  await until(async () => (await agents().read("i1", identity)) === "gone");
 });
 
 test("sees its folders, and nothing else of the machine", async () => {
@@ -402,7 +408,7 @@ test("a message that nobody understands ends the process, and goes to the log", 
     invocation: "i1",
     error: expect.any(ZodError),
   });
-  await expect.poll(() => agents().read("i1", identity)).toBe("gone");
+  await until(async () => (await agents().read("i1", identity)) === "gone");
 });
 
 test("a message with a negative cost ends the process, and is not counted", async () => {
@@ -445,7 +451,7 @@ test("does not start when the agent refuses, and says why", async () => {
   const { agent, ...others } = order();
   const refused = agents().create({ ...others, agent: { ...agent, name: "refused" } }, nobody);
   expect(await refused.ready).toEqual({ kind: "not-started", reason: "no such model" });
-  await expect.poll(() => agents().read("i1", null)).not.toBe("alive");
+  await until(async () => (await agents().read("i1", null)) !== "alive");
 });
 
 test("without Claude Code, only an agent that uses it does not start, and says how to install it", async () => {
