@@ -1,0 +1,338 @@
+import { sampleDefinition } from "@factory/definition/api-test/definition-content";
+import { describe, expect, test } from "vitest";
+import type { StopAct, StopCode } from "../../src/api/types.ts";
+import { requireEndAtLimits } from "../../src/domain/limits.ts";
+import { isWaitingForAgent } from "../../src/domain/preparation.ts";
+import type { Judgement, Occurrence, Run } from "../../src/domain/run.ts";
+import {
+  actOn,
+  checkAgain,
+  type Decided,
+  grantAttempt,
+  proceed,
+  restartQueue,
+  setLimit,
+} from "../../src/domain/stop-acts.ts";
+import * as stops from "../../src/domain/stops.ts";
+import { occurrence, sandbox } from "../invocation.ts";
+import { started } from "../started.ts";
+import { stopFor } from "../stops.ts";
+
+const at = "2026-12-30T10:05:00.000Z";
+const momentOf = (id: string) => ({ now: at, newId: () => id });
+const fact = { code: "a-code", text: "um texto" };
+const process = sampleDefinition().processes["standard"]!;
+
+/** The last attempt ended, and there is time and money. */
+const last = occurrence({ attempt: 3, isAttemptOpen: false });
+const runWith = (change: Partial<Occurrence> = {}): Run => ({
+  ...started,
+  allocation: "a1",
+  sandbox: sandbox(),
+  occurrences: [{ ...last, ...change }],
+});
+const delivered = (judgement: Judgement | null) => ({
+  isAttemptOpen: true,
+  delivery: { number: 4, output: { alerts: [] }, judgement },
+});
+
+const openWith = (run: Run, codes: readonly StopCode[], id = "p1") =>
+  stopFor(run, codes, momentOf(id));
+
+type Act = Exclude<StopAct, "continueFromSafePoint">;
+type Known = Parameters<typeof checkAgain>[2];
+const acts: Readonly<Record<Act, (run: Run, stop: string, known?: Known) => Decided<object>>> = {
+  grantAttempt: (run, stop) => actOn(run, stop, "grantAttempt", (open) => grantAttempt(run, open)),
+  checkAgain: (run, stop, known = process) =>
+    actOn(run, stop, "checkAgain", (open) => checkAgain(run, open, known, momentOf("p2"))),
+  proceed: (run, stop) => actOn<object>(run, stop, "proceed", (open) => proceed(run, open)),
+  setLimit: (run, stop) =>
+    actOn<object>(run, stop, "setLimit", (open) =>
+      setLimit(run, open, { limit: "minutes", value: 120 }),
+    ),
+  restartQueue: (run, stop) => actOn(run, stop, "restartQueue", (open) => restartQueue(run, open)),
+};
+const names = Object.keys(acts) as Act[];
+const done = (...remaining: StopCode[]) => ({ kind: "done", remaining });
+const causesOf = (run: Run) => run.stops.map(({ causes }) => causes.map(({ code }) => code));
+
+/** What each one of the acts does to a stop with only that cause. The ones that are not there do not apply. */
+const table: Readonly<Record<StopCode, Partial<Readonly<Record<Act, "resolves" | "stays">>>>> = {
+  "attempts-exhausted": { grantAttempt: "resolves" },
+  failed: { grantAttempt: "resolves" },
+  "output-invalid": { grantAttempt: "resolves" },
+  "preparation-blocked": { checkAgain: "resolves" },
+  "process-unreadable": { checkAgain: "resolves" },
+  "queue-exhausted": { restartQueue: "resolves" },
+  "access-blocked": { checkAgain: "resolves" },
+  "time-exhausted": { setLimit: "stays", proceed: "resolves" },
+  "cost-exhausted": { setLimit: "stays", proceed: "resolves" },
+  "reserve-exhausted": { proceed: "resolves" },
+  "not-preserved": { checkAgain: "stays" },
+  "condition-without-value": {},
+};
+
+describe.each(Object.entries(table) as [StopCode, (typeof table)[StopCode]][])(
+  "%s",
+  (code, row) => {
+    const run = openWith(runWith(delivered({ kind: "not-preserved" })), [code]);
+    test.each(names)("%s", (act) => {
+      const { run: after, answer } = acts[act](run, "p1");
+      const { stops: left, resolvedStops } = after;
+      expect({ answer, open: left.map(({ stop }) => stop), resolvedStops }).toEqual(
+        {
+          "does not apply": { answer: { kind: "not-applicable" }, open: ["p1"], resolvedStops: [] },
+          stays: { answer: done(code), open: ["p1"], resolvedStops: [] },
+          resolves: { answer: done(), open: [], resolvedStops: ["p1"] },
+        }[row[act] ?? "does not apply"],
+      );
+      // Only who sets a limit, and only that one, gives time or money.
+      const { limits } = after.occurrences[0]!;
+      expect(after.reserve).toEqual(run.reserve);
+      expect(limits.costMicroUsd).toBe(12_500_000);
+      expect(limits.minutes).toBe(act === "setLimit" && row.setLimit ? 120 : 90);
+      expect(after.occurrences[0]!.spent).toEqual(run.occurrences[0]!.spent);
+      expect(after.invocations).toEqual(run.invocations);
+    });
+  },
+);
+
+test.each<{ codes: readonly StopCode[]; steps: readonly (readonly [Act, readonly StopCode[]])[] }>([
+  {
+    codes: ["attempts-exhausted", "queue-exhausted"],
+    steps: [
+      ["restartQueue", ["attempts-exhausted"]],
+      ["grantAttempt", []],
+    ],
+  },
+  {
+    codes: ["attempts-exhausted", "queue-exhausted"],
+    steps: [
+      ["grantAttempt", ["queue-exhausted"]],
+      ["restartQueue", []],
+    ],
+  },
+  {
+    codes: ["time-exhausted", "cost-exhausted"],
+    steps: [
+      ["setLimit", ["time-exhausted", "cost-exhausted"]],
+      ["proceed", []],
+    ],
+  },
+  // The sandbox went while the time was over, in the last attempt.
+  {
+    codes: ["time-exhausted", "attempts-exhausted"],
+    steps: [
+      ["proceed", ["attempts-exhausted"]],
+      ["grantAttempt", []],
+    ],
+  },
+  {
+    codes: ["not-preserved", "access-blocked"],
+    steps: [["checkAgain", ["not-preserved"]]],
+  },
+  // The sandbox was lost with the work: there is nothing left to look at.
+  {
+    codes: ["not-preserved", "attempts-exhausted"],
+    steps: [
+      ["checkAgain", ["not-preserved", "attempts-exhausted"]],
+      ["grantAttempt", ["not-preserved"]],
+    ],
+  },
+])("$codes together: over only without any of them", ({ codes, steps }) => {
+  let run = openWith(runWith(delivered({ kind: "not-preserved" })), codes);
+  expect(causesOf(run)).toEqual([codes]);
+  for (const [act, remaining] of steps) {
+    const next = acts[act](run, "p1");
+    expect(next.answer).toEqual(done(...remaining));
+    expect(causesOf(next.run)).toEqual(remaining.length > 0 ? [remaining] : []);
+    run = next.run;
+  }
+});
+
+test("a stop of the activity and one of the whole run are two, and each act is of one of them", () => {
+  const first = openWith(runWith(), ["time-exhausted", "queue-exhausted"]);
+  const run = openWith(first, ["reserve-exhausted"], "p2");
+  const { run: after, answer } = acts.proceed(run, "p2");
+  expect(answer).toEqual(done());
+  expect(after).toMatchObject({ stops: [{ stop: "p1" }], resolvedStops: ["p2"] });
+  const { run: other } = acts.restartQueue(run, "p1");
+  expect(causesOf(other)).toEqual([["time-exhausted"], ["reserve-exhausted"]]);
+});
+
+describe("an act that comes late", () => {
+  const resolved = acts.grantAttempt(openWith(runWith(), ["attempts-exhausted"]), "p1").run;
+  test.each(names)("%s: the stop is over, and the one that opened in its place stays", (act) => {
+    const run = openWith(resolved, ["attempts-exhausted", "time-exhausted"], "p2");
+    expect(acts[act](run, "p1")).toEqual({ run, answer: { kind: "already-resolved" } });
+  });
+  test.each(names)("%s, on a stop that the run never had", (act) => {
+    expect(() => acts[act](resolved, "p7")).toThrow("the run never had the stop p7");
+  });
+});
+
+describe("grantAttempt", () => {
+  test.each([
+    ["the last one", 3, 4],
+    ["after it had one more", 5, 6],
+    // It failed for good, and there were others.
+    ["the first of three", 1, 3],
+  ])("%s", (_name, attempt, attempts) => {
+    const limits = { ...last.limits, attempts: Math.max(3, attempt) };
+    const run = openWith(runWith({ attempt, limits }), ["failed"]);
+    const { run: after } = acts.grantAttempt(run, "p1");
+    expect(after.occurrences[0]).toEqual({
+      ...run.occurrences[0]!,
+      limits: { ...limits, attempts },
+    });
+  });
+});
+
+test("restartQueue: the first profile, whatever failed before", () => {
+  const queue = { id: "q1", index: 1, tried: [{ model: "m", reason: fact }] };
+  const run = openWith(runWith({ queue }), ["queue-exhausted"]);
+  expect(acts.restartQueue(run, "p1").run.occurrences[0]).toMatchObject({ queue: null });
+});
+
+describe("proceed: what is still used up", () => {
+  const spent = { seconds: 90 * 60, costMicroUsd: 12_500_000, unknownMessages: 0 };
+  const little = { version: 2, minutes: 90, costMicroUsd: 12_500_000 };
+  const much = { version: 2, minutes: 900, costMicroUsd: 99_000_000 };
+  const less = { ...spent, seconds: 1 };
+  test.each<{ name: string; run: Partial<Run>; own: object; code: StopCode; lacking: string[] }>([
+    {
+      name: "the time",
+      run: { reserve: much },
+      own: { spent: { ...spent, costMicroUsd: 1 } },
+      code: "time-exhausted",
+      lacking: ["occurrence-time"],
+    },
+    {
+      name: "the cost, also when only the time stopped it",
+      run: { reserve: much },
+      own: { spent: less },
+      code: "time-exhausted",
+      lacking: ["occurrence-cost"],
+    },
+    {
+      name: "both",
+      run: { reserve: much },
+      own: { spent },
+      code: "cost-exhausted",
+      lacking: ["occurrence-time", "occurrence-cost"],
+    },
+    {
+      name: "the ones of the run hold the activity too",
+      run: { reserve: little },
+      own: { spent, limits: { attempts: 3, minutes: 91, costMicroUsd: 12_500_001 } },
+      code: "time-exhausted",
+      lacking: ["reserve-time", "reserve-cost"],
+    },
+    {
+      name: "of the run, only its own",
+      run: { reserve: little },
+      own: { spent: less },
+      code: "reserve-exhausted",
+      lacking: ["reserve-cost"],
+    },
+  ])("$name", ({ run: change, own, code, lacking }) => {
+    const run = openWith({ ...runWith(own), ...change }, [code]);
+    expect(acts.proceed(run, "p1")).toEqual({ run, answer: { kind: "no-balance", lacking } });
+  });
+});
+
+describe("setLimit", () => {
+  const spent = { seconds: 90 * 60, costMicroUsd: 1, unknownMessages: 0 };
+  const run = openWith(runWith({ spent }), ["time-exhausted"]);
+  const set = (limit: "minutes" | "cost", value: number) =>
+    actOn(run, "p1", "setLimit", (open) => setLimit(run, open, { limit, value }));
+
+  test.each([
+    ["minutes", 120, { minutes: 120, costMicroUsd: 12_500_000 }],
+    ["cost", 7, { minutes: 90, costMicroUsd: 7 }],
+    // Less than what was spent: it is what the team wants, and nothing goes on with it.
+    ["minutes", 1, { minutes: 1, costMicroUsd: 12_500_000 }],
+  ] as const)("%s to %d: the stop stays, and says the limits of now", (limit, value, limits) => {
+    const { run: after, answer } = set(limit, value);
+    expect(answer).toEqual(done("time-exhausted"));
+    expect(after.occurrences[0]!.limits).toEqual({ attempts: 3, ...limits });
+    expect(after.stops).toMatchObject([{ stop: "p1", causes: [{ limits, spent }] }]);
+  });
+  test("with one less than what was spent, it does not proceed", () => {
+    const { run: after } = set("minutes", 1);
+    expect(acts.proceed(after, "p1").answer).toEqual({
+      kind: "no-balance",
+      lacking: ["occurrence-time"],
+    });
+  });
+  test.each([
+    ["minutes", "os minutos não são um número inteiro acima de zero"],
+    ["cost", "o custo não é um número inteiro acima de zero"],
+  ] as const)("%s: zero, a fraction and less than zero", (limit, reason) => {
+    for (const value of [0, 1.5, -1])
+      expect(set(limit, value)).toEqual({ run, answer: { kind: "invalid", reason } });
+  });
+});
+
+test("the reserve that changes is the one that the stop of the run says, and not the one of the activity", () => {
+  const first = openWith(runWith(), ["time-exhausted"]);
+  const run = openWith(first, ["reserve-exhausted", "process-unreadable"], "p2");
+  const reserve = { version: 2, minutes: 7, costMicroUsd: 8 };
+  const { stops: shown } = stops.showLimits(requireEndAtLimits({ ...run, reserve }, at));
+  expect(shown).toMatchObject([
+    { causes: [{ limits: { minutes: 90, costMicroUsd: 12_500_000 } }] },
+    { causes: [{ limits: { minutes: 7, costMicroUsd: 8 } }, { limits: null }] },
+  ]);
+});
+
+describe("checkAgain", () => {
+  test.each<[string, Judgement | null]>([
+    ["could not be brought", { kind: "not-preserved" }],
+    // The question that is still out may have been asked before the team fixed it.
+    ["is being asked about", null],
+  ])("the work that %s: the same output gets another number", (_name, judgement) => {
+    const own = delivered(judgement);
+    const run = openWith(runWith(own), ["not-preserved"]);
+    const { run: after } = acts.checkAgain(run, "p1");
+    expect(after.occurrences[0]!.delivery).toEqual({ ...own.delivery, number: 5, judgement: null });
+    expect(after.stops).toEqual(run.stops);
+  });
+
+  test("the sandbox was lost with the work: nobody can look at it any more, and the stop is over", () => {
+    const own = delivered({ kind: "discarded" });
+    const run = openWith(runWith(own), ["not-preserved"]);
+    const { run: after, answer } = acts.checkAgain(run, "p1");
+    expect(answer).toEqual(done());
+    expect(after.occurrences[0]!.delivery).toEqual(own.delivery);
+  });
+
+  describe("a process that nobody could read, not even at the start", () => {
+    const unread: Run = { ...started, occurrences: [], stops: [] };
+    const run = openWith(unread, ["process-unreadable"]);
+    test("now it can be read: the first activity is due", () => {
+      expect(acts.checkAgain(run, "p1").run).toEqual({ ...started, resolvedStops: ["p1"] });
+    });
+    test("it still cannot: that stop is over, and another one says it", () => {
+      const { run: after, answer } = acts.checkAgain(run, "p1", null);
+      expect(answer).toEqual(done());
+      expect(after).toMatchObject({
+        occurrences: [],
+        stops: [{ stop: "p2", position: null, causes: [{ code: "process-unreadable" }] }],
+        resolvedStops: ["p1"],
+      });
+    });
+  });
+  test("a process that could be read at the start: what was done stays", () => {
+    const run = openWith(runWith(), ["process-unreadable"]);
+    expect(acts.checkAgain(run, "p1").run.occurrences).toEqual(run.occurrences);
+  });
+});
+
+test.each([
+  { kind: "quota", agent: "builder", queue: "q1", models: [] },
+  { kind: "publication" },
+] as const)("an activity that waits for something from outside is not due: $kind", (what) => {
+  const run = runWith({ waiting: { since: at, ...what } });
+  expect(isWaitingForAgent(run, run.occurrences[0]!)).toBe(false);
+  expect(isWaitingForAgent(runWith(), last)).toBe(true);
+});

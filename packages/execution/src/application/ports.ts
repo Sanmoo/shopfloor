@@ -17,6 +17,17 @@ export type RunRepository = {
     decide: (current: Run, restriction: Restriction) => Run,
     records?: readonly RunRecord[],
   ): void;
+  /**
+   * The same, for an act that its requester may repeat: what is known answers what it answered, or `conflict` when it asked for something else,
+   * and changes nothing. The answer is kept in the same transaction.
+   */
+  act<Answer extends { readonly kind: string }>(
+    run: string,
+    act: ReceivedAct,
+    decide: (current: Run) => { readonly run: Run; readonly answer: Answer },
+  ): Answer | Conflict;
+  /** What it answered, or `conflict`. undefined: nobody asked for it yet. */
+  answered(act: ReceivedAct): { readonly kind: string } | undefined;
   /** The one that `update` reads. */
   restriction(): Restriction;
   /** The ones that are not final. Never throws because of a damaged record. */
@@ -32,6 +43,9 @@ export type RunRepository = {
   /** Of these messages, the ones that no run counted, each one once. */
   uncounted<Message extends CountedId>(messages: readonly Message[]): readonly Message[];
 };
+/** `id`: made by who asks. `input`: all that it asks for. */
+export type ReceivedAct = { readonly id: string; readonly name: string; readonly input: object };
+type Conflict = { readonly kind: "conflict" };
 export type FoundRun =
   | { readonly id: string; readonly run: Run }
   | { readonly id: string; readonly damaged: true };

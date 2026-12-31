@@ -9,6 +9,7 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   attempt: 2,
   isAttemptOpen: true,
   delay: null,
+  waiting: null,
   declarations: 1,
   refusedImage: null,
   code: null,

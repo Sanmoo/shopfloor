@@ -42,6 +42,7 @@ import type { ChangeTools } from "./api/change-tools.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
+import type { StopActs } from "./api/stop-acts.ts";
 import type { TicketReading } from "./api/ticket-reading.ts";
 import type { WorkRuns } from "./api/work-runs.ts";
 import { createAccept } from "./application/accept.ts";
@@ -58,6 +59,7 @@ import { createQuotas } from "./application/quotas.ts";
 import { recover } from "./application/recover.ts";
 import { createRunOrders } from "./application/run-orders.ts";
 import { createStartAgent } from "./application/start-agent.ts";
+import { createStopActs } from "./application/stop-acts.ts";
 import { createSupervision } from "./application/supervisor.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
 import { createWork } from "./application/work.ts";
@@ -119,6 +121,7 @@ export type Execution = {
   runControl: RunControl;
   runReserve: RunReserve;
   runUnits: RunUnits;
+  stopActs: StopActs;
   candidateValidation: CandidateValidation;
   /** What the applied Definition needs and is not here: one text for each. The start is refused with them. None: it may go on. */
   appliedDefinitionChecks: () => Promise<readonly string[]>;
@@ -209,6 +212,7 @@ export async function createExecution(
   });
   const bytesOf = (text: string) => Buffer.byteLength(text);
   const accept = createAccept({ ...deps, runs, supervisors, bytesOf, newId, now, wake });
+  const moment = () => ({ now: now(), newId });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,
@@ -217,6 +221,7 @@ export async function createExecution(
       provideEnvironment: createProvideEnvironment({ ...deps, runs, wake }),
     },
     ...createParticipation({ ...deps, runs, records, supervisors, newId, now, wake }),
+    stopActs: createStopActs({ ...deps, runs, moment, wake }),
     workRuns: createWorkRuns({
       ...deps,
       runs,

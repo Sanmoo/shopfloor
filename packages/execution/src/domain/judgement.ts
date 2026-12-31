@@ -1,5 +1,5 @@
 import type { ChangeAroundActivity } from "../api/change-around-activity.ts";
-import type { Fact, Position } from "../api/types.ts";
+import type { Fact, Position, StopCause } from "../api/types.ts";
 import {
   applyRefusal,
   changeOccurrence,
@@ -19,7 +19,7 @@ import {
   type Result,
   type Run,
 } from "./run.ts";
-import { type Moment, stopForCondition } from "./stops.ts";
+import { type Moment, resolveAt, stopForCondition } from "./stops.ts";
 
 /** How many outputs of an attempt may come back for not being what the process asks. */
 const maxResends = 2;
@@ -77,16 +77,21 @@ function approve(run: Run, position: Position, inspected: Inspected, at: string)
 }
 
 /**
- * Records the judgement of the last delivery. `problems`: of its form, when the inspection accepted what it left. The run as it was: somebody else
+ * Records the judgement of the last delivery. When it comes after one that could not be made, what kept it from being made is over, unless it is
+ * so again. `problems`: of its form, when the inspection accepted what it left. The run as it was: somebody else
  * asked for the end of the agent in the meantime, and only an approval counts beside it.
  */
 export function judge(
-  run: Run,
+  asked: Run,
   position: Position,
   inspection: Inspection,
   problems: readonly string[],
   moment: Moment,
 ): Run {
+  // Somebody could look at the work, whatever is wrong with it.
+  const isOver = ({ code }: StopCause) =>
+    code === "not-preserved" && inspection.kind !== "not-preserved";
+  const run = resolveAt(asked, position, isOver);
   const at = moment.now;
   if (inspection.kind === "acceptable" && problems.length === 0)
     return approve(run, position, inspection, at);
@@ -139,7 +144,8 @@ const markSandbox = (
 ): Run => ({ ...run, sandbox: run.sandbox && { ...run.sandbox, ...fact } });
 
 /**
- * Records the result that was approved, and all that follows from it: the decisions, what is due next or the end, and why nothing goes on.
+ * Records the result that was approved, and all that follows from it: the decisions, what is due next or the end, and why nothing goes on. Nothing
+ * stops an activity that has its result.
  */
 export function accept(run: Run, position: Position, process: Process, moment: Moment): Run {
   const accepted = changeOccurrence(run, position, ({ delivery, ...each }) => {
@@ -153,8 +159,9 @@ export function accept(run: Run, position: Position, process: Process, moment: M
       result: { output, version, change, acceptedAt: moment.now },
     };
   });
-  const next = advanceFrom(process, accepted);
-  const followed = follow(accepted, next);
+  const resolved = resolveAt(accepted, position, () => true);
+  const next = advanceFrom(process, resolved);
+  const followed = follow(resolved, next);
   if (next.withoutValue !== null) return stopForCondition(followed, next.withoutValue, moment);
   // The reserve may be over since the last message. Until here it held nothing.
   return next.due.reduce(

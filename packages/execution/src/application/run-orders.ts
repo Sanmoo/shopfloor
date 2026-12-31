@@ -12,6 +12,7 @@ import {
   type LevelOrder,
   type ReserveOrder,
 } from "../domain/orders.ts";
+import { showLimits } from "../domain/stops.ts";
 import { changeAndHalt } from "./halt.ts";
 import type { RunRepository, Supervisors, TechnicalRecords } from "./ports.ts";
 
@@ -56,7 +57,7 @@ export function createRunOrders({
       return;
     }
     changeAndHalt({ runs, supervisors }, run, (current) =>
-      requireEndAtLimits({ ...current, reserve }, now()),
+      requireEndAtLimits(showLimits({ ...current, reserve }), now()),
     );
     for (const { id } of found.invocations) supervisors.get(id)?.recheck();
     wake();

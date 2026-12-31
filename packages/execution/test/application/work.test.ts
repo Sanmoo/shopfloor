@@ -4,6 +4,7 @@ import { sandboxReason } from "@factory/resources/api-test/sandboxes";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { ContractItem } from "@factory/resources/api/types";
 import { describe, expect, test, vi } from "vitest";
+import type { Stop } from "../../src/api/types.ts";
 import type { AgentStep, ChooseStep } from "../../src/domain/process.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { verify } from "../domain/verify.ts";
@@ -156,15 +157,15 @@ test("an activity after another one: the bound version says which agent does it"
   });
   place.set({ request: { ...place.run().request, definition: other } });
   place.modelQueue.queues = {};
-  const { look, objects } = place.controller();
+  const { look, objects, stopActs } = place.controller();
   await look();
   expect(place.run()).toMatchObject({
     occurrences: [done, {}],
     stops: [{ position: "1/otherwise/0", step: "review" }],
   });
-  place.set({ stops: [] });
   // Nobody asks for the queue of the first one.
   place.modelQueue.queues = { "spec-reviewer": [profile] };
+  await stopActs.restartQueue({ run: "r1", stop: "id-1", act: "act-1" });
   expect(objects()).toEqual(["run/r1/1/otherwise/0"]);
   const prepare = vi.spyOn(place.engineering, "prepare");
   expect(await look()).toBe(60);
@@ -241,7 +242,7 @@ describe("the environment", () => {
 
   test("nobody needs it any more: the need is closed, and the next one is another", async () => {
     const place = preparing({ allocation: null });
-    const { look, provideEnvironment } = place.controller();
+    const { look, provideEnvironment, stopActs } = place.controller();
     await look();
     place.modelQueue.queues = {};
     await look();
@@ -250,7 +251,7 @@ describe("the environment", () => {
     expect(place.run().need).toBeNull();
 
     place.modelQueue.queues = { builder: [profile], "spec-reviewer": [profile] };
-    place.set({ stops: [] });
+    await stopActs.restartQueue({ run: "r1", stop: "id-2", act: "act-1" });
     await look();
     expect(place.run().need).toBe("id-3");
     expect(await provideEnvironment(provided)).toEqual({ kind: "not-needed" });
@@ -522,7 +523,7 @@ describe("what somebody has to fix stops the activity, with the attempt open", (
   ])("$name", async ({ arrange, fact, details, refused }) => {
     const place = preparing();
     arrange(place);
-    const { look } = place.controller();
+    const { look, stopActs } = place.controller();
     expect(await look()).toBeUndefined();
     expect(place.run()).toMatchObject({
       allocation: "a1",
@@ -537,9 +538,11 @@ describe("what somebody has to fix stops the activity, with the attempt open", (
     expect(place.occurrence()).toMatchObject({ attempt: 1, isAttemptOpen: true, delay: null });
     expect(await look()).toBeNull();
 
-    // Somebody fixed it, and the stop is resolved: the same attempt, another number, and the refused one is named.
-    place.set({ stops: [] });
+    // Somebody fixed it, and asks again: the same attempt, another number, and the refused one is named.
     place.engineering.declarations.set("c1", { Dockerfile: "FROM debian:13" });
+    const [{ stop }] = place.run().stops as [Stop];
+    const answer = await stopActs.checkAgain({ run: "r1", stop, act: "act-1" });
+    expect(answer).toEqual({ kind: "done", remaining: [] });
     const named: unknown[] = [];
     place.images.respond = ({ supersedes }) => {
       named.push(supersedes);

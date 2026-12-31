@@ -10,15 +10,21 @@ export type Limit = Extract<
 
 const secondsIn = (minutes: number | null) => (minutes ?? Number.POSITIVE_INFINITY) * 60;
 
+const reserveBalances = (run: Run) => {
+  const total = spentOf(run);
+  return {
+    "reserve-time": secondsIn(run.reserve.minutes) - total.seconds,
+    "reserve-cost": run.reserve.costMicroUsd - total.costMicroUsd,
+  };
+};
+
 /** What is left of each limit, in seconds or in micro-dollars. Less than zero after more was spent. Infinity where there is no limit. */
 export function balancesOf(run: Run, position: Position): Readonly<Record<Limit, number>> {
   const { spent, limits } = occurrenceAt(run, position);
-  const total = spentOf(run);
   return {
     "occurrence-time": secondsIn(limits.minutes) - spent.seconds,
     "occurrence-cost": (limits.costMicroUsd ?? Number.POSITIVE_INFINITY) - spent.costMicroUsd,
-    "reserve-time": secondsIn(run.reserve.minutes) - total.seconds,
-    "reserve-cost": run.reserve.costMicroUsd - total.costMicroUsd,
+    ...reserveBalances(run),
   };
 }
 
@@ -44,10 +50,14 @@ export function limitReached(
   return judgesCost && balances[cost] <= 0 ? cost : null;
 }
 
-const reachedBy = (run: Run, position: Position) =>
-  (Object.entries(balancesOf(run, position)) as [Limit, number][])
+/** The limits without anything left. `position` null: only the ones of the whole run. */
+export const usedUp = (run: Run, position: Position | null): readonly Limit[] =>
+  Object.entries(position === null ? reserveBalances(run) : balancesOf(run, position))
     .filter(([, balance]) => balance <= 0)
-    .map(([limit]) => limitEffects[limit].stops);
+    .map(([limit]) => limit as Limit);
+
+const reachedBy = (run: Run, position: Position) =>
+  usedUp(run, position).map((limit) => limitEffects[limit].stops);
 
 export const hasBalance = (run: Run, position: Position): boolean =>
   reachedBy(run, position).length === 0;

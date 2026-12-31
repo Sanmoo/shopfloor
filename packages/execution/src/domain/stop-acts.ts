@@ -1,0 +1,119 @@
+import type { ActAnswer } from "../api/stop-acts.ts";
+import type { Stop, StopAct } from "../api/types.ts";
+import { changeOccurrence, occurrenceAt } from "./cessation.ts";
+import { type Limit, usedUp } from "./limits.ts";
+import type { Process } from "./process.ts";
+import { isWholeAboveZero } from "./request.ts";
+import { firstProgress, type Delivery, type Run } from "./run.ts";
+import { type Moment, resolveCauses, showLimits, stopForUnreadableProcess } from "./stops.ts";
+
+/** Without `conflict`, which only who keeps the acts knows. */
+type Answer = Exclude<ActAnswer, { readonly kind: "conflict" }>;
+export type Decided<Extra = never> = { readonly run: Run; readonly answer: Answer | Extra };
+
+const done = (run: Run, { stop }: Stop): Decided => ({
+  run,
+  answer: {
+    kind: "done",
+    remaining: run.stops
+      .filter((each) => each.stop === stop)
+      .flatMap(({ causes }) => causes.map(({ code }) => code)),
+  },
+});
+
+/** Only on a stop that is still open, and that has a cause for the act. Throws for one that the run never had. */
+export function actOn<Extra = never>(
+  run: Run,
+  stop: string,
+  act: StopAct,
+  decide: (open: Stop) => Decided<Extra>,
+): Decided<Extra> {
+  const open = run.stops.find((each) => each.stop === stop);
+  if (open)
+    return open.causes.some(({ acts }) => acts.includes(act))
+      ? decide(open)
+      : { run, answer: { kind: "not-applicable" } };
+  if (!run.resolvedStops.includes(stop)) throw new Error(`the run never had the stop ${stop}`);
+  return { run, answer: { kind: "already-resolved" } };
+}
+
+const resolveWith = (run: Run, { stop }: Stop, act: StopAct): Run =>
+  resolveCauses(run, stop, ({ acts }) => acts.includes(act));
+
+/** The limit only grows when it was reached: an attempt that failed for good may have left others. */
+export function grantAttempt(run: Run, open: Stop): Decided {
+  const granted = changeOccurrence(run, open.position!, ({ limits, ...each }) => ({
+    ...each,
+    limits: { ...limits, attempts: Math.max(limits.attempts, each.attempt + 1) },
+  }));
+  return done(resolveWith(granted, open, "grantAttempt"), open);
+}
+
+export function restartQueue(run: Run, open: Stop): Decided {
+  const restarted = changeOccurrence(run, open.position!, (each) => ({ ...each, queue: null }));
+  return done(resolveWith(restarted, open, "restartQueue"), open);
+}
+
+export function proceed(
+  run: Run,
+  open: Stop,
+): Decided<{ readonly kind: "no-balance"; readonly lacking: readonly Limit[] }> {
+  const lacking = usedUp(run, open.position);
+  if (lacking.length > 0) return { run, answer: { kind: "no-balance", lacking } };
+  return done(resolveWith(run, open, "proceed"), open);
+}
+
+const limitNames = {
+  minutes: { key: "minutes", text: "os minutos não são um número inteiro acima de zero" },
+  cost: { key: "costMicroUsd", text: "o custo não é um número inteiro acima de zero" },
+} as const;
+
+export function setLimit(
+  run: Run,
+  open: Stop,
+  { limit, value }: { readonly limit: keyof typeof limitNames; readonly value: number },
+): Decided<{ readonly kind: "invalid"; readonly reason: string }> {
+  const { key, text } = limitNames[limit];
+  if (!isWholeAboveZero(value)) return { run, answer: { kind: "invalid", reason: text } };
+  const changed = changeOccurrence(run, open.position!, ({ limits, ...each }) => ({
+    ...each,
+    limits: { ...limits, [key]: value },
+  }));
+  return done(showLimits(changed), open);
+}
+
+/** Whether somebody may still look at what the delivery left. */
+const isUnsettled = (delivery: Delivery | null): delivery is Delivery =>
+  delivery !== null && (delivery.judgement === null || delivery.judgement.kind === "not-preserved");
+
+/**
+ * What the team fixed is asked about again, by who asked before. `process`: as it can be read now. null: it still cannot.
+ */
+export function checkAgain(run: Run, open: Stop, process: Process | null, moment: Moment): Decided {
+  const { stop, position, causes } = open;
+  const isUnread = causes.some(({ code }) => code === "process-unreadable");
+  const delivery = position === null ? null : occurrenceAt(run, position).delivery;
+  // The work that could not be brought stays at risk until somebody can. The new number makes the question another one.
+  const isAsked = causes.some(({ code }) => code === "not-preserved") && isUnsettled(delivery);
+  const asked = isAsked
+    ? changeOccurrence(run, position!, (each) => ({
+        ...each,
+        delivery: { ...delivery, number: delivery.number + 1, judgement: null },
+      }))
+    : run;
+  const resolved = resolveCauses(
+    asked,
+    stop,
+    ({ code, acts }) => acts.includes("checkAgain") && !(isAsked && code === "not-preserved"),
+  );
+  const read = isUnread ? readAgain(resolved, process, moment) : resolved;
+  return done(read, open);
+}
+
+/** A run whose process nobody could read, not even at its start, only now has its first activity. */
+function readAgain(run: Run, process: Process | null, moment: Moment): Run {
+  if (process === null) return stopForUnreadableProcess(run, moment);
+  if (run.occurrences.length > 0) return run;
+  const { occurrences, decisions, end } = firstProgress(process);
+  return { ...run, occurrences, decisions, end };
+}
