@@ -1,3 +1,4 @@
+import { internalFailure } from "@factory/shared/retry";
 import { expect, test } from "vitest";
 import { owe } from "../../src/domain/events.ts";
 import type { Run } from "../../src/domain/run.ts";
@@ -30,7 +31,10 @@ test("the requester does not answer seven times: what comes after waits, comes i
   const controller = place.controller();
   expect(controller.deliver.objects()).toEqual([steering, engineering]);
   for (let times = 0; times < 7; times++) {
-    expect(controller.deliver.plan(steering).due).toMatchObject([{ name: "deliver", mark: "1" }]);
+    // For as long as it takes: after the last interval, the same one again.
+    expect(controller.deliver.plan(steering).due).toMatchObject([
+      { name: "deliver", mark: "1", series: internalFailure },
+    ]);
     await expect(deliver(controller, steering)).rejects.toThrow("not recorded");
   }
   await deliver(controller, engineering);
@@ -44,6 +48,17 @@ test("the requester does not answer seven times: what comes after waits, comes i
   expect(heard.endings.received).toEqual(ofEngineering.received);
   expect(controller.deliver.objects()).toEqual([]);
   expect(controller.deliver.plan(steering).due).toEqual([]);
+});
+
+test("the Controller stops while nobody answers: it does not wait, and nothing counts as heard", async () => {
+  const place = over();
+  place.steering.events.environmentReleased = () => new Promise(() => undefined);
+  const { plan } = place.controller().deliver;
+  const stopping = new AbortController();
+  const told = plan(steering).due[0]!.run(stopping.signal);
+  stopping.abort();
+  await told;
+  expect(plan(steering).due).toMatchObject([{ mark: "1" }]);
 });
 
 test.each([

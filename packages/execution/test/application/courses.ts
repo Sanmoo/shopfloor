@@ -178,15 +178,18 @@ type Part = Parameters<typeof partOf>[1];
 type Case = Omit<ReturnType<typeof casesOf>[number], "name"> & { readonly name: string };
 /** At each point of that part, each event; and a fall after each write of it. */
 export function prove(name: string, begin: Begin, part: Part, cases: readonly Case[]) {
+  // Without anything in the middle, it is the same one for all of them.
+  let known: ReturnType<typeof partOf> | undefined;
+  const whole = () => (known ??= partOf(begin, part));
   describe.each([name])("%s", () => {
     test.each(cases)("$name, while anything is $moment", async ({ moment, event }) => {
-      const { points } = await partOf(begin, part);
+      const { points } = await whole();
       expect(points.length).toBeGreaterThan(4);
       expect(await throughout(begin, points, moment, event)).toEqual([]);
     });
 
     test("a fall after each write: another Controller goes on from there", async () => {
-      const { writes } = await partOf(begin, part);
+      const { writes } = await whole();
       expect(writes.last - writes.first).toBeGreaterThan(4);
       expect(await fallThroughout(begin, writes)).toEqual([]);
     });
