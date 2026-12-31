@@ -74,6 +74,12 @@ const events = {
   ],
 } as const satisfies Readonly<Record<string, Event>>;
 
+const onlyReads =
+  /^(?:authorization|start|accept|applied|definition|settings|situation|messages|check session|queue of .*)$/;
+/** Whether what happens there is something else. Before a question that only reads, it is what happens when the one before it was answered. */
+export const isApart = (name: string, moment: "asked" | "answered") =>
+  moment === "answered" || !onlyReads.test(name);
+
 /** One run for each of these points, in which it happens there and is taken back later. Answers what was wrong in each one. */
 async function throughout(
   begin: () => Promise<Conducted>,
@@ -83,6 +89,7 @@ async function throughout(
 ): Promise<readonly string[]> {
   const found = await Promise.all(
     points.map(async ({ name, point }) => {
+      if (!isApart(name, moment)) return [];
       const engine = await begin();
       engine.meanwhile(point, moment, async (answer) => {
         await happen(engine);
