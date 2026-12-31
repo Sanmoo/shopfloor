@@ -48,6 +48,11 @@ export function recordsInMemory(
 ): { readonly runs: RunRepository; readonly records: TechnicalRecords } {
   function write(change: () => void) {
     reach(writes);
+    const { full } = writes;
+    if (full && full.times > 0 && writes.done >= full.after) {
+      full.times -= 1;
+      throw new Error("the disk is full");
+    }
     change();
     writes.done += 1;
   }
