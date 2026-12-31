@@ -118,7 +118,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const giveBirth = createBirth({ tickets, works });
     const newId = () => `act${(ids += 1)}`;
     const control = createControl({ tickets, records, works, operatingCondition, newId, now });
-    const debts = createPay({ works, ...others });
+    const within = deadlineOf(clock, stopping.signal);
+    const debts = createPay({ works, within, ...others });
     const work = createWork({
       tickets,
       records,
@@ -151,7 +152,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
         contents,
         tracker,
         operatingCondition,
-        within: deadlineOf(clock, stopping.signal),
+        within,
       }),
       /** What the loop does in one look at the entry: one after the other, as long as somebody may enter. Answers with who was evaluated. */
       enter: async () => {
@@ -172,6 +173,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       controlNow: control.run,
       ...createListening({ works, wake: () => {}, now }),
       checkAgain: control.checkAgain,
+      plan: planOf,
       pay: debts.pay,
       nextTo: debts.next,
       /** What is still to go out, in the order in which the loop finds it. */

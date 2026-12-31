@@ -1,3 +1,4 @@
+import { internalFailure, urgent } from "@factory/shared/retry";
 import { nextCycle, shortestCadence } from "../domain/cycle.ts";
 import { agendaOf } from "../domain/ticket/effects.ts";
 import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
@@ -98,9 +99,13 @@ export function createWork(deps: {
   /** Each one by its name: one that waits, or that failed, does not hold the one that takes its place. */
   function planDebts(place: string) {
     const [unit, receiver] = place.split("/") as [string, Payable];
-    const next = debts.next(unit, receiver);
-    const run = (signal: AbortSignal) => debts.pay(unit, receiver, signal);
-    return { due: [{ name: `pay ${next}`, mark: next, run }] };
+    const next = debts.next(unit, receiver)!;
+    // Something else of the same look may have put another one first: that one goes out by its own name, or the failures of this one would grow.
+    const run = async (signal: AbortSignal) =>
+      debts.next(unit, receiver) === next ? await debts.pay(unit, receiver, signal) : undefined;
+    // An agent that has to stop works, and spends, until Execution hears of it.
+    const series = next.startsWith("level") ? urgent : internalFailure;
+    return { due: [{ name: `pay ${next}`, mark: next, series, run }] };
   }
 
   function planFollow(id: string) {

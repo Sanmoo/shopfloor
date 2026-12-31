@@ -1,5 +1,6 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { sampleStop } from "@factory/execution/api-test/run-events";
+import { urgent } from "@factory/shared/retry";
 import { expect, test } from "vitest";
 import {
   canceled,
@@ -269,6 +270,38 @@ test("who does not answer does not keep the Controller from stopping, and is ask
   expect(await process.pay(unit, "execution", stopping.signal)).toBeUndefined();
 });
 
+test("an order that comes between the look that found a debt and its turn goes out by its own name, in the series of what cannot wait", async () => {
+  const { process, change, objectOf, calls } = await listening();
+  const { signal } = new AbortController();
+  change((work) => reserved(work, balance));
+  const [found] = process.plan(objectOf("execution")).due;
+  change(isInterrupted);
+  expect(await found!.run(signal)).toBeUndefined();
+  expect(calls).toEqual([]);
+  const { due } = process.plan(objectOf("execution"));
+  expect(due).toMatchObject([{ name: "pay level 1 r1", series: urgent }]);
+});
+
+test("who does not answer holds nothing that comes after: in 10 s it is a defect, or the order to stop takes its place", async () => {
+  const { process, change, execution, unit, clock, objectOf } = await listening();
+  const { signal } = new AbortController();
+  execution.runReserve.set = () => new Promise(() => {});
+  async function pay() {
+    const answer = process.pay(unit, "execution", signal).catch((error: Error) => error.message);
+    await clock.advance(10_000);
+    return await answer;
+  }
+  change((work) => reserved(work, balance));
+  expect(await pay()).toBe(`reserve 2 r1 of the Work ${unit} had no answer in 10 s`);
+  expect(process.owed()).toEqual([[objectOf("execution"), "reserve 2 r1"]]);
+
+  const paying = pay();
+  change((work) => canceled(work, cause));
+  expect(await paying).toBeUndefined();
+  await process.pay(unit, "execution", signal);
+  expect(execution.runControl.levels.get("r1")).toEqual({ version: 1, level: "ended" });
+});
+
 test.for<[string, (work: Work) => Work]>([
   ["a level", isInterrupted],
   ["a reserve", (work) => reserved(work, balance)],
@@ -340,7 +373,10 @@ test("the authorization comes back twice: each stop is checked again once, with 
   const stop = heldBy("authorization-inconclusive", one);
   await process.runEvents.stopOpened({ ...head, number: 1, stop });
   await cycle(false);
+  // It did not come back, although the Installation lets everything be sent.
+  await process.checkAgain(unit);
   expect(checked()).toEqual([]);
+  expect(knownRun(work(), "r1").stops).toMatchObject([{ act: null }]);
 
   await cycle(true);
   const { act } = knownRun(work(), "r1").stops[0]!;

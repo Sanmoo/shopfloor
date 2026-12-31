@@ -3,7 +3,7 @@ Funcionalidade: Falar com os outros módulos sem perder nada
 
   # O que um Trabalho decide só vale quando os outros módulos sabem: Execução para o agente, Engenharia
   # deixa de aceitar envios, Recursos solta a Vaga. Cada um tem a sua fila. Quem falha segura só a dele, e
-  # nada se perde nem sai duas vezes.
+  # nada se perde nem conta duas vezes.
 
   Contexto:
     Dado que os Trabalhos dos Tickets `#41` e `#42` têm, cada um, uma execução corrente
@@ -24,6 +24,16 @@ Funcionalidade: Falar com os outros módulos sem perder nada
     Quando passa uma hora
     E alguém tira a label de `#41`
     E a Factory lê os Tickets
+    Então Execução sabe que a execução de `#41` tem de acabar
+    E o defeito com `#41` some
+
+  Cenário: Execução não responde à ordem de encerrar
+    Dado que Execução não responde a nenhuma ordem
+    Quando alguém tira a label de `#41`
+    E a Factory lê os Tickets, e passam cinco minutos
+    Então a Factory repete a ordem de encerrar a execução de `#41` a cada minuto
+    E o defeito com `#41` aparece
+    Quando Execução volta a responder
     Então Execução sabe que a execução de `#41` tem de acabar
     E o defeito com `#41` some
 
