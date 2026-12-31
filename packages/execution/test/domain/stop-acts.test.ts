@@ -391,6 +391,22 @@ describe("the work of a sandbox could not be saved", () => {
       stops: [],
     });
   });
+
+  test("the team gives it up while it is judged once more, and then the sandbox is gone: the attempt goes on", () => {
+    const stopped = openWith(runWith(delivered({ kind: "not-preserved" })), ["not-preserved"]);
+    const { run: after } = acts.continueFromSafePoint(askAlone(stopped, "sb1"), "p1");
+    const lost = noteSituation(after, "sb1", "ceased", momentOf("p2"));
+    expect(lost).toMatchObject({ occurrences: [{ attempt: 3, isAttemptOpen: true }], stops: [] });
+  });
+
+  test("the first stop is about something else: what is at risk is asked about all the same", () => {
+    const unread = stops.stopForUnreadableProcess(runWith(), momentOf("p0"));
+    const both = openWith(
+      { ...unread, occurrences: runWith(delivered({ kind: "not-preserved" })).occurrences },
+      ["not-preserved"],
+    );
+    expect(askAlone(both, "sb1").askedAlone).toEqual(["p1"]);
+  });
 });
 
 describe("the sandbox answers again", () => {

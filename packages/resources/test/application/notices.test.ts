@@ -160,6 +160,85 @@ describe("nobody knows whether it still runs, and it does", () => {
   });
 });
 
+describe("what was read says `alive`, and the network falls while its program starts", () => {
+  const second = 1000;
+  async function used() {
+    const place = await requested();
+    for (let turn = 0; turn < 3; turn += 1) await place.round();
+    const machine = place.world.instances.get("i-1")!;
+    /** The next start answers only at the end of its time, and until then nothing answers any more. */
+    const fallAtStart = () =>
+      during(machine.program.link, "start", async () => {
+        place.world.isDown = true;
+        machine.program.isOutOfReach = true;
+        await place.clock.sleep(20 * second);
+      });
+    return { ...place, machine, fallAtStart };
+  }
+
+  test("who asks after it says `verifying`, and the one that read before does not take it back", async () => {
+    const { world, machine, fallAtStart, situation, clock, notices, round } = await used();
+    fallAtStart();
+    const before = situation.verify(S1);
+    await clock.advance(second);
+    expect(await situation.verify(S1)).toEqual({ kind: "verifying" });
+    await clock.advance(20 * second);
+    expect(await before).toEqual({ kind: "verifying" });
+    expect(notices()).toEqual([]);
+    // Somebody goes on looking.
+    machine.state = "deleted";
+    world.isDown = false;
+    await clock.advance(60 * second);
+    await round();
+    expect(await situation.read(S1)).toEqual({ kind: "ceased" });
+  });
+
+  test.each(["the loop", "the team"])(
+    "%s was looking: nobody hears that it came back",
+    async (who) => {
+      const { world, machine, fallAtStart, situation, acts, clock, notices, round } = await used();
+      world.isDown = true;
+      await situation.verify(S1);
+      world.isDown = false;
+      fallAtStart();
+      if (who === "the loop") await clock.advance(10 * second);
+      else await acts.verifyAgain({ command: { id: "1-c1", author: "ana" }, resource: "S1" });
+      const looking = round();
+      await clock.advance(20 * second);
+      await looking;
+      expect(notices()).toEqual([]);
+      expect(await situation.read(S1)).toEqual({ kind: "verifying" });
+      world.isDown = false;
+      machine.program.isOutOfReach = false;
+      await clock.advance(60 * second);
+      await round();
+      expect(notices().map(({ mark }) => mark)).toEqual(["open/1", "open/1"]);
+    },
+  );
+});
+
+test("it is read late, and its program does not start: who asks hears that it runs in 30 seconds", async () => {
+  const { world, clock, situation, round } = await requested();
+  for (let turn = 0; turn < 3; turn += 1) await round();
+  during(world.provider, "read", () => clock.sleep(5000));
+  world.instances.get("i-1")!.program.link.start = () => Promise.withResolvers<never>().promise;
+  const asked = situation.verify(S1);
+  await clock.advance(30_000);
+  expect(await asked).toEqual({ kind: "alive" });
+});
+
+test("the key goes away before its program starts: it waits for the key", async () => {
+  const { world, keys, clock, situation, notices, round } = await requested();
+  for (let turn = 0; turn < 3; turn += 1) await round();
+  world.isDown = true;
+  await situation.verify(S1);
+  world.isDown = false;
+  during(world.provider, "read", () => keys.clear());
+  await clock.advance(10_000);
+  expect(await round()).toEqual([{ waitSeconds: 60 }]);
+  expect(notices()).toEqual([]);
+});
+
 test("while it is read, and runs, nobody has a reason to stop using it", async () => {
   const { world, situation, notices, round } = await requested();
   for (let turn = 0; turn < 3; turn += 1) await round();

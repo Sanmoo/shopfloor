@@ -288,8 +288,9 @@ export function createResourceWork(deps: {
     if (typeof reached === "string") conclude((current) => see(current, reached, now()));
     else if (instance === null) conclude(await search(id, reached));
     else {
-      const seen = await readInstance(reached, instance);
-      if (seen === "alive" && isVerifying(resources.find(id)!)) await startAgain(id, instance);
+      let seen = await readInstance(reached, instance);
+      if (seen === "alive" && isVerifying(resources.find(id)!) && !(await startAgain(id, instance)))
+        seen = await readInstance(reached, instance);
       conclude((current) => see(current, seen, now()));
     }
     return undefined;
@@ -314,21 +315,24 @@ export function createResourceWork(deps: {
   }
 
   /**
-   * A machine that the provider started again has its disk, and not the program. If it already runs, nothing changes. The machine is alive also when
-   * the program does not start in time.
+   * A machine that the provider started again has its disk, and not the program. If it already runs, nothing changes. Unless it answers that it
+   * runs, what was read before is old: the network may be gone since then.
    */
   const startAgain = (id: string, instance: string) =>
     deps.within(30, async () => {
       const reached = await reach(resources.find(id)!);
-      if (typeof reached === "string") return;
+      if (typeof reached === "string") return false;
       const started = await linkOf(reached, id, instance).start();
       if (started.kind === "unreachable") deps.reportSilence(id, started.detail);
+      return started.kind === "started";
     });
 
-  /** Who hears that it came back uses it at once, and only once: the program goes first. */
+  /** Who hears that it came back uses it at once, and only once: the program goes first. The machine is alive also when it does not start. */
   async function comeBack(id: string, instance: string) {
-    await startAgain(id, instance);
+    const read = (await startAgain(id, instance)) ? "alive" : await readLife(id, instance);
+    if (read !== "alive") return read;
     change(id, seeAlive);
+    return undefined;
   }
 
   async function end(id: string, instance: string) {
@@ -437,9 +441,7 @@ export function createResourceWork(deps: {
     if (looks !== null) {
       return planOfLooks(looks, "read-life", async () => {
         const read = await readLife(id, instance);
-        if (read !== "alive") return read;
-        await comeBack(id, instance);
-        return undefined;
+        return read === "alive" ? await comeBack(id, instance) : read;
       });
     }
     if (ending === null) return { due: [] };
@@ -490,7 +492,7 @@ export function createResourceWork(deps: {
       });
       // Only now is it something to find out, and the loop makes the other looks: one that runs at once did not come back from anywhere, and until
       // then nobody has a reason to stop using it.
-      change(id, (current) => (isAlive ? seeAlive(current) : beginReading(current, looks)));
+      change(id, (current) => (isAlive ? current : beginReading(current, looks)));
     },
   };
 }
