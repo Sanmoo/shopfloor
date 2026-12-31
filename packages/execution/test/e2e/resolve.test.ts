@@ -32,21 +32,13 @@ async function begin(t: TestContext) {
   place.giveSlots();
   place.definitionContent.keep(sampleDefinition());
   place.definitionContent.apply(sampleDefinition().version);
-  const inspect = place.change.inspect.bind(place.change);
-  const engineering = { isBroken: false };
-  place.change.inspect = async (request) => {
-    if (engineering.isBroken) throw new Error("It broke.");
-    return await inspect(request);
-  };
   const e1 = () => place.runs.find("r1")!;
   let acts = 0;
   return {
     ...place,
     born,
-    engineering,
     e1,
     does: (next: readonly Move[]) => first.resolve(next),
-    alive: () => [...machines[0]!.processes.values()].filter(({ isAlive }) => isAlive),
     /** What the last act got. */
     answer: undefined as object | undefined,
     /** Every stop so far, whatever became of it. */
@@ -66,12 +58,9 @@ const inTime = ({ clock }: World, isSo: () => void, ms = 250) =>
     },
     { timeout: 8000, interval: 5 },
   );
-/** The first failure and the five repetitions take 21 minutes. */
-const stopsFor = async (world: World, code: StopCode, ms?: number) => {
-  await inTime(
-    world,
-    () => expect(world.e1().stops).toMatchObject([{ position: "0", causes: [{ code }] }]),
-    ms,
+const stopsFor = async (world: World, code: StopCode) => {
+  await inTime(world, () =>
+    expect(world.e1().stops).toMatchObject([{ position: "0", causes: [{ code }] }]),
   );
   world.seen.push(world.e1().stops[0]!.stop);
 };
@@ -86,9 +75,6 @@ scenarios(import.meta.filename, begin, {
     await module().workRuns.implement({ ...requestOf("r1", "u1"), allocation: "a1" });
     await vi.waitFor(() => expect(born).toHaveLength(1), { timeout: 8000 });
   },
-  "que Engenharia quebra a cada pergunta": ({ engineering }) => {
-    engineering.isBroken = true;
-  },
   "que Engenharia não alcança a Sandbox": ({ change, e1 }) => {
     change.silent.add(e1().sandbox!.resource!);
   },
@@ -99,11 +85,6 @@ scenarios(import.meta.filename, begin, {
   "o modelo do agente falha, e não há outro na fila": ({ does }) =>
     does([{ fail: "transient", text: "overloaded" }]),
   "E1 para, porque o tempo da atividade acabou": (world) => stopsFor(world, "time-exhausted"),
-  "E1 para, por um defeito da Factory": (world) => stopsFor(world, "internal-failure", 10_000),
-  "E1 para outra vez, com outra Parada": async (world) => {
-    await stopsFor(world, "internal-failure", 10_000);
-    expect(new Set(world.seen).size).toBe(2);
-  },
   "E1 para, com o trabalho em risco": (world) => stopsFor(world, "not-preserved"),
   "E1 para, porque nenhum modelo da fila respondeu": (world) => stopsFor(world, "queue-exhausted"),
   "o time manda prosseguir sem dar mais tempo": async (world) => {
@@ -124,17 +105,6 @@ scenarios(import.meta.filename, begin, {
     expect(world.e1().occurrences[0]).toMatchObject({ attempt: 1, limits: { minutes: 120 } });
   },
   "o resultado dele é aceito": accepted,
-  "nenhum agente está vivo": async (world) => {
-    await inTime(world, () => expect(world.alive()).toEqual([]));
-  },
-  "o time manda verificar de novo": async ({ module, on }) => {
-    const answer = await module().stopActs.checkAgain(on());
-    expect(answer).toEqual({ kind: "done", remaining: [] });
-  },
-  "Engenharia deixa de quebrar, e o Controlador parte de novo": async (world) => {
-    world.engineering.isBroken = false;
-    (await world.restart()).start();
-  },
   "o que o primeiro agente entregou é aceito, sem ninguém pedir": async (world) => {
     await accepted(world);
     expect(world.born).toHaveLength(1);

@@ -4,9 +4,9 @@ import { sampleDefinition } from "@factory/definition/api-test/definition-conten
 import { scenarios } from "@factory/shared/scenarios";
 import { expect, type TestContext, vi } from "vitest";
 import { sampleOutcomes } from "../../api-test/publish-activity.ts";
-import type { Activity } from "../../src/domain/process.ts";
 import { agentMachine, diskFiles } from "../doubles/agent-machine.ts";
 import type { Move } from "../doubles/agent-script.ts";
+import { onceOnly } from "../once-only.ts";
 import { requestOf } from "../request.ts";
 import { executionFor } from "./execution.ts";
 
@@ -63,16 +63,6 @@ const inTime = ({ clock }: World, isSo: () => void) =>
     { timeout: 8000, interval: 5 },
   );
 const says = { costMicroUsd: 10_000, say: "x" } as const;
-
-/** Only one attempt for the agent. */
-function onceOnly() {
-  const definition = sampleDefinition();
-  const { standard } = definition.processes;
-  const [build, ...rest] = standard!.entries.implement as readonly [Activity, ...never[]];
-  const only = { ...build, limits: { ...build.limits, attempts: 1 } };
-  const process = { ...standard!, entries: { implement: [only, ...rest] } };
-  return { ...definition, processes: { ...definition.processes, standard: process as never } };
-}
 
 scenarios(import.meta.filename, begin, {
   "que o resultado de um agente foi aceito na Execução do processo E1": async (world) => {
@@ -165,7 +155,7 @@ scenarios(import.meta.filename, begin, {
       // Until Engineering cannot look at it.
       await changed.promise;
     };
-    await starts([{ act: wait }, { deliver: output }], onceOnly());
+    await starts([{ act: wait }, { deliver: output }], onceOnly(sampleDefinition()));
     await inTime(world, () => expect(world.born).toHaveLength(1));
     await inTime(world, () => expect(world.e1().invocations[0]!.turns).toHaveLength(1));
     expect(publishing.requests).toEqual([]);
