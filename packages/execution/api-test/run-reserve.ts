@@ -11,6 +11,12 @@ export type RunReserveSetup = {
   stop: () => Promise<void>;
   /** The one that holds for the run: the last one that was set, or the one of its start. */
   reserveOf: (run: string) => Promise<Reserve | undefined>;
+  /** In what was opened last, an agent works in a run that spent this. */
+  work: (spent: Pick<Reserve, "minutes" | "costMicroUsd">) => Promise<{
+    readonly run: string;
+    /** Whether the reserve ended its work. When it did, answers after it stopped. */
+    readonly isStopped: () => Promise<boolean>;
+  }>;
 };
 
 const run = "r1";
@@ -40,6 +46,23 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
           await stop();
           assert.equal((await reserve.set({ run, ...second })).kind, "withheld");
           return await (await open()).set({ run, ...second });
+        },
+        "above what was spent, the agent goes on; in one of the two not above, it stops": async (
+          setup,
+        ) => {
+          const spent = { minutes: 30, costMicroUsd: 1_000_000 };
+          const more = { version: 2, minutes: 31, costMicroUsd: 1_000_001 };
+          const [byTime, byCost] = [{ minutes: 30 }, { costMicroUsd: 0 }];
+          for (const less of [byTime, byCost]) {
+            const reserve = await setup.open();
+            const { run: working, isStopped } = await setup.work(spent);
+            assert.equal((await reserve.set({ run: working, ...more })).kind, "set");
+            assert.isFalse(await isStopped());
+            const answer = await reserve.set({ run: working, ...more, ...less, version: 3 });
+            assert.equal(answer.kind, "set");
+            assert.isTrue(await isStopped());
+          }
+          return { kind: "set" };
         },
         "two at the same time: the newest holds": async ({ open, reserveOf }) => {
           const reserve = await open();
@@ -107,20 +130,25 @@ export const runReserveContractTests = contractTests<RunReserve, RunReserveSetup
   },
 );
 
-/** `reserves`: the last one that was set for each run. */
+/** `reserves`: the last one that was set for each run. `working`: what each run with an agent at work spent. A reserve that is not above it takes the run out. */
 export function runReserveStandIn(): RunReserve & {
   isStopping: boolean;
   readonly reserves: Map<string, Reserve>;
+  readonly working: Map<string, Pick<Reserve, "minutes" | "costMicroUsd">>;
 } {
   return {
     isStopping: false,
     reserves: new Map(),
+    working: new Map(),
     async set({ run, version, minutes, costMicroUsd }) {
       if (![minutes, costMicroUsd].every((value) => Number.isSafeInteger(value) && value >= 0))
         return { kind: "invalid", reason: "um valor não é um número inteiro, de zero para cima" };
       if (version <= (this.reserves.get(run)?.version ?? 0)) return { kind: "not-newer" };
       if (this.isStopping) return { kind: "withheld" };
       this.reserves.set(run, { version, minutes, costMicroUsd });
+      const spent = this.working.get(run);
+      if (spent && (minutes <= spent.minutes || costMicroUsd <= spent.costMicroUsd))
+        this.working.delete(run);
       return { kind: "set" };
     },
   };

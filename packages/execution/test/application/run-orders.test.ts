@@ -1,6 +1,7 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { createRunOrders } from "../../src/application/run-orders.ts";
 import { firstProgress, newRun, type Run, unreadableProcess } from "../../src/domain/run.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
 import { nothing, recordsInMemory, type Kept } from "../doubles/records.ts";
@@ -137,6 +138,29 @@ test.each<{
   });
   expect(await act(orders)).toEqual({ kind: "set" });
   expect(kept).toEqual({ ...nothing(), runs: runs(after) });
+});
+
+test("a reserve below what was spent asks an agent at work to end, and nobody attends it any more", async () => {
+  const supervisor = {
+    halt: vi.fn<() => void>(),
+    recheck: vi.fn<() => void>(),
+    isAwaitingTool: () => false,
+    unrecordedMs: () => 0,
+  };
+  const wake = vi.fn<() => void>();
+  const kept = { ...nothing(), runs: new Map([[run, working(started)]]) };
+  const { runReserve } = createRunOrders({
+    ...recordsInMemory(kept, endless()),
+    supervisors: new Map([["i1", supervisor]]),
+    operatingCondition,
+    now: () => orderedAt,
+    wake,
+  });
+  expect(await runReserve.set({ run, ...reserve, minutes: 0 })).toEqual({ kind: "set" });
+  const [ended] = kept.runs.get(run)!.invocations;
+  expect(ended!.end).toEqual({ at: orderedAt, cause: "reserve-time" });
+  for (const told of [supervisor.halt, supervisor.recheck, wake])
+    expect(told).toHaveBeenCalledOnce();
 });
 
 test.each(["free", "suspended", "interrupted", "ended"] as const)(

@@ -123,6 +123,8 @@ export function createCease(deps: {
       const spent = spend(current, id, reading);
       return isGone ? proveGone(spent, id, reading.at) : spent;
     });
+    // The turn ended with the process, and nothing is left to measure.
+    supervisors.get(id)?.recheck();
     return isGone;
   }
 

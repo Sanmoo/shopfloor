@@ -42,6 +42,7 @@ export function supervisorOf(
         if (!isHalted) agent?.askToStop();
         isHalted = true;
       },
+      recheck: () => undefined,
       isAwaitingTool: () => awaited > 0,
       unrecordedMs: () => clock.elapsed() - since,
     },
