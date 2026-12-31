@@ -47,6 +47,9 @@ export async function working(
           cessation,
         }),
       ),
+    /** The agent asks for it, with its commits until now. The clock stays, because the answer has a deadline. */
+    requestPreservation: (call: string) =>
+      place.module().changeTools.requestPreservation({ ...activity, sandbox: "S1", call }),
     /** The agent changes a file, and makes a commit with all that there is. */
     commit: async (text: string, options = "") =>
       await inside(

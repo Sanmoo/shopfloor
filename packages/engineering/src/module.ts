@@ -6,6 +6,7 @@ import type { OperatingCondition } from "@factory/administration/api/operating-c
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
+import type { ChangeTools } from "@factory/execution/api/change-tools";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxPreservation } from "@factory/resources/api/sandbox-preservation";
@@ -45,6 +46,7 @@ import { createInspect } from "./application/inspect.ts";
 import { createPrepare } from "./application/prepare.ts";
 import { createPreserve } from "./application/preserve.ts";
 import { createReceiving } from "./application/receiving.ts";
+import { createRequestPreservation } from "./application/request-preservation.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
@@ -102,6 +104,7 @@ export type Module = {
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
   changeAroundActivity: ChangeAroundActivity;
+  changeTools: ChangeTools;
 };
 
 export async function createEngineering(
@@ -217,6 +220,13 @@ export async function createEngineering(
       inspect: createInspect(around),
       preserve: createPreserve(around),
       copyCode: createCopyCode({ changes, repositories, bringTarget, committedFiles }),
+    },
+    changeTools: {
+      requestPreservation: createRequestPreservation({
+        ...around,
+        elapsed: () => clock.elapsed(),
+        endsWithin,
+      }),
     },
     recover: () => repositories.recover(),
     start() {
