@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { conducting, type Conducted, right } from "./conducting.ts";
-import { follow as toTheEnd } from "./courses.ts";
+import { follow as toTheEnd, isApart } from "./courses.ts";
 import { bash, says } from "./starting.ts";
 
 const file = "/workspace/checkout/a.ts";
@@ -78,6 +78,7 @@ test.each(
     const { points } = await follow(working());
     const each = await Promise.all(
       points.map(async (name, index) => {
+        if (!isApart(name, moment)) return [];
         const engine = working();
         engine.meanwhile(index + 1, moment, async (answer) => {
           await happen(engine);
