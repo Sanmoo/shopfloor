@@ -1,4 +1,5 @@
 import type { KnownRun, OccurrenceState } from "../../src/api/run-situation.ts";
+import type { Fact } from "../../src/api/types.ts";
 import type { Occurrence, Run } from "../../src/domain/run.ts";
 import { sampleStop } from "../../api-test/run-events.ts";
 import {
@@ -18,19 +19,31 @@ import { executionFor, instant, startedExecutionFor } from "./execution.ts";
 const later = "2026-12-30T11:00:00.000Z";
 const until = "2026-12-30T15:00:00.000Z";
 
+const quota = {
+  kind: "quota",
+  since: instant,
+  agent: "builder",
+  queue: "q1",
+  models: [profile],
+} as const;
+
 runSituationContractTests("stand-in", async () => {
   const situation = runSituationStandIn();
   const begin = async (run: string, known: Partial<KnownRun>) => {
     situation.kept.set(run, { ...sampleSituation, native: [], stops: [], ...known });
     return run;
   };
-  const activity = (state: OccurrenceState, reason: string | null = null) => ({
+  const activity = (state: OccurrenceState, reason: Fact | null = null) => ({
     position: "0",
     step: "build",
     state,
     since: instant,
-    delay: reason ? { reason: delays.allocation, since: instant, until: null } : null,
+    delay: reason ? { reason, since: instant, until: null } : null,
   });
+  const reasons: { readonly [State in OccurrenceState]?: Fact } = {
+    due: delays.allocation,
+    waiting: delays.publication,
+  };
   const delay = {
     reason: quotaDelay("claude-opus-5-5", until),
     since: instant,
@@ -43,7 +56,7 @@ runSituationContractTests("stand-in", async () => {
       sample: () => begin("r1", sampleSituation),
       withActivity: (state) =>
         begin("r2", {
-          occurrences: [activity(state, state === "due" ? "slot" : null)],
+          occurrences: [activity(state, reasons[state])],
           stops: state === "stopped" ? [cause] : [],
         }),
       ofState: (state) =>
@@ -75,13 +88,6 @@ runSituationContractTests("real", async (t) => {
     occurrences: [occurrence(each)],
   });
   const moment = { now: instant, newId: () => "s1" };
-  const quota = {
-    kind: "quota",
-    since: instant,
-    agent: "builder",
-    queue: "q1",
-    models: [profile],
-  } as const;
   const ended = { version: 1, level: "ended" } as const;
   const states: Readonly<Record<OccurrenceState, (run: Run) => Run>> = {
     due: withActivity({ delay: { reason: delays.allocation, since: instant } }),
@@ -151,4 +157,22 @@ test("the Installation is stopping, and nothing of the run says it: who reads it
   expect(await runHistory.read({ unit: "u1" })).toMatchObject({
     runs: [{ occurrences: [{ state: "due" }] }],
   });
+});
+
+test("the hour of the quota came, and the Controller did not look yet: it still says why it waits", async (t) => {
+  const { module, records, runs } = await startedExecutionFor(t);
+  const waiting = occurrence({ since: later, waiting: quota });
+  records.keepQuota(profile, { failedAt: instant, until: instant });
+  runs.update("r1", (run) => ({ ...run, occurrences: [waiting] }));
+  const read = () => module().runSituation.read({ run: "r1" });
+  const reason = {
+    code: "model-quota-over",
+    text: "A espera pela cota acabou. A Factory já pode continuar, com o Controlador rodando.",
+  };
+  expect(await read()).toMatchObject({
+    occurrences: [{ state: "waiting", delay: { reason, since: instant, until: null } }],
+  });
+  // It would not go on: the stop says why.
+  runs.update("r1", (run) => stopFor(run, ["time-exhausted"], { now: later, newId: () => "s1" }));
+  expect(await read()).toMatchObject({ occurrences: [{ state: "stopped", delay: null }] });
 });

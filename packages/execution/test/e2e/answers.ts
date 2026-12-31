@@ -55,6 +55,8 @@ export async function consistentAnswers(
     if (now.kind !== "known") throw new Error(`${run} is ${now.kind}`);
     const statesOf = (each: readonly { readonly step: string; readonly state: string }[]) =>
       each.map(({ step, state }) => `${step} ${state}`);
+    // Nobody waits without a reason.
+    expect(now.occurrences.filter((each) => each.state === "waiting" && !each.delay)).toEqual([]);
     expect(recorded).toMatchObject({ state: now.state, spent: now.spent });
     expect(recorded && !recorded.unreadable && statesOf(recorded.occurrences)).toEqual(
       statesOf(now.occurrences),

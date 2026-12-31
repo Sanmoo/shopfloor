@@ -1,7 +1,7 @@
 import { showInstant } from "@factory/shared/display-time";
 import type { Fact } from "../api/types.ts";
 
-/** What the team reads about an activity that is due and does not go on. */
+/** What the team reads about an activity that is due, or waits, and does not go on. */
 export const delays = {
   allocation: { code: "no-allocation", text: "Espera uma Vaga." },
   creating: { code: "sandbox-creating", text: "A Sandbox está sendo criada." },
@@ -25,6 +25,14 @@ export const delays = {
   stopping: { code: "operating-condition", text: "A Instalação está parando." },
   level: { code: "level", text: "O Trabalho está suspenso ou interrompido." },
   definition: { code: "definition-unavailable", text: "Não há Definição aplicada legível." },
+  publication: {
+    code: "publication-uncertain",
+    text: "Ainda não se sabe se o PR foi aberto. A Factory continua conferindo.",
+  },
+  quotaOver: {
+    code: "model-quota-over",
+    text: "A espera pela cota acabou. A Factory já pode continuar, com o Controlador rodando.",
+  },
 } as const satisfies Readonly<Record<string, Fact>>;
 
 /** `until`: when it goes on alone. */
