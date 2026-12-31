@@ -8,6 +8,7 @@ import { createSandboxWorkspace } from "../../src/adapters/sandbox-workspace.ts"
 import {
   bundleProgram,
   checkProgram,
+  emergencyProgram,
   fillProgram,
   readProgram,
 } from "../../src/adapters/sandbox-programs.ts";
@@ -58,6 +59,7 @@ const written: Readonly<Record<string, string>> = {
   [checkProgram]: "there\n",
   [readProgram]: stateLines.join("\n"),
   [bundleProgram]: "bundled\n",
+  [emergencyProgram]: `${commit}\n`,
 };
 const works: Operation = {
   putFile: async () => ({ kind: "put" }),
@@ -83,11 +85,12 @@ const delivery = {
   into: "/incoming/delivery.bundle",
 };
 const acts: Record<
-  "fill" | "check" | "read" | "bundle",
+  "fill" | "check" | "read" | "bundle" | "commit",
   (workspace: SandboxWorkspace) => Promise<unknown>
 > = {
   read: (workspace) => workspace.read(where),
   bundle: (workspace) => workspace.take(delivery),
+  commit: (workspace) => workspace.commitRest({ sandbox: "S1", base: commit, message: "x" }),
   fill: (workspace) => workspace.fill(to),
   check: (workspace) => workspace.check({ sandbox: "S1" }),
 };
@@ -155,7 +158,9 @@ describe.for(["fill", "check", "read", "bundle"] as const)("%s", (act) => {
 
   test("whose program does what it should, or does not answer", async () => {
     const { workspace, logged } = workspaceOver({});
-    expect(await acts[act](workspace)).toMatchObject({ kind: act === "read" ? "read" : "done" });
+    expect(await acts[act](workspace)).toMatchObject({
+      kind: { read: "read", commit: "committed" }[act as string] ?? "done",
+    });
     const silent = workspaceOver({ run: async () => ({ kind: "unreachable" }) });
     expect(await acts[act](silent.workspace)).toEqual({ kind: "silent" });
     expect([...logged, ...silent.logged]).toEqual([]);

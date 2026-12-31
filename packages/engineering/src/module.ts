@@ -8,6 +8,7 @@ import type { DefinitionContent } from "@factory/definition/api/definition-conte
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
+import type { SandboxPreservation } from "@factory/resources/api/sandbox-preservation";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import { textOf, type Clock } from "@factory/shared/clock";
 import { runGit } from "@factory/shared/command";
@@ -40,6 +41,8 @@ import { createEffectiveDeclaration } from "./application/effective-declaration.
 import { createInTurn } from "./application/in-turn.ts";
 import { createInspect } from "./application/inspect.ts";
 import { createPrepare } from "./application/prepare.ts";
+import { createPreserve } from "./application/preserve.ts";
+import { createReceiving } from "./application/receiving.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
@@ -82,6 +85,7 @@ export type Deps = {
     declarationCheck: DeclarationCheck;
     sandboxOperation: SandboxOperation;
     sandboxSituation: SandboxSituation;
+    sandboxPreservation: SandboxPreservation;
   };
 };
 
@@ -95,11 +99,8 @@ export type Module = {
   engineeringFailures: EngineeringFailures;
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
-  /** The part of it that exists. */
-  changeAroundActivity: Pick<
-    ChangeAroundActivity,
-    "effectiveDeclaration" | "prepare" | "copyCode" | "inspect"
-  >;
+  /** Until there are episodes, `inspect` and `preserve` throw in the place of `not-preserved`. */
+  changeAroundActivity: ChangeAroundActivity;
 };
 
 export async function createEngineering(
@@ -143,6 +144,23 @@ export async function createEngineering(
   const inTurn = createInTurn();
   const threeSteps = createThreeSteps(clock, stopping.signal);
   const workspace = createSandboxWorkspace({ ...resources, log });
+  const around = {
+    ...resources,
+    changes,
+    answers,
+    workspace,
+    inTurn,
+    threeSteps,
+    receiving: createReceiving({
+      bringTarget,
+      repositories,
+      workspace,
+      threeSteps,
+      stopping: stopping.signal,
+    }),
+    now: () => textOf(clock.now()),
+    stopping: stopping.signal,
+  };
   return {
     workUnits: createWorkUnits({ ...definition, changes }),
     engineeringFailures: {
@@ -177,30 +195,14 @@ export async function createEngineering(
         definitionFiles,
       }),
       prepare: createPrepare({
-        ...resources,
-        changes,
-        answers,
+        ...around,
         records,
         bringTarget,
         repositories,
-        workspace,
-        inTurn,
-        threeSteps,
         newId: randomUUID,
-        stopping: stopping.signal,
       }),
-      inspect: createInspect({
-        ...resources,
-        changes,
-        answers,
-        bringTarget,
-        repositories,
-        workspace,
-        inTurn,
-        threeSteps,
-        now: () => textOf(clock.now()),
-        stopping: stopping.signal,
-      }),
+      inspect: createInspect(around),
+      preserve: createPreserve(around),
       copyCode: createCopyCode({ changes, repositories, bringTarget, committedFiles }),
     },
     recover: () => repositories.recover(),

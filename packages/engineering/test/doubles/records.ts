@@ -4,10 +4,11 @@ import type {
   ChangeRepository,
   Inspected,
   InspectionRequest,
+  PreservationRequest,
   Ready,
   RepositoryRecords,
 } from "../../src/application/ports.ts";
-import type { Change } from "../../src/domain/change.ts";
+import type { Change, Outcome } from "../../src/domain/change.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -17,11 +18,14 @@ export type AnswerState = {
   readonly declared: Map<string, string>;
   readonly ready: Map<string, Ready>;
   readonly inspected: Map<string, Inspected>;
+  readonly preserved: Map<string, Outcome>;
 };
 const attemptIn = ({ unit, run, position, attempt }: ActivityRef) =>
   `${unit}/${run}/${position}/${attempt}`;
 
 const inspectionIn = (request: InspectionRequest) => `${attemptIn(request)}/${request.delivery}`;
+const preservationIn = (request: PreservationRequest) =>
+  `${attemptIn(request)}/${request.cessation}`;
 function keepOnce<Answer>(answers: Map<string, Answer>, id: string, answer: Answer): void {
   if (answers.has(id)) throw new Error(`${id} is already answered`);
   answers.set(id, answer);
@@ -30,7 +34,7 @@ function keepOnce<Answer>(answers: Map<string, Answer>, id: string, answer: Answ
 /** `kept`: what a small database would have, by the unit. */
 export function changesInMemory(
   kept: Map<string, Change>,
-  { ready, inspected }: AnswerState,
+  { ready, inspected, preserved }: AnswerState,
   writes: Writes,
 ): Pick<ChangeRepository, "find" | "update"> {
   return {
@@ -47,7 +51,9 @@ export function changesInMemory(
           `${attemptIn(answered.request)}/${answered.request.sandbox}`,
           answered.ready,
         );
-      else if (answered) keepOnce(inspected, inspectionIn(answered.request), answered.inspected);
+      else if (answered && "inspected" in answered)
+        keepOnce(inspected, inspectionIn(answered.request), answered.inspected);
+      else if (answered) keepOnce(preserved, preservationIn(answered.request), answered.outcome);
       writes.done += 1;
     },
   };
@@ -76,7 +82,7 @@ export function repositoriesInMemory(
 }
 
 export function answersInMemory(
-  { declared, ready, inspected }: AnswerState,
+  { declared, ready, inspected, preserved }: AnswerState,
   writes: Writes,
 ): AnswerRecords {
   const keyOf = (request: Parameters<AnswerRecords["declaredIn"]>[0]) =>
@@ -108,6 +114,10 @@ export function answersInMemory(
     inspectedIn(request) {
       reach(writes);
       return inspected.get(inspectionIn(request));
+    },
+    preservedIn(request) {
+      reach(writes);
+      return preserved.get(preservationIn(request));
     },
   };
 }

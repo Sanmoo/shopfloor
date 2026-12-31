@@ -21,6 +21,7 @@ const change: StartedChange = {
   loose: [],
   occurrences: [],
   sandboxes: [],
+  left: [],
   endedAt: null,
 };
 const builder = { run: "r1", position: "0" };
@@ -40,11 +41,14 @@ const open = (points: readonly Point[], other: Partial<Occurrence> = {}): Occurr
   losses: [],
   ...other,
 });
+const named = (...names: readonly string[]) => ({ total: names.length, names });
 const loss = (other: Partial<Loss>): Loss => ({
   commits: [],
+  sandbox: "S0",
+  at: "2026-12-26T10:00:00.000Z",
   isDataMissing: false,
   hasStash: false,
-  nested: [],
+  nested: named(),
   ...other,
 });
 const inS1 = (commit: string, texts: readonly string[] = []): SandboxCode => ({
@@ -155,8 +159,8 @@ test.for<{
       occurrences: [
         open([], {
           losses: [
-            loss({ hasStash: true, nested: ["libs/`x`\n"], isDataMissing: true }),
-            loss({ commits: ["0123456789"], nested: ["tmp"] }),
+            loss({ hasStash: true, nested: named("libs/`x`\n"), isDataMissing: true }),
+            loss({ commits: ["0123456789"], nested: { total: 3, names: ["tmp", "libs/`x`\n"] } }),
           ],
         }),
       ],
@@ -164,7 +168,7 @@ test.for<{
     commit: "a1",
     told: [
       "Your stash was not saved.",
-      "The Git repository in `libs/x `, `tmp`, inside the code, was not saved.",
+      "The Git repository in `libs/x `, `tmp` and 1 more, inside the code, was not saved.",
       "These commits were lost: 0123456.",
       "Some of your earlier work was lost, and it is not known what.",
     ],

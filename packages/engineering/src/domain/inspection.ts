@@ -1,9 +1,15 @@
 import type { Change, OccurrenceId, Occurrence, Point } from "./change.ts";
 import { currentVersion, isOf, isOpenAs, progressOf, type StartedChange } from "./delivery.ts";
-import { contentChanged, type Fact, listed, quoted, shortOf, unrelatedHistory } from "./fact.ts";
+import {
+  contentChanged,
+  type Fact,
+  type Listed,
+  listed,
+  quoted,
+  shortOf,
+  unrelatedHistory,
+} from "./fact.ts";
 
-/** Only the first names, and how many there are. */
-export type Listed = { readonly total: number; readonly names: readonly string[] };
 /** What is in the checkout after the agent stopped. */
 export type CheckoutState = {
   /** null: it is not at a commit. */
@@ -143,26 +149,27 @@ export const keptBy = (change: StartedChange): readonly string[] => [
 ];
 
 /** Kept, and never handed out. */
-const withRefused = (
+export const withRefused = (
   points: readonly Point[],
   commits: readonly string[],
   refusal: Point["refusal"],
+  emergencies: readonly string[] = [],
 ): readonly Point[] => [
   ...points,
   ...commits
     .filter((commit) => !points.some((point) => point.commit === commit))
-    .map((commit) => ({ commit, isEmergency: false, refusal })),
+    .map((commit) => ({ commit, isEmergency: emergencies.includes(commit), refusal })),
 ];
 
 /** With the commits that came as points, from now on in the Installation. */
-function pointsWith(
+export function pointsWith(
   occurrence: Occurrence,
   { commit, isRelated, aside, emergencies }: Received,
 ): readonly Point[] {
   const { points, entry } = occurrence;
   const tips = [{ commit, isRelated }, ...(aside ? [aside] : [])];
   const strange = tips.filter((tip) => !tip.isRelated).map((tip) => tip.commit);
-  const all = withRefused(points, strange, "unrelated-history");
+  const all = withRefused(points, strange, "unrelated-history", emergencies);
   const last = progressOf(occurrence)?.commit ?? entry;
   const isNew = isRelated && commit !== last;
   const good = { commit, isEmergency: emergencies.includes(commit), refusal: null };
@@ -170,7 +177,7 @@ function pointsWith(
 }
 
 /** What is outside the branch, and is not in what was delivered. */
-function looseWith({ loose }: Change, { aside, own }: Received): readonly string[] {
+export function looseWith({ loose }: Change, { aside, own }: Received): readonly string[] {
   const more = aside?.isRelated ? [aside.commit] : [];
   return [...new Set([...loose, ...more])].filter((commit) => !own.includes(commit));
 }

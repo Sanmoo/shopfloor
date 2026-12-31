@@ -1,50 +1,10 @@
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { assert, expect, test, type TestContext } from "vitest";
+import { assert, expect, test } from "vitest";
 import { temporaryFolder } from "../folder.ts";
-import { commitOnly, git, type InGit, refsOf } from "../git.ts";
-import { engineeringFor, w1 } from "./engineering.ts";
-import { sandboxesOf } from "./sandboxes.ts";
-
-const activity = { unit: w1, run: "r1", position: "0", attempt: 1 };
-const request = { ...activity, sandbox: "S1", mayModify: true };
-const branch = "factory/42-9f3a1c2e";
-
-/** W1 has the code of `main` in S1. */
-async function begin(t: TestContext, files: Record<string, InGit> = { "code.txt": "a1\n" }) {
-  const place = await engineeringFor(t);
-  const { path } = await place.publish("acme/shop", 777);
-  const all = { ...files, ".factory/Dockerfile": "FROM debian:13\n" };
-  const start = await commitOnly(path, "refs/heads/main", all);
-  await place.register(w1);
-  place.module().start();
-  const sandboxes = sandboxesOf(place);
-  const { answered, inside } = sandboxes;
-  assert("commit" in (await place.bring(w1)));
-  const prepare = (other: Partial<typeof request> = {}) =>
-    answered(place.module().changeAroundActivity.prepare({ ...request, ...other }));
-  assert.equal((await prepare()).kind, "ready");
-  return {
-    ...place,
-    ...sandboxes,
-    start,
-    prepare,
-    inspect: (delivery: number, other: Partial<typeof request> = {}) =>
-      answered(place.module().changeAroundActivity.inspect({ ...request, ...other, delivery })),
-    /** The agent changes a file, and makes a commit with all that there is. */
-    commit: async (text: string, options = "") =>
-      await inside(
-        `echo ${text} > code.txt; git add -A 2> ../out; git commit --quiet ${options} -m ${text}; git rev-parse HEAD`,
-      ),
-    /** A branch of the Work with only one commit, without anything before it. */
-    commitAlone: async (text: string) =>
-      await inside(`git checkout --quiet --orphan alone; git branch --quiet -D ${branch}
-        git branch -m ${branch}; echo ${text} > code.txt; git add -A
-        git commit --quiet -m ${text}; git rev-parse HEAD`),
-    keptIn: async (commit: string) =>
-      (await refsOf(place.folderOf(777))).includes(`refs/units/${w1}/${commit} ${commit}`),
-  };
-}
+import { commitOnly, git } from "../git.ts";
+import { w1 } from "./engineering.ts";
+import { activity, branch, working } from "./working.ts";
 
 const acceptable = (version: string | null) => ({
   kind: "acceptable",
@@ -60,7 +20,7 @@ const correctable = (...codes: readonly string[]) => ({
 });
 
 test("the same delivery has the same answer, also without the sandbox and after a restart", async (t) => {
-  const { commit, inspect, vanish, restart, versionsOf, expectSound } = await begin(t);
+  const { commit, inspect, vanish, restart, versionsOf, expectSound } = await working(t);
   const c1 = await commit("c1");
   expect(await inspect(1)).toEqual(acceptable(c1));
   const c2 = await commit("c2");
@@ -76,7 +36,7 @@ test("the same delivery has the same answer, also without the sandbox and after 
 });
 
 test("a delivery that changes nothing has no version, and the next with the code of the last one has the same", async (t) => {
-  const { commit, inspect, versionsOf, expectSound } = await begin(t);
+  const { commit, inspect, versionsOf, expectSound } = await working(t);
   expect(await inspect(1)).toEqual(acceptable(null));
   const c1 = await commit("c1");
   expect(await inspect(2)).toEqual(acceptable(c1));
@@ -86,7 +46,7 @@ test("a delivery that changes nothing has no version, and the next with the code
 });
 
 test("after a delivery that was accepted, the next is judged as any other, and the next activity gets the last version", async (t) => {
-  const { commit, inside, inspect, prepare, versionsOf, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, versionsOf, expectSound } = await working(t);
   const c1 = await commit("c1");
   await inspect(1);
   await inside("echo more > code.txt");
@@ -102,7 +62,7 @@ test("after a delivery that was accepted, the next is judged as any other, and t
 });
 
 test("a history without the start is kept, refused, and the next sandbox gets what was good before it", async (t) => {
-  const place = await begin(t);
+  const place = await working(t);
   const { commit, commitAlone, inspect, prepare, keptIn, versionsOf, vanish, expectSound } = place;
   const c1 = await commit("c1");
   await inspect(1);
@@ -123,7 +83,7 @@ test("a history without the start is kept, refused, and the next sandbox gets wh
 });
 
 test("an activity that may only read is compared with the code that it got, also in the sandbox of another", async (t) => {
-  const { commit, inside, inspect, prepare, versionsOf, vanish, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, versionsOf, vanish, expectSound } = await working(t);
   const c1 = await commit("c1");
   await inspect(1);
   const reader = { position: "1", mayModify: false };
@@ -150,7 +110,7 @@ test("an activity that may only read is compared with the code that it got, also
 });
 
 test("what the agent left in another branch comes too, and goes to the next sandbox outside the branch", async (t) => {
-  const { commit, inside, inspect, prepare, versionsOf, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, versionsOf, expectSound } = await working(t);
   const c1 = await commit("c1");
   await inside("git checkout --quiet -b other HEAD~1");
   const x1 = await commit("x1");
@@ -165,7 +125,7 @@ test("what the agent left in another branch comes too, and goes to the next sand
 });
 
 test("a commit of the Factory is corrected, also with other words, and only another one in its place is", async (t) => {
-  const { commit, inside, inspect, versionsOf, expectSound } = await begin(t);
+  const { commit, inside, inspect, versionsOf, expectSound } = await working(t);
   await inside(`echo saved > saved.txt; git add -A
     git commit --quiet -m other --author='Factory <factory@users.noreply.invalid>'`);
   expect(await inspect(1)).toMatchObject(correctable("emergency-commit"));
@@ -180,7 +140,7 @@ test("a commit of the Factory is corrected, also with other words, and only anot
 });
 
 test("a file that the checkout converts, or that only another commit would, is not a change", async (t) => {
-  const { commit, inside, inspect, expectSound } = await begin(t, {
+  const { commit, inside, inspect, expectSound } = await working(t, {
     ".gitattributes": "* text\n*.bat eol=crlf\nid.txt ident\n*.u16 working-tree-encoding=UTF-16\n",
     "code.txt": "a1\n",
     "crlf.txt": "one\r\ntwo\r\n",
@@ -203,7 +163,7 @@ test("a file that the checkout converts, or that only another commit would, is n
 });
 
 test("nothing that the agent set for `git` runs or counts, and nothing that it hid is lost", async (t) => {
-  const { inside, inspect, expectSound } = await begin(t, {
+  const { inside, inspect, expectSound } = await working(t, {
     "code.txt": "a1\n",
     "lib/vendor": { submodule: "1".repeat(40) },
     ".gitattributes": "*.txt filter=mark diff=mark merge=mark\n",
@@ -236,7 +196,7 @@ test("nothing that the agent set for `git` runs or counts, and nothing that it h
 });
 
 test("what is only in the index is not in a commit either", async (t) => {
-  const { inside, inspect, expectSound } = await begin(t);
+  const { inside, inspect, expectSound } = await working(t);
   await inside("echo staged > code.txt; git add code.txt; echo a1 > code.txt");
   expect(await inspect(1)).toMatchObject(correctable("uncommitted-changes"));
   await inside(
@@ -249,7 +209,7 @@ test("what is only in the index is not in a commit either", async (t) => {
 });
 
 test("a commit is read as it is, and not as the one that the agent put in its place", async (t) => {
-  const { commit, inside, inspect, folderOf, expectSound } = await begin(t);
+  const { commit, inside, inspect, folderOf, expectSound } = await working(t);
   const c1 = await commit("c1");
   const good = await commit("good");
   await inside(`git reset --quiet --hard ${c1}; git replace ${c1} ${good}`);
@@ -259,7 +219,7 @@ test("a commit is read as it is, and not as the one that the agent put in its pl
 });
 
 test("without a commit, and without the branch, it is told to go back", async (t) => {
-  const { commit, inside, inspect, expectSound } = await begin(t);
+  const { commit, inside, inspect, expectSound } = await working(t);
   await inside(`git checkout --quiet --orphan none; git branch --quiet -D ${branch}`);
   expect(await inspect(1)).toMatchObject(correctable("not-on-branch", "untracked-files"));
   await inside(`git branch -M ${branch}`);
@@ -270,7 +230,7 @@ test("without a commit, and without the branch, it is told to go back", async (t
 });
 
 test("a sandbox that does not answer is not judged, and the same delivery is, when it does", async (t) => {
-  const place = await begin(t);
+  const place = await working(t);
   const { commit, inspect, sandboxOperation, sandboxSituation, versionsOf } = place;
   const c1 = await commit("c1");
   sandboxOperation.disconnect("S1");
@@ -283,7 +243,7 @@ test("a sandbox that does not answer is not judged, and the same delivery is, wh
 });
 
 test("with work kept, a repository that is gone is not copied again: it is told", async (t) => {
-  const { commit, inspect, prepare, module, folderOf, answered } = await begin(t);
+  const { commit, inspect, prepare, module, folderOf, answered } = await working(t);
   const c1 = await commit("c1");
   await inspect(1);
   await rm(folderOf(777), { recursive: true });
@@ -298,7 +258,7 @@ test("with work kept, a repository that is gone is not copied again: it is told"
 });
 
 test("the commits of the branch come, also when HEAD is where the Installation already has", async (t) => {
-  const { commit, inside, inspect, prepare, vanish, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, vanish, expectSound } = await working(t);
   await commit("c1");
   await inside("git checkout --quiet --detach origin/main");
   expect(await inspect(1)).toMatchObject(correctable("not-on-branch"));
@@ -315,7 +275,7 @@ test("the commits of the branch come, also when HEAD is where the Installation a
 const as = "-c user.name=x -c user.email=x@example.invalid";
 
 test("a repository inside the code is never accepted without its files, and what the agent reads solves it", async (t) => {
-  const { commit, inside, inspect, prepare, folderOf, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, folderOf, expectSound } = await working(t);
   await inside(`mkdir web; git init --quiet web; echo x > web/page.html; cd web
     git add page.html; git ${as} commit --quiet -m web`);
   const wrong = {
@@ -341,7 +301,7 @@ test("what the agent did in a submodule is not accepted while only the sandbox h
   const directory = await temporaryFolder(t);
   await git(directory, ["init", "--quiet", "--bare"]);
   const lib = await commitOnly(directory, "refs/heads/main", { "lib.txt": "1" });
-  const { commit, inside, inspect, prepare, expectSound } = await begin(t, {
+  const { commit, inside, inspect, prepare, expectSound } = await working(t, {
     ".gitmodules": `[submodule "a lib"]\n\tpath = a lib\n\turl = https://example.invalid/lib.git\n`,
     "a lib": { submodule: lib },
     "code.txt": "a1\n",
@@ -374,7 +334,7 @@ test("what the agent did in a submodule is not accepted while only the sandbox h
 });
 
 test("a sandbox that is not at the code of the next activity is changed for another", async (t) => {
-  const { commit, inside, inspect, prepare, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, expectSound } = await working(t);
   const c1 = await commit("c1");
   await inspect(1);
   await inside("git reset --quiet --hard origin/main");
@@ -388,7 +348,7 @@ test("a sandbox that is not at the code of the next activity is changed for anot
 });
 
 test("an activity that may only read loses nothing for what it did not change, and is told only what is true", async (t) => {
-  const { inside, inspect, prepare, vanish, expectSound } = await begin(t);
+  const { inside, inspect, prepare, vanish, expectSound } = await working(t);
   const reader = { position: "1", mayModify: false };
   await prepare(reader);
   await inside(`mkdir coverage; echo x > coverage/index.html
@@ -412,7 +372,7 @@ test("an activity that may only read loses nothing for what it did not change, a
 });
 
 test("one that only looks at an older commit goes back, and that commit is not refused", async (t) => {
-  const { commit, inside, inspect, prepare, vanish, expectSound } = await begin(t);
+  const { commit, inside, inspect, prepare, vanish, expectSound } = await working(t);
   const c1 = await commit("c1");
   await inspect(1);
   await commit("c2", "--amend");
@@ -436,7 +396,7 @@ test("one that only looks at an older commit goes back, and that commit is not r
 });
 
 test("a name with a line separator is a name like any other", async (t) => {
-  const { inside, inspect, expectSound } = await begin(t);
+  const { inside, inspect, expectSound } = await working(t);
   await inside("touch \"$(printf 'a\\342\\200\\250b.txt')\" \"$(printf 'a\\342\\200\\251c.txt')\"");
   const answer = await inspect(1);
   assert(answer.kind === "correctable");
@@ -445,7 +405,7 @@ test("a name with a line separator is a name like any other", async (t) => {
 });
 
 test("a pick that has more to apply is not finished, although nothing is changed", async (t) => {
-  const { commit, inside, inspect, expectSound } = await begin(t);
+  const { commit, inside, inspect, expectSound } = await working(t);
   const others = [];
   for (const name of ["one", "two", "three"]) others.push(await commit(name));
   await inside(`git reset --quiet --hard origin/main; echo mine > code.txt; git commit --quiet -am mine

@@ -73,15 +73,16 @@ test("the records in a file open again, and each column is what the document say
     loose: [],
     occurrences: [],
     sandboxes: [],
+    left: [],
     endedAt: null,
   };
   expect(documents.map(({ document }) => JSON.parse(String(document)) as unknown)).toEqual([
     kept,
     { ...kept, branch: "factory/42-0b1c2d3e", endedAt: "2026-12-26T11:00:00.000Z" },
   ]);
-  const columns = { repository: "acme/shop", definition: definition.version };
+  const columns = { repository: "acme/shop", definition: definition.version, is_owing: 0 };
   const columnsOf =
-    "SELECT id, repository, branch, definition, ended_at FROM changes ORDER BY id DESC";
+    "SELECT id, repository, branch, definition, ended_at, is_owing FROM changes ORDER BY id DESC";
   expect(database.read.all(columnsOf)).toEqual([
     { ...columns, id: w1.unit, branch: "factory/42-9f3a1c2e", ended_at: null },
     {

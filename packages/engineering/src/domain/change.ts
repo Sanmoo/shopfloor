@@ -1,4 +1,4 @@
-import type { Fact } from "./fact.ts";
+import type { Fact, Listed } from "./fact.ts";
 import type { RepositoryIdentity } from "./repository.ts";
 
 /** What the unit takes from its target. */
@@ -31,12 +31,15 @@ export type Point = {
 };
 /** What a sandbox took with it. */
 export type Loss = {
+  readonly sandbox: string;
+  /** When it was recorded. */
+  readonly at: string;
   readonly commits: readonly string[];
   /** There may be more, and nobody knows what. */
   readonly isDataMissing: boolean;
   readonly hasStash: boolean;
   /** The folders of the Git repositories that were inside the code. */
-  readonly nested: readonly string[];
+  readonly nested: Listed;
 };
 export type OccurrenceId = { readonly run: string; readonly position: string };
 /** An occurrence that was prepared. */
@@ -58,6 +61,15 @@ export type SandboxCode = { readonly sandbox: string } & (
   | ({ readonly kind: "prepared" } & OccurrenceId & Delivery)
 );
 
+/** What became of the work of a sandbox. In the third one, there is a loss with what is known of it. */
+export type Outcome = "preserved" | "nothing-to-preserve" | "loss-recorded";
+/** A sandbox where nothing else runs, and whose work has an outcome. `isReleased`: Resources knows that it may end. Until then, that is owed. */
+export type Left = {
+  readonly sandbox: string;
+  readonly outcome: Outcome;
+  readonly isReleased: boolean;
+};
+
 /** What is above `identity` never changes. */
 export type Change = Omit<Target, "branchPrefix"> & {
   readonly asked: Registration;
@@ -72,6 +84,7 @@ export type Change = Omit<Target, "branchPrefix"> & {
   readonly loose: readonly string[];
   readonly occurrences: readonly Occurrence[];
   readonly sandboxes: readonly SandboxCode[];
+  readonly left: readonly Left[];
   /** null: the unit did not end. */
   readonly endedAt: string | null;
 };
@@ -119,6 +132,7 @@ export function newChange(
       loose: [],
       occurrences: [],
       sandboxes: [],
+      left: [],
       endedAt: null,
     },
   };

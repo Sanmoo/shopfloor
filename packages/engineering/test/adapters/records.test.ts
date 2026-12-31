@@ -16,6 +16,7 @@ const change = {
   loose: [],
   occurrences: [],
   sandboxes: [],
+  left: [],
   endedAt: null,
 } as const;
 
@@ -55,7 +56,7 @@ test("the last Declaration is of the attempt or of one before it, in the same oc
   expect(answers.lastDeclaredIn(activity)).toBe("of the last request");
 });
 
-test("the answer of a preparation, or of a delivery, is kept with the change, or neither is", (t) => {
+test("the answer of a preparation, of a delivery or of a preservation is kept with the change, or neither is", (t) => {
   const database = databaseFor(t);
   const changes = changesIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
   const answers = answersIn(database);
@@ -80,4 +81,25 @@ test("the answer of a preparation, or of a delivery, is kept with the change, or
   expect(answers.inspectedIn({ ...delivery, delivery: 2 })).toBeUndefined();
   expect(answers.inspectedIn({ ...delivery, attempt: 2 })).toBeUndefined();
   expect(judge).toThrow("UNIQUE");
+
+  const asked = { unit, run: "r1", position: "0", attempt: 1, cessation: 1 };
+  const save = (isReleased: boolean, cessation: number) =>
+    changes.update(
+      unit,
+      (current) => ({
+        ...current,
+        left: [{ sandbox: "S1", outcome: "preserved", isReleased }],
+      }),
+      { request: { ...asked, cessation }, outcome: "preserved" },
+    );
+  const owing = () => database.read.one("SELECT is_owing FROM changes")!["is_owing"];
+  expect(owing()).toBe(0);
+  save(false, 1);
+  expect(answers.preservedIn(asked)).toBe("preserved");
+  expect(answers.preservedIn({ ...asked, cessation: 2 })).toBeUndefined();
+  expect(owing()).toBe(1);
+  expect(() => save(true, 1)).toThrow("UNIQUE");
+  expect(owing()).toBe(1);
+  save(true, 2);
+  expect(owing()).toBe(0);
 });

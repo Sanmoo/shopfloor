@@ -11,6 +11,8 @@ export const quoted = (name: string) =>
 export const shortOf = (commit: string) => commit.slice(0, 7);
 
 const longestToldToAgent = 20;
+/** Only the first names, and how many there are. */
+export type Listed = { readonly total: number; readonly names: readonly string[] };
 /** `total`: of the names, when they are only the first ones. */
 export function listed(names: readonly string[], total = names.length): string {
   const told = names.slice(0, longestToldToAgent);
@@ -64,6 +66,10 @@ export const deliveryTooLarge: Fact = {
 export const deliveryDamaged: Fact = {
   code: "delivery-damaged",
   text: "os commits chegaram do ambiente com defeito",
+};
+export const emergencyFailed: Fact = {
+  code: "emergency-commit-failed",
+  text: "não foi possível criar o commit de segurança",
 };
 export const contentChanged: Fact = {
   code: "content-changed",

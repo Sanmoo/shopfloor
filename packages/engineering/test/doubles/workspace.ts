@@ -23,11 +23,15 @@ export type SandboxState = {
   isBroken: boolean;
   /** What it delivers is over the limit. */
   isTooLarge: boolean;
+  /** The commit of what is in no commit, which is in the graph. null: it cannot be made. */
+  rest: string | null;
   checkout: Checkout | null;
   /** The commands that never run any more. */
   ended: Set<string>;
   /** What happens after it answers a check. */
   onCheck: () => void;
+  /** What happens after it says what it has. */
+  onRead: () => void;
   /** What happens while it gives its commits. */
   onTake: () => void;
   /** The commands that were late arrive. */
@@ -38,9 +42,11 @@ export const emptySandbox = (): SandboxState => ({
   troubles: [],
   isBroken: false,
   isTooLarge: false,
+  rest: null,
   checkout: null,
   ended: new Set(),
   onCheck: () => {},
+  onRead: () => {},
   onTake: () => {},
   arrive: () => {},
 });
@@ -99,6 +105,7 @@ export function workspaceInMemory(
       const end = await act(sandbox, () => checkout !== null);
       if (end.kind !== "done") return end;
       const { commit, left } = checkout!;
+      sandboxes.get(sandbox)!.onRead();
       const nothing = { total: 0, names: [] };
       const state: CheckoutState = {
         head: commit,
@@ -112,6 +119,14 @@ export function workspaceInMemory(
         ...left,
       };
       return { kind: "read", state };
+    },
+    async commitRest({ sandbox, base }) {
+      const { rest } = sandboxes.get(sandbox)!;
+      const end = await act(sandbox, () => rest !== null);
+      if (end.kind !== "done") return end;
+      const { parents } = graph.get(rest!)!;
+      if (rest !== base && !parents.includes(base)) throw new Error(`${rest} is not over ${base}`);
+      return { kind: "committed", commit: rest! };
     },
     async take({ sandbox, commits, known, into }) {
       sandboxes.get(sandbox)!.onTake();
