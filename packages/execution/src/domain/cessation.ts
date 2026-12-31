@@ -1,4 +1,4 @@
-import type { EndCause, Fact, Position } from "../api/types.ts";
+import type { EndCause, Fact, Position, StopDetails } from "../api/types.ts";
 import type {
   FailureCategory,
   Invocation,
@@ -427,13 +427,19 @@ export const discarded = (delivery: Delivery | null): Delivery | null =>
   delivery && { ...delivery, judgement: { kind: "discarded" } };
 
 /** The open attempt ends without a result, and the next one begins alone, if there is one. One whose delivery was approved only waits for its result. */
-export function failAttempt(run: Run, position: Position, fact: Fact, moment: Moment): Run {
+export function failAttempt(
+  run: Run,
+  position: Position,
+  fact: Fact,
+  moment: Moment,
+  details?: StopDetails,
+): Run {
   const occurrence = occurrenceAt(run, position);
   if (!occurrence.isAttemptOpen || occurrence.delivery?.judgement?.kind === "approved") return run;
   const failed = closeAttempt(run, position);
   return occurrence.attempt < occurrence.limits.attempts
     ? failed
-    : stopForAttempts(failed, occurrence, fact, moment);
+    : stopForAttempts(failed, occurrence, fact, moment, details);
 }
 
 /** In a sandbox proved lost, the open attempts that used it fail. The one of an invocation that did not end waits for its end. */

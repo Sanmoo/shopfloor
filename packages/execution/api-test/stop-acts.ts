@@ -34,9 +34,18 @@ const run = "r1";
 
 /** What each act takes out, and `stays` when it leaves the cause there. */
 const applies = {
-  grantAttempt: { causes: ["attempts-exhausted", "failed", "output-invalid"], stays: false },
+  grantAttempt: {
+    causes: ["attempts-exhausted", "failed", "output-invalid", "native-refused"],
+    stays: false,
+  },
   checkAgain: {
-    causes: ["preparation-blocked", "process-unreadable", "access-blocked", "internal-failure"],
+    causes: [
+      "preparation-blocked",
+      "process-unreadable",
+      "access-blocked",
+      "native-held",
+      "internal-failure",
+    ],
     stays: false,
   },
   proceed: { causes: ["time-exhausted", "cost-exhausted", "reserve-exhausted"], stays: false },

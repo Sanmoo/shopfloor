@@ -1,6 +1,6 @@
 import type { Delegation, Invocation } from "../src/domain/invocation.ts";
 import type { Profile } from "../src/domain/process.ts";
-import type { Occurrence, Result, Run, Sandbox } from "../src/domain/run.ts";
+import type { Occurrence, Publication, Result, Run, Sandbox } from "../src/domain/run.ts";
 
 /** An activity in its second attempt, of three. */
 export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
@@ -20,7 +20,20 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   session: null,
   delivery: null,
   resends: 0,
+  publication: null,
   result: null,
+  ...change,
+});
+
+/** The one of `build`, with its version accepted. Nobody asked for it yet. */
+export const publication = (change: Partial<Publication> = {}): Publication => ({
+  version: "c2",
+  title: "A title",
+  body: "A body",
+  show: [{ kind: "alerts", alerts: ["Look."] }],
+  request: 0,
+  answer: null,
+  phase: "due",
   ...change,
 });
 

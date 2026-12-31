@@ -38,6 +38,10 @@ const wrongResult: Fact = {
 const serving = ({ invocations }: Run): Invocation | undefined =>
   invocations.find(({ endedAt }) => endedAt === null);
 
+/** Without the process, nobody knows what the result has to be, nor what comes after it. */
+export const isUnreadable = ({ stops }: Run): boolean =>
+  stops.some(({ causes }) => causes.some(({ code }) => code === "process-unreadable"));
+
 /**
  * What a delivery waits for. `judge`: its judgement, with its agent waiting for it, or proved to have stopped. `accept`: only its result.
  * null: something else comes first. `isAttended`: whether this Controller still speaks with the agent.
@@ -48,11 +52,7 @@ export function nextOf(
   isAttended: (invocation: string) => boolean,
 ): "judge" | "accept" | null {
   const { delivery } = occurrenceAt(run, position);
-  // Without the process, nobody knows what the result has to be, nor what comes after it.
-  const isUnreadable = run.stops.some(({ causes }) =>
-    causes.some(({ code }) => code === "process-unreadable"),
-  );
-  if (!delivery || isUnreadable) return null;
+  if (!delivery || isUnreadable(run)) return null;
   const agent = serving(run);
   if (delivery.judgement?.kind === "approved") return agent ? null : "accept";
   if (delivery.judgement !== null) return null;
@@ -143,10 +143,7 @@ const markSandbox = (
   fact: { readonly isLost: true } | { readonly hasRefused: true },
 ): Run => ({ ...run, sandbox: run.sandbox && { ...run.sandbox, ...fact } });
 
-/**
- * Records the result that was approved, and all that follows from it: the decisions, what is due next or the end, and why nothing goes on. Nothing
- * stops an activity that has its result.
- */
+/** Records the result that was approved, and all that follows from it. */
 export function accept(run: Run, position: Position, process: Process, moment: Moment): Run {
   const accepted = changeOccurrence(run, position, ({ delivery, ...each }) => {
     const { version, change } = delivery!.judgement as Extract<Judgement, { kind: "approved" }>;
@@ -159,7 +156,15 @@ export function accept(run: Run, position: Position, process: Process, moment: M
       result: { output, version, change, acceptedAt: moment.now },
     };
   });
-  const resolved = resolveAt(accepted, position, () => true);
+  return goOnFrom(accepted, position, process, moment);
+}
+
+/**
+ * What follows from the result that the activity just got: the decisions, what is due next or the end, and why nothing goes on. Nothing stops an
+ * activity that has its result.
+ */
+export function goOnFrom(run: Run, position: Position, process: Process, moment: Moment): Run {
+  const resolved = resolveAt(run, position, () => true);
   const next = advanceFrom(process, resolved);
   const followed = follow(resolved, next);
   if (next.withoutValue !== null) return stopForCondition(followed, next.withoutValue, moment);

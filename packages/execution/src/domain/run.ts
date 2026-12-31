@@ -1,4 +1,5 @@
 import type { ChangeFacts } from "../api/change-around-activity.ts";
+import type { PublishAnswer } from "../api/publish-activity.ts";
 import type { Position, RunEnd, ShownItem, Spent, Stop, StopCause, Value } from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
 import { advance, type Advance } from "./advance.ts";
@@ -12,7 +13,15 @@ import type {
 } from "./environment.ts";
 import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
-import type { Activity, AgentStep, Decision, EndStep, Process, Shown } from "./process.ts";
+import type {
+  Activity,
+  AgentStep,
+  Decision,
+  EndStep,
+  Process,
+  Reference,
+  Shown,
+} from "./process.ts";
 import type { ModelOfAccount } from "./quota.ts";
 
 /** The current version of the change after an activity, and what the inspection found. */
@@ -36,6 +45,24 @@ export type Delivery = {
 export type Result = Inspected & {
   readonly output: Readonly<Record<string, Value>>;
   readonly acceptedAt: string;
+};
+
+/** What is asked of who publishes, and where it is. What it asks is the same in every attempt. */
+export type Publication = {
+  /** The last one that was accepted. null: there is none. */
+  readonly version: string | null;
+  readonly title: string | null;
+  readonly body: string | null;
+  readonly show: readonly ShownItem[];
+  /** The number of the last request. It grows with each one of the activity, also in another attempt. 0: there was none. */
+  readonly request: number;
+  /** The newest one, whatever request it came after. */
+  readonly answer: PublishAnswer | null;
+  /**
+   * `due`: a request has to begin. `asked`: it is recorded, and nobody knows whether it arrived. `answered`: the answer did not change the
+   * occurrence yet. `applied`: it did.
+   */
+  readonly phase: "due" | "asked" | "answered" | "applied";
 };
 
 /** What has to come from outside. It is not a stop: the activity goes on alone when it comes. */
@@ -96,6 +123,8 @@ export type Occurrence = {
   readonly delivery: Delivery | null;
   /** How many outputs of the attempt came back for not being what the process asks. */
   readonly resends: number;
+  /** null: an agent does the activity. */
+  readonly publication: Publication | null;
   readonly result: Result | null;
 };
 
@@ -151,7 +180,41 @@ export type Run = Progress & {
 
 const nothingSpent: Spent = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
 
-const newOccurrence = (position: Position, step: Activity): Occurrence => ({
+/** undefined: the agent left it out, or it is not of a result. */
+function fieldAt(value: Reference, occurrences: readonly Occurrence[]): Value | undefined {
+  if (value.from === "change") return undefined;
+  const activity = occurrences.find(({ step, result }) => step === value.step && result !== null);
+  return activity?.result?.output[value.field];
+}
+
+/** A field that the agent left out is not shown. */
+function shownItem({ title, value }: Shown, occurrences: readonly Occurrence[]): ShownItem[] {
+  const field = fieldAt(value, occurrences);
+  if (field === undefined) return [];
+  return typeof field === "string"
+    ? [{ kind: "text", title: title!, text: field }]
+    : [{ kind: "alerts", alerts: field as readonly string[] }];
+}
+
+/** What it asks never changes: the results that it reads are already accepted. */
+function newPublication(step: Activity, occurrences: readonly Occurrence[]): Publication | null {
+  if (step.kind === "agent") return null;
+  const textAt = (value: Reference) => (fieldAt(value, occurrences) ?? null) as string | null;
+  return {
+    version: occurrences.findLast(({ result }) => result !== null)?.result?.version ?? null,
+    title: textAt(step.title),
+    body: textAt(step.body),
+    show: step.show.flatMap((each) => shownItem(each, occurrences)),
+    request: 0,
+    answer: null,
+    phase: "due",
+  };
+}
+
+const newOccurrence = (
+  { position, step }: Advance["due"][number],
+  occurrences: readonly Occurrence[],
+): Occurrence => ({
   position,
   step: step.kind === "agent" ? step.name : "publish",
   attempt: 0,
@@ -168,6 +231,7 @@ const newOccurrence = (position: Position, step: Activity): Occurrence => ({
   session: null,
   delivery: null,
   resends: 0,
+  publication: newPublication(step, occurrences),
   result: null,
 });
 
@@ -187,24 +251,16 @@ export const advanceFrom = (
 export const agentStepAt = (process: Process, run: Run, position: Position): AgentStep =>
   advanceFrom(process, run).due.find((each) => each.position === position)!.step as AgentStep;
 
-/** A field that the agent left out is not shown. */
-function shownItem({ title, value }: Shown, occurrences: readonly Occurrence[]): ShownItem[] {
-  if (value.from === "change") return [];
-  const activity = occurrences.find(({ step, result }) => step === value.step && result !== null);
-  const field = activity?.result?.output[value.field];
-  if (field === undefined) return [];
-  return typeof field === "string"
-    ? [{ kind: "text", title: title!, text: field }]
-    : [{ kind: "alerts", alerts: field as readonly string[] }];
-}
-
+/** What was published for the team to see takes the place of what the end shows. */
 const endAt = (
   { step, position }: { readonly step: EndStep; readonly position: Position },
   occurrences: readonly Occurrence[],
 ): Progress["end"] => ({
   position,
   outcome: step.outcome,
-  show: step.show.flatMap((each) => shownItem(each, occurrences)),
+  show:
+    occurrences.findLast(({ publication }) => publication !== null)?.publication?.show ??
+    step.show.flatMap((each) => shownItem(each, occurrences)),
 });
 
 /** Adds what comes next. */
@@ -212,7 +268,7 @@ export const follow = <Known extends Progress>(run: Known, next: Advance): Known
   ...run,
   occurrences: [
     ...run.occurrences,
-    ...next.due.map(({ position, step }) => newOccurrence(position, step)),
+    ...next.due.map((each) => newOccurrence(each, run.occurrences)),
   ],
   decisions: [...run.decisions, ...next.decisions],
   end: next.end && endAt(next.end, run.occurrences),

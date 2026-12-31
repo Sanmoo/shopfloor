@@ -46,7 +46,7 @@ export type Stop = {
 export type StopCause = {
   readonly code: StopCode;
   readonly fact: Fact;
-  /** What resolves it. Empty: only ending the run. */
+  /** What resolves it. Empty: only ending the run or, in `native-unresolved`, a newer answer of who publishes. */
   readonly acts: readonly StopAct[];
   readonly attempts: { readonly used: number; readonly limit: number } | null;
   readonly spent: Spent | null;
@@ -70,6 +70,9 @@ export type StopCode =
   | "cost-exhausted"
   | "reserve-exhausted"
   | "not-preserved"
+  | "native-held"
+  | "native-refused"
+  | "native-unresolved"
   | "internal-failure"
   | "condition-without-value";
 export type StopAct =
@@ -100,10 +103,16 @@ export type StopDetails =
     }
   /** `not-preserved`. */
   | { readonly kind: "risk"; readonly risk: Risk }
+  /** `native-…`, and `attempts-exhausted` of a native activity. */
+  | {
+      readonly kind: "native";
+      readonly operation: "publish";
+      readonly details: NativeDetails | null;
+    }
   /** `internal-failure`. `times`: how many times in a row it failed. */
   | {
       readonly kind: "operation";
-      readonly operation: "run-activity" | "accept-result";
+      readonly operation: "run-activity" | "accept-result" | "native-activity";
       readonly times: number;
     };
 /** What the agent did, and may be lost with its sandbox. `episode` null: a defect of the Factory kept the progress from being saved, and nobody answered with an episode. */
@@ -114,6 +123,13 @@ export type Risk = {
   readonly atRisk: readonly Fact[];
   readonly dataMissing: boolean;
 };
+
+/** What the team has to see or use apart from the phrase of `fact`. */
+export type NativeDetails =
+  /** The text of the provider, as it came. */
+  | { readonly kind: "message"; readonly message: string }
+  /** The name already taken in the repository. */
+  | { readonly kind: "reference"; readonly reference: string };
 
 /** A field of the process, already read. */
 export type ShownItem =

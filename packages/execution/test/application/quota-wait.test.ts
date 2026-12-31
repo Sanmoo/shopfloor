@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Occurrence, QuotaWait, Run } from "../../src/domain/run.ts";
+import { stopForDefect } from "../../src/domain/stops.ts";
 import { modelKey } from "../doubles/records.ts";
 import { occurrence, profile } from "../invocation.ts";
 import { type Place, preparing, start } from "./preparing.ts";
@@ -154,6 +155,19 @@ test("nothing is left of a limit: it stops for that at once, and goes on waiting
   await runReserve.set({ run: "r1", version: 3, minutes: 60, costMicroUsd: 1 });
   await stopActs.proceed({ run: "r1", stop: world.run().stops[0]!.stop, act: "act-1" });
   expect(await world.work()).toBe(60);
+});
+
+test("the work also broke, and nothing is left of a limit: that is not hidden by the defect", async () => {
+  const world = await waiting();
+  const failed = { operation: "run-activity", times: 6 } as const;
+  world.set(stopForDefect(world.run(), "0", failed, { now: start, newId: () => "p1" }));
+  const { runReserve } = world.controller();
+  await runReserve.set({ run: "r1", version: 2, minutes: 0, costMicroUsd: 1 });
+  await world.compare();
+  expect(world.run().stops).toMatchObject([
+    { causes: [{ code: "internal-failure" }] },
+    { causes: [{ code: "reserve-exhausted" }] },
+  ]);
 });
 
 test("the end of the run was asked for: nobody looks at its quota any more", async () => {

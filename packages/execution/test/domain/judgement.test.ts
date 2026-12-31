@@ -332,7 +332,21 @@ describe("the result", () => {
         delivery: null,
         result: { output, version: "c2", change: changed, acceptedAt: now },
       },
-      { position: "2", step: "publish", attempt: 0, result: null },
+      {
+        position: "2",
+        step: "publish",
+        attempt: 0,
+        // What the agent left out is not asked.
+        publication: {
+          version: "c2",
+          title: null,
+          body: null,
+          show: [{ kind: "alerts", alerts: ["Look."] }],
+          request: 0,
+          phase: "due",
+        },
+        result: null,
+      },
     ]);
     expect(run).toMatchObject({
       decisions: [{ position: "1", case: "otherwise" }],

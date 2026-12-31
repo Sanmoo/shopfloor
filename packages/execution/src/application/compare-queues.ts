@@ -113,7 +113,7 @@ export function createCompareQueues({
     if (hasChanged || quotas.delay(known.models) === null)
       runs.update(id, (current) => endWait(current, position));
     // Whoever set the limit does not have to wait for the quota to know that nothing is left of it.
-    else if (!hasBalance(found.run, position) && !isStopped(found.run, position))
+    else if (!hasBalance(found.run, position) && !isStopped(found.run, position, "run-activity"))
       runs.update(id, (current) => stopWithoutBalance(current, position, moment()));
     else return;
     wake();

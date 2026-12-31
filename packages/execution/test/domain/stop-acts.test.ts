@@ -69,6 +69,10 @@ const table: Readonly<Record<StopCode, Partial<Readonly<Record<Act, "resolves" |
   "cost-exhausted": { setLimit: "stays", proceed: "resolves" },
   "reserve-exhausted": { proceed: "resolves" },
   "not-preserved": { checkAgain: "stays" },
+  "native-held": { checkAgain: "resolves" },
+  "native-refused": { grantAttempt: "resolves" },
+  // Who publishes looks again, and its answer resolves it.
+  "native-unresolved": {},
   "internal-failure": { checkAgain: "resolves" },
   "condition-without-value": {},
 };

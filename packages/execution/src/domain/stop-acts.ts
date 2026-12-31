@@ -5,6 +5,7 @@ import { type Limit, usedUp } from "./limits.ts";
 import type { Process } from "./process.ts";
 import { isWholeAboveZero } from "./request.ts";
 import { firstProgress, type Delivery, type Run } from "./run.ts";
+import { askAgain } from "./publication.ts";
 import {
   type FailedOperation,
   type Moment,
@@ -106,6 +107,8 @@ export function checkAgain(
   const failed = causes.flatMap(({ details }) =>
     details?.kind === "operation" ? [details.operation] : [],
   );
+  // Who publishes looks again only at a new request, and it begins by the rules of always.
+  const isHeld = causes.some(({ code }) => code === "native-held");
   const isUnread = causes.some(({ code }) => code === "process-unreadable");
   const delivery = position === null ? null : occurrenceAt(run, position).delivery;
   // The work that could not be brought stays at risk until somebody can. The new number makes the question another one.
@@ -115,7 +118,9 @@ export function checkAgain(
         ...each,
         delivery: { ...delivery, number: delivery.number + 1, judgement: null },
       }))
-    : run;
+    : isHeld
+      ? askAgain(run, position!)
+      : run;
   const resolved = resolveCauses(
     asked,
     stop,

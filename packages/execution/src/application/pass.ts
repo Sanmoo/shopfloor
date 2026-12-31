@@ -56,6 +56,16 @@ export async function endingWith<Answer>(
   }
 }
 
+/** One look, until its end, or until what came in the meantime does not let it go on. */
+export async function untilHeld(look: () => Promise<Over>): Promise<Over["again"]> {
+  try {
+    return (await look()).again;
+  } catch (error) {
+    if (error instanceof Held) return error.over.again;
+    throw error;
+  }
+}
+
 export type Change = (run: Run, moment: Moment) => Run;
 /** One look of the work loop at one activity: what every step of it uses. */
 export type Pass = {
@@ -78,7 +88,7 @@ export type Pass = {
   readonly mayWork: () => Over | null;
   /** The same look, now that it began this invocation: its checks do not count it as another one, and hold when it was asked to end. */
   readonly serving: (invocation: string) => Pass;
-  /** Records why it waits, when the reason changed. What does not wait for an agent any more has no reason. */
+  /** Records why it waits, when the reason changed. What is not due any more has no reason. */
   readonly wait: (reason: Fact, seconds?: number) => Over;
   /** Records a fact, whatever came in the meantime. */
   readonly record: (change: Change) => void;
@@ -95,15 +105,20 @@ export function passOf(
     invocation,
   }: { readonly id: string; readonly position: Position; readonly invocation?: string },
   signal: AbortSignal,
-  deps: { readonly runs: RunRepository; readonly moment: () => Moment },
+  deps: {
+    readonly runs: RunRepository;
+    readonly moment: () => Moment;
+    /** Whether the activity still waits for what the look begins. Without it, an agent. */
+    readonly isDue?: typeof isWaitingForAgent;
+  },
 ): Pass {
-  const { runs, moment } = deps;
+  const { runs, moment, isDue = isWaitingForAgent } = deps;
   const run = () => runs.find(id) as Run;
   const others = () => without(run(), invocation);
 
   function wait(reason: Fact, seconds = 60): Over {
     const known = others();
-    if (!isWaitingForAgent(known, occurrenceAt(known, position))) return { again: undefined };
+    if (!isDue(known, occurrenceAt(known, position))) return { again: undefined };
     const delayed = (current: Run) => delayFor(current, position, reason, moment().now);
     if (delayed(known) !== known) runs.update(id, delayed);
     return { again: { waitSeconds: seconds } };
@@ -114,8 +129,7 @@ export function passOf(
     const occurrence = occurrenceAt(current, position);
     const { attempt } = occurrence;
     const asked = { position, attempt, hasBalance: true, mustLeaveSandbox: false };
-    const isDue = isWaitingForAgent(current, occurrence);
-    if (!isDue || !mayStart(current, runs.restriction(), asked))
+    if (!isDue(current, occurrence) || !mayStart(current, runs.restriction(), asked))
       return wait(current.level.level === "free" ? delays.stopping : delays.level);
     const isOver = invocation !== undefined && invocationOf(run(), invocation)?.end !== null;
     return isOver ? { again: undefined } : null;
