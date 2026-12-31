@@ -249,3 +249,13 @@ test("runGit ignores the configuration of the machine, and runs neither hook nor
   );
   expect(await git(["var", "GIT_ATTR_SYSTEM"])).toMatchObject({ code: 1 });
 });
+
+test("runGit makes the repositories in the format of GitHub, whatever the default of git is", async () => {
+  const git = async (...args: string[]) =>
+    await runGit({ ...script(""), args, env: { GIT_DEFAULT_HASH: "sha256" } });
+
+  expect(await git("init", "--bare")).toMatchObject({ code: 0 });
+  expect(await git("rev-parse", "--show-object-format")).toMatchObject({
+    stdout: Buffer.from("sha1\n"),
+  });
+});
