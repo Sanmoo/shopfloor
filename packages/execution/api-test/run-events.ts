@@ -146,6 +146,8 @@ export type RunEventsSetup = {
   stop: () => Promise<void>;
   /** A run that goes on, with that allocation. No event of it was told yet. */
   run: { readonly unit: string; readonly run: string; readonly allocation: string };
+  /** That run is over, and another one of the same unit goes on. No event of it was told yet. Answers which one: from here on, `known` is of it. */
+  next: () => Promise<string>;
   /** What is recorded of that run now. */
   known: () => Promise<KnownOfRun>;
   /** Everything else that it came to owe to anybody because of the events, once for each time. Its form is of who implements it. */
@@ -223,6 +225,18 @@ export const runEventsContractTests = contractTests<RunEvents, RunEventsSetup>(
           }
           return { kind: "recorded" };
         },
+        "of the next run of the unit: its numbers begin again, and the ones of before do not touch it":
+          async (setup) => {
+            const events = await setup.open();
+            const before = headOf(setup, 1);
+            await opened(noAttempt)(events, before);
+            const head = { ...before, run: await setup.next() };
+            const answer = await opened(atRisk)(events, head);
+            assert.deepEqual((await setup.known()).stops, [atRisk]);
+            await opened(noAttempt)(events, before);
+            assert.deepEqual((await setup.known()).stops, [atRisk]);
+            return answer;
+          },
         "in a stop": async (setup) => {
           const events = await setup.open();
           await setup.stop();

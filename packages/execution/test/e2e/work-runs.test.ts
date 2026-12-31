@@ -117,7 +117,10 @@ test("a process that cannot be read stops the whole run, with the reason and the
   definitionContent.keep(definition);
   definitionContent.damage(definition.version);
   await module().workRuns.implement(requestOf("r1", "u1"));
-  expect(runs.find("r1")).toMatchObject({
+  const run = runs.find("r1")!;
+  // The requester hears of it as of any other.
+  expect(run.owed).toMatchObject([{ number: 1, kind: "stop-opened", stop: run.stops[0] }]);
+  expect(run).toMatchObject({
     occurrences: [],
     stops: [
       {

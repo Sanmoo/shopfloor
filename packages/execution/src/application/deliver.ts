@@ -5,6 +5,7 @@ import { type Consumer, confirmed, nextOwed } from "../domain/events.ts";
 import type { Run } from "../domain/run.ts";
 import { objectOfInvocation, type Operation } from "./cease.ts";
 import { objectOfRun } from "./leave.ts";
+import { endingWith, unlessStopped } from "./pass.ts";
 import type { AgentFolders, RunRepository } from "./ports.ts";
 import { objectOfOccurrence } from "./work.ts";
 
@@ -84,20 +85,21 @@ export function createDeliver({
             name: "deliver",
             mark: String(event.number),
             series: internalFailure,
-            async run() {
-              await tell(found);
-              const confirm = (current: Run) => confirmed(current, consumer, event.number);
-              // No `await` until it is recorded: the other consumer may be confirming its last one.
-              const run = confirm(runs.find(id) as Run);
-              const isSettled = run.outcome !== null && run.owed.length === 0;
-              const forgotten = isSettled ? objectsOf(id, run) : [];
-              runs.update(
-                id,
-                confirm,
-                forgotten.map((object) => ({ kind: "forget", object })),
-              );
-              if (isSettled) await folders.discardRun(id);
-            },
+            run: (signal) =>
+              endingWith(signal, async () => {
+                await unlessStopped(signal, () => tell(found));
+                const confirm = (current: Run) => confirmed(current, consumer, event.number);
+                // No `await` until it is recorded: the other consumer may be confirming its last one.
+                const run = confirm(runs.find(id) as Run);
+                const isSettled = run.outcome !== null && run.owed.length === 0;
+                const forgotten = isSettled ? objectsOf(id, run) : [];
+                runs.update(
+                  id,
+                  confirm,
+                  forgotten.map((object) => ({ kind: "forget", object })),
+                );
+                if (isSettled) await folders.discardRun(id);
+              }),
           },
         ],
       };

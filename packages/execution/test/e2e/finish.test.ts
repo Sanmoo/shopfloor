@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { scenarios } from "@factory/shared/scenarios";
@@ -28,6 +28,8 @@ async function begin(t: TestContext) {
     ).agents(),
   );
   place.giveSlots();
+  // Of a run that goes on.
+  diskFiles.write(join(place.directory, "harness", "r9", "pi", "state"), "x");
   const e1 = () => place.runs.find("r1")!;
   const starts = async (moves: readonly Move[], definition = sampleDefinition()) => {
     script.moves = moves;
@@ -107,7 +109,7 @@ scenarios(import.meta.filename, begin, {
     },
   "dos agentes de E1 sobra só a Sessão": async (world) => {
     const { directory, database, e1 } = world;
-    await inTime(world, () => expect(existsSync(join(directory, "harness", "r1"))).toBe(false));
+    await inTime(world, () => expect(readdirSync(join(directory, "harness"))).toEqual(["r9"]));
     expect(readdirSync(join(directory, "agents"))).toEqual([]);
     expect(readdirSync(join(directory, "contents"))).toEqual([
       e1().occurrences[0]!.session!.digest,

@@ -13,6 +13,8 @@ export type RunEndingsSetup = {
   stop: () => Promise<void>;
   /** A run that goes on, with that allocation: an agent worked in its sandbox, and nobody accepted anything yet. */
   run: { readonly unit: string; readonly run: string; readonly allocation: string };
+  /** That run is over, and nobody said it here yet. An agent works in another one of the same unit. Answers which one: from here on, `isOver` is of it. */
+  next: () => Promise<string>;
   /** Its work could not be saved, and Engineering knows it. Answers the episode. */
   openEpisode: () => Promise<string>;
   /** Whether it takes the run as over. */
@@ -91,6 +93,16 @@ export const runEndingsContractTests = contractTests<RunEndings, RunEndingsSetup
       recorded: {
         "it is over before the answer; once more, also after a restart and in a stop, changes nothing":
           async (setup) => await told(setup, endedBy(setup, null)),
+        "the next run of the unit goes on, and only now the end of the one before comes: it does not touch it, and its own counts":
+          async (setup) => {
+            const endings = await setup.open();
+            const run = await setup.next();
+            await endedBy(setup, null)(endings);
+            assert.isFalse(await setup.isOver());
+            const answer = await endings.ended({ ...headOf(setup), run, spent, retained: null });
+            assert.isTrue(await setup.isOver());
+            return answer;
+          },
         "the work stays in the sandbox, with its episode": async (setup) => {
           const { allocation } = setup.run;
           const episode = await setup.openEpisode();
