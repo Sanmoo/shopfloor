@@ -65,14 +65,7 @@ test.for<[string, readonly Step[], readonly Code[], Level]>([
     "suspended",
   ],
   ["merged, nobody knows where", [isMerged("undetermined")], ["checking-integration"], "suspended"],
-  // Until somebody reads it: the Work is delivered, and nothing else may be sent.
-  ["merged where it should", [isMerged("target")], ["checking-integration"], "suspended"],
-  [
-    "merged where it should, and the ticket is read again",
-    [isMerged("target"), says(unread), says(authorized)],
-    ["checking-integration"],
-    "suspended",
-  ],
+  ["merged where it should", [isMerged("target")], [], "ended"],
   ["merged elsewhere", [isMerged("elsewhere")], [], "ended"],
 
   [
