@@ -1,5 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { createRecords, createSteering, migrateRecords, recordsVersion } from "../../src/module.ts";
 import { at, idOf, label } from "../application/installation.ts";
 import { temporaryFolder } from "../folder.ts";
@@ -21,12 +21,15 @@ test("the records in a file open again, and go on from where they were", async (
     [0, 2],
     [60, 3],
   ] as const) {
-    const module = await createSteering(deps);
+    const cycle = Promise.withResolvers<void>();
+    const github = { ...deps.github, cycleEnded: () => cycle.resolve() };
+    const module = await createSteering({ ...deps, github });
     await module.recover();
     module.start();
     await clock.advance(0);
     await clock.advance(seconds * 1000);
-    await vi.waitFor(() => expect(asked()).toHaveLength(calls));
+    await cycle.promise;
+    expect(asked()).toHaveLength(calls);
     expect(() => module.authorization(id)).toThrow(`no open unit can be read in the ticket ${id}`);
     await module.stop();
     module.close();
