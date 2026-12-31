@@ -15,7 +15,7 @@ type Asked = Parameters<CandidateTargets["look"]>[0][number];
 type Looked = Awaited<ReturnType<CandidateTargets["look"]>>["repositories"][number];
 
 const silent: NotRead = { kind: "silent" };
-/** The limit of a Declaration in Resources, which refuses more than these by the number alone. Never below that one: the files would come empty, and could pass. */
+/** The limit of a Declaration in Resources, which says it to the team. */
 const maxFiles = 64;
 
 /** Between quotes, GraphQL reads the same escapes that JSON writes. */
@@ -160,7 +160,7 @@ export function createCandidateTargets(deps: {
     const from = { number: 0, commit, folder };
     const listed = await files.listFolder(from);
     if (listed.kind === "listed") {
-      if (listed.files.length > maxFiles) return { kind: "read", files: listed.files };
+      if (listed.files.length > maxFiles) return { kind: "too-many", files: listed.files };
       // Without any object, `git` would bring the main branch.
       if (listed.objects.length > 0) {
         // To GitHub, who has the commit has its files, and it would send none of them: `--refetch` does not tell it.

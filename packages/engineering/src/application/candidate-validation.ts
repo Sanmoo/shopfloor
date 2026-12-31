@@ -121,9 +121,12 @@ export function createCandidateValidation(deps: {
     const invalid = (problems: Parameters<typeof toldOf>[0]) =>
       toldOf(problems).map((text) => say(text, fix));
     switch (read.kind) {
-      case "read": {
+      case "read":
+      case "too-many": {
         const checked = await deps.declarationCheck.check(read);
-        return checked.kind === "invalid" ? invalid(checked.problems) : [];
+        if (checked.kind === "invalid") return invalid(checked.problems);
+        // Without the contents, nobody knows that it serves, also if Resources comes to accept as many.
+        return read.kind === "read" ? [] : invalid([tooManyFiles]);
       }
       case "too-large":
         return invalid([tooManyFiles]);
