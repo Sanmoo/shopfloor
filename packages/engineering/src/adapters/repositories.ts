@@ -30,6 +30,8 @@ export const deliveredRef = (commit: string) => `refs/factory/${commit}`;
 const largestFile = 100 * 1024 * 1024;
 /** Lists that grow with what the agent did. */
 const largestList = 64 * 1024 * 1024;
+/** Files and folders. */
+const largestTree = 1_000_000;
 
 /**
  * For what comes from a sandbox: a badly formed object is refused. With it, `git` also keeps everything in a pack. Out of one, a few small
@@ -118,7 +120,11 @@ export function createLocalRepositories(deps: {
 
   /** A few bytes can say a commit with millions of files. Who writes them, or only makes an index of them, fills the memory or the disk. */
   const listAll = (cwd: string, commit: string, command: Command = {}) =>
-    run(cwd, ["ls-tree", "-r", "-t", commit], { ...command, maxOutputBytes: largestList });
+    // One line of two bytes for each, or a large repository with long names would be refused.
+    run(cwd, ["ls-tree", "-r", "-t", "--format=.", commit], {
+      ...command,
+      maxOutputBytes: 2 * largestTree,
+    });
 
   /** Checks the file in a repository apart, which sees the objects of the other, and only then brings the commits to it. */
   async function bringChecked(

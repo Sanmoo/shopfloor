@@ -164,13 +164,14 @@ export function createInspect(deps: {
 
   /** Without what came with the code, and the agent only looked at. */
   async function madeIn(
-    { identity, loose }: StartedChange,
+    { identity, loose, versions }: StartedChange,
     given: string,
     tips: readonly string[],
   ) {
+    const old = [...loose, ...versions.map(({ tip }) => tip)];
     const made: string[] = [];
     for (const tip of tips) {
-      const { commits } = await commitsIn(identity!.number, tip, given, ...loose);
+      const { commits } = await commitsIn(identity!.number, tip, given, ...old);
       if (commits.length > 0) made.push(tip);
     }
     return made;
@@ -183,12 +184,15 @@ export function createInspect(deps: {
     state: CheckoutState,
     given: string,
     others: readonly string[],
-  ): Promise<Judgement> {
-    const { kind } = await receive(request, change, others);
-    const made = kind === "kept" ? await madeIn(change, given, others) : [];
-    const onlyLooked =
-      kind === "kept" && made.length === 0 && !isChanged({ ...state, head: given }, given);
-    if (!onlyLooked) return record(request, (current) => changedByReader(current, request, made));
+  ): Promise<Answer> {
+    const received = await receive(request, change, others);
+    const isKept = received.kind === "kept";
+    const onlyHeadMoved = !isChanged({ ...state, head: given }, given);
+    // Nothing says yet whether it made the commit, or only looks at it.
+    if (!isKept && onlyHeadMoved) return await notChecked(request, received.cause);
+    const made = isKept ? await madeIn(change, given, others) : [];
+    if (!onlyHeadMoved || made.length > 0)
+      return record(request, (current) => changedByReader(current, request, made));
     const reasons = reasonsIn(state, change.branch, false);
     return record(request, (current) => correctable(current, reasons));
   }

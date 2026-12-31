@@ -53,7 +53,7 @@ const acceptable = (version: string | null) => ({
 });
 const integrityLost = (code: string) => ({ kind: "integrity-lost", fact: { code } });
 const onlyHere = (folder: string) =>
-  `The files in these folders are not in your commits, because each folder has a Git repository of its own: \`${folder}\`. To keep them, delete the \`.git\` of the folder, run \`git rm -r --cached --ignore-unmatch\` on the folder, and commit its files. If you do not need them, delete the folder. If it is a submodule, bring it with \`git submodule update --init\`, and leave it clean, at a commit that its own repository has.`;
+  `The files in these folders are not in your commits, because each folder has a Git repository of its own: \`${folder}\`. To keep them, delete the \`.git\` of the folder, run \`git rm -r --cached --ignore-unmatch\` on the folder, and commit its files: \`git add\` skips the ones that a .gitignore covers. If you do not need them, delete the folder. If it is a submodule, bring it with \`git submodule update --init\`, and leave it clean, at a commit that its own repository has.`;
 const correctable = (...codes: readonly string[]) => ({
   kind: "correctable",
   reasons: codes.map((code) => ({ code })),
@@ -413,10 +413,15 @@ test("an activity that may only read loses nothing for what it did not change, a
 
 test("one that only looks at an older commit goes back, and that commit is not refused", async (t) => {
   const { commit, inside, inspect, prepare, vanish, expectSound } = await begin(t);
-  await commit("c1");
+  const c1 = await commit("c1");
   await inspect(1);
+  await commit("c2", "--amend");
+  await inspect(2);
   const reader = { position: "1", mayModify: false };
   await prepare(reader);
+  // Accepted before, and no longer behind the branch.
+  await inside(`git checkout --quiet --detach ${c1}`);
+  expect(await inspect(3, reader)).toMatchObject(correctable("not-on-branch"));
   await inside("git checkout --quiet --detach origin/main");
   const text = `HEAD is not on the branch \`${branch}\`. Go back to it.`;
   expect(await inspect(1, reader)).toEqual({

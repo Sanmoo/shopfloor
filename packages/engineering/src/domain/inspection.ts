@@ -91,7 +91,7 @@ export function reasonsIn(
     nested.total > 0,
     "untracked-files",
     mayModify
-      ? `The files in these folders are not in your commits, because each folder has a Git repository of its own: ${filesOf(nested)}. To keep them, delete the \`.git\` of the folder, run \`git rm -r --cached --ignore-unmatch\` on the folder, and commit its files. If you do not need them, delete the folder. If it is a submodule, bring it with \`git submodule update --init\`, and leave it clean, at a commit that its own repository has.`
+      ? `The files in these folders are not in your commits, because each folder has a Git repository of its own: ${filesOf(nested)}. To keep them, delete the \`.git\` of the folder, run \`git rm -r --cached --ignore-unmatch\` on the folder, and commit its files: \`git add\` skips the ones that a .gitignore covers. If you do not need them, delete the folder. If it is a submodule, bring it with \`git submodule update --init\`, and leave it clean, at a commit that its own repository has.`
       : `These folders have a Git repository of their own: ${filesOf(nested)}. Delete them. If one is a submodule, leave it as it was.`,
   );
   tell(
