@@ -67,7 +67,10 @@ test("asked to stop, it interrupts the commands that run, and each one ends", as
   await vi.waitUntil(() => running.size === 2, { timeout: 5000 });
   await agent.stop();
   expect(await end).toEqual({ kind: "stopped" });
-  expect(aboutCalls(asked)).toEqual([
+  const calls = aboutCalls(asked);
+  // Each one looks for its output in the disk before it ends: any of the two may be the first.
+  const ends = calls.splice(-2).toSorted();
+  expect([...calls, ...ends]).toEqual([
     "begin i1/1 bash",
     "run i1/1 quick null",
     "end i1/1",

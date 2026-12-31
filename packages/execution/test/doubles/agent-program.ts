@@ -58,8 +58,8 @@ async function perform(task: Task, order: AgentOrder, host: AgentHost): Promise<
       for (let time = 0; time < task.times; time++) {
         host.readFile({ call: "1", path: "from" }).catch(() => undefined);
       }
-      host.counted([]).catch(() => undefined);
-      process.send?.({ kind: "ready" }, () => told.resolve());
+      // By hand, to know when it left. Another `ready` would be refused when the process has already died.
+      process.send?.({ kind: "ask", id: 0, what: "counted", with: [] }, () => told.resolve());
       await told.promise;
       // It ends by itself, when a test fails.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000);

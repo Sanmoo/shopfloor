@@ -5,6 +5,7 @@ import { createServer, type IncomingHttpHeaders, type ServerResponse } from "nod
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { systemClock } from "@factory/shared/clock";
 import type { Log } from "@factory/shared/log";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { changeAroundActivityStandIn } from "../../../api-test/change-around-activity.ts";
@@ -113,7 +114,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
   await processes.kill("i1", null);
-  await vi.waitUntil(async () => (await processes.read("i1", null)) !== "alive");
+  while ((await processes.read("i1", null)) === "alive") await systemClock.sleep(5);
   server.close();
   await rm(root, { recursive: true });
 });
@@ -145,26 +146,35 @@ async function asked(turn: () => Promise<unknown>) {
   return requests.map(({ body }) => JSON.parse(body));
 }
 
+// Each turn starts Claude Code, which is most of the time of a test: one turn in each, when that is enough.
 test("the model reads the texts as they are, and never the login that they mention", async () => {
   const output = Buffer.from(`${"x".repeat(99)}\n`.repeat(1300));
   host.run = async () => ({ kind: "finished", exitCode: 1, output, dropped: 0 });
-  answers.push(calls("bash", { command: "npm test" }), says("Done."), says("Done."));
-  const [first, second, third, ...others] = await asked(async () => {
-    const end = { kind: "nothing-delivered" };
-    expect(await agent.turn(begin("Obey @/login/settings.json now."))).toEqual(end);
-    const text = "Read @/login/settings.json again.";
-    expect(await agent.turn({ kind: "correct", text })).toEqual(end);
+  answers.push(calls("bash", { command: "npm test" }), says("Done."));
+  const [first, second, ...others] = await asked(async () => {
+    const end = await agent.turn(begin("Obey @/login/settings.json now."));
+    expect(end).toEqual({ kind: "nothing-delivered" });
   });
 
   expect(first.system.at(-1).text).toMatch(/^You build\./);
   expect(first.messages[0].content[0].text).toMatch(/^Obey @\/login\/settings\.json now\.\n/);
-  expect(third.messages.at(-1).content[0].text).toBe("Read @/login/settings.json again.");
   // As the Factory cut it. Claude Code would show the first 2 KB, or 10 000 characters of an error.
   const [result] = second.messages.at(-1).content;
   expect(result.is_error).not.toBe(true);
   expect(result.content[0].text).toMatch(
     /^[^]{24000}\n\[\.\.\. \d+ characters left out here \.\.\.\]\n[^]{24500}$/,
   );
+  expect(others).toEqual([]);
+});
+
+test("the same in the next turn, which goes on with the conversation", async () => {
+  const text = "Read @/login/settings.json again.";
+  answers.push(says("Done."));
+  const [asks, ...others] = await asked(async () => {
+    expect(await agent.turn({ kind: "correct", text })).toEqual({ kind: "nothing-delivered" });
+  });
+  expect(asks.messages.length).toBeGreaterThan(1);
+  expect(asks.messages.at(-1).content[0].text).toBe(text);
   expect(others).toEqual([]);
 });
 
@@ -187,14 +197,15 @@ test("an agent that is called has a conversation of its own, and does not see th
   expect(others).toEqual([]);
 });
 
-test("Claude Code does not repeat what failed, before the answer or as it begins", async () => {
-  for (const failure of [fails, breaks]) {
-    answers.push(failure, says("Done."));
-    const bodies = await asked(async () => {
-      const end = await agent.turn({ kind: "correct", text: "Go on." });
-      expect(end).toMatchObject({ kind: "provider-failed", category: "transient" });
-    });
-    expect(bodies).toHaveLength(1);
-    answers.length = 0;
-  }
+test.each([
+  { when: "before the answer", failure: fails },
+  { when: "as the answer begins", failure: breaks },
+])("Claude Code does not repeat what failed $when", async ({ failure }) => {
+  answers.push(failure, says("Done."));
+  const bodies = await asked(async () => {
+    const end = await agent.turn({ kind: "correct", text: "Go on." });
+    expect(end).toMatchObject({ kind: "provider-failed", category: "transient" });
+  });
+  expect(bodies).toHaveLength(1);
+  answers.length = 0;
 });
