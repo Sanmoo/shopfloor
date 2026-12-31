@@ -240,6 +240,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
         find: ({ provider, model: id }) =>
           unknownModels.has(id) ? null : { provider, id, reasoning: ["high"], priced: true },
         supports: () => true,
+        names: () => [],
       },
     });
     const agents = machine.agents(writes);

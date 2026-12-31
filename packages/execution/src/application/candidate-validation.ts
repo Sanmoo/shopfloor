@@ -57,7 +57,7 @@ export function createCandidateValidation({
         "unsupported-model",
         `${path}.model`,
         `Esta Release não conhece o modelo \`${id}\` no provider \`${provider}\`.`,
-        "Corrija o nome do modelo. Um modelo mais novo que esta Release pede uma Release nova da Factory.",
+        `Use um destes: ${listed(catalog.names(provider))}. Um modelo mais novo que esta Release pede uma Release nova da Factory.`,
       );
       return;
     }
