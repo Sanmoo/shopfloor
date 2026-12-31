@@ -2,8 +2,9 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { inspect } from "node:util";
-import { expect, onTestFinished, vi } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { controlledClock } from "../../src/controlled-clock/index.ts";
 import { createGitHub, type Account, type GitHub, type Send } from "../../src/github/index.ts";
 import { createLog } from "../../src/log/index.ts";
@@ -98,8 +99,10 @@ export async function startProvider() {
       return { limiter, of: (name: string) => watch(github.of(name)), ...watch(github.of(module)) };
     },
     /** Waits until so many requests of the modules left. */
-    left: (times: number) =>
-      vi.waitFor(() => expect(provider.asked()).toHaveLength(times), { interval: 1 }),
+    async left(times: number) {
+      while (provider.asked().length < times) await setImmediate();
+      expect(provider.asked()).toHaveLength(times);
+    },
   };
 
   const send: Send = async (url, init, from) => {
