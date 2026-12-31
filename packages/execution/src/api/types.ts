@@ -61,14 +61,23 @@ export type StopCause = {
 export type StopCode =
   | "attempts-exhausted"
   | "failed"
+  | "output-invalid"
   | "preparation-blocked"
   | "process-unreadable"
   | "queue-exhausted"
   | "access-blocked"
   | "time-exhausted"
   | "cost-exhausted"
-  | "reserve-exhausted";
-export type StopAct = "grantAttempt" | "checkAgain" | "proceed" | "setLimit" | "restartQueue";
+  | "reserve-exhausted"
+  | "not-preserved"
+  | "condition-without-value";
+export type StopAct =
+  | "grantAttempt"
+  | "checkAgain"
+  | "proceed"
+  | "setLimit"
+  | "restartQueue"
+  | "continueFromSafePoint";
 export type StopDetails =
   /** `preparation-blocked`, with the fact `image-refused`: the construction failed. `minutes`: it did not finish in them. */
   | { readonly kind: "build"; readonly output: string | null; readonly minutes: number | null }
@@ -87,8 +96,9 @@ export type StopDetails =
       readonly kind: "resource";
       readonly type: "model" | "mcp-server";
       readonly name: string;
-    };
-
+    }
+  /** `not-preserved`. */
+  | { readonly kind: "risk"; readonly risk: Risk };
 /** What the agent did, and may be lost with its sandbox. `episode` null: a defect of the Factory kept the progress from being saved, and nobody answered with an episode. */
 export type Risk = {
   readonly episode: string | null;
@@ -98,20 +108,33 @@ export type Risk = {
   readonly dataMissing: boolean;
 };
 
+/** A field of the process, already read. */
+export type ShownItem =
+  | { readonly kind: "text"; readonly title: string; readonly text: string }
+  | { readonly kind: "alerts"; readonly alerts: readonly string[] };
+export type RunEnd = {
+  readonly outcome: "complete" | "needsIntervention";
+  readonly show: readonly ShownItem[];
+};
+
 /** Why an invocation had to end. */
 export type EndCause =
+  | "delivered"
+  | "output-rejected"
   | "level"
   | "installation"
   | "occurrence-time"
   | "occurrence-cost"
   | "reserve-time"
   | "reserve-cost"
+  | "not-preserved"
   | "sandbox-lost"
   | "sandbox-silent"
   | "provider-failed"
   | "delegate-quota"
   | "agent-ended"
   | "not-started"
+  | "integrity-lost"
   | "internal-failure"
   | "controller-gone";
 

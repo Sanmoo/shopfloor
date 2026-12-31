@@ -7,7 +7,6 @@ import type { AgentOrder, TurnMessage } from "../../src/application/agent-port.t
 import type { Level } from "../../src/api/types.ts";
 import { flush } from "../application/ceasing.ts";
 import { type AgentMachine, agentMachine, diskFiles } from "../doubles/agent-machine.ts";
-import type { Move } from "../doubles/agent-script.ts";
 import { requestOf } from "../request.ts";
 import { executionFor } from "./execution.ts";
 
@@ -16,15 +15,12 @@ async function begin(t: TestContext) {
   /** What each agent was told. */
   const heard: TurnMessage[] = [];
   const orders: AgentOrder[] = [];
-  /** The first one delivers only then. */
-  const result = Promise.withResolvers<void>();
   const place = await executionFor(t, ({ directory }) => {
     machines[0] ??= agentMachine(
-      ({ order, message, number }) => {
+      ({ order, message }) => {
         heard.push(message);
         orders.push(order);
-        const wait: Move = number === 1 ? { act: () => result.promise } : { hang: true };
-        return [{ say: "I begin." }, wait, { deliver: { alerts: [] } }];
+        return [{ say: "I begin." }, { hang: true }];
       },
       { files: diskFiles, directory },
     );
@@ -37,7 +33,6 @@ async function begin(t: TestContext) {
     ...place,
     heard,
     orders,
-    result,
     e1,
     machine: machines[0]!,
     alive: () => [...machines[0]!.processes.values()].filter(({ isAlive }) => isAlive),
@@ -72,25 +67,15 @@ scenarios(import.meta.filename, begin, {
   "que um agente trabalha na Execução do processo E1": async ({ module, heard, e1 }) => {
     module().start();
     await module().workRuns.implement({ ...requestOf("r1", "u1"), allocation: "a1" });
-    await vi.waitFor(() => expect(heard).toHaveLength(1));
-    await vi.waitFor(() => expect(e1().occurrences[0]!.spent.costMicroUsd).toBe(10_000));
+    await vi.waitFor(() => expect(heard).toHaveLength(1), { timeout: 8000 });
+    const cost = () => e1().occurrences[0]!.spent.costMicroUsd;
+    await vi.waitFor(() => expect(cost()).toBe(10_000), { timeout: 8000 });
   },
   "ele vê a cópia do código e as skills dele": ({ orders }) => {
     expect(orders[0]!.views.map(({ from, at }) => [at, readdirSync(from).toSorted()])).toEqual([
       ["/workspace/checkout", [".git", "a.ts"]],
       ["/workspace/inputs/skills-builder", ["tdd"]],
     ]);
-  },
-  "ele entrega o resultado": async ({ result }) => {
-    result.resolve();
-    await flush();
-  },
-  "a entrega fica guardada, e ele espera vivo": async ({ e1, alive }) => {
-    await vi.waitFor(() =>
-      expect(e1().occurrences[0]!.delivery).toEqual({ number: 1, output: { alerts: [] } }),
-    );
-    expect(e1().invocations).toMatchObject([{ end: null }]);
-    expect(alive()).toHaveLength(1);
   },
   "que o laço da Factory está parado": ({ pauseLoop }) => pauseLoop(),
   "o time interrompe E1": ({ setLevel }) => setLevel(1, "interrupted"),

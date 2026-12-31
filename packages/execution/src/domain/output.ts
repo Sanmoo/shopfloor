@@ -21,7 +21,7 @@ export function outputProblems({
   /** The size of a text in UTF-8. */
   readonly bytesOf: (text: string) => number;
 }): readonly string[] {
-  if (output === undefined) return ["No result was delivered."];
+  if (output === undefined) return ["No result was delivered: call deliverResult."];
   if (output === null || typeof output !== "object" || Array.isArray(output))
     return ["The result must be an object."];
 
@@ -80,6 +80,6 @@ function alertsProblems(
 
 /** What the agent reads when a result comes back to it. */
 export const returnedText = (problems: readonly string[]): string =>
-  `The Factory did not accept this result. Nothing was lost. Fix every item below and deliver the whole result again.
+  `The Factory did not accept this result. Fix every item below and deliver the whole result again.
 
 ${problems.join("\n")}`;

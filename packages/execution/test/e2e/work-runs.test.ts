@@ -94,6 +94,7 @@ test("the first activity is due in the same record, and nothing began", async (t
         queue: null,
         session: null,
         delivery: null,
+        resends: 0,
         result: null,
       },
     ],

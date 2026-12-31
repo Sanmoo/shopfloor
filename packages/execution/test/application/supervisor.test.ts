@@ -47,7 +47,7 @@ describe("the end of a turn", () => {
     const place = await working([{ say: "I begin." }, { deliver: output }]);
     await place.first;
     expect(place.occurrence()).toMatchObject({
-      delivery: { number: 1, output },
+      delivery: { number: 1, output, judgement: null },
       isAttemptOpen: true,
       spent: { seconds: 0, costMicroUsd: 20_000 },
     });
@@ -66,7 +66,7 @@ describe("the end of a turn", () => {
 
     // Sent back, it works in another turn.
     await place.turn({ kind: "correct", text: "Again." }, forAWhile());
-    expect(place.occurrence().delivery).toEqual({ number: 2, output });
+    expect(place.occurrence().delivery).toEqual({ number: 2, output, judgement: null });
     expect(place.invocation().turns).toHaveLength(2);
     // Now it has no balance for one more.
     place.runs.update("r1", (run) => ({ ...run, reserve: { ...run.reserve, costMicroUsd: 1 } }));
@@ -79,7 +79,7 @@ describe("the end of a turn", () => {
   test("without one: an empty delivery", async () => {
     const place = await working([{ say: "I am done." }]);
     await place.first;
-    expect(place.occurrence().delivery).toEqual({ number: 1 });
+    expect(place.occurrence().delivery).toEqual({ number: 1, judgement: null });
     expect(place.invocation().end).toBeNull();
   });
 
@@ -724,7 +724,7 @@ describe("a fall after each write of a turn", () => {
 
   test("counts each message once, repeats no command and closes every delegation", async () => {
     const { place: whole, writes } = await until(Number.POSITIVE_INFINITY);
-    expect(whole.occurrence().delivery).toEqual({ number: 1, output: "Done." });
+    expect(whole.occurrence().delivery).toEqual({ number: 1, output: "Done.", judgement: null });
     expect(whole.occurrence().spent).toEqual({ ...nothing, seconds: 90, costMicroUsd: 40_300 });
     expect(writes.done).toBeGreaterThanOrEqual(18);
     for (let last = 1; last <= writes.done; last++) {

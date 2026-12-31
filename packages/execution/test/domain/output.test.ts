@@ -126,7 +126,9 @@ test("says every problem at once", () => {
 });
 
 test("a result that did not come is a problem, also when no field is required", () => {
-  expect(problemsOf({ it: text("optional") }, undefined)).toEqual(["No result was delivered."]);
+  expect(problemsOf({ it: text("optional") }, undefined)).toEqual([
+    "No result was delivered: call deliverResult.",
+  ]);
 });
 
 test.each<{ output: Value }>([{ output: null }, { output: "fixed" }, { output: [] }])(
@@ -138,7 +140,7 @@ test.each<{ output: Value }>([{ output: null }, { output: "fixed" }, { output: [
 
 test("the agent reads one problem in each line", () => {
   expect(returnedText(["title: required", "body: must be text"])).toBe(
-    `The Factory did not accept this result. Nothing was lost. Fix every item below and deliver the whole result again.
+    `The Factory did not accept this result. Fix every item below and deliver the whole result again.
 
 title: required
 body: must be text`,

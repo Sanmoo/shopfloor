@@ -1,6 +1,7 @@
 import type {
   Fact,
   Position,
+  Risk,
   Spent,
   StopAct,
   StopCause,
@@ -139,6 +140,50 @@ export const stopForFailure = (
     causeOf("failed", fact, ["grantAttempt"], {
       attempts: { used: attempt, limit: limits.attempts },
     }),
+    moment,
+  );
+
+/** The agent used up the times in which it may correct the form of its result. */
+export const stopForOutput = (
+  run: Run,
+  { position, attempt, limits }: Occurrence,
+  fact: Fact,
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf("output-invalid", fact, ["grantAttempt"], {
+      attempts: { used: attempt, limit: limits.attempts },
+    }),
+    moment,
+  );
+
+/** What the agent did may be lost with the sandbox. Without an episode, nobody can accept the loss. The attempt goes on. */
+export const stopForRisk = (run: Run, position: Position, risk: Risk, moment: Moment): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf(
+      "not-preserved",
+      risk.cause,
+      risk.episode === null ? ["checkAgain"] : ["checkAgain", "continueFromSafePoint"],
+      { details: { kind: "risk", risk } },
+    ),
+    moment,
+  );
+
+/** The validation of the Definition keeps it from happening. */
+export const stopForCondition = (run: Run, position: Position, moment: Moment): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf(
+      "condition-without-value",
+      { code: "condition-without-value", text: "Uma condição do processo ficou sem valor." },
+      [],
+      {},
+    ),
     moment,
   );
 

@@ -7,6 +7,7 @@ import { delays } from "../domain/delays.ts";
 import { restrictionsNow } from "../domain/destinations.ts";
 import { folderOf } from "../domain/preparation.ts";
 import type { RequiredEnd } from "../domain/invocation.ts";
+import type { Delivery } from "../domain/run.ts";
 import type {
   AgentOrder,
   AgentProcess,
@@ -155,6 +156,7 @@ export function createStartAgent(deps: {
     const last = lastAtWork(pass.run(), pass.position);
     // Engineering repeats them in the same sandbox. After somebody acted there, they may not hold any more.
     const isKnown = file !== null && hasActed(deps.runs, pass, code.sandbox);
+    const delivery = pass.occurrence().delivery;
     const calls = last ? deps.runs.callsOf(last.id) : [];
     const delegations = last?.delegations ?? [];
     return {
@@ -168,7 +170,7 @@ export function createStartAgent(deps: {
       interrupted: delegations
         .filter(({ outcome }) => outcome === "interrupted")
         .map(({ agent }) => ({ agent })),
-      returned: null,
+      returned: returnedTo(delivery, file !== null),
     };
   }
 
@@ -244,6 +246,14 @@ export function createStartAgent(deps: {
     // What it recorded says what comes next.
     return { again: undefined };
   };
+}
+
+/** What the agent has to hear of the last delivery. The conversation that goes on ends with a result that was received. */
+function returnedTo(delivery: Delivery | null, goesOn: boolean): string | null {
+  const judgement = delivery?.judgement;
+  if (judgement?.kind === "returned") return judgement.text;
+  const isLost = judgement?.kind === "discarded" && delivery?.output !== undefined;
+  return isLost && goesOn ? "Your last result does not count. Deliver it again." : null;
 }
 
 function setupFor(

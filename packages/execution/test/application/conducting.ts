@@ -1,3 +1,5 @@
+import type { Value } from "../../src/api/types.ts";
+import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Run } from "../../src/domain/run.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
 import { nothing } from "../doubles/records.ts";
@@ -6,15 +8,87 @@ import { verify } from "../domain/verify.ts";
 import { flush } from "./ceasing.ts";
 import { definition, preparing } from "./preparing.ts";
 
+/** With this one, nothing is ever wrong with the form of the result. */
+export const right: Value = { alerts: [], title: "A title", body: "A body", justification: "Why." };
+const isRight = (output: Value | undefined) => JSON.stringify(output) === JSON.stringify(right);
+/** What has to become of a delivery, after its inspection. `waits`: nobody could look at it yet. */
+type Fate = "is right" | "comes back" | "is refused" | "waits";
+/** The orders after which what an agent delivered does not count. */
+const forbidding = ["interrupted", "ended", "the Installation stops"];
+
 /** `r1` with the real use cases, conducted by hand, and who accuses what may never happen, from what is outside of the record. */
 export function conducting(script: AgentScript, change: Partial<Run> = {}) {
-  const place = preparing(change, nothing(), script);
-  const { clock, machine, kept, commands, grants, situation, operation } = place;
+  const place = preparing(change, nothing(), (turn) => {
+    const { message, order: asked } = turn;
+    const told = message.kind === "correct" ? message.text : message.context.returned;
+    // What a Controller that fell had sent to a process that is over is heard by nobody.
+    const isHeard = machine.processes.get(asked.invocation)?.isAlive === true;
+    if (isHeard && last?.fate === "comes back" && !gone.has(last.sandbox) && !told)
+      accusations.push("an agent does not hear why its result came back");
+    return script(turn);
+  });
+  const { clock, machine, kept, commands, grants, situation, operation, engineering } = place;
   const accusations: string[] = [];
   /** The orders that were answered, and nobody took back. */
   const orders = new Set<string>();
   /** The sandboxes that Resources already said to be gone. */
   const gone = new Set<string>();
+
+  /** What the last agent that finished delivered. */
+  let delivered: Value | undefined;
+  /** The sandbox of the agent that delivered last. */
+  let deliveredIn = "";
+  /** The last delivery that was inspected. */
+  let last: { sandbox: string; number: number; answer: Inspection; fate: Fate } | undefined;
+  /** The sandboxes whose code was refused. */
+  const refused = new Set<string>();
+  /** The activities with a result. */
+  const accepted = new Set<string>();
+  place.witness.turns = (end) => {
+    delivered = end.kind === "delivered" ? end.output : undefined;
+  };
+  place.witness.inspects = ({ sandbox, delivery: number }, answer) => {
+    const fates: Record<Inspection["kind"], Fate> = {
+      acceptable: isRight(delivered) ? "is right" : "comes back",
+      correctable: "comes back",
+      "not-preserved": "waits",
+      "integrity-lost": "is refused",
+      "not-inspectable": "is refused",
+    };
+    const fate = fates[answer.kind];
+    last = { sandbox, number, answer, fate };
+    if (answer.kind === "integrity-lost") refused.add(sandbox);
+  };
+  function noteDelivery(before: Run | undefined, next: Run): void {
+    const numberIn = (run?: Run) => run?.occurrences[0]?.delivery?.number;
+    const number = numberIn(next);
+    if (number !== undefined && number !== numberIn(before))
+      deliveredIn = next.invocations.at(-1)!.sandbox;
+  }
+  const keep = kept.runs.set.bind(kept.runs);
+  kept.runs.set = (id, next) => {
+    const before = kept.runs.get(id);
+    noteDelivery(before, next);
+    for (const { position, result } of next.occurrences) {
+      const known = before?.occurrences.find((each) => each.position === position);
+      if (result === null || known?.result) continue;
+      const facts: readonly (readonly [boolean, string])[] = [
+        [isAnyAlive(), "a result is accepted with an agent alive"],
+        [accepted.has(position), "a result is accepted twice"],
+        ...[...orders].map(
+          (order) => [forbidding.includes(order), `a result is accepted after: ${order}`] as const,
+        ),
+        [
+          last?.answer.kind !== "acceptable" || last.number !== known?.delivery?.number,
+          "a result is accepted, and what it left was not",
+        ],
+        [!isRight(result.output), "a result with a wrong form is accepted"],
+      ];
+      accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+      accepted.add(position);
+    }
+    return keep(id, next);
+  };
 
   const isAnyAlive = () => [...machine.processes.values()].some(({ isAlive }) => isAlive);
   place.witness.creates = ({ invocation: id }, supervisors) => {
@@ -24,6 +98,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       [isAnyAlive(), "two agents are alive"],
       ...[...orders].map((order) => [true, `an agent is born after: ${order}`] as const),
       [gone.has(resource), "an agent is born in a sandbox that is gone"],
+      [refused.has(resource), "an agent is born in a sandbox whose code was refused"],
+      [isUnjudged(), "an agent is born over a delivery that waits"],
       [
         [...commands].some((command) => command.resource === resource),
         "an agent is born beside a command of another one",
@@ -42,39 +118,65 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       accusations.push("the access ends with the agent alive");
   };
 
+  /** The sandbox of the last delivery is still there, and nobody said what is wrong with it. */
+  function isUnjudged(): boolean {
+    const { delivery } = place.occurrence();
+    if (delivery?.output === undefined || gone.has(deliveredIn)) return false;
+    return last?.number !== delivery.number || ["is right", "waits"].includes(last.fate);
+  }
+
   let writes = endless();
   let controller = place.controller(writes);
-  let running = new Set<string>();
-  /** Until when each object waits. */
+  /** The objects with an operation in progress. */
+  let running = new Map<string, { wasWoken: boolean }>();
+  /** Until when each operation waits, by object. */
   let waits = new Map<string, number>();
   const failures: unknown[] = [];
   const hasFallen = () => writes.done >= writes.last;
-  const wake = (object?: string) => (object === undefined ? waits.clear() : waits.delete(object));
+  function wake(object?: string): void {
+    const isMeant = (key: string) => object === undefined || key.startsWith(`${object} `);
+    for (const key of waits.keys()) if (isMeant(key)) waits.delete(key);
+    for (const [other, turn] of running) if (isMeant(`${other} `)) turn.wasWoken = true;
+  }
   place.bell.wake = wake;
 
   /** Another Controller, over what the last one left. */
   async function restart() {
     writes = endless();
     controller = place.controller(writes);
-    running = new Set();
+    running = new Map();
     waits = new Map();
+    accusations.push(...verify(definition.processes["standard"]!, place.run()));
     await controller.recover();
   }
 
   /** Begins everything that is due, as the loop does. */
   function look(): void {
-    const { cease, ...work } = controller;
+    const { cease, accept, ...work } = controller;
+    const parts = [cease, accept, work];
     const mine = running;
-    for (const object of [...cease.objects(), ...work.objects()]) {
-      if (mine.has(object) || (waits.get(object) ?? 0) > clock.elapsed()) continue;
-      const [operation] = [...cease.plan(object).due, ...work.plan(object).due];
+    const dueIn = (object: string) => parts.flatMap(({ plan }) => plan(object).due);
+    for (const object of new Set(parts.flatMap(({ objects }) => objects()))) {
+      if (mine.has(object)) continue;
+      const operation = dueIn(object).find(
+        ({ name }) => (waits.get(`${object} ${name}`) ?? 0) <= clock.elapsed(),
+      );
       if (!operation) continue;
-      mine.add(object);
-      const wait = (seconds: number) => waits.set(object, clock.elapsed() + seconds * 1000);
+      const { name, mark } = operation;
+      const turn = { wasWoken: false };
+      mine.set(object, turn);
+      const wait = (seconds: number) =>
+        waits.set(`${object} ${name}`, clock.elapsed() + seconds * 1000);
       operation
         .run(new AbortController().signal)
         .then(
-          (again) => again && mine === running && wait(again.waitSeconds),
+          (again) => {
+            if (mine !== running || hasFallen()) return;
+            if (again) wait(turn.wasWoken ? 1 : again.waitSeconds);
+            // The loop looks at once.
+            else if (dueIn(object).some((each) => each.name === name && each.mark === mark))
+              failures.push(new Error(`${object}: ${name} ended, and ${mark} is still due`));
+          },
           (error: unknown) => {
             // The next Controller does it again.
             if (mine !== running || hasFallen()) return;
@@ -185,9 +287,15 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       await setLevel("ended");
       orders.add("ended");
     },
+    suspend: async () => {
+      orders.delete("interrupted");
+      await setLevel("suspended");
+      orders.add("suspended");
+    },
     free: async () => {
       if (orders.has("ended")) return;
       orders.delete("interrupted");
+      orders.delete("suspended");
       await setLevel("free");
     },
     stopInstallation: async () => {
@@ -216,14 +324,30 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       if (!resource) return;
       situation.situations.set(resource, { kind: "ceased" });
       operation.end(resource);
+      engineering.gone.add(resource);
       await order(() =>
         controller.resourceChanges.changed({ owner: { type: "work", unit: "u1" } }),
       );
       gone.add(resource);
     },
+    /** Engineering cannot look at what is in the sandbox. */
+    silence: async () => {
+      const resource = place.run().sandbox?.resource;
+      if (resource) engineering.silent.add(resource);
+    },
+    /** With what asks again about a delivery, which no act does yet. */
+    answerAgain: async () => {
+      engineering.silent.clear();
+      const { delivery, ...occurrence } = place.occurrence();
+      if (delivery?.judgement?.kind !== "not-preserved") return;
+      const asked = { ...delivery, number: delivery.number + 1, judgement: null };
+      place.set({ stops: [], occurrences: [{ ...occurrence, delivery: asked }] });
+      wake();
+    },
     /** As who leaves it is going to do. */
     leaveSandbox: async () => {
-      if (!place.run().sandbox?.isLost) return;
+      const { sandbox } = place.run();
+      if (!sandbox?.isLost && !sandbox?.hasRefused) return;
       await until(isOver);
       place.set({ sandbox: null });
       wake();

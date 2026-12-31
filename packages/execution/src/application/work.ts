@@ -2,7 +2,6 @@ import type { DefinitionContent } from "@factory/definition/api/definition-conte
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import { internalFailure } from "@factory/shared/retry";
 import type { Position } from "../api/types.ts";
-import { advance } from "../domain/advance.ts";
 import { delays } from "../domain/delays.ts";
 import {
   beginPreparation,
@@ -10,8 +9,8 @@ import {
   needEnvironment,
   servingAttempt,
 } from "../domain/preparation.ts";
-import type { AgentStep } from "../domain/process.ts";
-import type { Run } from "../domain/run.ts";
+import { mayFinish } from "../domain/recording.ts";
+import { agentStepAt, type Occurrence, type Run } from "../domain/run.ts";
 import { stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Authorize } from "./authorize.ts";
 import type { Operation } from "./cease.ts";
@@ -20,10 +19,31 @@ import { createEquipment, type EquipmentNeighbors } from "./equip-sandbox.ts";
 import { createSandboxRequests, type SandboxNeighbors } from "./obtain-sandbox.ts";
 import type { StartAgent } from "./start-agent.ts";
 import { type BoundActivity, Held, isOver, type Over, type Pass, passOf } from "./pass.ts";
-import type { RunRepository } from "./ports.ts";
+import type { RunRepository, Supervisors } from "./ports.ts";
 
 export const objectOfOccurrence = (run: string, position: Position): string =>
   `run/${run}/${position}`;
+
+/** Of the runs that are not final, by the object of each one. */
+export const openOccurrences = (runs: RunRepository): readonly OpenOccurrence[] =>
+  runs
+    .open()
+    // A damaged record holds only its own run.
+    .flatMap((found) => ("run" in found ? [found] : []))
+    .flatMap(({ id, run }) =>
+      run.occurrences.map((occurrence) => ({
+        object: objectOfOccurrence(id, occurrence.position),
+        id,
+        run,
+        occurrence,
+      })),
+    );
+type OpenOccurrence = {
+  readonly object: string;
+  readonly id: string;
+  readonly run: Run;
+  readonly occurrence: Occurrence;
+};
 
 const waitingIn = (run: Run) => run.occurrences.filter((each) => isWaitingForAgent(run, each));
 
@@ -35,6 +55,7 @@ export const objectsOf = (id: string, run: Run): readonly string[] =>
 export function createWork(
   deps: {
     readonly runs: RunRepository;
+    readonly supervisors: Supervisors;
     readonly authorize: Authorize;
     readonly definitionContent: DefinitionContent;
     readonly chooseProfile: ChooseProfile;
@@ -47,13 +68,13 @@ export function createWork(
   readonly objects: () => readonly string[];
   readonly plan: (object: string) => { readonly due: readonly Operation[] };
 } {
-  const { runs } = deps;
+  const { runs, supervisors } = deps;
   const moment = () => ({ now: deps.now(), newId: deps.newId });
   const obtainSandbox = createSandboxRequests(deps);
   const { checkSandbox, equipSandbox } = createEquipment(deps);
 
   async function readActivity(pass: Pass): Promise<BoundActivity | Over> {
-    const { request, occurrences, decisions } = pass.run();
+    const { request } = pass.run();
     const version = request.definition as DefinitionVersion;
     const content = await pass.ask(() => deps.definitionContent.read({ version }));
     if (content.kind === "unreadable") {
@@ -61,15 +82,8 @@ export function createWork(
       return { again: undefined };
     }
     const { definition } = content;
-    const { due } = advance(definition.processes[request.process]!, "implement", {
-      results: new Map(
-        occurrences.flatMap(({ position, result }) => (result ? [[position, result]] : [])),
-      ),
-      decisions: new Map(decisions.map((each) => [each.position, each])),
-    });
-    // What waits for an agent is due, and is not a publication.
-    const { step } = due.find(({ position }) => position === pass.position)!;
-    return { step: step as AgentStep, definition };
+    const step = agentStepAt(definition.processes[request.process]!, pass.run(), pass.position);
+    return { step, definition };
   }
 
   /** Without an environment, asks for one. With one, opens the attempt that is going to use it. Without balance, neither. */
@@ -100,22 +114,33 @@ export function createWork(
     return await deps.startAgent(pass, activity, equipped);
   }
 
-  const waiting = () =>
-    runs
-      .open()
-      // A damaged record holds only its own run.
-      .flatMap((found) => ("run" in found ? [found] : []))
-      .flatMap(({ id, run }) => waitingIn(run).map((occurrence) => ({ id, run, occurrence })));
+  /** The agent that is still there, and has to hear why what it delivered came back. */
+  function correcting(run: Run, { position, attempt, delivery }: Occurrence) {
+    if (delivery?.judgement?.kind !== "returned") return undefined;
+    if (!mayFinish(run, runs.restriction(), { position, attempt })) return undefined;
+    const agent = run.invocations.find(({ endedAt }) => endedAt === null);
+    const supervisor = agent?.end === null ? supervisors.get(agent.id) : undefined;
+    // Halted without an end, it hears nothing more: its end could not be recorded, and comes first.
+    if (!supervisor || supervisor.isHalted()) return undefined;
+    const { text } = delivery.judgement;
+    return {
+      correct: (signal: AbortSignal) => supervisor.turn({ kind: "correct", text }, signal),
+    };
+  }
+
+  const due = () =>
+    openOccurrences(runs).flatMap((found) => {
+      const { run, occurrence } = found;
+      const correction = correcting(run, occurrence);
+      return correction || isWaitingForAgent(run, occurrence) ? [{ ...found, correction }] : [];
+    });
 
   return {
-    objects: () =>
-      waiting().map(({ id, occurrence }) => objectOfOccurrence(id, occurrence.position)),
-    plan(object) {
-      const found = waiting().find(
-        ({ id, occurrence }) => objectOfOccurrence(id, occurrence.position) === object,
-      );
+    objects: () => due().map(({ object }) => object),
+    plan(asked) {
+      const found = due().find(({ object }) => object === asked);
       if (!found) return { due: [] };
-      const { id, run, occurrence } = found;
+      const { id, run, occurrence, correction } = found;
       const { position } = occurrence;
       const served = run.invocations.filter((each) => each.position === position);
       const turns = served.flatMap((each) => each.turns);
@@ -126,6 +151,7 @@ export function createWork(
             mark: [servingAttempt(occurrence), served.length, turns.length].join("/"),
             series: internalFailure,
             async run(signal) {
+              if (correction) return await correction.correct(signal);
               try {
                 return (await work(passOf({ id, position }, signal, { runs, moment }))).again;
               } catch (error) {

@@ -27,6 +27,22 @@ export class Held extends Error {
   }
 }
 
+/** The answer, or the reason of the signal as soon as the loop stops: nobody waits for the answer then. */
+export async function unlessStopped<Answer>(
+  signal: AbortSignal,
+  call: () => Promise<Answer>,
+): Promise<Answer> {
+  signal.throwIfAborted();
+  const { promise: stopped, reject } = Promise.withResolvers<never>();
+  const stop = () => reject(signal.reason);
+  signal.addEventListener("abort", stop);
+  try {
+    return await Promise.race([call(), stopped]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 export type Change = (run: Run, moment: Moment) => Run;
 /** One look of the work loop at one activity: what every step of it uses. */
 export type Pass = {
@@ -111,17 +127,11 @@ export function passOf(
     run,
     occurrence: () => occurrenceAt(run(), position),
     async ask(call) {
-      signal.throwIfAborted();
-      const over = held();
-      if (over) throw new Held(over);
-      const { promise: stopped, reject } = Promise.withResolvers<never>();
-      const stop = () => reject(signal.reason);
-      signal.addEventListener("abort", stop);
-      try {
-        return await Promise.race([call(), stopped]);
-      } finally {
-        signal.removeEventListener("abort", stop);
-      }
+      return await unlessStopped(signal, async () => {
+        const over = held();
+        if (over) throw new Held(over);
+        return await call();
+      });
     },
     held,
     occupied,

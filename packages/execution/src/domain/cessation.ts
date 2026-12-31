@@ -1,13 +1,21 @@
 import type { EndCause, Fact, Position } from "../api/types.ts";
-import type { FailureCategory, Invocation, KeptSession, RequiredEnd } from "./invocation.ts";
+import type {
+  FailureCategory,
+  Invocation,
+  KeptSession,
+  RefusedDelivery,
+  RequiredEnd,
+} from "./invocation.ts";
 import { mustCease, type Restriction } from "./recording.ts";
-import type { Occurrence, Run } from "./run.ts";
+import type { Delivery, Occurrence, Run } from "./run.ts";
 import {
   stopForAccess,
   stopForAttempts,
   stopForFailure,
   stopForLimit,
+  stopForOutput,
   stopForQueue,
+  stopForRisk,
   type LimitCode,
   type Moment,
 } from "./stops.ts";
@@ -29,10 +37,11 @@ export const limitEffects = {
 /** What each cause does to the attempt. null: it goes on, and another invocation serves it. */
 const effects: Readonly<
   Record<
-    Exclude<EndCause, "provider-failed" | "not-started">,
+    Exclude<EndCause, "provider-failed" | "not-started" | RefusedDelivery["cause"]>,
     { readonly fails: Fact } | { readonly stops: LimitCode } | null
   >
 > = {
+  delivered: null,
   level: null,
   installation: null,
   "controller-gone": null,
@@ -215,15 +224,30 @@ export function endInvocation(run: Run, id: string, left: Left, moment: Moment):
     ...each,
     session: activity ? { session: activity.session, digest: activity.digest } : each.session,
   }));
-  return failLost(
-    applyCause(
-      spendMessages(kept, position, left.messages),
-      { position, end, model: invocation.profile.model, queue: left.queue },
-      moment,
-    ),
-    invocation.sandbox,
-    moment,
-  );
+  const spent = spendMessages(kept, position, left.messages);
+  // The loss is already known, and the attempt goes on in another sandbox.
+  if (end.cause === "sandbox-lost" && end.failsAttempt === false) return spent;
+  const { model } = invocation.profile;
+  const applied = applyCause(spent, { position, end, model, queue: left.queue }, moment);
+  return failLost(applied, invocation.sandbox, moment);
+}
+
+/** What the refusal does, once no agent is left. */
+export function applyRefusal(
+  run: Run,
+  position: Position,
+  refused: RefusedDelivery,
+  moment: Moment,
+): Run {
+  const occurrence = occurrenceAt(run, position);
+  switch (refused.cause) {
+    case "not-preserved":
+      return stopForRisk(run, position, refused.risk, moment);
+    case "integrity-lost":
+      return stopForFailure(closeAttempt(run, position), occurrence, refused.fact, moment);
+    case "output-rejected":
+      return stopForOutput(closeAttempt(run, position), occurrence, refused.fact, moment);
+  }
 }
 
 function applyCause(
@@ -244,6 +268,12 @@ function applyCause(
   if (end.cause === "provider-failed")
     return failModel(run, position, { model, category: end.category, queue }, moment);
   if (end.cause === "not-started") return failToStart(run, position, { model, end, queue }, moment);
+  if (
+    end.cause === "output-rejected" ||
+    end.cause === "integrity-lost" ||
+    end.cause === "not-preserved"
+  )
+    return applyRefusal(run, position, end, moment);
   const effect = effects[end.cause];
   if (effect === null) return run;
   if ("fails" in effect) return failAttempt(run, position, effect.fails, moment);
@@ -329,13 +359,27 @@ function advanceQueue(
 export const occurrenceAt = ({ occurrences }: Run, position: Position): Occurrence =>
   occurrences.find((each) => each.position === position) as Occurrence;
 
-const closeAttempt = (run: Run, position: Position) =>
-  changeOccurrence(run, position, (each) => ({ ...each, isAttemptOpen: false }));
+/** Whether nobody may take the place of a delivery: it waits to be judged, or its result to be accepted. */
+export const isHeld = (delivery: Delivery | null): boolean =>
+  delivery !== null &&
+  delivery.judgement?.kind !== "returned" &&
+  delivery.judgement?.kind !== "discarded";
 
-/** The open attempt ends without a result, and the next one begins alone, if there is one. */
+/** What only waited for a judgement goes with it. What came back stays: the next attempt has to know why. */
+const closeAttempt = (run: Run, position: Position) =>
+  changeOccurrence(run, position, (each) => ({
+    ...each,
+    isAttemptOpen: false,
+    delivery: isHeld(each.delivery) ? discarded(each.delivery) : each.delivery,
+  }));
+
+export const discarded = (delivery: Delivery | null): Delivery | null =>
+  delivery && { ...delivery, judgement: { kind: "discarded" } };
+
+/** The open attempt ends without a result, and the next one begins alone, if there is one. One whose delivery was approved only waits for its result. */
 export function failAttempt(run: Run, position: Position, fact: Fact, moment: Moment): Run {
   const occurrence = occurrenceAt(run, position);
-  if (!occurrence.isAttemptOpen) return run;
+  if (!occurrence.isAttemptOpen || occurrence.delivery?.judgement?.kind === "approved") return run;
   const failed = closeAttempt(run, position);
   return occurrence.attempt < occurrence.limits.attempts
     ? failed

@@ -1,16 +1,17 @@
 import { describe, expect, test } from "vitest";
 import type { AgentScript } from "../doubles/agent-script.ts";
-import { conducting, type Conducted } from "./conducting.ts";
-import { bash, delivers, says } from "./starting.ts";
+import { conducting, type Conducted, right } from "./conducting.ts";
+import { bash, says } from "./starting.ts";
 
 /** The first agent waits for a command, and the ones after it deliver. */
-const script: AgentScript = ({ number }) => (number === 1 ? [says, bash] : [says, delivers]);
+const script: AgentScript = ({ number }) =>
+  number === 1 ? [says, bash] : [says, { deliver: right }];
 
 /** Nothing more happens alone. */
 const isDone = ({ occurrence, orders, isOver }: Conducted) =>
-  occurrence().delivery !== null || (orders.has("ended") && isOver());
+  occurrence().result !== null || (orders.has("ended") && isOver());
 
-/** An agent works, the team interrupts it and lets it go on, and another one takes its place, until what it delivers. */
+/** An agent works, the team interrupts it and lets it go on, and another one takes its place, until the result of the activity. */
 async function follow(engine: Conducted): Promise<Conducted> {
   const { until, commands, interrupt, free, isOver } = engine;
   await until(() => commands.size > 0 || isDone(engine));
@@ -23,14 +24,15 @@ async function follow(engine: Conducted): Promise<Conducted> {
   return engine;
 }
 
-test("from the start to the first delivery, with an interruption: two agents, one after the other", async () => {
+test("from the start to the end, with an interruption: two agents, one after the other", async () => {
   const engine = await follow(conducting(script));
   expect([...engine.problems(), ...engine.failures]).toEqual([]);
   expect(engine.run().invocations).toMatchObject([
     { end: { cause: "level" }, commands: "stopped" },
-    { end: null, turns: [{ to: expect.any(String) as string }] },
+    { end: { cause: "delivered" }, turns: [{ to: expect.any(String) as string }] },
   ]);
-  expect(engine.occurrence()).toMatchObject({ attempt: 1, isAttemptOpen: true });
+  expect(engine.occurrence()).toMatchObject({ attempt: 1, result: { output: right } });
+  expect(engine.run()).toMatchObject({ end: { position: "1/c0/0" }, stops: [] });
 });
 
 type Act = (engine: Conducted) => Promise<void>;
@@ -100,7 +102,7 @@ test("a fall after each write, with the agent alive: another Controller goes on 
     engine.fallAfter(last);
     await follow(engine);
     expect([...engine.problems(), ...engine.failures], `after ${last} writes`).toEqual([]);
-    expect(engine.occurrence()).toMatchObject({ attempt: 1, isAttemptOpen: true });
+    expect(engine.occurrence()).toMatchObject({ attempt: 1, result: { output: right } });
   }
 });
 

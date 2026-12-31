@@ -1,10 +1,16 @@
 import { expect, test } from "vitest";
-import type { Stop, StopCode } from "../../src/api/types.ts";
+import type { Stop } from "../../src/api/types.ts";
 import { advance, type AdvanceFunction } from "../../src/domain/advance.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
-import type { AcceptedResult, Process, Step } from "../../src/domain/process.ts";
-import { newRun, type Occurrence, type Run, unreadableProcess } from "../../src/domain/run.ts";
-import { occurrence } from "../invocation.ts";
+import type { Process, Step } from "../../src/domain/process.ts";
+import {
+  newRun,
+  type Occurrence,
+  type Result,
+  type Run,
+  unreadableProcess,
+} from "../../src/domain/run.ts";
+import { occurrence, resultWith } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 import { verify } from "./verify.ts";
 
@@ -52,10 +58,11 @@ const standard: Process = {
   },
 };
 
-const changed = { change: { exists: true } };
-const notChanged = { change: { exists: false } };
-const noChange = { change: null };
-const at = (position: string, result: AcceptedResult | null = null): Occurrence =>
+const changed = resultWith(true);
+const notChanged = resultWith(false);
+const noChange = resultWith(null);
+const endIn = (position: string) => ({ position, outcome: "complete", show: [] }) as const;
+const at = (position: string, result: Result | null = null): Occurrence =>
   occurrence({ position, result });
 const otherwise = { position: "1", case: "otherwise" } as const;
 const nothingToChange = { position: "1", case: 0 } as const;
@@ -75,19 +82,18 @@ const publishing = {
 const published = {
   occurrences: [at("0", changed), at("1/otherwise/0", noChange)],
   decisions: [otherwise],
-  end: { position: "1/otherwise/1" },
+  end: endIn("1/otherwise/1"),
 };
 const unchanged = {
   occurrences: [at("0", notChanged)],
   decisions: [nothingToChange],
-  end: { position: "1/c0/0" },
+  end: endIn("1/c0/0"),
 };
 const unreadable = unreadableProcess("s1", "2026-12-30T10:00:00.000Z");
-/** Nothing opens this stop yet, so its code is not in the type. */
 const withoutValue: Stop = {
   ...unreadable,
   position: "1",
-  causes: [{ ...unreadable.causes[0]!, code: "condition-without-value" as StopCode }],
+  causes: [{ ...unreadable.causes[0]!, code: "condition-without-value" }],
 };
 const lacking = { occurrences: [at("0", noChange)], stops: [withoutValue] };
 
@@ -107,7 +113,7 @@ test.each<[string, Partial<Run>]>([
 
 test("a record that may be: it only had to end, and its process cannot be read anymore", () => {
   const process = { ...standard, entries: { implement: [end("done")] } };
-  const ended = runWith({ end: { position: "0" }, stops: [unreadable] });
+  const ended = runWith({ end: endIn("0"), stops: [unreadable] });
   expect(verify(process, ended)).toEqual([]);
 });
 
@@ -135,7 +141,7 @@ test.each<[string, Partial<Run>, readonly string[]]>([
   ],
   [
     "an end that was not reached",
-    { ...publishing, end: { position: "1/c0/0" } },
+    { ...publishing, end: endIn("1/c0/0") },
     ["1/c0/0 is recorded, and is not the end"],
   ],
   [

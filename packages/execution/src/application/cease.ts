@@ -34,8 +34,9 @@ type Plan = { readonly due: readonly Operation[] };
 
 type Reading = Awaited<ReturnType<AgentProcesses["read"]>>;
 
-/** For how long an agent that was asked to stop may take to do it. */
-const msToStop = 30_000;
+/** For how long an agent that was asked to stop may take to do it. One that delivered has nothing more to do. */
+const msToStop = ({ cause }: RequiredEnd) =>
+  cause === "delivered" || cause === "output-rejected" ? 5000 : 30_000;
 /** For how long what was killed may still appear in the machine. */
 const msToVanish = 5000;
 const msBetweenReadings = 250;
@@ -113,7 +114,7 @@ export function createCease(deps: {
   async function endProcess(run: string, invocation: Invocation, signal: AbortSignal) {
     const { id, process, end } = invocation;
     // Nobody can ask the one of an earlier Controller to stop.
-    const patience = supervisors.has(id) ? msToStop - msSince(end!) : 0;
+    const patience = supervisors.has(id) ? msToStop(end!) - msSince(end!) : 0;
     const first = await readUntilGone(invocation, patience, signal);
     if (first !== "gone") await processes.kill(id, process);
     const last = first === "gone" ? first : await readUntilGone(invocation, msToVanish);
