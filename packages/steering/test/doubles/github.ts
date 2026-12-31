@@ -297,12 +297,14 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
       return isGone && same(repository.name, name) ? { kind: "gone", sentAt } : nobodyKnows;
     },
 
-    async readComments({ name, number, from }) {
-      tracker.asked.push({ at: now(), what: `comments from ${from}` });
+    async readComments({ name, number, from, page }) {
+      const what = page === undefined ? `from ${from}` : `page ${page}`;
+      tracker.asked.push({ at: now(), what: `comments ${what}` });
       const issue = issueAt(name, number);
       const refusal =
         tracker.refuse(["comments"]) ?? (movedTo(issue, name) === null ? null : nobodyKnows);
-      const shown = refusal ? [] : shownComments(issue, from);
+      const all = refusal ? [] : shownComments(issue, from);
+      const shown = all.slice(pageSize * ((page ?? 1) - 1));
       await tracker.wait();
       if (refusal) return refusal;
       const comments = shown

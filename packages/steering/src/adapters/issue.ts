@@ -76,15 +76,16 @@ export function issueAccess({
   }
 
   return {
-    async readComments({ name, number, from, purpose, signal }) {
+    async readComments({ name, number, from, page = 1, purpose, signal }) {
       await renewAccess(name);
       const self = await github.self();
       if (self.kind !== "known") return refusalOf(self, log);
       const since = from === null ? "" : `&since=${encodeURIComponent(sinceOf(from))}`;
-      const path = `/repos/${name}/issues/${number}/comments?per_page=100${since}`;
+      const next = page === 1 ? "" : `&page=${page}`;
+      const path = `/repos/${name}/issues/${number}/comments?per_page=100${since}${next}`;
       const reply = await github.rest({ purpose, method: "GET", path, signal });
       if (reply.kind !== "answered") return refusalOf(reply, log);
-      const { status, body, next } = reply;
+      const { status, body, next: following } = reply;
       const { data, error } = commentsShape.safeParse(body);
       if (status !== 200 || error) {
         refused.add(name);
@@ -101,7 +102,7 @@ export function issueAccess({
         isOfTeam: user?.type === "User" && team.has(comment.author_association),
         body: text ?? "",
       }));
-      return { kind: "read", comments, hasMore: next !== null };
+      return { kind: "read", comments, hasMore: following !== null };
     },
 
     async send({ name, number, write, confirm, signal }) {

@@ -1,5 +1,6 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
+import { definitionBindingStandIn } from "@factory/definition/api-test/definition-binding";
 import {
   definitionContentStandIn,
   sampleDefinition,
@@ -8,15 +9,18 @@ import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Plan } from "@factory/shared/work-loop";
 import { createAuthorization } from "../../src/application/authorization.ts";
+import { createEnter } from "../../src/application/enter.ts";
 import { createObserve } from "../../src/application/observe.ts";
+import { createRecover } from "../../src/application/recover.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
 import { createWork } from "../../src/application/work.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
 import { owing } from "../../src/domain/ticket/effects.ts";
-import type { Ticket } from "../../src/domain/ticket/ticket.ts";
 import { type Issue, newWorld, trackerIn } from "../doubles/github.ts";
+import { contentsInMemory } from "../doubles/contents.ts";
 import { cycleInMemory, nothingKept, ticketsInMemory } from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
+import { openUnit } from "../open-unit.ts";
 
 export const label = "ready-for-agent";
 export const minute = 60_000;
@@ -53,10 +57,16 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   const pollingCadence = pollingCadenceStandIn();
   pollingCadence.values = { seconds: 60 };
   const definitionContent = definitionContentStandIn();
+  const definitionBinding = definitionBindingStandIn();
+  const files = new Map<string, string>();
   const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
     const definition = definitionOf(digit, wanted);
     definitionContent.keep(definition);
     definitionContent.apply(definition.version);
+    // It waits for who holds the applied version, and never fails.
+    definitionBinding
+      .apply({ version: definition.version, commit: digit.repeat(40) })
+      .catch(() => {});
     return definition.version;
   };
   apply("1", labels);
@@ -77,13 +87,44 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       now,
     });
     const send = createSend({ tickets, tracker, operatingCondition, now });
-    const work = createWork({ tickets, records, observe, send });
+    const contents = contentsInMemory(files, writes);
+    const enter = createEnter({
+      tickets,
+      records,
+      tracker,
+      contents,
+      operatingCondition,
+      definitionContent,
+      definitionBinding,
+      now,
+    });
+    const work = createWork({ tickets, records, observe, enter, send });
     const planOf = (object: string): Plan => work.plan(object, clock.now());
     return {
       stopping,
+      recover: createRecover({ tickets, contents }),
+      /** What the loop does in one look at the entry: one after the other, as long as somebody may enter. Answers with who was evaluated. */
+      enter: async () => {
+        const done: string[] = [];
+        for (;;) {
+          const [operation] = planOf("entry/github").due;
+          if (operation === undefined) return done;
+          done.push(operation.name.slice("enter ".length));
+          if (await operation.run(stopping.signal)) return done;
+          const isStillDue = planOf("entry/github").due.some(
+            ({ name, mark }) => name === operation.name && mark === operation.mark,
+          );
+          // The loop calls it a defect.
+          if (isStillDue) throw new Error(`${operation.name} ended, and is still due`);
+        }
+      },
       authorization: createAuthorization({ tickets, records }),
       /** When the next cycle starts, if it is not now. */
       next: () => planOf("github-cycle").next?.toString({ fractionalSecondDigits: 3 }),
+      /** Who the loop may evaluate now. */
+      entries: () => planOf("entry/github").due.map(({ name }) => name.slice("enter ".length)),
+      /** When the next evaluation of an entry is, if none is due now. */
+      nextEntry: () => planOf("entry/github").next?.toString({ fractionalSecondDigits: 3 }),
       /** What the loop does in one look at the cycle: nothing, if it is not the time. */
       look: async () => {
         for (const operation of planOf("github-cycle").due) await operation.run(stopping.signal);
@@ -113,12 +154,11 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     };
   }
 
-  /** The unit that an entry would open: nobody opens one yet. */
+  /** A ticket with an open unit, for who does not care how it entered. */
   const admit = (issue: Issue, wanted = label) => {
     const id = idOf(issue);
     const ticket = kept.tickets.get(id)!;
-    const binding = { definition: `acme/factory-definition@${"1".repeat(40)}`, label: wanted };
-    const open: Ticket["open"] = { unit: `unit of ${issue.number}`, binding, withdrawal: null };
+    const open = openUnit(`unit of ${issue.number}`, { label: wanted });
     kept.tickets.set(id, { ...ticket, open, followed: ticket.observations });
     return id;
   };
@@ -132,6 +172,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     operatingCondition,
     pollingCadence,
     definitionContent,
+    definitionBinding,
+    files,
     apply,
     create,
     admit,

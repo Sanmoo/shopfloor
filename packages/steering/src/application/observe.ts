@@ -9,7 +9,7 @@ import { divide, type Group, type Known, type ReadGroup, readGroup, settleAll } 
 import type { CycleRecords, ReadItem, TicketRepository, Tracker } from "./ports.ts";
 import { currentSources, type Definition, readDefinition } from "./sources.ts";
 
-type Found = Extract<ReadItem, { kind: "found" }>;
+export type Found = Extract<ReadItem, { kind: "found" }>;
 type Recording = {
   readonly sources: readonly Source[];
   readonly unread: Map<string, Trouble>;
@@ -19,14 +19,15 @@ type Recording = {
   readonly signal: AbortSignal;
 };
 
-const sightingOf = (item: Found, source: number) => {
+/** `source`: the repository that the ticket is of. */
+export const sightingOf = (item: Found, source: number) => {
   const { sentAt, page, isOpen, hasSubIssues, labels } = item;
   const isInSource = item.repository === source;
   const seen = { kind: "found", isOpen, isInSource, hasSubIssues, labels } as const;
   return { observation: { kind: "observed", sentAt, item: seen }, page } as const;
 };
 
-/** One cycle: finds the tickets that ask to enter, and records what changed in the ones that are observed. Nobody else records an observation. */
+/** One cycle: finds the tickets that ask to enter, and records what changed in the ones that are observed. Nobody else records an observation, except the entry. */
 export function createObserve(deps: {
   readonly tickets: TicketRepository;
   readonly records: CycleRecords;

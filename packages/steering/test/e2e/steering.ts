@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
+import { definitionBindingStandIn } from "@factory/definition/api-test/definition-binding";
 import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
@@ -21,6 +22,7 @@ import { createSteering, type Deps, type Lifecycle, type Module } from "../../sr
 import { at, definitionOf, idOf, label } from "../application/installation.ts";
 import { type Issue, newWorld, worldOf } from "../doubles/github.ts";
 import { temporaryFolder } from "../folder.ts";
+import { openUnit } from "../open-unit.ts";
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const pem = key.export({ type: "pkcs8", format: "pem" });
@@ -44,12 +46,19 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
   const pollingCadence = pollingCadenceStandIn();
   pollingCadence.values = { seconds: 60 };
   const definitionContent = definitionContentStandIn();
+  const definitionBinding = definitionBindingStandIn();
   /** The team applies another version. */
   const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
     const definition = definitionOf(digit, wanted);
     definitionContent.keep(definition);
     definitionContent.apply(definition.version);
+    // It waits for who holds the applied version, and never fails.
+    definitionBinding
+      .apply({ version: definition.version, commit: digit.repeat(40) })
+      .catch(() => {});
   };
+  /** Nobody enters until a test asks for it: the others count the calls and open the units themselves. */
+  const entry = { isOpen: false };
   apply("1", labels);
   const deps: Deps = {
     directory: join(folder, "steering"),
@@ -57,8 +66,16 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
     clock,
     log,
     github,
-    administration: { operatingCondition, pollingCadence },
-    definition: { definitionContent },
+    administration: {
+      operatingCondition: {
+        check: async (request) =>
+          request.act === "accept" && !entry.isOpen
+            ? { kind: "withheld" }
+            : operatingCondition.check(request),
+      },
+      pollingCadence,
+    },
+    definition: { definitionContent, definitionBinding },
   };
   return {
     clock,
@@ -70,6 +87,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
     apply,
     operatingCondition,
     pollingCadence,
+    entry,
   };
 }
 
@@ -144,12 +162,11 @@ export async function steeringFor(
       return calls.slice(asked, (asked = calls.length));
     },
     ticketOf: (issue: Issue) => find(idOf(issue))?.ticket,
-    /** The unit that an entry would open: nobody opens one yet. */
+    /** A ticket with an open unit, for who does not care how it entered. */
     admit: (issue: Issue) => {
       const id = idOf(issue);
       const { ticket } = find(id)!;
-      const binding = { definition: "acme/factory-definition@1", label };
-      const open = { unit: `unit of ${id}`, binding, withdrawal: null };
+      const open = openUnit(`unit of ${id}`);
       const { open_unit, definition, is_observed, owes } = columnsOf({ ...ticket, open });
       database.transaction((db) =>
         db.run(

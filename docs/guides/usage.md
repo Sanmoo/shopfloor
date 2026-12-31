@@ -315,3 +315,9 @@ A mensagem começa por «O Controlador está com a Instalação» e diz que ele 
 ## O Ticket e o PR no dia a dia
 
 Ainda não está nesta Release.
+
+**Não mude o nome da label de admissão no GitHub.** Para a Factory, é como tirá-la de todos os Tickets do repositório: ela cancela os Trabalhos abertos, e desfazer a mudança não os traz de volta. Para trocar de label:
+
+1. Crie a label nova no GitHub, sem mexer na antiga.
+2. Ponha o nome novo na Definição e aplique a versão. Daí em diante, só a nova admite um Ticket. Num Ticket que ainda não entrou, ponha a nova.
+3. Apague a antiga só depois que os Trabalhos dela terminarem: até lá, é ela que os mantém.
