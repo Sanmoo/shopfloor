@@ -53,6 +53,18 @@ async function perform(task: Task, order: AgentOrder, host: AgentHost): Promise<
         .writeFile({ call: "1", path: "to", content: new Uint8Array(task.bytes) })
         .catch(() => undefined);
       return await stopped.promise;
+    case "ask-and-freeze": {
+      const told = Promise.withResolvers<void>();
+      for (let time = 0; time < task.times; time++) {
+        host.readFile({ call: "1", path: "from" }).catch(() => undefined);
+      }
+      host.counted([]).catch(() => undefined);
+      process.send?.({ kind: "ready" }, () => told.resolve());
+      await told.promise;
+      // It ends by itself, when a test fails.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000);
+      return await stopped.promise;
+    }
     case "say-nonsense":
       process.send?.({ kind: "nonsense" });
       return await stopped.promise;

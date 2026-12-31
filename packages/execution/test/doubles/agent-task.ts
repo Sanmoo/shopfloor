@@ -11,6 +11,8 @@ export type Task =
   | { readonly do: "copy-by-host" }
   /** Sends that to the Controller, and does not wait for the answer. */
   | { readonly do: "write-and-wait"; readonly bytes: number }
+  /** Asks for a file many times, says that it asked for all, and never reads an answer. */
+  | { readonly do: "ask-and-freeze"; readonly times: number }
   | { readonly do: "say-nonsense" }
   | { readonly do: "complain-and-die"; readonly bytes: number }
   | { readonly do: "wait" };

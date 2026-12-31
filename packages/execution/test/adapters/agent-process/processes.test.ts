@@ -363,6 +363,30 @@ test("a file of 8 MiB goes through the channel in both directions", async () => 
   expect(content.equals(request?.content ?? new Uint8Array())).toBe(true);
 });
 
+test("files that the process does not take do not pile up in the Controller", async () => {
+  const content = randomBytes(1024 * 1024);
+  const readFile = vi.fn<AgentHost["readFile"]>(async () => ({ kind: "read", content }));
+  const asked = Promise.withResolvers<void>();
+  const counted = async () => asked.resolve();
+  const agent = agents().create(order(), { ...nobody, readFile, counted });
+  const turn = perform(agent, { do: "ask-and-freeze", times: 50 });
+  await asked.promise;
+  // Enough for all of them to go out, if they did not wait.
+  for (let look = 0; look < 100; look++) await new Promise((resolve) => setImmediate(resolve));
+  expect(readFile).toHaveBeenCalledTimes(4);
+  await agents().kill("i1", null);
+  expect(await turn).toMatchObject({ kind: "lost" });
+});
+
+test("a file that fails is told once, and not by each one that waited for it", async () => {
+  const readFile = vi.fn<AgentHost["readFile"]>(async () => ({ kind: "missing" }));
+  readFile.mockRejectedValueOnce(new Error("disk full"));
+  const host = { ...nobody, readFile, counted: async () => undefined };
+  const agent = agents().create(order(), host);
+  expect(await perform(agent, { do: "ask-and-freeze", times: 12 })).toMatchObject({ kind: "lost" });
+  expect(log).toHaveBeenCalledOnce();
+});
+
 test("a message that nobody understands ends the process, and goes to the log", async () => {
   const agent = agents().create(order(), nobody);
   const identity = await identityOf(agent);
