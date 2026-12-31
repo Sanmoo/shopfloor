@@ -140,7 +140,7 @@ Preencha `config.yaml` e rode `factory config check`.
 | `archive/`      | Os registros das Releases anteriores. Nasce na primeira troca           | Só a Factory |
 | `run/`          | O que os processos da Factory usam para se achar                        | Só a Factory |
 
-Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de ser do usuário que roda a Factory, com permissão `600`: ninguém mais o lê.
+Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de ser do usuário que roda a Factory, com permissão `600`: ninguém mais o lê. A exceção é [o login da Anthropic](#o-login-da-anthropic), que é uma pasta, com permissão `700`.
 
 ## O `config.yaml`
 
@@ -445,6 +445,8 @@ No repositório: **Settings** › **Advanced Security**. Em «Secret Protection�
 
 A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são os da [documentação](https://lizard.build/docs/) em dezembro de 2026.
 
+**A máquina tem de alcançar a Lizard sem proxy.** Um proxy dado ao Node por variável de ambiente, como `HTTPS_PROXY`, não vale para ela.
+
 1. Instale o programa e entre na conta, ou crie uma. O segundo comando abre o navegador. Se ele oferecer o teste do Pro, recuse: em 7 dias, o teste vira plano pago sozinho.
 
    ```sh
@@ -562,6 +564,8 @@ A Factory encerra cada Sandbox que cria. Duas coisas podem ficar, e só você as
 - **As Imagens antigas.** `factory image` mostra cada Imagem, se está em uso e o nome dela na Lizard. Numa tabela à parte, «Podem ser apagadas na Lizard», estão as que sobraram de uma construção interrompida. Uma Imagem apagada por engano é construída de novo quando fizer falta.
 - **Uma Sandbox parada.** A Factory pede uma vez que a Lizard a apague, e não insiste. Se ela sobrou, já não roda nem segura nada.
 
+**De vez em quando, com a Factory parada, abra o projeto no painel da Lizard.** Se `factory status` não mostra nenhuma Vaga ocupada e há uma Sandbox ligada, encerre-a: ela só gasta. É raro, mas a Lizard pode criar uma Sandbox que a Factory não vê, e nenhuma tela avisa.
+
 ## O ambiente de cada alvo
 
 Os comandos dos agentes rodam numa Sandbox, e quem diz o que há dentro dela é um `Dockerfile` seu, um para cada alvo: o sistema, o `git`, a linguagem e as ferramentas do projeto. Com ele, a Factory constrói na Lizard uma **Imagem**, que é de onde nasce cada Sandbox do alvo.
@@ -664,11 +668,69 @@ Esta Release ainda não cria Sandboxes. Mas você já pode escrever o `Dockerfil
 
 ## O login da Anthropic
 
-Ainda não está nesta Release.
+Só para quem usa a assinatura da Anthropic, que é o caso da [Definição modelo](usage.md#começar-pela-definição-modelo). Os agentes chegam ao modelo pelo Claude Code, com um login guardado numa pasta de `credentials/`, à parte do que você usa no dia a dia. Esta Release ainda não chama agentes: isto pode esperar a que chamar.
+
+**A assinatura só serve ao trabalho do próprio assinante.** Use a sua, e não a de outra pessoa.
+
+Escolha um dos dois jeitos de entrar:
+
+| Jeito               | A favor                           | Contra                             |
+| ------------------- | --------------------------------- | ---------------------------------- |
+| **Login comum**     | Pelo navegador. Renova-se sozinho | O modelo vê o e-mail da conta      |
+| **Token de um ano** | O modelo não vê o e-mail da conta | Vence em um ano, e só você o troca |
+
+O que o modelo vê pode acabar num PR. Se algum alvo é público, prefira o token.
+
+1. Desligue o saldo extra da conta, na seção «Usage credits» de <https://claude.ai/settings/usage>. Ligado, ele cobra à parte o que passa da assinatura.
+2. Se ainda não instalou o Claude Code, siga o passo 5 de [Baixar e extrair](#baixar-e-extrair). Os passos daqui usam o que foi instalado ali, e não outro que a máquina tenha.
+3. Crie a pasta. `claude-login` é o nome que os perfis da Definição modelo citam, em `credential`.
+
+   ```sh
+   mkdir -m 700 ~/factory/credentials/claude-login
+   ```
+
+   **Ela é só do login.** O Claude Code escreve nela: renova o login e guarda arquivos seus. Não use a sua `~/.claude`, nem uma cópia ou um link dela.
+
+4. Entre. Os comandos deste passo e do 5 são para o mesmo terminal. O primeiro acha o programa.
+
+   ```sh
+   claude=$(find ~/factory/releases/0.1.0/node_modules -type f -name claude)
+   ```
+
+   **Com o login comum,** autorize no navegador, que se abre sozinho. Se a página mostrar um código, cole-o no terminal.
+
+   ```sh
+   CLAUDE_CONFIG_DIR=~/factory/credentials/claude-login "$claude" auth login
+   ```
+
+   **Com o token de um ano,** autorize do mesmo jeito. O token aparece uma vez só: copie-o inteiro, sem quebra de linha.
+
+   ```sh
+   CLAUDE_CONFIG_DIR=~/factory/credentials/claude-login "$claude" setup-token
+   ```
+
+   Depois, grave-o. O comando espera você colar o token e apertar Enter, e não o mostra na tela.
+
+   ```sh
+   read -rs token
+   (umask 077; printf '{ "env": { "CLAUDE_CODE_OAUTH_TOKEN": "%s" } }\n' "$token" > ~/factory/credentials/claude-login/settings.json); unset token
+   ```
+
+   **Anote a data em que ele vence,** e troque-o antes: a Factory não avisa.
+
+5. Confira. A resposta tem de trazer `"loggedIn": true`. Isso diz que o login está na pasta, e não que a Anthropic o aceita.
+
+   ```sh
+   CLAUDE_CONFIG_DIR=~/factory/credentials/claude-login "$claude" auth status
+   ```
+
+**Não ponha hooks, plugins nem `apiKeyHelper` no `settings.json` dessa pasta.** Um `apiKeyHelper` toma o lugar do login.
+
+Para entrar de novo, trocar o token ou mudar de jeito, pare a Factory, apague a pasta e siga desde o passo 3.
 
 ## Git LFS e submódulos
 
-Ainda não está nesta Release. Ao escolher os alvos, conte com isto: a Factory não vai tratar nenhum dos dois. O agente verá o ponteiro no lugar de um arquivo do LFS, e uma pasta vazia no lugar de um submódulo. O GitHub pode recusar um commit que muda um arquivo do LFS.
+Ao escolher os alvos, conte com isto: a Factory não vai tratar nenhum dos dois. O agente verá o ponteiro no lugar de um arquivo do LFS, e uma pasta vazia no lugar de um submódulo. O GitHub pode recusar um commit que muda um arquivo do LFS.
 
 ## Registro estragado
 
