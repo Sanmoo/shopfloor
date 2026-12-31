@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
+import { harnessSettingsStandIn } from "@factory/administration/api-test/harness-settings";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import {
   definitionContentStandIn,
@@ -19,6 +20,8 @@ import { expect, type TestContext, vi } from "vitest";
 import type { Log } from "@factory/shared/log";
 import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
+import { changeToolsStandIn } from "../../api-test/change-tools.ts";
+import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import {
   type Adapters,
@@ -26,6 +29,7 @@ import {
   type Execution,
   type Lifecycle,
 } from "../../src/module.ts";
+import { agentMachine, diskFiles } from "../doubles/agent-machine.ts";
 import { profile } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
@@ -34,10 +38,13 @@ export const instant = "2026-12-30T10:00:00.000Z";
 /** The value of a credential, which the module may never repeat. */
 export const secret = "marked-credential";
 
-/** The real module, over a database in memory and a folder of its own. `agentsIn`: other agents, over that folder. */
+const idleAgents = ({ directory }: { directory: string }) =>
+  agentMachine(() => [{ hang: true }], { files: diskFiles, directory }).agents();
+
+/** The real module, over a database in memory and a folder of its own. `agentsIn`: other agents, over that folder. Without it, they wait. */
 export async function executionFor(
   t: TestContext,
-  agentsIn?: (deps: { directory: string; log: Log }) => Adapters["agents"],
+  agentsIn: (deps: { directory: string; log: Log }) => Adapters["agents"] = idleAgents,
   adapters: Partial<Adapters> = {},
 ) {
   const folder = await mkdtemp(join(tmpdir(), "execution-"));
@@ -48,6 +55,8 @@ export async function executionFor(
   const memory = memoryDatabase(steps);
   const operatingCondition = operatingConditionStandIn();
   const definitionContent = definitionContentStandIn();
+  const harnessSettings = harnessSettingsStandIn();
+  harnessSettings.values = { piRetries: 5, simultaneousDelegations: 2 };
   const clock = controlledClock(instant);
   const log = vi.fn<Log>();
   const sandboxOperation = sandboxOperationStandIn(
@@ -82,9 +91,17 @@ export async function executionFor(
   change.commits.set("c1", { "a.ts": "one" });
   change.declarations.set("c1", { Dockerfile: "FROM debian:13" });
   change.target = "c1";
+  /** While it is there, whoever slept does not go on: the loop does nothing. */
+  let pause: PromiseWithResolvers<void> | undefined;
   const deps = {
     directory,
-    clock,
+    clock: {
+      ...clock,
+      async sleep(ms: number, signal?: AbortSignal) {
+        await clock.sleep(ms, signal);
+        await pause?.promise;
+      },
+    },
     log,
     operatingCondition,
     definitionContent,
@@ -96,16 +113,20 @@ export async function executionFor(
     sandboxes,
     advanceAuthorization: { steering: authorization },
     changeAroundActivity: { engineering: change },
+    harnessSettings,
+    changeTools: { engineering: changeToolsStandIn() },
+    ticketReading: { steering: ticketReadingStandIn() },
   };
   const create = () =>
     createExecution(deps, {
       ...adapters,
       openDatabase: () => memory.open(),
-      ...(agentsIn && { agents: agentsIn(deps) }),
+      agents: agentsIn(deps),
     });
   let module: Execution & Lifecycle = await create();
   const database = memory.open();
   t.onTestFinished(async () => {
+    pause?.resolve();
     await module.stop();
     module.close();
     const { read } = database;
@@ -134,6 +155,8 @@ export async function executionFor(
     change,
     module: () => module,
     stop: async () => void (operatingCondition.isStopping = true),
+    /** Until the end of the test, the module only does what it is asked for. */
+    pauseLoop: () => void (pause = Promise.withResolvers()),
     /** As a disk may leave it. */
     damage: (run: string) =>
       database.transaction((db) => db.run("UPDATE runs SET document = '{' WHERE id = ?", run)),

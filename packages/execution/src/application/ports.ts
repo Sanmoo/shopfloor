@@ -1,3 +1,4 @@
+import type { TurnMessage } from "./agent-port.ts";
 import type { LevelOrder, ReserveOrder } from "../domain/orders.ts";
 import type { ModelOfAccount, Quota } from "../domain/quota.ts";
 import type { Restriction } from "../domain/recording.ts";
@@ -76,12 +77,19 @@ export type RunRecord =
 export type Supervisor = {
   /** From now on every call is refused, no process is created, and the agent was asked to stop. Again: nothing more. */
   halt(): void;
+  /** It ends its work for good. An invocation like this without a required end could not record it. */
+  isHalted(): boolean;
   /** Whether a tool of the Factory still owes the answer of a call. When it no longer does, wake the object of the invocation. */
   isAwaitingTool(): boolean;
   /** The limits may have changed: looks at them again, with the time that no mark recorded yet. */
   recheck(): void;
   /** The time of the open turn that no mark recorded yet, measured now. Without a turn, 0. */
   unrecordedMs(): number;
+  /**
+   * One turn, until its delivery or the reason why the invocation has to end is recorded. Without balance, only the reason. A defect asks for the
+   * end too, and throws. `signal`: the Controller stops, and nothing more is recorded.
+   */
+  turn(message: TurnMessage, signal: AbortSignal): Promise<void>;
 };
 /** By the identity of the invocation. Who begins one puts it here, and its end takes it out. */
 export type Supervisors = Map<string, Supervisor>;
@@ -94,6 +102,8 @@ export type SessionStore = {
   /** Answers when the copy is on disk. */
   add(source: { readonly path: string }): Promise<string>;
   pathOf(digest: string): string;
+  /** Whether the file is there with that content. Throws when it cannot be read. */
+  check(digest: string): Promise<"intact" | "missing" | "altered">;
   remove(digest: string): Promise<void>;
   keepOnly(digests: ReadonlySet<string>): Promise<void>;
 };
@@ -148,10 +158,18 @@ export type AgentMaterials = {
         readonly kind: "assembled";
         readonly inputs: string;
         readonly skills: readonly { readonly agent: string; readonly path: string }[];
+        /** In the order of `code`. */
+        readonly copies: readonly string[];
       }
     /** The kept copy of the version is damaged. */
     | { readonly kind: "unreadable" }
     /** The code cannot be read now. */
     | { readonly kind: "inconclusive" }
   >;
+  /** The folder is of the agent process from now on, and goes where its end erases it. Answers where each path of `assembled` is now. */
+  hand(request: {
+    readonly run: string;
+    readonly folder: string;
+    readonly invocation: string;
+  }): Promise<(path: string) => string>;
 };

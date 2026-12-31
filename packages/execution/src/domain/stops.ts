@@ -142,6 +142,20 @@ export const stopForFailure = (
     moment,
   );
 
+/** The agent may not use something that it needs, and another model would not help. The attempt goes on. */
+export const stopForAccess = (
+  run: Run,
+  position: Position,
+  { fact, resource }: { readonly fact: Fact; readonly resource: StopDetails },
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf("access-blocked", fact, ["checkAgain"], { details: resource }),
+    moment,
+  );
+
 /** What the activity needs cannot be prepared until somebody fixes it. The attempt goes on. */
 export const stopForPreparation = (
   run: Run,

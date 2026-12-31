@@ -65,7 +65,7 @@ describe("the sandbox stops answering in the middle of a command", () => {
     expect(await look()).toBe(60);
     expect(occurrence()).toMatchObject({
       code: null,
-      delay: { reason: { code: "sandbox-silent" } },
+      delay: { reason: { code: "earlier-commands-ending" } },
     });
     operation.reconnect("sb1");
     expect((await work())!.again).toBeUndefined();

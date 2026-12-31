@@ -1,5 +1,5 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { ChangeAroundActivity } from "../../api/change-around-activity.ts";
@@ -16,9 +16,10 @@ export function agentMaterials({
   readonly definitionContent: DefinitionContent;
   readonly changeAroundActivity: { readonly engineering: ChangeAroundActivity };
 }): AgentMaterials {
+  const outgoing = (run: string, folder: string) => join(directory, "outgoing", run, folder);
   return {
     async assemble({ run, unit, folder, inputs, version, skills, code }) {
-      const root = join(directory, "outgoing", run, folder);
+      const root = outgoing(run, folder);
       await rm(root, { recursive: true, force: true });
       for (const { path, text } of inputs) {
         const file = join(root, "inputs", path);
@@ -39,8 +40,10 @@ export function agentMaterials({
           if (answer.kind === "unreadable") return answer;
         }
       }
+      const copies: string[] = [];
       for (const [index, { repository, commit }] of code.entries()) {
         const into = join(root, "copies", String(index));
+        copies.push(into);
         await mkdir(into, { recursive: true });
         const answer = await copyOfCode(engineering, { unit, repository, commit, into });
         if (answer.kind === "inconclusive") return answer;
@@ -49,7 +52,15 @@ export function agentMaterials({
         kind: "assembled",
         inputs: join(root, "inputs"),
         skills: withSkills.map(({ agent }) => ({ agent, path: ofAgent(agent) })),
+        copies,
       };
+    },
+    async hand({ run, folder, invocation }) {
+      const from = outgoing(run, folder);
+      const to = join(directory, "agents", invocation);
+      await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+      await rename(from, to);
+      return (path) => join(to, relative(from, path));
     },
   };
 }

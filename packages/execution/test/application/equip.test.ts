@@ -237,7 +237,8 @@ describe("who waits does not spend, and the same is asked again", () => {
     const { look } = place.controller();
     expect(await look()).toBe(60);
     expect(asked(place)).toEqual([]);
-    expect(place.occurrence().delay?.reason.code).toBe("sandbox-silent");
+    // It answers: only the command keeps it, and that is not time in which it is silent.
+    expect(place.occurrence().delay?.reason.code).toBe("earlier-commands-ending");
     place.set({ invocations: [invocation({ ...over, commands: "stopped" })] });
     await look();
     expect(place.occurrence().inputs).not.toBeNull();

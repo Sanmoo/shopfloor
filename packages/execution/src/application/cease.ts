@@ -128,10 +128,12 @@ export function createCease(deps: {
     return isGone;
   }
 
-  /** The queue of the agent whose model failed. After another end, nobody needs it. */
+  /** The queue of the agent whose model failed, or has no credential. After another end, nobody needs it. */
   async function queueOf(end: RequiredEnd): Promise<OfferedQueue | null> {
-    if (end.cause !== "provider-failed") return null;
-    const queue = await deps.modelQueue.current({ agent: end.agent });
+    if (end.cause !== "provider-failed" && end.cause !== "not-started") return null;
+    const failed = end.cause === "not-started" ? end.refusal : end;
+    if (!failed || !("agent" in failed)) return null;
+    const queue = await deps.modelQueue.current({ agent: failed.agent });
     return queue.kind === "offered" ? { id: queue.id, length: queue.profiles.length } : null;
   }
 
@@ -184,10 +186,9 @@ export function createCease(deps: {
   async function cease(run: string, id: string, signal: AbortSignal): Promise<Again> {
     const supervisor = supervisors.get(id);
     supervisor?.halt();
-    // Without a supervisor, a fall cut it, and the tools that it called ended with the Controller.
-    runs.update(run, (current) =>
-      requireEndOf(current, id, { cause: "controller-gone", at: now() }),
-    );
+    // Without a supervisor, a fall cut it, and the tools that it called ended with the Controller. With one, its end could not be recorded.
+    const cause = supervisor ? "internal-failure" : "controller-gone";
+    runs.update(run, (current) => requireEndOf(current, id, { cause, at: now() }));
     const invocation = read(run, id);
 
     // No call begins any more. To interrupt the open ones may take minutes, and the process does not wait for it.
@@ -223,7 +224,7 @@ export function createCease(deps: {
       if (!found) return { due: [] };
       const { run, invocation } = found;
       const { id, end } = invocation;
-      if (end === null && supervisors.has(id)) return { due: [] };
+      if (end === null && supervisors.get(id)?.isHalted() === false) return { due: [] };
       const mark = end?.at ?? "without a supervisor";
       return {
         due: [{ name: "cease", mark, series: urgent, run: (signal) => cease(run, id, signal) }],

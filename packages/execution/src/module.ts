@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
+import type { HarnessSettings } from "@factory/administration/api/harness-settings";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { SafeStop } from "@factory/administration/api/safe-stop";
@@ -14,7 +15,6 @@ import type { SandboxOperation } from "@factory/resources/api/sandbox-operation"
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import type { Sandboxes } from "@factory/resources/api/sandboxes";
 import { textOf, type Clock } from "@factory/shared/clock";
-import { openContentStore } from "@factory/shared/files";
 import type { Log } from "@factory/shared/log";
 import {
   createDatabase,
@@ -26,6 +26,7 @@ import {
 } from "@factory/shared/sqlite";
 import { startWorkLoop } from "@factory/shared/work-loop";
 import { hasClaudeCode } from "./adapters/agent-process/bridge.ts";
+import { alarmsOf } from "./adapters/alarm.ts";
 import { agentFolders } from "./adapters/agent-process/folders.ts";
 import { checkIsolation } from "./adapters/agent-process/machine-checks.ts";
 import { agentMaterials } from "./adapters/agent-process/materials.ts";
@@ -34,21 +35,29 @@ import { agentSessions } from "./adapters/agent-process/sessions.ts";
 import { release } from "./adapters/agent-process/space.ts";
 import { modelCatalog } from "./adapters/pi/catalog.ts";
 import { recordsIn, runsIn, steps } from "./adapters/records.ts";
+import { openSessionStore } from "./adapters/session-store.ts";
 import type { AdvanceAuthorization } from "./api/advance-authorization.ts";
 import type { ChangeAroundActivity } from "./api/change-around-activity.ts";
+import type { ChangeTools } from "./api/change-tools.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
+import type { TicketReading } from "./api/ticket-reading.ts";
 import type { WorkRuns } from "./api/work-runs.ts";
 import type { AgentProcesses, AgentSessions, ModelCatalog } from "./application/agent-port.ts";
 import { createAppliedDefinitionChecks } from "./application/applied-definition-checks.ts";
+import { createAuthorize } from "./application/authorize.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createCease } from "./application/cease.ts";
+import { createChooseProfile } from "./application/choose-profile.ts";
 import type { Supervisors } from "./application/ports.ts";
 import { createParticipation } from "./application/participation.ts";
 import { createProvideEnvironment } from "./application/provide-environment.ts";
+import { createQuotas } from "./application/quotas.ts";
 import { recover } from "./application/recover.ts";
 import { createRunOrders } from "./application/run-orders.ts";
+import { createStartAgent } from "./application/start-agent.ts";
+import { createSupervision } from "./application/supervisor.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
 import { createWork } from "./application/work.ts";
 
@@ -83,6 +92,7 @@ export type Deps = {
   clock: Clock;
   log: Log;
   operatingCondition: OperatingCondition;
+  harnessSettings: HarnessSettings;
   definitionContent: DefinitionContent;
   modelQueue: ModelQueue;
   images: Images;
@@ -91,7 +101,9 @@ export type Deps = {
   sandboxSituation: SandboxSituation;
   accessGrants: AccessGrants;
   advanceAuthorization: { steering: AdvanceAuthorization };
+  ticketReading: { steering: TicketReading };
   changeAroundActivity: { engineering: ChangeAroundActivity };
+  changeTools: { engineering: ChangeTools };
 };
 
 export type Adapters = {
@@ -126,7 +138,7 @@ export async function createExecution(
   }: Partial<Adapters> = {},
 ): Promise<Execution & Lifecycle> {
   const { directory, clock, log } = deps;
-  const sessions = await openContentStore(join(directory, "contents"));
+  const sessions = await openSessionStore(join(directory, "contents"));
   const database = open(databaseIn(directory), steps);
   const runs = runsIn(database, clock);
   const records = recordsIn(database);
@@ -150,7 +162,49 @@ export async function createExecution(
     sleep: (ms, signal) => clock.sleep(ms, signal),
     wake,
   });
-  const work = createWork({ ...deps, materials: agentMaterials(deps), runs, newId, now });
+  const materials = agentMaterials(deps);
+  const setAlarm = alarmsOf(clock);
+  const quotas = createQuotas({ records, now });
+  const authorize = createAuthorize(deps);
+  const chooseProfile = createChooseProfile({ ...deps, quotas, catalog });
+  const supervise = createSupervision({
+    ...deps,
+    runs,
+    processes: agents.processes,
+    quotas,
+    changeTools: deps.changeTools.engineering,
+    ticketReading: deps.ticketReading.steering,
+    elapsed: () => clock.elapsed(),
+    setAlarm,
+    report: log,
+    now,
+    newId,
+    wake,
+  });
+  const startAgent = createStartAgent({
+    ...deps,
+    runs,
+    supervisors,
+    supervise,
+    authorize,
+    chooseProfile,
+    materials,
+    sessions,
+    agentSessions: agents.sessions,
+    setAlarm,
+    newId,
+    now,
+  });
+  const work = createWork({
+    ...deps,
+    materials,
+    runs,
+    authorize,
+    chooseProfile,
+    startAgent,
+    newId,
+    now,
+  });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,

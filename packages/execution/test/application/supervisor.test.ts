@@ -60,7 +60,7 @@ describe("the end of a turn", () => {
     expect(place.alarms()).toBe(0);
     await place.clock.advance(minutes(200));
     expect(place.occurrence().spent.seconds).toBe(0);
-    expect(place.supervisor.unrecordedMs()).toBe(0);
+    expect(place.unrecordedMs()).toBe(0);
     const call = { tool: "bash", delegation: null, inScript: false };
     expect(await place.host.beginCall(call)).toMatchObject({ kind: "refused" });
 
@@ -109,7 +109,7 @@ describe("the end of a turn", () => {
     const place = await working([hangs]);
     const agent = place.machine.processes.get("i1")!;
     expect(agent.isAlive).toBe(true);
-    place.supervisor.halt();
+    place.halt();
     await place.first;
     expect(place.invocation().end).toMatchObject({ cause: "agent-ended" });
   });
@@ -128,7 +128,7 @@ describe("the end of a turn", () => {
     ];
     expect(await Promise.race([...answers, flush()])).toBeUndefined();
     await place.clock.advance(minutes(10));
-    place.supervisor.recheck();
+    place.recheck();
     expect(place.run()).toBe(before);
     expect(place.kept.counted.size).toBe(1);
   });
@@ -165,7 +165,7 @@ describe("no alarm is left", () => {
     expect(alarms()).toBe(0);
     const ending = await working([hangs]);
     ending.machine.processes.get("i1")!.isStuck = true;
-    ending.supervisor.halt();
+    ending.halt();
     await ending.first;
     await flush();
     // Its time goes on with the process.
@@ -197,7 +197,7 @@ describe("nothing begins", () => {
   test("once it was told to stop, before the record says so", () => {
     const place = factory([hangs]);
     const attended = place.controller().supervise({ run: "r1", invocation: "i1" });
-    attended.supervisor.halt();
+    attended.halt();
     expect(attended.create(orderOf(null))).toBeNull();
     expect(place.machine.processes.size).toBe(0);
   });
@@ -249,7 +249,7 @@ describe("the time of a turn", () => {
     expect(place.invocation().turns).toEqual([
       { from: start, to: null, markedAt: "2026-12-30T10:02:00.000Z" },
     ]);
-    expect(place.supervisor.unrecordedMs()).toBe(30_000);
+    expect(place.unrecordedMs()).toBe(30_000);
     place.machine.processes.get("i1")!.isDeaf = true;
     place.require();
     await place.work();
@@ -287,7 +287,7 @@ describe("the time of a turn", () => {
       ...current,
       reserve: { ...current.reserve, ...change },
     }));
-    place.supervisor.recheck();
+    place.recheck();
     const left = cause === "occurrence-time" ? 1900 : 100;
     await place.clock.advance(left * 1000 - 1);
     expect(place.invocation().end).toBeNull();
@@ -371,7 +371,7 @@ describe("what the messages cost", () => {
   test("a turn that goes on after it is judged again, by its cost too", async () => {
     const place = await working([hangs], spent(limit - 1000));
     await place.host.counted([message("m1", { delivers: true })]);
-    place.supervisor.recheck();
+    place.recheck();
     expect(place.invocation().end).toBeNull();
     await place.host.counted([message("m2")]);
     expect(place.invocation().end).toMatchObject({ cause: "occurrence-cost" });
@@ -380,7 +380,7 @@ describe("what the messages cost", () => {
   test("the ones that come after the end was asked for count, once each", async () => {
     const place = await working([hangs]);
     place.require();
-    place.supervisor.halt();
+    place.halt();
     const late = [message("m1"), message("m1"), message("m2", { costMicroUsd: null })];
     await place.host.counted(late);
     await place.host.counted(late);
@@ -582,7 +582,7 @@ describe("the delegations", () => {
     await place.host.endDelegation({ delegation: "d1", outcome: "completed" });
     await flush();
     expect(answers).toHaveLength(3);
-    place.supervisor.halt();
+    place.halt();
     await Promise.all(asked);
     expect(answers.slice(3)).toEqual(["d refused", "e refused"]);
     expect(place.invocation().delegations).toHaveLength(3);

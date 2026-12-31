@@ -1,26 +1,24 @@
-import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
-import type { ModelQueue } from "@factory/definition/api/model-queue";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import { internalFailure } from "@factory/shared/retry";
-import type { AdvanceAuthorization } from "../api/advance-authorization.ts";
 import type { Position } from "../api/types.ts";
 import { advance } from "../domain/advance.ts";
-import { delayOf, delays } from "../domain/delays.ts";
+import { delays } from "../domain/delays.ts";
 import {
   beginPreparation,
-  followQueue,
-  goOn,
   isWaitingForAgent,
   needEnvironment,
   servingAttempt,
 } from "../domain/preparation.ts";
 import type { AgentStep } from "../domain/process.ts";
 import type { Run } from "../domain/run.ts";
-import { stopForMissingAgent, stopForUnreadableProcess } from "../domain/stops.ts";
+import { stopForUnreadableProcess } from "../domain/stops.ts";
+import type { Authorize } from "./authorize.ts";
 import type { Operation } from "./cease.ts";
+import type { ChooseProfile } from "./choose-profile.ts";
 import { createEquipment, type EquipmentNeighbors } from "./equip-sandbox.ts";
 import { createSandboxRequests, type SandboxNeighbors } from "./obtain-sandbox.ts";
+import type { StartAgent } from "./start-agent.ts";
 import { type BoundActivity, Held, isOver, type Over, type Pass, passOf } from "./pass.ts";
 import type { RunRepository } from "./ports.ts";
 
@@ -33,14 +31,14 @@ const waitingIn = (run: Run) => run.occurrences.filter((each) => isWaitingForAge
 export const objectsOf = (id: string, run: Run): readonly string[] =>
   waitingIn(run).map(({ position }) => objectOfOccurrence(id, position));
 
-/** Takes each activity that is due to the point where its agent can begin. */
+/** Takes each activity that is due to what its agent delivered, or to why the agent has to end. */
 export function createWork(
   deps: {
     readonly runs: RunRepository;
-    readonly advanceAuthorization: { readonly steering: AdvanceAuthorization };
-    readonly operatingCondition: OperatingCondition;
+    readonly authorize: Authorize;
     readonly definitionContent: DefinitionContent;
-    readonly modelQueue: ModelQueue;
+    readonly chooseProfile: ChooseProfile;
+    readonly startAgent: StartAgent;
     readonly newId: () => string;
     readonly now: () => string;
   } & SandboxNeighbors &
@@ -53,23 +51,6 @@ export function createWork(
   const moment = () => ({ now: deps.now(), newId: deps.newId });
   const obtainSandbox = createSandboxRequests(deps);
   const { checkSandbox, equipSandbox } = createEquipment(deps);
-
-  /** Whether it may go on, from what is recorded and from who answers for the Work and for the Installation. */
-  async function authorize({ id, run, ask, wait }: Pass): Promise<Over | null> {
-    const { request } = run();
-    const { steering } = deps.advanceAuthorization;
-    const answer = await ask(() => steering.check({ unit: request.unit, run: id }));
-    switch (answer.kind) {
-      case "no":
-        return wait(delayOf("authorization-denied", answer.reason));
-      case "inconclusive":
-        return wait(delays.authorization);
-      case "yes": {
-        const condition = await ask(() => deps.operatingCondition.check({ act: "start" }));
-        return condition.kind === "withheld" ? wait(delays.stopping) : null;
-      }
-    }
-  }
 
   async function readActivity(pass: Pass): Promise<BoundActivity | Over> {
     const { request, occurrences, decisions } = pass.run();
@@ -91,29 +72,10 @@ export function createWork(
     return { step: step as AgentStep, definition };
   }
 
-  /** The queue of the agent, and the one of each agent that it may call: always the applied ones. */
-  async function readQueues(pass: Pass, { step, definition }: BoundActivity): Promise<Over | null> {
-    const ids: string[] = [];
-    for (const agent of [step.agent, ...definition.agents[step.agent]!.delegates]) {
-      const queue = await pass.ask(() => deps.modelQueue.current({ agent }));
-      switch (queue.kind) {
-        case "nothing-applied":
-          return pass.wait(delays.definition);
-        case "agent-missing":
-          pass.record((run, now) => stopForMissingAgent(run, pass.position, agent, now));
-          return { again: undefined };
-        case "offered":
-          ids.push(queue.id);
-      }
-    }
-    const [id] = ids as [string];
-    if (pass.occurrence().queue?.id !== id)
-      pass.record((run) => followQueue(run, pass.position, id));
-    return null;
-  }
-
-  /** Without an environment, asks for one. With one, opens the attempt that is going to use it. */
+  /** Without an environment, asks for one. With one, opens the attempt that is going to use it. Without balance, neither. */
   function begin(pass: Pass): Over | null {
+    const withoutBalance = pass.spent();
+    if (withoutBalance) return withoutBalance;
     const { allocation, need, sandbox } = pass.run();
     if (allocation === null)
       return (need === null ? pass.begin(needEnvironment) : null) ?? pass.wait(delays.allocation);
@@ -122,21 +84,20 @@ export function createWork(
   }
 
   async function work(pass: Pass): Promise<Over> {
-    const unauthorized = await authorize(pass);
+    const unauthorized = await deps.authorize(pass);
     if (unauthorized) return unauthorized;
     const activity = await readActivity(pass);
     if (isOver(activity)) return activity;
-    const withoutModel = await readQueues(pass, activity);
-    if (withoutModel) return withoutModel;
+    const chosen = await deps.chooseProfile(pass, activity);
+    if (isOver(chosen)) return chosen;
     // Before an attempt opens: what is known only now would spend it.
     const notBegun = (await checkSandbox(pass)) ?? begin(pass);
     if (notBegun) return notBegun;
     const sandbox = await obtainSandbox(pass);
     if (isOver(sandbox)) return sandbox;
-    const unequipped = await equipSandbox(pass, activity, sandbox.resource);
-    if (unequipped) return unequipped;
-    if (pass.occurrence().delay) pass.settle((run) => goOn(run, pass.position));
-    return { again: { waitSeconds: 60 } };
+    const equipped = await equipSandbox(pass, activity, sandbox.resource);
+    if (isOver(equipped)) return equipped;
+    return await deps.startAgent(pass, activity, equipped);
   }
 
   const waiting = () =>

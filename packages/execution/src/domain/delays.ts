@@ -9,6 +9,10 @@ export const delays = {
     code: "sandbox-silent",
     text: "A Sandbox não responde. A Factory continua conferindo.",
   },
+  commands: {
+    code: "earlier-commands-ending",
+    text: "Um comando do agente anterior ainda não terminou. A Factory continua conferindo.",
+  },
   code: {
     code: "preparation-inconclusive",
     text: "O código ainda não pôde ser preparado. A Factory tenta de novo.",
@@ -22,8 +26,8 @@ export const delays = {
   definition: { code: "definition-unavailable", text: "Não há Definição aplicada legível." },
 } as const satisfies Readonly<Record<string, Fact>>;
 
-/** The reason of another module, as it came. */
+/** One whose text is not always the same. The reason of another module goes as it came. */
 export const delayOf = (
-  code: "authorization-denied" | "image-preparing" | "sandbox-refused",
+  code: "authorization-denied" | "image-preparing" | "sandbox-refused" | "model-quota",
   { text }: { readonly text: string },
 ): Fact => ({ code, text });

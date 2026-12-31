@@ -41,12 +41,17 @@ export function memoryFiles(): Files & { readonly texts: Map<string, string>; is
   };
 }
 
+/** What an agent does when it is created. `never`: it goes on without answering. Another text: why it does not start. */
+type Opening = "at once" | "never" | (string & {});
+
 type Process = {
   isAlive: boolean;
   /** It ignores the request to stop. */
   isDeaf: boolean;
   /** Not even the system can end it: it waits for a disk. */
   isStuck: boolean;
+  /** The machine lies: it says that it is gone, and it goes on. */
+  isHidden: boolean;
   /** The machine does not say what became of it. */
   isUnreadable: boolean;
   readonly died: PromiseWithResolvers<void>;
@@ -63,6 +68,7 @@ export function agentMachine(
   { files, directory = "records" }: { readonly files: Files; readonly directory?: string },
 ) {
   const processes = new Map<string, Process>();
+  const opening: { of: (order: AgentOrder) => Opening } = { of: () => "at once" };
   /** By run and agent. */
   const turns = new Map<string, number>();
   let sessions = 0;
@@ -195,7 +201,7 @@ export function agentMachine(
 
     /** What is not a message of the model. */
     async function happen(move: Extract<Move, { act: unknown } | { hang: true } | { die: true }>) {
-      if ("act" in move) await alive(move.act());
+      if ("act" in move) await alive(Promise.race([move.act(), stopping.promise]));
       else if ("hang" in move) await stopping.promise;
       else {
         end(process);
@@ -258,11 +264,15 @@ export function agentMachine(
     const activity = conversation(null);
     let turn: Promise<TurnEnd> | undefined;
     const pid = processes.size;
+    const opened = opening.of(order);
+    if (opened === "never") process.isDeaf = true;
+    if (opened !== "at once" && opened !== "never") end(process);
+    const identity = { boot: "b1", processes: [{ pid, startedAt: "1" }] };
     return {
-      ready: Promise.resolve({
-        kind: "ready",
-        identity: { boot: "b1", processes: [{ pid, startedAt: "1" }] },
-      }),
+      ready:
+        opened === "at once"
+          ? Promise.resolve({ kind: "ready", identity })
+          : process.died.promise.then(() => ({ kind: "not-started", reason: opened })),
       turn(message) {
         const key = JSON.stringify([run, agent.name]);
         const number = (turns.get(key) ?? 0) + 1;
@@ -290,6 +300,7 @@ export function agentMachine(
 
   return {
     processes,
+    opening,
     files,
     /** What a Controller sees of the machine. After its fall, everything here throws. */
     agents: (
@@ -303,6 +314,7 @@ export function agentMachine(
             isDeaf: false,
             isStuck: false,
             isUnreadable: false,
+            isHidden: false,
             died: Promise.withResolvers(),
             sessions: [],
           };
@@ -313,7 +325,7 @@ export function agentMachine(
           reach(writes);
           const process = processes.get(invocation);
           if (process?.isUnreadable) return "unknown";
-          return process?.isAlive ? "alive" : "gone";
+          return process?.isAlive && !process.isHidden ? "alive" : "gone";
         },
         async kill(invocation) {
           reach(writes);

@@ -3,6 +3,7 @@ import type { FailureCategory, Invocation, KeptSession, RequiredEnd } from "./in
 import { mustCease, type Restriction } from "./recording.ts";
 import type { Occurrence, Run } from "./run.ts";
 import {
+  stopForAccess,
   stopForAttempts,
   stopForFailure,
   stopForLimit,
@@ -17,10 +18,18 @@ const secondsToAbandon = 600;
 
 export const vanished: Fact = { code: "sandbox-vanished", text: "O ambiente sumiu." };
 
+/** The stop that opens when nothing is left of a limit. */
+export const limitEffects = {
+  "occurrence-time": { stops: "time-exhausted" },
+  "occurrence-cost": { stops: "cost-exhausted" },
+  "reserve-time": { stops: "reserve-exhausted" },
+  "reserve-cost": { stops: "reserve-exhausted" },
+} as const satisfies Readonly<Record<string, { readonly stops: LimitCode }>>;
+
 /** What each cause does to the attempt. null: it goes on, and another invocation serves it. */
 const effects: Readonly<
   Record<
-    Exclude<EndCause, "provider-failed">,
+    Exclude<EndCause, "provider-failed" | "not-started">,
     { readonly fails: Fact } | { readonly stops: LimitCode } | null
   >
 > = {
@@ -34,22 +43,20 @@ const effects: Readonly<
   "agent-ended": {
     fails: { code: "agent-ended", text: "O agente parou sem entregar o resultado." },
   },
-  "not-started": {
-    fails: { code: "agent-not-started", text: "O agente não chegou a começar." },
-  },
-  "occurrence-time": { stops: "time-exhausted" },
-  "occurrence-cost": { stops: "cost-exhausted" },
-  "reserve-time": { stops: "reserve-exhausted" },
-  "reserve-cost": { stops: "reserve-exhausted" },
+  ...limitEffects,
 };
 
+const notStarted: Fact = { code: "agent-not-started", text: "O agente não chegou a começar." };
 const modelFailed: Fact = { code: "provider-failed", text: "O modelo falhou." };
 /** Another attempt would send the same one. */
 const requestRefused: Fact = { code: "request-refused", text: "O pedido ao modelo foi recusado." };
 /** What makes the queue go on to the next profile, and why the one before it is out. */
-const profileFailures: Readonly<Record<Exclude<FailureCategory, "quota" | "request">, Fact>> = {
+export const profileFailures: Readonly<
+  Record<Exclude<FailureCategory, "quota" | "request"> | "not-provisioned", Fact>
+> = {
   credits: { code: "credits", text: "sem crédito" },
   transient: { code: "transient", text: "sobrecarregado ou sem resposta" },
+  "not-provisioned": { code: "not-provisioned", text: "credencial não configurada" },
   unknown: {
     code: "unknown",
     text: "falhou por um motivo que a Factory não reconhece: confira o login e o nome do modelo",
@@ -236,10 +243,33 @@ function applyCause(
 ): Run {
   if (end.cause === "provider-failed")
     return failModel(run, position, { model, category: end.category, queue }, moment);
+  if (end.cause === "not-started") return failToStart(run, position, { model, end, queue }, moment);
   const effect = effects[end.cause];
-  if (effect === null || (end.cause === "not-started" && !end.failsAttempt)) return run;
+  if (effect === null) return run;
   if ("fails" in effect) return failAttempt(run, position, effect.fails, moment);
   return stopForLimit(run, occurrenceAt(run, position), effect.stops, moment);
+}
+
+function failToStart(
+  run: Run,
+  position: Position,
+  {
+    model,
+    end: { failsAttempt, refusal },
+    queue,
+  }: {
+    readonly model: string;
+    readonly end: Extract<RequiredEnd, { cause: "not-started" }>;
+    readonly queue: OfferedQueue | null;
+  },
+  moment: Moment,
+): Run {
+  if (refusal?.kind === "impeded") return stopForAccess(run, position, refusal, moment);
+  if (!failsAttempt) return run;
+  if (!refusal) return failAttempt(run, position, notStarted, moment);
+  const failed = failAttempt(run, position, modelFailed, moment);
+  const reason = profileFailures["not-provisioned"];
+  return advanceQueue(failed, position, { model, reason, queue }, moment);
 }
 
 /** Without quota, the same attempt goes on when the model comes back. */
@@ -272,7 +302,7 @@ function failModel(
 }
 
 /** The next profile takes the place of the one that failed. A queue that is not the same any more begins again. */
-export function advanceQueue(
+function advanceQueue(
   run: Run,
   position: Position,
   failed: {

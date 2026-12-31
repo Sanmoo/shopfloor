@@ -142,9 +142,5 @@ export const receiveCode = (run: Run, position: Position, code: PreparedCode): R
 export const receiveInputs = (run: Run, position: Position, inputs: PlacedInputs): Run =>
   changeOccurrence(run, position, (each) => ({ ...each, inputs }));
 
-/** Nothing delays it any more. */
-export const goOn = (run: Run, position: Position): Run =>
-  changeOccurrence(run, position, (each) => ({ ...each, delay: null }));
-
 /** The name of a folder for the occurrence, in this machine and in the sandbox. */
 export const folderOf = (position: Position): string => position.replaceAll("/", "_");

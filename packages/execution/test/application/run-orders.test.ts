@@ -143,9 +143,11 @@ test.each<{
 test("a reserve below what was spent asks an agent at work to end, and nobody attends it any more", async () => {
   const supervisor = {
     halt: vi.fn<() => void>(),
+    isHalted: () => false,
     recheck: vi.fn<() => void>(),
     isAwaitingTool: () => false,
     unrecordedMs: () => 0,
+    turn: async () => undefined,
   };
   const wake = vi.fn<() => void>();
   const kept = { ...nothing(), runs: new Map([[run, working(started)]]) };

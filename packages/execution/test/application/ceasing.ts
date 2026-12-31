@@ -209,7 +209,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
           await grants.grant({ id, owner, items, restrictions: [] });
         }
         const attended = supervise({ run: "r1", invocation: "i1" });
-        supervisors.set("i1", attended.supervisor);
+        supervisors.set("i1", attended);
         await attended.create({ ...orderOf(session), ...change });
         const stopping = new AbortController();
         const first = attended.turn({ kind: "correct", text: "Go on." }, stopping.signal);

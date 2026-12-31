@@ -23,7 +23,6 @@ import type {
   Failed,
   Refused,
   TurnEnd,
-  TurnMessage,
 } from "./agent-port.ts";
 import { objectOfInvocation } from "./cease.ts";
 import { createDelegations, never } from "./delegations.ts";
@@ -35,15 +34,13 @@ const msBetweenMarks = 60_000;
 
 const refused: Refused = { kind: "refused", text: "This tool is not available now." };
 
-export type Attended = {
-  readonly supervisor: Supervisor;
+export type Attended = Supervisor & {
   /** Creates the process of the invocation, already recorded. null: it has to end, and nothing was created. */
   create(order: AgentOrder): AgentProcess["ready"] | null;
-  /**
-   * One turn, until its delivery or the reason why the invocation has to end is recorded. Without balance, only the reason. A defect asks for the
-   * end too, and throws. `signal`: the Controller stops, and nothing more is recorded.
-   */
-  turn(message: TurnMessage, signal: AbortSignal): Promise<void>;
+  /** Asks the invocation to end, if nobody did: from now on it begins nothing more. */
+  finish(end: RequiredEnd): void;
+  /** A defect of the Factory: it asks for the end, and throws the error. */
+  fail(error: unknown): never;
 };
 
 /** Attends an agent while it works: what it calls, what it spends, and until when it may go on. */
@@ -114,6 +111,15 @@ export const createSupervision =
       halt();
       change((current) => requireEndOf(also(current), id, end), records);
       deps.wake(objectOfInvocation(id));
+    }
+
+    function fail(error: unknown): never {
+      try {
+        finish({ at: now(), cause: "internal-failure" });
+      } catch (failure) {
+        throw new SuppressedError(failure, error);
+      }
+      throw error;
     }
 
     /** Records the time of the turn until now. */
@@ -285,12 +291,13 @@ export const createSupervision =
     }
 
     return {
-      supervisor: {
-        halt,
-        recheck: () => alarm?.ring(),
-        isAwaitingTool: tools.isAwaiting,
-        unrecordedMs,
-      },
+      halt,
+      isHalted: () => isHalted,
+      recheck: () => alarm?.ring(),
+      isAwaitingTool: tools.isAwaiting,
+      unrecordedMs,
+      finish: (end) => finish(end),
+      fail,
       create(given) {
         if (isHalted || !mayAct(read(), id, runs.restriction())) return null;
         order = given;
@@ -320,12 +327,7 @@ export const createSupervision =
           const end = await Promise.race([agent.turn(message), broken.promise, cut.promise]);
           if (end !== null) close(end);
         } catch (error) {
-          try {
-            finish({ at: now(), cause: "internal-failure" });
-          } catch (failure) {
-            throw new SuppressedError(failure, error);
-          }
-          throw error;
+          return fail(error);
         } finally {
           alarm?.ring();
         }
