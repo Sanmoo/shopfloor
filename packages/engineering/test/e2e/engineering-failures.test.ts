@@ -49,7 +49,7 @@ engineeringFailuresContractTests("real", async (t) => {
       await module().workUnits.register(w1);
       vi.spyOn(operatingCondition, "check").mockRejectedValueOnce(new Error("broken"));
       module().start();
-      answer = module().bringTarget(w1.unit);
+      answer = place.bring(w1.unit);
       const { engineeringFailures } = module();
       const isListed = async () => assert((await engineeringFailures.list()).failures.length > 0);
       await vi.waitFor(isListed, { timeout: 9_000 });

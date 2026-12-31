@@ -3,6 +3,8 @@ import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
+import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
 import { textOf, type Clock } from "@factory/shared/clock";
 import { runGit } from "@factory/shared/command";
 import type { GitHub } from "@factory/shared/github";
@@ -16,14 +18,18 @@ import {
   type Step,
 } from "@factory/shared/sqlite";
 import { failures, startWorkLoop } from "@factory/shared/work-loop";
-import { changesIn, repositoriesIn, steps } from "./adapters/records.ts";
+import { createCommittedFiles } from "./adapters/committed-files.ts";
+import { createDefinitionFiles } from "./adapters/definition-files.ts";
+import { answersIn, changesIn, repositoriesIn, steps } from "./adapters/records.ts";
 import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createTargets } from "./adapters/targets.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { WorkUnits } from "./api/work-units.ts";
 import { createWaiting } from "./adapters/waiting.ts";
-import { type BringTarget, createBringTarget } from "./application/bring-target.ts";
+import { createBringTarget } from "./application/bring-target.ts";
 import { createCopies } from "./application/copies.ts";
+import { createCopyCode } from "./application/copy-code.ts";
+import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -61,6 +67,7 @@ export type Deps = {
   github: GitHub;
   administration: { operatingCondition: OperatingCondition };
   definition: { definitionContent: DefinitionContent };
+  resources: { declarationCheck: DeclarationCheck };
 };
 
 export type Adapters = {
@@ -72,21 +79,27 @@ export type Module = {
   workUnits: WorkUnits;
   engineeringFailures: EngineeringFailures;
   installationChanges: InstallationChanges;
-  /** Not a contract: the ones that need the code of a target will call it. */
-  bringTarget: BringTarget;
+  /** The part of it that exists. */
+  changeAroundActivity: Pick<ChangeAroundActivity, "effectiveDeclaration" | "copyCode">;
 };
 
 export async function createEngineering(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
-  const { directory, clock, log, github, administration, definition } = deps;
+  const { directory, clock, log, github, administration, definition, resources } = deps;
   const { openDatabase: open = openDatabase, runGit: run = runGit } = adapters;
   const database = open(databaseIn(directory), steps);
   const changes = changesIn(database, clock);
   const records = repositoriesIn(database);
   const repositories = createLocalRepositories({ directory, github, log, runGit: run });
   const stopping = new AbortController();
+  const committedFiles = createCommittedFiles({
+    directory,
+    log,
+    runGit: run,
+    stopping: stopping.signal,
+  });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   const copies = createCopies({
     ...administration,
@@ -95,6 +108,15 @@ export async function createEngineering(
     now: () => textOf(clock.now()),
     endsWithin: createWaiting(clock, stopping.signal),
     wake: (object) => loop?.wake(object),
+  });
+  const answers = answersIn(database);
+  const bringTarget = createBringTarget({
+    changes,
+    records,
+    targets: createTargets({ github, log }),
+    repositories,
+    copies,
+    stopping: stopping.signal,
   });
   return {
     workUnits: createWorkUnits({ ...definition, changes }),
@@ -112,14 +134,21 @@ export async function createEngineering(
         return { kind: "noted" };
       },
     },
-    bringTarget: createBringTarget({
-      changes,
-      records,
-      targets: createTargets({ github, log }),
-      repositories,
-      copies,
-      stopping: stopping.signal,
-    }),
+    changeAroundActivity: {
+      effectiveDeclaration: createEffectiveDeclaration({
+        ...resources,
+        changes,
+        answers,
+        bringTarget,
+        repositories,
+        committedFiles,
+        definitionFiles: createDefinitionFiles({
+          ...definition,
+          incoming: join(directory, "incoming"),
+        }),
+      }),
+      copyCode: createCopyCode({ changes, repositories, bringTarget, committedFiles }),
+    },
     recover: () => repositories.recover(),
     start() {
       loop = startWorkLoop({ ...copies, database, clock, log });

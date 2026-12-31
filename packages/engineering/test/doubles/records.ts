@@ -1,4 +1,8 @@
-import type { ChangeRepository, RepositoryRecords } from "../../src/application/ports.ts";
+import type {
+  AnswerRecords,
+  ChangeRepository,
+  RepositoryRecords,
+} from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { reach, type Writes } from "./writes.ts";
@@ -39,6 +43,24 @@ export function repositoriesInMemory(
     pending() {
       reach(writes);
       return [...kept.values()].filter(({ pending }) => pending).map(({ number }) => number);
+    },
+  };
+}
+
+/** `kept`: the commit of each answer, by the request. */
+export function answersInMemory(kept: Map<string, string>, writes: Writes): AnswerRecords {
+  const keyOf = (request: Parameters<AnswerRecords["declaredIn"]>[0]) =>
+    `${request.unit}/${request.run}/${request.position}/${request.attempt}/${request.request}`;
+  return {
+    declaredIn(request) {
+      reach(writes);
+      return kept.get(keyOf(request));
+    },
+    keepDeclared(request, commit) {
+      reach(writes);
+      if (kept.has(keyOf(request))) throw new Error(`${keyOf(request)} is already answered`);
+      kept.set(keyOf(request), commit);
+      writes.done += 1;
     },
   };
 }

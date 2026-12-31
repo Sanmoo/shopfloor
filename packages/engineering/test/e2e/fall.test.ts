@@ -54,9 +54,9 @@ async function begin(t: TestContext) {
       await writeFile(file, "#!/bin/sh\nwhile read line; do echo $line; done\n", { mode: 0o755 });
       return await startProgram(t, cwd, file, []);
     },
-    async bring() {
-      const answer = await place.module().bringTarget(w1);
-      assert(answer.kind === "kept");
+    async bringTarget() {
+      const answer = await place.bring(w1);
+      assert("commit" in answer);
       return answer.commit;
     },
   };
@@ -72,7 +72,7 @@ scenarios(import.meta.filename, begin, {
     world.shop = path;
     await world.register(w1);
     world.module().start();
-    world.commits[commit] = await world.bring();
+    world.commits[commit] = await world.bringTarget();
     assert(world.commits[commit] === a1);
   },
   "que W1 guarda também o commit {code}, que só existe na Instalação": async (
@@ -116,7 +116,7 @@ scenarios(import.meta.filename, begin, {
   "o Controlador parte de novo": async ({ restart }) => (await restart()).start(),
   "a `main` avança para {code}, e W1 a pede": async (world, commit) => {
     const tip = await commitTo(world.shop, "refs/heads/main", commit);
-    world.commits[commit] = await world.bring();
+    world.commits[commit] = await world.bringTarget();
     assert(world.commits[commit] === tip);
   },
 
