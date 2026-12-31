@@ -53,15 +53,16 @@ export const isNothing = ({ commits, isDataMissing, hasStash, nested }: Unsaved)
 export const tipsOf = ({ head, branch, emergency }: Look): readonly string[] =>
   [...new Set([emergency ?? head, branch])].filter((tip) => tip !== null);
 
-/** What of the look came to the Installation. `commits`: all of them, which only matter when a tip is missing. */
+/** What of the look came to the Installation. `tips`: also the newest commit that did, when it is behind one that did not. `commits`: all of them. */
 export type Came = { readonly tips: readonly string[]; readonly commits: readonly string[] };
 
-/** The part of the look that came: a tip that did not is as if it was not there. */
+/** The part of the look that came: in the place of a tip that did not is what came behind it. */
 export function cameOf(look: Look, { tips }: Came): Look {
-  const ifHere = (commit: string | null) =>
-    commit !== null && tips.includes(commit) ? commit : null;
-  const emergency = ifHere(look.emergency);
-  return { ...look, emergency, head: emergency ?? ifHere(look.head), branch: ifHere(look.branch) };
+  const { head, branch } = look;
+  const emergency = tips.find((tip) => tip === look.emergency) ?? null;
+  const behind = tips.find((tip) => ![head, branch, look.emergency].includes(tip)) ?? null;
+  const cameTo = (tip: string | null) => (tip === null || tips.includes(tip) ? tip : behind);
+  return { ...look, emergency, head: emergency ?? cameTo(head), branch: cameTo(branch) };
 }
 
 /** `isFresh`: nobody worked there since the look. */
@@ -171,7 +172,11 @@ export function riskIn(change: Change, sandbox: string): Risk {
     safePoint: progressOf(occurrence)?.commit ?? occurrence.entry,
     atRisk: episode.atRisk.map(({ commit, subject }) => ({
       code: "commit",
-      text: `${quoted(shortOf(commit))} ${plain(subject)}`,
+      // Who shows it has only text: out of the code, the agent would call people, and put links in what the Factory says.
+      text: [shortOf(commit), subject]
+        .filter((each) => plain(each).trim() !== "")
+        .map(quoted)
+        .join(" "),
     })),
     dataMissing: episode.isDataMissing,
   };

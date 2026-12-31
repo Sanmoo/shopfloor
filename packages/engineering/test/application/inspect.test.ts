@@ -261,7 +261,7 @@ const damaged = {
   code: "delivery-damaged",
   text: "os commits chegaram do ambiente com defeito",
 };
-const commit = (name: string) => ({ code: "commit", text: `\`${name}\` make ${name}` });
+const commit = (name: string) => ({ code: "commit", text: `\`${name}\` \`make ${name}\`` });
 test.for<
   Row & { mayModify?: boolean; cause: object; atRisk?: readonly object[]; dataMissing?: boolean }
 >([

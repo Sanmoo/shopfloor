@@ -103,6 +103,14 @@ test("it could not: there is an episode, until any other try works", async () =>
   expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1"]);
 });
 
+test("the sandbox never said what it has: there may be something, and nobody knows what", async () => {
+  const place = await begin();
+  place.s1.troubles.push(...threeTimes("silent" as const));
+  expect(await ask(place)).toEqual(notNow);
+  const episode = { cause: { code: "sandbox-silent" }, atRisk: [], isDataMissing: true };
+  expect(place.changeOf().episodes).toMatchObject([episode]);
+});
+
 test("without its repository, nobody knows yet: the agent asks again, and the same call is another try", async () => {
   const place = await begin();
   const { leave, local, github, changeOf } = place;
@@ -162,9 +170,14 @@ test("when the module stops, nothing is recorded, and nobody waits", async () =>
   expect(place.changeOf().episodes).toEqual([]);
 });
 
-test.each(["to say where the agent is", "to give the commits"])(
-  "a sandbox takes minutes %s: a step that would go past the 5 does not begin, and the answer comes before",
-  async (what) => {
+test.each([
+  ["to say where the agent is", 161],
+  ["to give the commits", 161],
+  // The third one would begin after 4 minutes.
+  ["to give the commits", 120],
+])(
+  "a sandbox takes minutes %s: a step that would go past the 5 does not begin, and the answer comes before (%i s)",
+  async (what, seconds) => {
     const place = await begin();
     const { clock, s1, leave, changeOf } = place;
     leave("c1");
@@ -173,7 +186,7 @@ test.each(["to say where the agent is", "to give the commits"])(
       // With the repetitions of who asks it.
       s1.delay = async () => {
         steps += 1;
-        await clock.sleep(161_000);
+        await clock.sleep(seconds * 1000);
       };
       s1.isBroken = true;
     };

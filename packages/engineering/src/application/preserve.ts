@@ -58,6 +58,16 @@ export function createPreserve(deps: {
     return change;
   }
 
+  /** A loss is for good. */
+  function recordGone(
+    request: Request,
+    { decide, unknown }: Awaited<ReturnType<Receiving["remembered"]>>,
+    lost: Unsaved,
+  ): Answer {
+    if (unknown !== null) throw new Error(`nobody knows whether the commit ${unknown} is here`);
+    return record(request, decide, lost);
+  }
+
   /** `lost`: what nobody saves any more. */
   function record(request: Request, decide: Decide, lost: Unsaved): Answer {
     episodes.mayRecord();
@@ -130,20 +140,22 @@ export function createPreserve(deps: {
     });
 
   async function withoutSandbox(request: Request): Promise<Answer> {
-    const { decide, unsaved } = await remembered(request);
+    const known = await remembered(request);
+    const { unsaved } = known;
     // Nobody can tell any more that an agent left nothing else there, since the last accepted delivery.
     const isUnknown = !request.nothingRan && !isLost(unsaved);
-    return record(request, decide, isUnknown ? { ...unsaved, isDataMissing: true } : unsaved);
+    return recordGone(request, known, isUnknown ? { ...unsaved, isDataMissing: true } : unsaved);
   }
 
   /** Not all of it came now. What is recorded, or came before a fall, may be all that there was. */
   async function withoutAll(request: Request, brought: Brought | undefined): Promise<Answer> {
     const { unit, sandbox, final } = request;
-    const { decide, unsaved } = await remembered(request, brought);
+    const known = await remembered(request, brought);
+    const { decide, unsaved } = known;
     if (!isLost(unsaved)) return record(request, decide, final ? unsaved : nothing);
     // Last of all: it may have ended in the meantime.
     const situation = await deps.sandboxSituation.verify({ resource: sandbox });
-    if (situation.kind === "ceased") return record(request, decide, unsaved);
+    if (situation.kind === "ceased") return recordGone(request, known, unsaved);
     const cause = brought?.failure ? brought.failure.cause : sandboxSilent;
     const risk = await episodes.open(unit, sandbox, { cause, unsaved, decide });
     return { kind: "not-preserved", risk };
