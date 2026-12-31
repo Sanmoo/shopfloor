@@ -38,6 +38,7 @@ import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
 import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
 import { createInTurn } from "./application/in-turn.ts";
+import { createInspect } from "./application/inspect.ts";
 import { createPrepare } from "./application/prepare.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
@@ -95,7 +96,10 @@ export type Module = {
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
   /** The part of it that exists. */
-  changeAroundActivity: Pick<ChangeAroundActivity, "effectiveDeclaration" | "prepare" | "copyCode">;
+  changeAroundActivity: Pick<
+    ChangeAroundActivity,
+    "effectiveDeclaration" | "prepare" | "copyCode" | "inspect"
+  >;
 };
 
 export async function createEngineering(
@@ -135,6 +139,10 @@ export async function createEngineering(
     copies,
     stopping: stopping.signal,
   });
+  // The same for all: they work in the same sandboxes.
+  const inTurn = createInTurn();
+  const threeSteps = createThreeSteps(clock, stopping.signal);
+  const workspace = createSandboxWorkspace({ ...resources, log });
   return {
     workUnits: createWorkUnits({ ...definition, changes }),
     engineeringFailures: {
@@ -175,10 +183,22 @@ export async function createEngineering(
         records,
         bringTarget,
         repositories,
-        workspace: createSandboxWorkspace({ ...resources, log }),
-        inTurn: createInTurn(),
-        threeSteps: createThreeSteps(clock, stopping.signal),
+        workspace,
+        inTurn,
+        threeSteps,
         newId: randomUUID,
+        stopping: stopping.signal,
+      }),
+      inspect: createInspect({
+        ...resources,
+        changes,
+        answers,
+        bringTarget,
+        repositories,
+        workspace,
+        inTurn,
+        threeSteps,
+        now: () => textOf(clock.now()),
         stopping: stopping.signal,
       }),
       copyCode: createCopyCode({ changes, repositories, bringTarget, committedFiles }),

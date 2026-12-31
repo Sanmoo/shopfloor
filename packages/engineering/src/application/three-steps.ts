@@ -1,11 +1,14 @@
-import type { InSandbox } from "./ports.ts";
-
 /** In milliseconds, from the first one. */
 const steps = [0, 30_000, 120_000];
 
-export type ThreeSteps = (step: () => Promise<InSandbox>) => Promise<InSandbox>;
+/** What another step may change. */
+const failures = new Set(["silent", "refused", "damaged", "full", "failed"]);
 
-/** Until the first that works. Without one, answers the last. `stopping`: of the module; from then on, no other step begins. */
+export type ThreeSteps = <Answer extends { readonly kind: string }>(
+  step: () => Promise<Answer>,
+) => Promise<Answer | { readonly kind: "silent" }>;
+
+/** Until the first that works, or that says that no other will. Without one, answers the last. `stopping`: of the module; from then on, no other step begins. */
 export function createThreeSteps(
   clock: {
     /** Milliseconds that never jump. */
@@ -15,14 +18,14 @@ export function createThreeSteps(
   },
   stopping: AbortSignal,
 ): ThreeSteps {
-  return async (step) => {
+  return async <Answer extends { readonly kind: string }>(step: () => Promise<Answer>) => {
     const begin = clock.elapsed();
-    let answer: InSandbox = { kind: "silent" };
+    let answer: Answer | { readonly kind: "silent" } = { kind: "silent" };
     for (const at of steps) {
       await clock.sleep(at - (clock.elapsed() - begin), stopping);
       if (stopping.aborted) break;
       answer = await step();
-      if (answer.kind === "done") break;
+      if (!failures.has(answer.kind)) break;
     }
     return answer;
   };

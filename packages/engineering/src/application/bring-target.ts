@@ -1,4 +1,4 @@
-import { type Change, identified } from "../domain/change.ts";
+import { type Change, identified, isWorkKept } from "../domain/change.ts";
 import { copyFailed, type Fact, noAccess, targetMissing, versionDamaged } from "../domain/fact.ts";
 import type { Repository } from "../domain/repository.ts";
 import type { Copies } from "./copies.ts";
@@ -38,9 +38,7 @@ export function createBringTarget(deps: {
     return fetched.kind === "kept" ? fetched : inconclusive;
   }
 
-  return async (unit) => {
-    const change = changes.find(unit);
-    if (change === undefined) throw new Error(`the unit ${unit} does not exist`);
+  async function bring(unit: string, change: Change) {
     const { repository, base: branch, identity } = change;
     const found = await targets.find({ repository, node: identity && identity.node, branch });
     if (found.kind === "inconclusive") return inconclusive;
@@ -53,5 +51,15 @@ export function createBringTarget(deps: {
     if (copy !== "copied") return copy === "failing" ? blocked(copyFailed) : inconclusive;
     const fetched = await repositories.fetch({ number, name, branch, unit, signal: stopping });
     return answerTo(fetched);
+  }
+
+  const isGone = ({ identity }: Change) => identity !== null && !repositories.has(identity.number);
+
+  return async (unit) => {
+    const change = changes.find(unit);
+    if (change === undefined) throw new Error(`the unit ${unit} does not exist`);
+    // What the agents left would not come again from GitHub.
+    if (isWorkKept(change) && isGone(change)) return blocked(versionDamaged);
+    return await bring(unit, change);
   };
 }

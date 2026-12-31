@@ -5,7 +5,10 @@ import { dirname, join } from "node:path";
 import { scenarios } from "@factory/shared/scenarios";
 import { assert, expect, type TestContext } from "vitest";
 import { commitTo, git, refsOf } from "../git.ts";
-import { engineeringFor, w1 } from "./engineering.ts";
+import { engineeringFor, w1, w2 } from "./engineering.ts";
+import { sandboxesOf } from "./sandboxes.ts";
+
+const request = { unit: w1, run: "r1", position: "0", attempt: 1, sandbox: "S1", mayModify: true };
 
 /** What a program that was killed leaves, each in a place of its own. */
 const halves = [
@@ -54,8 +57,10 @@ async function begin(t: TestContext) {
       await writeFile(file, "#!/bin/sh\nwhile read line; do echo $line; done\n", { mode: 0o755 });
       return await startProgram(t, cwd, file, []);
     },
-    async bringTarget() {
-      const answer = await place.bring(w1);
+    ...sandboxesOf(place),
+    works: Object.fromEntries([w1, w2].map((unit, index) => [`W${index + 1}`, unit])),
+    async bringTarget(unit = w1) {
+      const answer = await place.bring(unit);
       assert("commit" in answer);
       return answer.commit;
     },
@@ -75,15 +80,20 @@ scenarios(import.meta.filename, begin, {
     world.commits[commit] = await world.bringTarget();
     assert(world.commits[commit] === a1);
   },
-  "que W1 guarda também o commit {code}, que só existe na Instalação": async (
-    { kept, commits },
-    commit,
-  ) => {
-    const made = await commitTo(kept, "refs/made", commit);
-    await git(kept, ["update-ref", `refs/units/${w1}/${made}`, made]);
-    await git(kept, ["update-ref", "-d", "refs/made"]);
-    commits[commit] = made;
-  },
+  "que o agente de W1 entregou o commit {code}, e a queda chegou entre guardá-lo e registrar a conferência":
+    async (world, commit) => {
+      const { answered, inside, database } = world;
+      const { prepare, inspect } = world.module().changeAroundActivity;
+      assert.equal((await answered(prepare(request))).kind, "ready");
+      await inside(`echo ${commit} > code.txt; git commit --quiet --all --message ${commit}`);
+      world.commits[commit] = await inside("git rev-parse HEAD");
+      database.transaction((db) =>
+        db.run(`CREATE TRIGGER fall BEFORE UPDATE ON changes
+        BEGIN SELECT RAISE(ABORT, 'the process fell'); END`),
+      );
+      await expect(answered(inspect({ ...request, delivery: 1 }))).rejects.toThrow("process fell");
+      database.transaction((db) => db.run("DROP TRIGGER fall"));
+    },
   "que a queda deixou um `git` rodando no repositório guardado": async (world) => {
     world.programs.left = await world.startGit(world.kept);
   },
@@ -114,9 +124,15 @@ scenarios(import.meta.filename, begin, {
   },
 
   "o Controlador parte de novo": async ({ restart }) => (await restart()).start(),
-  "a `main` avança para {code}, e W1 a pede": async (world, commit) => {
+  "a Factory confere de novo a entrega": async ({ module, answered }) => {
+    const { inspect } = module().changeAroundActivity;
+    const answer = await answered(inspect({ ...request, delivery: 1 }));
+    assert.equal(answer.kind, "acceptable");
+  },
+  "a `main` avança para {code}, e o Trabalho W2 começa dela": async (world, commit) => {
     const tip = await commitTo(world.shop, "refs/heads/main", commit);
-    world.commits[commit] = await world.bringTarget();
+    await world.register(w2, "43");
+    world.commits[commit] = await world.bringTarget(w2);
     assert(world.commits[commit] === tip);
   },
 
@@ -141,12 +157,21 @@ scenarios(import.meta.filename, begin, {
     expect(await answerOf(team, "refs/heads/main")).toContain(" commit ");
     expect(await readdir(ofTheTeam)).toContain("HEAD.lock");
   },
-  "W1 guarda, inteiros, os commits:": async ({ kept, commits, expectSound }, rows) => {
-    const expected = rows.map(([name]) => commits[name!]!);
-    const ofW1 = (await refsOf(kept)).filter((ref) => ref.startsWith("refs/units/"));
-    expect(ofW1.toSorted()).toEqual(
-      expected.map((commit) => `refs/units/${w1}/${commit} ${commit}`).toSorted(),
-    );
+  "W1 ainda não tem versão": ({ versionsOf }) => {
+    expect(versionsOf(w1)).toEqual([]);
+  },
+  "{code} é a versão vigente de W1": ({ versionsOf, commits }, commit) => {
+    expect(versionsOf(w1)).toEqual([commits[commit]]);
+  },
+  "{word} guarda, inteiros, os commits:": async (
+    { kept, commits, works, expectSound },
+    name,
+    rows,
+  ) => {
+    const place = `refs/units/${works[name]}/`;
+    const refs = (await refsOf(kept)).filter((ref) => ref.startsWith(place));
+    const expected = rows.map(([commit]) => `${place}${commits[commit!]} ${commits[commit!]}`);
+    expect(refs.toSorted()).toEqual(expected.toSorted());
     await expectSound();
   },
 });

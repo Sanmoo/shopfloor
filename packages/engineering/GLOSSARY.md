@@ -3,13 +3,30 @@
 **Mudança** (`Change`): O conjunto de alterações produzidas para uma Unidade. O registro existe desde que a Unidade é registrada; «existe Mudança» quer dizer que ele tem versão vigente.
 _Avoid_: Proposta
 
+**Versão da Mudança** (`versions`): Versão identificada na Unidade pelo repositório, pelo commit de origem, que separa alterações próprias das herdadas, e pelo commit da ponta.
+
 **Partida**: O commit do destino de que a Unidade começa. É fixado na primeira preparação.
 
 **Partida candidata**: A ponta do destino lida num pedido de Declaração efetiva, enquanto a Unidade ainda não tem partida.
 
+**Linha**: A sequência das versões promovidas de uma Mudança. Só há uma.
+
+**Promoção**: O ato de Engenharia que acrescenta uma versão à linha e a torna a vigente.
+
 **Versão vigente**: A última versão promovida.
 
-**Ocorrência em aberto**: Uma Ocorrência que Engenharia preparou, até a conclusão dela ser aceita na Conferência, a Execução do processo acabar ou a Unidade terminar.
+**Ponto de preservação** (`point`): Uma referência recuperável ao progresso confirmado na Instalação.
+_Avoid_: snapshot, backup
+
+**Ponto recusado**: Um ponto de preservação que a Factory guarda e nunca entrega a uma Sandbox nem promove: a atividade só podia ler, ou o commit não tem ancestral comum com a partida.
+
+**Versão de entrada**: A versão vigente quando uma Ocorrência é preparada pela primeira vez ou, sem versão, a partida.
+
+**Progresso**: Os commits de uma Ocorrência acima da versão de entrada dela, ainda não promovidos. Os de um ponto recusado não contam.
+
+**Ocorrência em aberto**: Uma Ocorrência que Engenharia preparou, até a seguinte começar ou a Execução do processo acabar. Uma entrega aceita na Conferência não a encerra: Execução ainda pode devolvê-la ao agente, por outro motivo.
+
+**Material avulso** (`loose`): Commits preservados que não estão na linha nem são progresso de uma Ocorrência em aberto. Servem para consulta e exportação.
 
 **Branch do Trabalho** (`branch`): A branch do repositório do alvo que recebe a versão publicada de um Trabalho. O nome é fixado no registro da Unidade e nunca muda.
 

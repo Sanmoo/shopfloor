@@ -28,7 +28,15 @@ export type Ready = Extract<
   Awaited<ReturnType<ChangeAroundActivity["prepare"]>>,
   { readonly kind: "ready" }
 >;
-export type Answered = { readonly request: PreparationRequest; readonly ready: Ready };
+/** One delivery of an attempt. */
+export type InspectionRequest = ActivityRef & { readonly delivery: number };
+export type Inspected = Extract<
+  Awaited<ReturnType<ChangeAroundActivity["inspect"]>>,
+  { readonly kind: "acceptable" | "correctable" | "integrity-lost" }
+>;
+export type Answered =
+  | { readonly request: PreparationRequest; readonly ready: Ready }
+  | { readonly request: InspectionRequest; readonly inspected: Inspected };
 /** What was answered for good, by the request. */
 export type AnswerRecords = {
   /** The commit whose Declaration was the answer. */
@@ -38,6 +46,7 @@ export type AnswerRecords = {
   /** The commit of the last request that was answered to the attempt. Without one, to the attempts before it, because one that takes the sandbox of another does not ask. */
   lastDeclaredIn(attempt: ActivityRef): string | undefined;
   readyIn(request: PreparationRequest): Ready | undefined;
+  inspectedIn(request: InspectionRequest): Inspected | undefined;
 };
 
 /** The local repositories that somebody asked for, by the number. */

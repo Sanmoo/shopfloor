@@ -3,36 +3,33 @@ import type {
   Delivery,
   Loss,
   OccurrenceId,
-  OpenOccurrence,
+  Occurrence,
   Point,
   SandboxCode,
 } from "./change.ts";
-import { type Fact, quoted, shortOf } from "./fact.ts";
+import { type Fact, listed, quoted, shortOf } from "./fact.ts";
 
 /** A change whose code goes to a sandbox. */
 export type StartedChange = Change & { readonly startCommit: string };
 
-const longestList = 20;
-function list(names: readonly string[]): string {
-  const told = names.slice(0, longestList).join(", ");
-  const others = names.length - longestList;
-  return others > 0 ? `${told} and ${others} more` : told;
-}
-const commitsIn = (commits: readonly string[]) => list([...new Set(commits)].map(shortOf));
+const commitsIn = (commits: readonly string[]) => listed([...new Set(commits)].map(shortOf));
 
 /** Where the sandbox has a commit that is outside the branch. */
 export const looseRef = (commit: string) => `refs/factory/loose/${commit}`;
 
-const isOf =
+export const isOf =
   ({ run, position }: OccurrenceId) =>
   (other: OccurrenceId) =>
     other.run === run && other.position === position;
 
 export const currentVersion = ({ versions }: Change): string | null => versions.at(-1)?.tip ?? null;
-const entryOf = (change: StartedChange) => currentVersion(change) ?? change.startCommit;
+export const entryOf = (change: StartedChange) => currentVersion(change) ?? change.startCommit;
+
+export const isOpenAs = (id: OccurrenceId) => (other: Occurrence) =>
+  other.isOpen && isOf(id)(other);
 
 /** The last good point, if the occurrence went beyond where it began. */
-function progressOf({ points, entry }: OpenOccurrence): Point | undefined {
+export function progressOf({ points, entry }: Occurrence): Point | undefined {
   const good = points.findLast(({ refusal }) => refusal === null);
   return good?.commit === entry ? undefined : good;
 }
@@ -60,7 +57,7 @@ function lossFacts(losses: readonly Loss[]): Fact[] {
   if (nested.length > 0)
     facts.push({
       code: "nested-repository",
-      text: `The Git repository in ${list(nested.map(quoted))}, inside the code, was not saved.`,
+      text: `The Git repository in ${listed(nested.map(quoted))}, inside the code, was not saved.`,
     });
   if (commits.length > 0)
     facts.push({ code: "commits-lost", text: `These commits were lost: ${commitsIn(commits)}.` });
@@ -91,32 +88,32 @@ const looseFacts = (loose: readonly string[]): Fact[] =>
     : [
         {
           code: "loose-work",
-          text: `There is earlier work outside your branch, in ${list(loose.map(looseRef))}. Use it if it helps.`,
+          text: `There is earlier work outside your branch, in ${listed(loose.map(looseRef))}. Use it if it helps.`,
         },
       ];
 
-/** `isThere`: the sandbox already has code, and nobody touches it. */
+/** `isThere`: the sandbox already has code, and nobody touches it. `isOfAnother`: the one that another occurrence left there. */
 export function deliveryTo(
   change: StartedChange,
   { sandbox, ...occurrence }: OccurrenceId & { readonly sandbox: string },
-): Delivery & { readonly isThere: boolean } {
-  const known = change.occurrences.find(isOf(occurrence));
+): Delivery & { readonly isThere: boolean; readonly isOfAnother: boolean } {
+  const known = change.occurrences.find(isOpenAs(occurrence));
   const progress = known && progressOf(known);
   const { commit } = progress ?? { commit: entryOf(change) };
   const there = change.sandboxes.find((each) => each.sandbox === sandbox);
   if (there?.kind === "prepared") {
     if (isOf(occurrence)(there)) {
-      return { commit: there.commit, recovery: there.recovery, isThere: true };
+      return { commit: there.commit, recovery: there.recovery, isThere: true, isOfAnother: false };
     }
     // Another occurrence went before it. What was told to that one is not of this one.
-    return { commit, recovery: [], isThere: true };
+    return { commit, recovery: [], isThere: true, isOfAnother: true };
   }
   const recovery = [
     ...(progress ? restoredFacts(progress) : []),
     ...(known ? [...lossFacts(known.losses), ...refusedFact(known.points, commit)] : []),
     ...looseFacts(change.loose),
   ];
-  return { commit, recovery, isThere: false };
+  return { commit, recovery, isThere: false, isOfAnother: false };
 }
 
 const withSandbox = (change: Change, code: SandboxCode): readonly SandboxCode[] => [
@@ -143,18 +140,44 @@ export function filling(
   return { ...change, startCommit, sandboxes };
 }
 
+/** The other occurrences are over when this one begins. What they did, and is in no version, stays aside. */
+export function begun(change: StartedChange, occurrence: OccurrenceId): StartedChange {
+  const isOver = (each: Occurrence) => each.isOpen && !isOf(occurrence)(each);
+  const left = change.occurrences
+    .filter(isOver)
+    .flatMap((each) => progressOf(each)?.commit ?? [])
+    .filter((commit) => !change.versions.some(({ tip }) => tip === commit));
+  return {
+    ...change,
+    loose: [...new Set([...change.loose, ...left])],
+    occurrences: change.occurrences.map((each) =>
+      isOver(each) ? { ...each, isOpen: false } : each,
+    ),
+  };
+}
+
 /** The agent may work there from now on. */
 export function prepared(
-  change: StartedChange,
+  current: StartedChange,
   to: OccurrenceId & { readonly sandbox: string; readonly mayModify: boolean },
   { commit, recovery }: Delivery,
 ): Change {
   const { run, position, sandbox, mayModify } = to;
-  const isOpen = change.occurrences.some(isOf(to));
-  const occurrence = { run, position, mayModify, entry: entryOf(change), points: [], losses: [] };
+  const change = begun(current, to);
+  const occurrence = {
+    run,
+    position,
+    isOpen: true,
+    mayModify,
+    entry: entryOf(change),
+    points: [],
+    losses: [],
+  };
   return {
     ...change,
-    occurrences: isOpen ? change.occurrences : [...change.occurrences, occurrence],
+    occurrences: change.occurrences.some(isOpenAs(to))
+      ? change.occurrences
+      : [...change.occurrences, occurrence],
     sandboxes: withSandbox(change, {
       kind: "prepared",
       sandbox,

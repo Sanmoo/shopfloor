@@ -10,6 +10,14 @@ export const quoted = (name: string) =>
 
 export const shortOf = (commit: string) => commit.slice(0, 7);
 
+const longestToldToAgent = 20;
+/** `total`: of the names, when they are only the first ones. */
+export function listed(names: readonly string[], total = names.length): string {
+  const told = names.slice(0, longestToldToAgent);
+  const others = total - told.length;
+  return others > 0 ? `${told.join(", ")} and ${others} more` : told.join(", ");
+}
+
 export const targetMissing = (branch: string): Fact => ({
   code: "target-missing",
   text: `a branch ${quoted(branch)} não existe`,
@@ -46,6 +54,24 @@ export const transferFailed: Fact = {
 export const workRefused: Fact = {
   code: "work-refused",
   text: "o ambiente recusou os arquivos do código",
+};
+/** Of a delivery that was not checked, because what it left did not come to the Installation. */
+export const sandboxSilent: Fact = { code: "sandbox-silent", text: "o ambiente não responde" };
+export const deliveryTooLarge: Fact = {
+  code: "delivery-too-large",
+  text: "o trabalho do Builder passa de 1 GB",
+};
+export const deliveryDamaged: Fact = {
+  code: "delivery-damaged",
+  text: "os commits chegaram do ambiente com defeito",
+};
+export const contentChanged: Fact = {
+  code: "content-changed",
+  text: "o código mudou numa atividade que só podia ler",
+};
+export const unrelatedHistory: Fact = {
+  code: "unrelated-history",
+  text: "o histórico não corresponde ao que foi entregue",
 };
 export const declarationMissing = (path: string): Fact => ({
   code: "declaration-missing",

@@ -677,6 +677,7 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 ### Antes, veja se não é outra coisa
 
 - **Disco cheio não é registro estragado.** Nada se perdeu. A mensagem é «A CLI não conseguiu ler ou gravar na pasta da Instalação», ou o registro do Controlador tem uma linha `storage-failed`. Olhe o `reason` dela. Com `malformed` ou `not a database`, o banco está estragado: siga este capítulo. Com outro texto, os registros estão inteiros. Quase sempre é o disco cheio, que também aparece como `disk I/O error`: confira com `df -h ~/factory`, libere espaço e inicie de novo. Se o systemd desistiu, rode antes `systemctl --user reset-failed factory.service`.
+- **A cópia de um repositório do GitHub, antes de um agente entregar código.** Ainda não está nesta Release. A mensagem é «a versão guardada não está íntegra». Os commits dos agentes só existem nessa cópia, e nenhum comando mostra se há algum. Se um agente já trabalhou naquele repositório, ou na dúvida, não a apague, e siga este capítulo. Se nenhum trabalhou, nada se perdeu: pare o Controlador, apague a pasta `records/engineering/repositories/<número>.git`, em que o número é o do repositório no GitHub, e inicie de novo. A Factory copia tudo outra vez.
 - **Uma cópia estragada da Definição também não é.** `factory status` a mostra, com a linha que a conserta.
 
 ### Começar uma Instalação nova

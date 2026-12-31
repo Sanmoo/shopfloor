@@ -159,6 +159,14 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
       const what = { unit, definition: version, target: "shop", ticketSlug, footer: "Refs #42" };
       await module.workUnits.register(what);
     },
+    /** The tip of each version of the unit, from the first to the current. */
+    versionsOf: (unit: string): readonly string[] =>
+      database.read
+        .all(
+          "SELECT each.value ->> 'tip' AS tip FROM changes, json_each(document, '$.versions') AS each WHERE changes.id = ?",
+          unit,
+        )
+        .map(({ tip }) => String(tip)),
     /** The record of the Change of the unit is no longer what was kept. */
     damageChange: (unit: string) =>
       database.transaction((db) =>

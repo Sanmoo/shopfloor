@@ -8,7 +8,7 @@ Funcionalidade: Partir depois de uma queda
 
   Cenário: A queda chega com o `git` no meio do trabalho
     Dado que o Trabalho W1 guarda o commit `a1`, a ponta da `main` de `acme/shop`
-    E que W1 guarda também o commit `c3`, que só existe na Instalação
+    E que o agente de W1 entregou o commit `c3`, e a queda chegou entre guardá-lo e registrar a conferência
     E que a queda deixou um `git` rodando no repositório guardado
     E que ela deixou ali travas, objetos pela metade e uma referência provisória
     E que ela deixou uma cópia pela metade entre os arquivos em trânsito
@@ -22,8 +22,12 @@ Funcionalidade: Partir depois de uma queda
     E W1 guarda, inteiros, os commits:
       | a1 |
       | c3 |
-    Quando a `main` avança para `a2`, e W1 a pede
-    Então W1 guarda, inteiros, os commits:
-      | a1 |
+    E W1 ainda não tem versão
+    Quando a Factory confere de novo a entrega
+    Então `c3` é a versão vigente de W1
+    Quando a `main` avança para `a2`, e o Trabalho W2 começa dela
+    Então W2 guarda, inteiros, os commits:
       | a2 |
+    E W1 guarda, inteiros, os commits:
+      | a1 |
       | c3 |
