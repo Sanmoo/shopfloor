@@ -143,6 +143,9 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
   });
   return {
     find: (run) => runs.find(run),
+    look: (run) => found("id = ?", run)[0],
+    // Nothing is ever erased: the row numbers are in the order of the starts.
+    ofUnit: (unit) => found("unit = ? ORDER BY rowid", unit),
     openOf: (unit) => found("unit = ? AND is_final = 0", unit)[0]?.id,
     create: (run, aggregate) => void runs.create(run, { aggregate, answer }),
     update: (run, decide, records = []) =>
@@ -165,9 +168,13 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
     open: () => found("is_final = 0"),
     acting: () => found("has_open_invocation = 1"),
     owing: () => found("owes_event = 1"),
+    unsettled: () => found("is_final = 0 OR owes_event = 1 OR has_open_invocation = 1"),
     all: () => found("TRUE"),
-    isCited: (text) =>
-      read.one("SELECT id FROM runs WHERE instr(document, ?) > 0 LIMIT 1", text) !== undefined,
+    citing: (text) => found("instr(document, ?) > 0", text),
+    damaged: () =>
+      read
+        .all("SELECT id AS run, unit FROM runs WHERE NOT json_valid(document)")
+        .map((row) => row as ReturnType<RunRepository["damaged"]>[number]),
     callsOf: (invocation) =>
       read
         .all(

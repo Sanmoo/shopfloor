@@ -200,7 +200,8 @@ type Left = {
 /** The queue of models that an agent has now. null: nobody knows, or the agent is gone. */
 export type OfferedQueue = { readonly id: string; readonly length: number };
 
-function countsOf(calls: Left["calls"]): Invocation["calls"] {
+/** By tool, in the order in which each one was first called. */
+export function countsOf(calls: Left["calls"]): Invocation["calls"] {
   const counts = new Map<string, number>();
   for (const { tool } of calls) counts.set(tool, (counts.get(tool) ?? 0) + 1);
   return [...counts].map(([tool, count]) => ({ tool, count }));
@@ -494,12 +495,14 @@ export function riskIn({ preservation }: Sandbox): Risk | null {
 export const proveCommands = (run: Run, id: string): Run =>
   changeInvocation(run, id, (each) => ({ ...each, commands: "stopped" }));
 
-/** Only after 10 minutes without the proof. The sandbox has to be left. */
+/** Whether somebody asked it to end 10 minutes ago, or more: what is not proved by then may never be. */
+export const isOverdue = ({ end }: Invocation, now: string): boolean =>
+  end !== null && secondsBetween(end.at, now) >= secondsToAbandon;
+
+/** Only when it is overdue. The sandbox has to be left. */
 export const abandonCommands = (run: Run, id: string, now: string): Run =>
   changeInvocation(run, id, (each) =>
-    each.end !== null && secondsBetween(each.end.at, now) >= secondsToAbandon
-      ? { ...each, commands: "abandoned" }
-      : each,
+    isOverdue(each, now) ? { ...each, commands: "abandoned" } : each,
   );
 
 /** Whether an agent may work in the sandbox of the run: nothing is known against it, and nothing of an earlier invocation may run there. */

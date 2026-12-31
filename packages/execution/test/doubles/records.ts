@@ -130,6 +130,9 @@ export function recordsInMemory(
 
   const runs: RunRepository = {
     find: (run) => read(() => find(run)),
+    look: (run) => read(() => found([...kept.runs].filter(([id]) => id === run))[0]),
+    ofUnit: (unit) =>
+      read(() => found([...kept.runs].filter(([, { request }]) => request.unit === unit))),
     openOf(unit) {
       reach(writes);
       return openOf(unit);
@@ -178,8 +181,15 @@ export function recordsInMemory(
         ),
       ),
     owing: () => read(() => found([...kept.runs].filter(([, { owed }]) => owed.length > 0))),
+    unsettled: () =>
+      read(() =>
+        found([...kept.runs].filter(([, run]) => run.outcome === null || run.owed.length)),
+      ),
     all: () => read(() => found(kept.runs)),
-    isCited: (text) => read(() => JSON.stringify([...kept.runs.values()]).includes(text)),
+    citing: (text) =>
+      read(() => found([...kept.runs].filter(([, run]) => JSON.stringify(run).includes(text)))),
+    damaged: () =>
+      read(() => [...kept.damaged].map((run) => ({ run, unit: kept.runs.get(run)!.request.unit }))),
     callsOf: (invocation) => read(() => kept.calls.get(invocation) ?? []),
     uncounted: (messages) =>
       read(() => {

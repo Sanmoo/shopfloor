@@ -8,6 +8,7 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   step: "build",
   attempt: 2,
   isAttemptOpen: true,
+  since: "2026-12-30T10:00:00.000Z",
   delay: null,
   waiting: null,
   declarations: 1,

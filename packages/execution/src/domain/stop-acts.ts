@@ -153,6 +153,6 @@ export function checkAgain(
 function readAgain(run: Run, process: Process | null, moment: Moment): Run {
   if (process === null) return stopForUnreadableProcess(run, moment);
   if (run.occurrences.length > 0) return run;
-  const { occurrences, decisions, end } = firstProgress(process);
+  const { occurrences, decisions, end } = firstProgress(process, moment.now);
   return { ...run, occurrences, decisions, end };
 }

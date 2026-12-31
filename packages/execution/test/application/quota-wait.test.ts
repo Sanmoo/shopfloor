@@ -59,7 +59,11 @@ test("the quota of one of the models is back: it goes on in the same attempt, an
   expect(world.wake).not.toHaveBeenCalled();
   await world.clock.advance(60_000);
   await world.compare();
-  expect(world.occurrence()).toEqual({ ...before.occurrences[0]!, waiting: null });
+  expect(world.occurrence()).toEqual({
+    ...before.occurrences[0]!,
+    waiting: null,
+    since: "2026-12-30T14:01:00.000Z",
+  });
   expect(world.wake).toHaveBeenCalledOnce();
   await world.clock.advance(60_000);
   await world.compare();

@@ -1,7 +1,9 @@
+import type { KeptSession } from "../domain/invocation.ts";
 import type { Run } from "../domain/run.ts";
 import type { AgentFolders, RunRepository, SessionStore } from "./ports.ts";
 
-const sessionsOf = ({ occurrences, invocations }: Run) => [
+/** The ones that the Factory keeps of the run. */
+export const sessionsOf = ({ occurrences, invocations }: Run): readonly KeptSession[] => [
   ...occurrences.flatMap(({ session }) => session ?? []),
   ...invocations.flatMap(({ delegations }) => delegations.flatMap(({ session }) => session ?? [])),
 ];

@@ -1,7 +1,5 @@
-import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { describe, expect, test } from "vitest";
 import type { Level } from "../../src/api/types.ts";
-import { firstLevel } from "../../src/domain/orders.ts";
 import {
   mayAnswer,
   mayCheckAgain,
@@ -10,17 +8,13 @@ import {
   mustCease,
   type Restriction,
 } from "../../src/domain/recording.ts";
-import { firstProgress, type Judgement, newRun, type Run } from "../../src/domain/run.ts";
+import type { Judgement, Run } from "../../src/domain/run.ts";
 import { invocation, occurrence, resultWith } from "../invocation.ts";
-import { requestOf } from "../request.ts";
+import { started } from "../started.ts";
 import { stopFor } from "../stops.ts";
 
 const run: Run = {
-  ...newRun(
-    requestOf("r1", "u1"),
-    { level: firstLevel, reserve: undefined },
-    firstProgress(sampleDefinition().processes["standard"]!),
-  ),
+  ...started,
   occurrences: [occurrence()],
 };
 const at = (level: Level): Partial<Run> => ({ level: { version: 1, level } });

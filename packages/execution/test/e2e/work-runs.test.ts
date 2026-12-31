@@ -70,6 +70,7 @@ test("the first activity is due in the same record, and nothing began", async (t
   const { runs } = await startedExecutionFor(t);
   expect(runs.find("r1")).toEqual({
     request: requestOf("r1", "u1"),
+    startedAt: instant,
     level: { version: 0, level: "free" },
     reserve: { version: 1, minutes: 180, costMicroUsd: 20_000_000 },
     allocation: null,
@@ -87,6 +88,7 @@ test("the first activity is due in the same record, and nothing began", async (t
         step: "build",
         attempt: 0,
         isAttemptOpen: false,
+        since: instant,
         delay: null,
         waiting: null,
         declarations: 0,
@@ -108,6 +110,7 @@ test("the first activity is due in the same record, and nothing began", async (t
     end: null,
     stops: [],
     outcome: null,
+    finishedAt: null,
   });
 });
 

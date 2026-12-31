@@ -22,10 +22,9 @@ import {
   isCeasing,
   type RequiredEnd,
 } from "../../src/domain/invocation.ts";
-import { firstLevel } from "../../src/domain/orders.ts";
-import { type Judgement, newRun, type Occurrence, type Run } from "../../src/domain/run.ts";
+import type { Judgement, Occurrence, Run } from "../../src/domain/run.ts";
 import { delegation, invocation, occurrence, profile, sandbox, working } from "../invocation.ts";
-import { requestOf } from "../request.ts";
+import { started } from "../started.ts";
 
 const at = "2026-12-30T10:05:00.000Z";
 const now = "2026-12-30T10:06:00.000Z";
@@ -36,13 +35,7 @@ const runWith = (
   change: Partial<Occurrence> = {},
   invocations: readonly Invocation[] = [],
 ): Run => ({
-  ...working(
-    newRun(
-      requestOf("r1", "u1"),
-      { level: firstLevel, reserve: undefined },
-      { occurrences: [], decisions: [], end: null, stops: [] },
-    ),
-  ),
+  ...working(started),
   occurrences: [occurrence(change)],
   invocations,
 });

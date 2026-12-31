@@ -22,6 +22,7 @@ export type Spent = {
 };
 
 export type Level = "free" | "suspended" | "interrupted" | "ended";
+export type Entry = "implement";
 
 /** The operating condition does not let the act in now. Nothing was recorded: ask again later. */
 export type Withheld = { readonly kind: "withheld" };

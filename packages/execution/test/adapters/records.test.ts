@@ -100,9 +100,9 @@ test("what the Installation withholds is kept act by act", () => {
 
 test("a damaged record still cites its sessions", () => {
   const { database, runs } = records();
-  expect(runs.isCited("digest-1")).toBe(false);
+  expect(runs.citing("digest-1")).toEqual([]);
   database.transaction((db) => db.run(`UPDATE runs SET document = '{"digest-1' WHERE id = 'r1'`));
-  expect(runs.isCited("digest-1")).toBe(true);
+  expect(runs.citing("digest-1")).toEqual([{ id: "r1", damaged: true }]);
   expect(runs.all()).toEqual([{ id: "r1", damaged: true }]);
 });
 

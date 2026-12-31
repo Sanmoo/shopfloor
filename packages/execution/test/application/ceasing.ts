@@ -17,6 +17,7 @@ import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import { alarmsOf } from "../../src/adapters/alarm.ts";
 import type { AgentHost, AgentOrder } from "../../src/application/agent-port.ts";
 import { createCease } from "../../src/application/cease.ts";
+import { createExecutionFailures } from "../../src/application/execution-failures.ts";
 import { createParticipation } from "../../src/application/participation.ts";
 import { createRunOrders } from "../../src/application/run-orders.ts";
 import type { Supervisor, Supervisors } from "../../src/application/ports.ts";
@@ -198,6 +199,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
       ...cease,
       ...createRunOrders(orders),
       ...createParticipation(orders),
+      executionFailures: createExecutionFailures({ runs, supervisors, failures: () => [], now }),
       runs,
       records,
       supervisors,

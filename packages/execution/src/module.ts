@@ -5,6 +5,7 @@ import type { InstallationChanges } from "@factory/administration/api/installati
 import type { HarnessSettings } from "@factory/administration/api/harness-settings";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
+import type { RecordsClosure } from "@factory/administration/api/records-closure";
 import type { SafeStop } from "@factory/administration/api/safe-stop";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ModelQueue } from "@factory/definition/api/model-queue";
@@ -24,7 +25,7 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
-import { startWorkLoop } from "@factory/shared/work-loop";
+import { failures, startWorkLoop } from "@factory/shared/work-loop";
 import { hasClaudeCode } from "./adapters/agent-process/bridge.ts";
 import { alarmsOf } from "./adapters/alarm.ts";
 import { agentFolders } from "./adapters/agent-process/folders.ts";
@@ -39,12 +40,16 @@ import { openSessionStore } from "./adapters/session-store.ts";
 import type { AdvanceAuthorization } from "./api/advance-authorization.ts";
 import type { ChangeAroundActivity } from "./api/change-around-activity.ts";
 import type { ChangeTools } from "./api/change-tools.ts";
+import type { ExecutionFailures } from "./api/execution-failures.ts";
 import type { NativeAnswers } from "./api/native-answers.ts";
 import type { PublishActivity } from "./api/publish-activity.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunEndings } from "./api/run-endings.ts";
 import type { RunEvents } from "./api/run-events.ts";
+import type { RunHistory } from "./api/run-history.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
+import type { RunSessions } from "./api/run-sessions.ts";
+import type { RunSituation } from "./api/run-situation.ts";
 import type { RunUnits } from "./api/run-units.ts";
 import type { StopActs } from "./api/stop-acts.ts";
 import type { TicketReading } from "./api/ticket-reading.ts";
@@ -59,7 +64,9 @@ import { createChooseProfile } from "./application/choose-profile.ts";
 import { createCompareQueues, queuesObject } from "./application/compare-queues.ts";
 import { createDefects } from "./application/defects.ts";
 import { createDeliver } from "./application/deliver.ts";
+import { createExecutionFailures } from "./application/execution-failures.ts";
 import { environmentsInUse } from "./application/in-use.ts";
+import { createLookAtSession, createRunSessions } from "./application/kept-sessions.ts";
 import { createLeave } from "./application/leave.ts";
 import type { Supervisors } from "./application/ports.ts";
 import { createNativeAnswers } from "./application/native-answers.ts";
@@ -69,11 +76,13 @@ import { createPublish } from "./application/publish.ts";
 import { createQuotas } from "./application/quotas.ts";
 import { recover } from "./application/recover.ts";
 import { createRetryQuota } from "./application/retry-quota.ts";
+import { createRunHistory } from "./application/run-history.ts";
 import { createRunOrders } from "./application/run-orders.ts";
+import { createRunSituation } from "./application/run-situation.ts";
 import { createStartAgent } from "./application/start-agent.ts";
 import { createStopActs } from "./application/stop-acts.ts";
 import { createSupervision } from "./application/supervisor.ts";
-import { tellingStops } from "./application/telling.ts";
+import { noticing } from "./application/telling.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
 import { createWork } from "./application/work.ts";
 
@@ -139,12 +148,17 @@ export type Execution = {
   runUnits: RunUnits;
   stopActs: StopActs;
   nativeAnswers: NativeAnswers;
+  runSituation: RunSituation;
+  runHistory: RunHistory;
+  runSessions: RunSessions;
+  executionFailures: ExecutionFailures;
   candidateValidation: CandidateValidation;
   /** What the applied Definition needs and is not here: one text for each. The start is refused with them. None: it may go on. */
   appliedDefinitionChecks: () => Promise<readonly string[]>;
   // What Administration asks.
   installationChanges: InstallationChanges;
   safeStop: SafeStop;
+  recordsClosure: RecordsClosure;
   // What Resources tells.
   resourceChanges: ResourceChanges;
 };
@@ -162,7 +176,7 @@ export async function createExecution(
   const sessions = await openSessionStore(join(directory, "contents"));
   const database = open(databaseIn(directory), steps);
   const now = () => textOf(clock.now());
-  const runs = tellingStops(runsIn(database, clock), now);
+  const runs = noticing(runsIn(database, clock), now);
   const records = recordsIn(database);
   const folders = agentFolders(directory);
   const supervisors: Supervisors = new Map();
@@ -238,6 +252,7 @@ export async function createExecution(
   const elapsed = () => clock.elapsed();
   const compare = createCompareQueues({ ...deps, runs, quotas, elapsed, moment, wake });
   const publish = createPublish({ ...deps, runs, authorize, moment });
+  const lookAtSession = createLookAtSession({ sessions, log });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,
@@ -257,6 +272,15 @@ export async function createExecution(
       newId,
       now,
       wake,
+    }),
+    runSituation: createRunSituation({ runs, quotas }),
+    runHistory: createRunHistory({ runs, lookAtSession }),
+    runSessions: createRunSessions({ runs, sessions, lookAtSession }),
+    executionFailures: createExecutionFailures({
+      runs,
+      supervisors,
+      failures: () => failures(database),
+      now,
     }),
     candidateValidation: createCandidateValidation({
       ...deps,

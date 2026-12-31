@@ -7,6 +7,10 @@ import type { Run } from "../domain/run.ts";
 export type RunRepository = {
   /** Throws when the record is damaged. */
   find(run: string): Run | undefined;
+  /** The same, and never throws because of a damaged record. */
+  look(run: string): FoundRun | undefined;
+  /** The ones of the unit, in the order in which they began. Never throws because of a damaged record. */
+  ofUnit(unit: string): readonly FoundRun[];
   /** The run of the unit that is not final, also when its record is damaged. */
   openOf(unit: string): string | undefined;
   /** Throws if the run exists, or if the unit has another one that is not final. */
@@ -40,10 +44,14 @@ export type RunRepository = {
   acting(): readonly FoundRun[];
   /** The same, of the ones with an event that somebody did not confirm. */
   owing(): readonly FoundRun[];
+  /** The same, of all of those: the ones that are not final, or have an agent or an event without an end. */
+  unsettled(): readonly FoundRun[];
   /** The same, of every run. */
   all(): readonly FoundRun[];
-  /** Whether the record of some run has this text, also a damaged one. */
-  isCited(text: string): boolean;
+  /** The same, of the ones whose record has this text somewhere. */
+  citing(text: string): readonly FoundRun[];
+  /** The ones whose record is damaged, by the unit of each one. */
+  damaged(): readonly { readonly run: string; readonly unit: string }[];
   /** The calls that an invocation began, in order. */
   callsOf(invocation: string): readonly Call[];
   /** Of these messages, the ones that no run counted, each one once. */
@@ -126,6 +134,8 @@ export type SessionStore = {
   pathOf(digest: string): string;
   /** Whether the file is there with that content. Throws when it cannot be read. */
   check(digest: string): Promise<"intact" | "missing" | "altered">;
+  /** `into`: a path of anyone. Never writes over anything. */
+  copy(digest: string, into: string): Promise<"copied" | "file-exists" | "not-a-folder">;
   remove(digest: string): Promise<void>;
   keepOnly(digests: ReadonlySet<string>): Promise<void>;
 };

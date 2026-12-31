@@ -17,7 +17,7 @@ export function outcomeOf(run: Run): NonNullable<Run["outcome"]> | null {
 
 /** What was still open or waiting is over with it. */
 export function finish(run: Run, outcome: NonNullable<Run["outcome"]>, now: string): Run {
-  const finished = { ...run, outcome };
+  const finished = { ...run, outcome, finishedAt: now };
   const spent = spentOf(run);
   if (outcome === "ended")
     return owe(finished, now, { kind: "ended", spent, retained: run.retained });
