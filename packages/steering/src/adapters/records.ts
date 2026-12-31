@@ -10,6 +10,7 @@ import type { Source } from "../domain/source.ts";
 import { nextEffectAt } from "../domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../domain/ticket/ticket.ts";
 import type { Trouble } from "../domain/trouble.ts";
+import { readDigests } from "./readings.ts";
 
 /**
  * What is outside `tickets.document` has to be found in SQL, or to survive a damaged document.
@@ -19,6 +20,7 @@ import type { Trouble } from "../domain/trouble.ts";
  * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
+ * `tracker_readings.id`: the unit. `tracker_calls.outcome`: in JSON.
  * `sources.name`: in the Definition, or null after it left. `declared`: the repository as the Definition writes it.
  * `sources.trouble`, `cycle.trouble` and `cycle.unread`: in JSON.
  */
@@ -36,6 +38,18 @@ export const steps: readonly Step[] = [
      observation INTEGER NOT NULL,
      owes INTEGER NOT NULL,
      next_effect TEXT
+   ) STRICT;
+   CREATE TABLE tracker_readings (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL
+   ) STRICT;
+   CREATE TABLE tracker_calls (
+     unit TEXT NOT NULL,
+     call TEXT NOT NULL,
+     occurrence TEXT NOT NULL,
+     item INTEGER,
+     outcome TEXT NOT NULL,
+     PRIMARY KEY (unit, call)
    ) STRICT;
    CREATE TABLE identities (
      type TEXT NOT NULL,
@@ -169,6 +183,13 @@ export function ticketsIn(
             binding: ticket === "damaged" ? null : (ticket?.open?.binding ?? null),
           };
         }),
+    withUnit(unit) {
+      const [found] = tickets.where("open_unit = ?", unit);
+      // A document that can be read may have lost its unit too.
+      return found && "aggregate" in found && found.aggregate.open?.unit === unit
+        ? found.aggregate
+        : undefined;
+    },
     knowsUnit: (unit) => isTaken("unit", prefixOf(unit)),
     mentioned() {
       const all = tickets.where("TRUE");
@@ -178,7 +199,8 @@ export function ticketsIn(
       // The column says how many there are, also when a document lost its own.
       const { open } = database.read.one("SELECT count(open_unit) AS open FROM tickets")!;
       const isWhole = digests.length === open && !all.some((found) => "damaged" in found);
-      return isWhole ? new Set(digests) : null;
+      const read = readDigests(database, clock);
+      return isWhole && read ? new Set([...digests, ...read]) : null;
     },
     observed: () =>
       tickets

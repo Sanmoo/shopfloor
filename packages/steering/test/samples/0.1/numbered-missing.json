@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/graphql",
+    "body": {
+      "query": "query Numbered($repository: ID!, $number: Int!, $before: String) {\n  rateLimit { cost }\n  source: node(id: $repository) {\n    ... on Repository {\n      nameWithOwner hasIssuesEnabled\n      item: issueOrPullRequest(number: $number) {\n        __typename\n        ... on Issue {\n          number title state stateReason url body\n          repository { databaseId nameWithOwner }\n          author { __typename login }\n          authorAssociation\n          comments(last: 100, before: $before) {\n            totalCount\n            pageInfo { hasPreviousPage startCursor }\n            nodes { fullDatabaseId createdAt body author { __typename login } authorAssociation }\n          }\n        }\n      }\n    }\n  }\n}",
+      "variables": {
+        "repository": "R_kgDOWitwUw",
+        "number": 99999,
+        "before": null
+      }
+    }
+  },
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4784",
+    "x-ratelimit-reset": "1798690770",
+    "x-ratelimit-resource": "graphql",
+    "x-ratelimit-used": "216"
+  },
+  "body": {
+    "data": {
+      "rateLimit": {
+        "cost": 1
+      },
+      "source": {
+        "nameWithOwner": "Sanmoo/shopfloor",
+        "hasIssuesEnabled": true,
+        "item": null
+      }
+    },
+    "errors": [
+      {
+        "type": "NOT_FOUND",
+        "path": ["source", "item"],
+        "locations": [
+          {
+            "line": 6,
+            "column": 7
+          }
+        ],
+        "message": "Could not resolve to an issue or pull request with the number of 99999."
+      }
+    ]
+  }
+}

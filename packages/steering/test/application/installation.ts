@@ -13,12 +13,19 @@ import { createEnter } from "../../src/application/enter.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createRecover } from "../../src/application/recover.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
+import { createTicketReading } from "../../src/application/ticket-reading.ts";
+import { deadlineOf } from "../../src/adapters/deadline.ts";
 import { createWork } from "../../src/application/work.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
 import { owing } from "../../src/domain/ticket/effects.ts";
 import { type Issue, newWorld, trackerIn } from "../doubles/github.ts";
 import { contentsInMemory } from "../doubles/contents.ts";
-import { cycleInMemory, nothingKept, ticketsInMemory } from "../doubles/records.ts";
+import {
+  cycleInMemory,
+  nothingKept,
+  readingsInMemory,
+  ticketsInMemory,
+} from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
 import { openUnit } from "../open-unit.ts";
 
@@ -103,6 +110,15 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     return {
       stopping,
       recover: createRecover({ tickets, contents }),
+      ticketReading: createTicketReading({
+        tickets,
+        records,
+        readings: readingsInMemory(kept, writes),
+        contents,
+        tracker,
+        operatingCondition,
+        within: deadlineOf(clock, stopping.signal),
+      }),
       /** What the loop does in one look at the entry: one after the other, as long as somebody may enter. Answers with who was evaluated. */
       enter: async () => {
         const done: string[] = [];

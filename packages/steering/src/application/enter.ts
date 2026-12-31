@@ -132,7 +132,16 @@ export function createEnter(deps: {
     return {
       item,
       binding,
-      captured: capture({ reference, title, url, readAt, body, comments: there }),
+      captured: capture({
+        reference,
+        title,
+        state: "open",
+        url,
+        readAt,
+        version: "R1",
+        body,
+        comments: there,
+      }),
       readTo: written.map(({ createdAt }) => createdAt).reduce(later, "") || null,
     };
   }

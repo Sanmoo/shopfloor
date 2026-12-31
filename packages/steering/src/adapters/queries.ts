@@ -69,6 +69,33 @@ export const issueQuery = (node: string) => ({
   variables: { tickets: [node] },
 });
 
+/** An issue of a repository, by its number, with the comments that end at `before`. */
+export const numberedQuery = (node: string, number: number, before: string | null) => ({
+  query: `query Numbered($repository: ID!, $number: Int!, $before: String) {
+  rateLimit { cost }
+  source: node(id: $repository) {
+    ... on Repository {
+      nameWithOwner hasIssuesEnabled
+      item: issueOrPullRequest(number: $number) {
+        __typename
+        ... on Issue {
+          number title state stateReason url body
+          repository { databaseId nameWithOwner }
+          author { __typename login }
+          authorAssociation
+          comments(last: 100, before: $before) {
+            totalCount
+            pageInfo { hasPreviousPage startCursor }
+            nodes { fullDatabaseId createdAt body author { __typename login } authorAssociation }
+          }
+        }
+      }
+    }
+  }
+}`,
+  variables: { repository: node, number, before },
+});
+
 /** One query: an alias for each source, with the label of its own, and up to 100 tickets. */
 export function batchQuery(sources: readonly SourcePage[], nodes: readonly string[]) {
   const parts = sources.map(partOf);

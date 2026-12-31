@@ -632,3 +632,145 @@ test("without the account of the Factory, nobody knows whose the comments are", 
   expect(await tracker.readComments({ ...place, from: null, ...how })).toEqual(nobodyKnows);
   expect(asked).toEqual([]);
 });
+
+const twelve = { node: "R_1", number: 12, before: null, signal };
+test("real: an issue by its number, with its comments", async (t) => {
+  const { request, body, headers } = sample("numbered-issue");
+  const { tracker, asked, logged } = await trackerFor(t, [{ body, headers }]);
+  const asking = { ...twelve, node: "R_kgDOWitwUw", number: 48 };
+  const owner = { author: "Sanmoo", isPerson: true, association: "OWNER" };
+  expect(await tracker.readNumbered(asking)).toEqual({
+    kind: "read",
+    sentAt,
+    repository: 1_512_796_243,
+    name: "Sanmoo/shopfloor",
+    number: 48,
+    title: "O filtro de credenciais não reconhece o token atual do GitHub App",
+    state: "closed (completed)",
+    url: "https://github.com/Sanmoo/shopfloor/issues/48",
+    body: expect.stringMatching(/^## Hoje\n/),
+    opener: owner,
+    comments: [
+      {
+        ...owner,
+        id: 8_148_296_912,
+        createdAt: "2026-12-28T11:10:53Z",
+        body: expect.stringMatching(/^Um agente está trabalhando/),
+      },
+    ],
+    total: 1,
+    before: null,
+  });
+  // The sample is of the query that goes out.
+  expect(asked.map((one) => one.body)).toEqual([request.body]);
+  expect(logged).toEqual([]);
+});
+
+test.for<[string, fact: object]>([
+  ["numbered-pull-request", { kind: "not-an-issue" }],
+  ["numbered-missing", { kind: "missing", name: "Sanmoo/shopfloor" }],
+])("real: %s", async ([name, fact], t) => {
+  const { body, headers } = sample(name);
+  const { tracker, logged } = await trackerFor(t, [{ body, headers }]);
+  expect(await tracker.readNumbered(twelve)).toEqual(fact);
+  expect(logged).toEqual([]);
+});
+
+const found = {
+  __typename: "Issue",
+  number: 12,
+  title: "Title",
+  state: "OPEN",
+  stateReason: "REOPENED",
+  url: "https://github.com/acme/a/issues/12",
+  body: "Text",
+  repository: { databaseId: 1, nameWithOwner: "acme/a" },
+  author: null,
+  authorAssociation: "NONE",
+  comments: {
+    totalCount: 101,
+    pageInfo: { hasPreviousPage: true, startCursor: "c1" },
+    nodes: [
+      {
+        fullDatabaseId: "82",
+        createdAt: "2026-12-26T09:00:00Z",
+        body: "Hi",
+        author: { __typename: "Bot", login: "ana" },
+        authorAssociation: "MEMBER",
+      },
+    ],
+  },
+};
+const holding = (item: unknown, change: object = {}) => ({
+  source: { nameWithOwner: "acme/a", hasIssuesEnabled: true, item, ...change },
+});
+
+test("neither a program nor a deleted account is a person, and the page before is said", async (t) => {
+  const { tracker, asked } = await trackerFor(t, [{ body: { data: holding(found) } }]);
+  expect(await tracker.readNumbered({ ...twelve, before: "c9" })).toMatchObject({
+    state: "open",
+    opener: { author: "ghost", isPerson: false },
+    comments: [{ author: "ana", isPerson: false }],
+    total: 101,
+    before: "c1",
+  });
+  expect(asked).toMatchObject([{ body: { variables: { before: "c9" } } }]);
+});
+
+const problemIn = (type: string, ...path: (string | number)[]) => [{ type, path, message: "No" }];
+test.for<[string, Partial<Sample>]>([
+  ["the source does not come", { body: { data: { source: null } } }],
+  ["the source has no Issues", { body: { data: holding(null, { hasIssuesEnabled: false }) } }],
+  [
+    "the item comes null for another reason",
+    { body: { data: holding(null), errors: problemIn("FORBIDDEN", "source", "item") } },
+  ],
+  [
+    "a part of it does not come",
+    {
+      body: {
+        data: holding(found),
+        errors: problemIn("NOT_FOUND", "source", "item", "comments", "nodes", 0, "author"),
+      },
+    },
+  ],
+  ["it comes in a strange form", { body: { data: holding({ ...found, body: null }) } }],
+  ["the answer has another form", { body: { message: "Hi" } }],
+  ["GitHub refuses", { status: 403, body: { message: "Resource not accessible" } }],
+  ["GitHub fails", { status: 502, body: null }],
+])(
+  "an item is not read, and nobody says that it does not exist, when %s",
+  async ([, answer], t) => {
+    const { tracker, logged } = await trackerFor(t, [answer]);
+    expect(await tracker.readNumbered(twelve)).toEqual(nobodyKnows);
+    expect(logged).toHaveLength(1);
+  },
+);
+
+test.for<[string, Partial<Sample>, fact: object]>([
+  ["issue-transferred", sample("issue-transferred"), { kind: "outside-source" }],
+  ["issue-deleted", sample("issue-deleted"), { kind: "not-found" }],
+  ["no-access", sample("no-access"), { kind: "not-found" }],
+  ["issues-disabled", sample("issues-disabled"), nobodyKnows],
+  [
+    "of the old name of the repository",
+    { status: 301, body: { url: "https://api.github.com/repositories/1/issues/12" } },
+    nobodyKnows,
+  ],
+  ["that is there after all", { status: 200, body: { number: 12 } }, nobodyKnows],
+  ["without an answer", { status: 502, body: null }, nobodyKnows],
+])("the absence of an item: %s", async ([, { status = 200, body }, fact], t) => {
+  const { tracker, asked, logged } = await trackerFor(t, [{ status, body }]);
+  expect(await tracker.readAbsence({ name: "acme/a", number: 12, signal })).toEqual(fact);
+  expect(asked.map(({ request }) => request)).toEqual(["GET /repos/acme/a/issues/12"]);
+  expect(logged).toHaveLength(fact === nobodyKnows ? 1 : 0);
+});
+
+test("what an agent no longer waits for is not asked", async (t) => {
+  const { tracker, asked } = await trackerFor(t, []);
+  const gaveUp = AbortSignal.abort();
+  expect(await tracker.readNumbered({ ...twelve, signal: gaveUp })).toEqual(nobodyKnows);
+  const place = { name: "acme/a", number: 12, signal: gaveUp };
+  expect(await tracker.readAbsence(place)).toEqual(nobodyKnows);
+  expect(asked).toEqual([]);
+});

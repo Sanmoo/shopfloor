@@ -226,7 +226,7 @@ export async function steeringFor(
       expect(failures(database)).toEqual([]);
       const kept = database.read.all("SELECT * FROM tickets").map(keptIn);
       for (const { ticket, columns } of kept) expect(columns).toEqual(columnsOf(ticket));
-      const tables = ["tickets", "sources", "cycle"];
+      const tables = ["tickets", "sources", "cycle", "tracker_readings", "tracker_calls"];
       const records = tables.map((name) => database.read.all(`SELECT * FROM ${name}`));
       const said = place.world.issues.map(({ comments }) => comments);
       const all = inspect([records, logged, said], { depth: 20, maxStringLength: null });

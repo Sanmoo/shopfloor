@@ -6,9 +6,11 @@ export const charactersOf = (text: string): string[] => Array.from(text);
 export const firstOf = (text: string, count: number): string =>
   charactersOf(text).slice(0, count).join("");
 
+export const inOneLine = (text: string): string => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+
 /** A name that comes from outside, inside a sentence: it neither ends the code around it nor starts another line. */
 export const quoted = (name: string): string =>
-  `\`${firstOf(name.replaceAll("`", "").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " "), 200)}\``;
+  `\`${firstOf(inOneLine(name.replaceAll("`", "")), 200)}\``;
 
 export function listed(items: readonly string[]): string {
   const rest = items.length - mostInList;

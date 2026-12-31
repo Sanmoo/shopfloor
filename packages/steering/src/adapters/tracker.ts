@@ -4,6 +4,7 @@ import type { Batch, Purpose, Tracker } from "../application/ports.ts";
 import { type Refusal, worst } from "../domain/trouble.ts";
 import { answerShape, isGone, readContent, readItems, readSource } from "./answers.ts";
 import { issueAccess } from "./issue.ts";
+import { numberedAccess } from "./numbered.ts";
 import { batchQuery, issueQuery, type SourcePage } from "./queries.ts";
 import { refusalOf } from "./refusal.ts";
 
@@ -150,6 +151,7 @@ export function createTracker({ github, log }: { github: GitHub; log: Log }): Tr
     },
 
     ...issueAccess({ github, log }),
+    ...numberedAccess({ github, log }),
 
     cycleEnded: (cycle) => github.cycleEnded(cycle),
   };

@@ -3,9 +3,12 @@ import { z } from "zod";
 import type { Batch, ReadItem, SourceToRead } from "../application/ports.ts";
 
 // It becomes part of an address.
-const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
-const repositoryNumber = z.int().positive();
-const problem = z.looseObject({ path: z.array(z.union([z.string(), z.number()])).min(1) });
+export const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
+export const repositoryNumber = z.int().positive();
+const problem = z.looseObject({
+  type: z.string().optional(),
+  path: z.array(z.union([z.string(), z.number()])).min(1),
+});
 /** Without a path, nobody knows what a problem is about, and nothing of the answer counts. */
 export const answerShape = z.object({
   data: z.record(z.string(), z.unknown()),
@@ -23,7 +26,7 @@ const sourceShape = z.object({
     })
     .default({ nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }),
 });
-const digits = z.coerce.string().regex(/^\d+$/);
+export const digits = z.coerce.string().regex(/^\d+$/);
 const contentShape = z.object({
   body: z.string(),
   comments: z
@@ -97,10 +100,14 @@ export function readSource(
 
 const transferred = z.object({ url: z.string().regex(/\/repos\/[^/]+\/[^/]+\/issues\/\d+$/) });
 const deleted = z.object({ message: z.literal("This issue was deleted") });
-/** A repository with another name also answers 301, with its number in the address; and one without Issues, 410. */
+/** A repository with another name also answers 301, with its number in the address. */
+export const isTransferred = (status: number, body: unknown): boolean =>
+  status === 301 && transferred.safeParse(body).success;
+/** One without Issues also answers 410. */
+export const isDeleted = (status: number, body: unknown): boolean =>
+  status === 410 && deleted.safeParse(body).success;
 export const isGone = (status: number, body: unknown): boolean =>
-  (status === 301 && transferred.safeParse(body).success) ||
-  (status === 410 && deleted.safeParse(body).success);
+  isTransferred(status, body) || isDeleted(status, body);
 
 /** `slug`: the account of the Factory. Its login has no `[bot]` here. */
 const isOwn = (author: { __typename: string; login: string } | null, slug: string) =>

@@ -1,4 +1,4 @@
-import type { JudgedComment, WrittenComment } from "../domain/ticket/request.ts";
+import type { WrittenComment } from "../domain/ticket/request.ts";
 import type { Refusal } from "../domain/trouble.ts";
 import type { Tracker } from "./ports.ts";
 
@@ -23,11 +23,11 @@ export function teamOf(
 }
 
 /** Without the answer for one of them, there is none: a doubt leaves no comment out. */
-export async function judge(
-  comments: readonly WrittenComment[],
+export async function judge<Comment extends Person>(
+  comments: readonly Comment[],
   isOfTeam: ReturnType<typeof teamOf>,
-): Promise<readonly JudgedComment[] | Refusal> {
-  const judged: JudgedComment[] = [];
+): Promise<readonly (Comment & { readonly isOfTeam: boolean })[] | Refusal> {
+  const judged: (Comment & { readonly isOfTeam: boolean })[] = [];
   for (const comment of comments) {
     const answer = await isOfTeam(comment);
     if (typeof answer !== "boolean") return answer;
