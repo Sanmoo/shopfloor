@@ -14,6 +14,7 @@ import { imagesStandIn } from "@factory/resources/api-test/images";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { sandboxesStandIn } from "@factory/resources/api-test/sandboxes";
+import { systemClock } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, type TestContext, vi } from "vitest";
@@ -117,10 +118,21 @@ export async function executionFor(
     changeTools: { engineering: changeToolsStandIn() },
     ticketReading: { steering: ticketReadingStandIn() },
   };
+  /** Who waits for a record looks for it after each one. */
+  const looks = new Set<() => void>();
+  const openDatabase = () => {
+    const opened = memory.open();
+    const transaction: typeof opened.transaction = (work) => {
+      const result = opened.transaction(work);
+      for (const look of looks) look();
+      return result;
+    };
+    return { ...opened, transaction };
+  };
   const create = () =>
     createExecution(deps, {
       ...adapters,
-      openDatabase: () => memory.open(),
+      openDatabase,
       agents: agentsIn(deps),
     });
   let module: Execution & Lifecycle = await create();
@@ -155,6 +167,30 @@ export async function executionFor(
     sandboxes,
     change,
     module: () => module,
+    /** Until the module records what passes the check. What it does before that is real I/O, and takes any time. */
+    recorded: (check: () => void) =>
+      new Promise<void>((resolve) => {
+        const look = () => {
+          try {
+            check();
+          } catch {
+            // It is not there yet. If it never is, the test reaches its limit.
+            return;
+          }
+          looks.delete(look);
+          // The operation that recorded it ends first. Until then, to wake the loop would only make it wait.
+          setImmediate(resolve);
+        };
+        looks.add(look);
+        look();
+      }),
+    /** The clock goes on until it is so. Between two steps, the real I/O of the module takes any time. */
+    advanceUntil: async (isSo: () => boolean) => {
+      while (!isSo()) {
+        await clock.advance(250);
+        await systemClock.sleep(5);
+      }
+    },
     stop: async () => void (operatingCondition.isStopping = true),
     /** Until the end of the test, the module only does what it is asked for. */
     pauseLoop: () => void (pause = Promise.withResolvers()),

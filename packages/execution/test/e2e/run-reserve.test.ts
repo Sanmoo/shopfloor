@@ -1,5 +1,5 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
-import { assert, describe, vi } from "vitest";
+import { assert, describe } from "vitest";
 import {
   runReserveContractTests,
   type RunReserveSetup,
@@ -39,7 +39,7 @@ function agentsAtWork() {
   const workIn =
     (execution: Awaited<ReturnType<typeof executionFor>>): RunReserveSetup["work"] =>
     async ({ minutes, costMicroUsd }) => {
-      const { runs, module, clock, definitionContent } = execution;
+      const { runs, module, advanceUntil, definitionContent } = execution;
       const run = `working-${runs.all().length}`;
       definitionContent.keep(sampleDefinition());
       await module().workRuns.implement(requestOf(run, `unit-of-${run}`));
@@ -61,10 +61,7 @@ function agentsAtWork() {
           const { end } = invocation();
           if (end === null) return false;
           module().start();
-          await vi.waitFor(async () => {
-            await clock.advance(250);
-            assert.isNotNull(invocation().endedAt);
-          });
+          await advanceUntil(() => invocation().endedAt !== null);
           return end.cause.startsWith("reserve-") && !machine.processes.get(id)!.isAlive;
         },
       };
