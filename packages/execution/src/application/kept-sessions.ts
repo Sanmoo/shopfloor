@@ -50,6 +50,7 @@ export function createRunSessions({
     const code = await lookAtSession(kept.digest);
     if (code === null) {
       const kind = await sessions.copy(kept.digest, into);
+      if (typeof kind === "object") return { kind: "not-written", ...kind };
       // It went away in the meantime: another look says what became of it.
       return kind === "missing" ? await copy(session, into) : { kind };
     }

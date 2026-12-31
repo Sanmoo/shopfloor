@@ -1,4 +1,13 @@
-import { appendFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type TestContext, test } from "vitest";
 import { runSessionsContractTests, runSessionsStandIn } from "../../api-test/run-sessions.ts";
@@ -21,6 +30,7 @@ runSessionsContractTests("stand-in", async () => {
     folder: "/copies",
     read: async (path) => sessions.files.get(path),
     write: async (path, content) => void sessions.files.set(path, content),
+    forbid: async () => void sessions.closed.add("/copies"),
     spoil: async (code) => void sessions.kept.set(activity.session, { code }),
   };
 });
@@ -58,6 +68,10 @@ runSessionsContractTests("real", async (t) => {
     folder,
     read: (path) => readFile(path, "utf8").catch(() => undefined),
     write: (path, content) => writeFile(path, content),
+    async forbid() {
+      await chmod(folder, 0o500);
+      t.onTestFinished(() => chmod(folder, 0o700));
+    },
     spoil: (code) => spoils[code](),
   };
 });
