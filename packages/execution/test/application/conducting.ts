@@ -3,8 +3,10 @@ import { sampleOutcomes } from "../../api-test/publish-activity.ts";
 import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
 import type { Stop, StopCause, StopCode, Value } from "../../src/api/types.ts";
 import { queuesObject } from "../../src/application/compare-queues.ts";
+import { isCeasing } from "../../src/domain/invocation.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Occurrence, Result, Run } from "../../src/domain/run.ts";
+import { delayOf, stateOf } from "../../src/domain/situation.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
 import { modelKey, nothing } from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
@@ -202,9 +204,40 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     ];
     accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
   }
+  /** How the activity reads now, for anyone who looks at it. */
+  const reads = (run: Run, each: Occurrence) => ({
+    state: stateOf(run, each, kept.restriction),
+    reason: delayOf(run, each, kept.restriction),
+  });
+  function noteStates(next: Run): void {
+    const isAtWork = ({ position }: Occurrence) =>
+      next.invocations.some(
+        (each) => each.position === position && machine.processes.get(each.id)?.isAlive,
+      );
+    for (const each of next.occurrences)
+      if (isAtWork(each) && reads(next, each).state !== "in-progress")
+        accusations.push("an agent is alive, and its activity does not say it");
+  }
+  /** Nothing else happens until some time passes. */
+  function noteSilence(): void {
+    const run = place.run();
+    const isSoon = (until: number) => Math.abs(until - clock.elapsed()) <= 1000;
+    if (running.size > 0 || kept.failed.size > 0 || waits.values().some(isSoon)) return;
+    if (run.invocations.some(isCeasing)) return;
+    for (const each of run.occurrences) {
+      const { state, reason } = reads(run, each);
+      const isPublished = each.publication?.answer?.kind === "under-way";
+      const facts: Facts = [
+        [state === "in-progress" && !isPublished, "an activity seems to go on, and nothing does"],
+        [state === "due" && reason === null, "an activity does not go on, and nobody says why"],
+      ];
+      accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+    }
+  }
   const keep = kept.runs.set.bind(kept.runs);
   kept.runs.set = (id, next) => {
     const before = kept.runs.get(id);
+    noteStates(next);
     noteDelivery(before, next);
     noteStops(before, next);
     if (before) {
@@ -412,10 +445,13 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   let isHeld: () => boolean = () => false;
   let happens: (() => Promise<void>) | undefined;
 
+  /** Whether the last look changed nothing. */
+  let isSilent = false;
   /** Whether something happened. */
   async function step(): Promise<boolean> {
     if (hasFallen()) await restart();
     const before = place.points.length;
+    const known = place.run();
     look();
     do await flush();
     while (place.disk.reads > 0);
@@ -424,16 +460,23 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       happens = undefined;
       await act();
     }
+    isSilent = place.run() === known;
     return place.points.length > before;
+  }
+  /** Whether it came to be so before everything waits for the time to pass. */
+  async function settles(isSo: () => boolean): Promise<boolean> {
+    // Without anything new twice, all of them wait.
+    for (let quiet = 0; quiet < 2; quiet++) {
+      if (await step()) quiet = 0;
+      if (isSo()) return true;
+    }
+    if (isSilent) noteSilence();
+    return false;
   }
   /** The time passes, some seconds after others, until it is so. */
   async function until(isSo: () => boolean, { most = 1800, every = 1 } = {}): Promise<void> {
     for (let left = most; left > 0; left -= every) {
-      // Without anything new twice, all of them wait for the time.
-      for (let quiet = 0; quiet < 2; quiet++) {
-        if (await step()) quiet = 0;
-        if (isSo()) return;
-      }
+      if (await settles(isSo)) return;
       // Nothing else happens while it waits for quota.
       await clock.advance((place.occurrence().waiting && isLeft() ? 15 : every) * 1000);
     }
