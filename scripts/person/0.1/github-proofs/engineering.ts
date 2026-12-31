@@ -162,7 +162,7 @@ export const fakeCredential = (steps: Steps): Proof => ({
 
 const isRefusedByGithub = (push: Push): boolean => lineOf(push).includes("[remote rejected]");
 
-const saidByGithub = ({ stderr }: Push): string =>
+export const saidByGithub = ({ stderr }: Push): string =>
   stderr
     .split("\n")
     .filter((line) => line.startsWith("remote:"))
