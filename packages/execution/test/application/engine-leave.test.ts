@@ -118,6 +118,24 @@ test("the requester ends it, and the work is at risk: the slot stays", async () 
   expect(engine.steering.events.received).toEqual([]);
 });
 
+test("the requester does not answer for a while: what happens goes on, and it hears of everything in the end", async () => {
+  const engine = await freedMeanwhile();
+  engine.steering.events.failures = 7;
+  await follow(engine);
+  expect(engine.problems()).toEqual([]);
+  expect(engine.failures).toHaveLength(7);
+  expect(engine.run().outcome).toBe("concluded");
+});
+
+test("a lie, and who proves accuses it: an event was heard, and it was not", async () => {
+  const engine = await freedMeanwhile();
+  const { run, set, until, failures } = engine;
+  await until(() => run().lastEvent === 1);
+  set({ owed: [] });
+  await until(() => failures.length > 0);
+  expect(String(failures[0])).toContain("the event 2 of r1 came instead of 1");
+});
+
 test("a defect of Engineering: the run stops, and goes on when the team asks again", async () => {
   const engine = await unsaved();
   const seen = watch(engine);
@@ -182,7 +200,13 @@ prove(
 );
 
 describe("a lie that the module cannot see, and who proves accuses it", () => {
-  test.each<{ lie: string; at: string; tell: Act; accused: string }>([
+  test.each<{
+    lie: string;
+    at: string;
+    begin?: () => Promise<Conducted>;
+    tell: Act;
+    accused: string;
+  }>([
     {
       lie: "the sandbox is not being left",
       at: "preserve 1 final",
@@ -225,9 +249,27 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
       },
       accused: "a sandbox is let go of with an agent alive",
     },
-  ])("$lie", async ({ at, tell, accused }) => {
-    const { points } = await follow(await freedMeanwhile());
-    const engine = await freedMeanwhile();
+    {
+      lie: "nothing of the work is at risk",
+      at: "release",
+      begin: endedAtRisk,
+      tell: async ({ run, set }) =>
+        set({ sandbox: { ...run().sandbox!, preservation: { isFinal: true, answer: "safe" } } }),
+      accused: "it is over with work that nobody saved, and nobody hears of it",
+    },
+    {
+      lie: "the agent is gone, and the run may finish",
+      at: "ready",
+      begin: endedAtRisk,
+      async tell({ machine }) {
+        for (const process of machine.processes.values())
+          Object.assign(process, { isHidden: true, isDeaf: true, isStuck: true });
+      },
+      accused: "it is over with an agent alive",
+    },
+  ])("$lie", async ({ at, begin = freedMeanwhile, tell, accused }) => {
+    const { points } = await follow(await begin());
+    const engine = await begin();
     engine.meanwhile(points.indexOf(at) + 1, "asked", () => tell(engine));
     // Some keep it from ever getting to the end.
     await follow(engine, accused).catch(() => undefined);

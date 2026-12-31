@@ -106,6 +106,15 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       if (!open.has(stop) && !named.has(stop) && causes.some(isOnlyOfTheTeam))
         accusations.push("a stop is over, and nobody resolved it");
   }
+  // How many times a defect repeated is no news.
+  const said = (each: readonly Stop[]) =>
+    JSON.stringify(each, (key, value: unknown) => (key === "times" ? undefined : value));
+  /** Once everything was heard, what the requester knows of the stops is what is recorded. */
+  function noteHeard(before: Run, next: Run): void {
+    if (next.owed.length > 0 || (next.owed === before.owed && next.stops === before.stops)) return;
+    if (said(steering.events.known("r1").stops) !== said(next.stops))
+      accusations.push("a stop is not what the requester heard");
+  }
   type Facts = readonly (readonly [boolean, string])[];
   /** The slots that somebody hears of between the two: that they are free, or that they stay with the work that is at risk. */
   function saidBetween(before: Run, next: Run): readonly string[] {
@@ -202,6 +211,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       noteEnvironment(before, next);
       noteAttempt(before, next);
       noteFinish(before, next);
+      noteHeard(before, next);
     }
     for (const { position, result, publication } of next.occurrences) {
       const known = before?.occurrences.find((each) => each.position === position);
@@ -555,9 +565,6 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     if (outcome === null) return [];
     const known = steering.events.known("r1");
     const [end] = steering.endings.received;
-    // How many times a defect repeated is no news.
-    const said = (each: readonly Stop[]) =>
-      JSON.stringify(each, (key, value: unknown) => (key === "times" ? undefined : value));
     const spent = occurrences.reduce(
       (total, each) => total + each.spent.costMicroUsd / 10_000 + each.spent.unknownMessages,
       0,
