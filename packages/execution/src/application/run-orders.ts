@@ -3,6 +3,7 @@ import type { RunControl } from "../api/run-control.ts";
 import type { RunReserve } from "../api/run-reserve.ts";
 import type { RunUnits } from "../api/run-units.ts";
 import { requireEndByOrder } from "../domain/cessation.ts";
+import { requireEndAtLimits } from "../domain/limits.ts";
 import {
   isNewerLevel,
   isNewerReserve,
@@ -49,8 +50,16 @@ export function createRunOrders({
   }
   const reserveOf = (run: string) => runs.find(run)?.reserve ?? records.earlyReserve(run);
   function keepReserve(run: string, reserve: ReserveOrder) {
-    if (runs.find(run)) runs.update(run, (current) => ({ ...current, reserve }));
-    else records.keepEarlyReserve(run, reserve);
+    const found = runs.find(run);
+    if (!found) {
+      records.keepEarlyReserve(run, reserve);
+      return;
+    }
+    changeAndHalt({ runs, supervisors }, run, (current) =>
+      requireEndAtLimits({ ...current, reserve }, now()),
+    );
+    for (const { id } of found.invocations) supervisors.get(id)?.recheck();
+    wake();
   }
 
   // Each order reads again after the question: another order, or the start, may have come in the meantime.

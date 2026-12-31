@@ -55,3 +55,5 @@ _Avoid_: timeout, sozinho
 **Consumo** (`spent`): O custo, em dólares, das mensagens de modelo de uma Ocorrência, estimado a preço de catálogo. Nunca é fatura.
 
 **Atraso de início**: Um intervalo em que uma Ocorrência devida não pôde começar nem continuar, com o motivo. Não é Espera nem Parada.
+
+**Saldo**: O que resta de um limite: o limite menos o que já foi gasto. Pode ficar negativo.

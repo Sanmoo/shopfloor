@@ -78,6 +78,8 @@ export type Supervisor = {
   halt(): void;
   /** Whether a tool of the Factory still owes the answer of a call. When it no longer does, wake the object of the invocation. */
   isAwaitingTool(): boolean;
+  /** The limits may have changed: looks at them again, with the time that no mark recorded yet. */
+  recheck(): void;
   /** The time of the open turn that no mark recorded yet, measured now. Without a turn, 0. */
   unrecordedMs(): number;
 };
