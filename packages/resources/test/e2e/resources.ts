@@ -5,7 +5,7 @@ import { inspect } from "node:util";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Log } from "@factory/shared/log";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import { expect, type TestContext, vi } from "vitest";
+import { expect, type TestContext } from "vitest";
 import { credentialFilesIn } from "../../src/adapters/credential-files.ts";
 import { imagesIn, steps } from "../../src/adapters/records.ts";
 import { createResources, type Lifecycle, type ResourcesModule } from "../../src/module.ts";
@@ -172,13 +172,13 @@ export function damage(
 
 /** The files of the construction pass through the disk, and the clock would not wait for it. */
 export async function begun({ clock, world }: ReturnType<typeof resourcesFor>) {
-  await vi.waitFor(async () => {
-    await clock.advance(0);
-    const constructing = [...world.instances.values()].filter(
-      ({ isUploaded, state }) => isUploaded && state === "running",
+  const isWaiting = () =>
+    [...world.instances.values()].some(
+      ({ isUploaded, state, program }) =>
+        isUploaded && state === "running" && program.scripts === 0,
     );
-    if (constructing.some(({ program }) => program.scripts === 0)) throw new Error("not begun");
-  });
+  do await clock.advance(0);
+  while (isWaiting());
 }
 
 /** `r1` was asked for at 10:00:00, and the loop did nothing yet. */
