@@ -340,6 +340,20 @@ test.for<{ of: string; write: readonly string[]; as: string }>([
   },
 );
 
+test("a repository with many files in long folders is not refused", async (t) => {
+  const { sandbox, start, receive, send } = await begin(t);
+  let entry = `100644 blob ${await git(sandbox, ["hash-object", "-w", "--stdin"], "")}`;
+  // A hundred thousand files.
+  for (const width of [100, 100, 10]) {
+    const names = Array.from({ length: width }, (_, name) => String(name).padStart(250, "x"));
+    const lines = names.map((name) => `${entry}\t${name}\n`).join("");
+    entry = `040000 tree ${await git(sandbox, ["mktree"], lines)}`;
+  }
+  const make = ["commit-tree", "-p", start, "-m", "x", entry.split(" ")[2]!];
+  const commit = await git(sandbox, [...identity, ...make]);
+  expect(await receive(commit, (into) => send(into, commit))).toEqual({ kind: "kept" });
+});
+
 test("the same commit is refused when it came behind another", async (t) => {
   const place = await begin(t);
   const { sandbox, start, receive, send, repositories, what } = place;

@@ -256,7 +256,7 @@ test.for<
   },
 );
 
-test.for<Row & { expected: string }>([
+test.for<Row & { mayModify?: boolean; expected: string }>([
   {
     when: "the sandbox does not answer",
     begin: ({ s1 }) => void s1.troubles.push(...threeTimes("silent" as const)),
@@ -300,6 +300,15 @@ test.for<Row & { expected: string }>([
     expected: "o trabalho do Builder passa de 1 GB",
   },
   {
+    when: "it may only read, only HEAD moved, and nothing says whose commit it is",
+    mayModify: false,
+    begin({ leave, local }) {
+      leave("c1", { branch: "a1", isOnBranch: false });
+      local.receiving = "failed";
+    },
+    expected: "os commits chegaram do ambiente com defeito",
+  },
+  {
     when: "`git` does not read them",
     begin({ leave, local }) {
       leave("c1");
@@ -315,8 +324,8 @@ test.for<Row & { expected: string }>([
     },
     expected: "the files of c1 cannot be read",
   },
-])("nobody knows, and it is said: $when", async ({ begin: happen, expected }) => {
-  const place = await begin();
+])("nobody knows, and it is said: $when", async ({ begin: happen, expected, mayModify }) => {
+  const place = await begin(mayModify);
   happen(place);
   const { inspect, answers, changeOf } = place;
   const before = changeOf();

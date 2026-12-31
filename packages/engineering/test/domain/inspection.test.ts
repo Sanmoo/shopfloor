@@ -49,7 +49,7 @@ test.for<{ code: string; state: Partial<CheckoutState>; text: string; toReader?:
   {
     code: "untracked-files",
     state: { nested: { total: 1, names: ["web/"] } },
-    text: "The files in these folders are not in your commits, because each folder has a Git repository of its own: `web/`. To keep them, delete the `.git` of the folder, run `git rm -r --cached --ignore-unmatch` on the folder, and commit its files. If you do not need them, delete the folder. If it is a submodule, bring it with `git submodule update --init`, and leave it clean, at a commit that its own repository has.",
+    text: "The files in these folders are not in your commits, because each folder has a Git repository of its own: `web/`. To keep them, delete the `.git` of the folder, run `git rm -r --cached --ignore-unmatch` on the folder, and commit its files: `git add` skips the ones that a .gitignore covers. If you do not need them, delete the folder. If it is a submodule, bring it with `git submodule update --init`, and leave it clean, at a commit that its own repository has.",
     toReader:
       "These folders have a Git repository of their own: `web/`. Delete them. If one is a submodule, leave it as it was.",
   },
