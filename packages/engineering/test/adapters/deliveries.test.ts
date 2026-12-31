@@ -1,11 +1,11 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Outcome } from "@factory/shared/command";
+import { type Outcome, runGit } from "@factory/shared/command";
 import { expect, test, type TestContext } from "vitest";
 import { createLocalRepositories } from "../../src/adapters/repositories.ts";
 import { programOf } from "../e2e/engineering.ts";
 import { temporaryFolder } from "../folder.ts";
-import { commitOnly, commitTo, git, newerGit, refsOf } from "../git.ts";
+import { commitOnly, commitTo, git, refsOf } from "../git.ts";
 
 // What is proved here is what `git` itself does with what a sandbox sends.
 
@@ -33,15 +33,15 @@ async function begin(t: TestContext) {
     log: (entry) => void logged.push(entry),
     runGit: async (command) => {
       if (broken.rewrite && programOf(command) === "cat-file") {
-        const ran = await newerGit(command);
+        const ran = await runGit(command);
         if (ran.kind !== "exited") return ran;
         const output = broken.rewrite(Buffer.from(ran.stdout).toString());
         return { ...ran, stdout: Buffer.from(output) };
       }
       if (programOf(command) !== broken.program || broken.outcome === null)
-        return await newerGit(command);
+        return await runGit(command);
       broken.times -= 1;
-      return broken.times === 0 ? broken.outcome : await newerGit(command);
+      return broken.times === 0 ? broken.outcome : await runGit(command);
     },
   });
   await repositories.recover();

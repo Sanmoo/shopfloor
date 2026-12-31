@@ -132,6 +132,8 @@ const gitEnvironment = {
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_ATTR_NOSYSTEM: "1",
   GIT_TERMINAL_PROMPT: "0",
+  // The format of GitHub. A repository of another one cannot fetch from there.
+  GIT_DEFAULT_HASH: "sha1",
 };
 
 /** Only on repositories that the Factory itself created. Nothing of the machine changes what it does. */
