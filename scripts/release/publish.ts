@@ -18,7 +18,9 @@ const built = [
 ];
 for (const { name, sha256 } of built)
   if (hash("sha256", readFileSync(join(dist, name))) !== sha256)
-    refuse(`dist/${name} não é o que o job \`build\` guardou. Nada foi publicado.`);
+    refuse(
+      `dist/${name} não é o que o job \`build\` guardou. Nada foi publicado: peça a publicação de novo.`,
+    );
 
 const tags = ask<{ ref: string; object: { sha: string } }[]>([
   `repos/${REPOSITORY}/git/matching-refs/tags/${encodeURIComponent(TAG)}`,
