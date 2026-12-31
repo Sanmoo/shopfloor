@@ -190,7 +190,8 @@ describe("grantAttempt", () => {
 });
 
 test("restartQueue: the first profile, whatever failed before", () => {
-  const queue = { id: "q1", index: 1, tried: [{ model: "m", reason: fact }] };
+  const tried = [{ model: "m", reason: fact }];
+  const queue = { id: "q1", index: 1, tried, withoutQuota: [] };
   const run = openWith(runWith({ queue }), ["queue-exhausted"]);
   expect(acts.restartQueue(run, "p1").run.occurrences[0]).toMatchObject({ queue: null });
 });

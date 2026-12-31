@@ -3,28 +3,38 @@ import type { ModelQueue } from "@factory/definition/api/model-queue";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import { internalFailure } from "@factory/shared/retry";
 import type { StopCause } from "../api/types.ts";
-import { occurrenceAt } from "../domain/cessation.ts";
+import { endWait, occurrenceAt, quotaWaits } from "../domain/cessation.ts";
+import { hasBalance, stopWithoutBalance } from "../domain/limits.ts";
+import { isStopped } from "../domain/preparation.ts";
 import { agentStepAt } from "../domain/run.ts";
-import { missingAgent, resolveCauses } from "../domain/stops.ts";
+import { missingAgent, type Moment, resolveCauses } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
 import { endingWith, unlessStopped } from "./pass.ts";
 import type { RunRepository } from "./ports.ts";
+import type { Quotas } from "./quotas.ts";
 
 export const queuesObject = "queues";
 const msBetweenLooks = 60_000;
 
-/** The team applies another Definition, or makes the agent come back to it: whoever stopped for lack of that goes on without an act. */
+/**
+ * The team applies another Definition, or makes the agent come back to it: whoever stopped for lack of that goes on without an act. And so does
+ * whoever waits for quota, also as soon as one of its models has it again.
+ */
 export function createCompareQueues({
   runs,
+  quotas,
   modelQueue,
   definitionContent,
   elapsed,
+  moment,
   wake,
 }: {
   readonly runs: RunRepository;
+  readonly quotas: Quotas;
   readonly modelQueue: ModelQueue;
   readonly definitionContent: DefinitionContent;
   readonly elapsed: () => number;
+  readonly moment: () => Moment;
   /** The loop has something new to do. */
   readonly wake: () => void;
 }): {
@@ -39,21 +49,21 @@ export function createCompareQueues({
 
   const isOfQueue = ({ code }: StopCause) =>
     code === "queue-exhausted" || code === "access-blocked";
+  // A damaged record holds only its own run.
+  const open = () => runs.open().flatMap((found) => ("run" in found ? [found] : []));
+  const waiting = () =>
+    open().flatMap(({ id, run }) => quotaWaits(run).map((each) => ({ ...each, id, run })));
   const stopped = () =>
-    runs
-      .open()
-      // A damaged record holds only its own run.
-      .flatMap((found) => ("run" in found ? [found] : []))
-      .flatMap(({ id, run }) =>
-        run.stops
-          .filter(({ causes }) => causes.some(isOfQueue))
-          .map(({ stop, position }) => ({
-            id,
-            run,
-            stop,
-            occurrence: occurrenceAt(run, position!),
-          })),
-      );
+    open().flatMap(({ id, run }) =>
+      run.stops
+        .filter(({ causes }) => causes.some(isOfQueue))
+        .map(({ stop, position }) => ({
+          id,
+          run,
+          stop,
+          occurrence: occurrenceAt(run, position!),
+        })),
+    );
 
   async function compare(
     { id, run, occurrence, stop }: ReturnType<typeof stopped>[number],
@@ -81,8 +91,28 @@ export function createCompareQueues({
     wake();
   }
 
+  async function lookAtWait(
+    { id, position, waiting: known }: ReturnType<typeof waiting>[number],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const queue = await unlessStopped(signal, () => modelQueue.current({ agent: known.agent }));
+    // No `await` from here on: an act may have ended it in the meantime, and it may even wait again.
+    const found = waiting().find((each) => each.id === id && each.position === position);
+    if (found?.waiting.since !== known.since) return;
+    // Without the agent, the work says what is missing.
+    const hasChanged =
+      queue.kind === "agent-missing" || (queue.kind === "offered" && queue.id !== known.queue);
+    if (hasChanged || quotas.delay(known.models) === null)
+      runs.update(id, (current) => endWait(current, position));
+    // Whoever set the limit does not have to wait for the quota to know that nothing is left of it.
+    else if (!hasBalance(found.run, position) && !isStopped(found.run, position))
+      runs.update(id, (current) => stopWithoutBalance(current, position, moment()));
+    else return;
+    wake();
+  }
+
   return {
-    objects: () => (stopped().length > 0 ? [queuesObject] : []),
+    objects: () => (stopped().length + waiting().length > 0 ? [queuesObject] : []),
     plan(now) {
       const left = lookedAt + msBetweenLooks - elapsed();
       if (left > 0) return { due: [], next: now.add({ milliseconds: Math.ceil(left) }) };
@@ -94,6 +124,7 @@ export function createCompareQueues({
             series: internalFailure,
             run: (signal) =>
               endingWith(signal, async () => {
+                for (const each of waiting()) await lookAtWait(each, signal);
                 for (const each of stopped()) await compare(each, signal);
                 lookedAt = elapsed();
               }),

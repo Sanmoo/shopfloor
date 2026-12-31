@@ -4,8 +4,8 @@ import type { Invocation, ProcessIdentity } from "./invocation.ts";
 import type { Profile } from "./process.ts";
 import type { Occurrence, Run } from "./run.ts";
 
-/** The profile with which an agent goes, and where it is in the queue. `tried`: the ones that failed until there. */
-export type ChosenProfile = Pick<Exclude<Occurrence["queue"], null>, "index" | "tried"> & {
+/** The profile with which an agent goes, and where it is in the queue. */
+export type ChosenProfile = Omit<Exclude<Occurrence["queue"], null>, "id"> & {
   readonly profile: Profile;
 };
 
@@ -13,7 +13,7 @@ export type ChosenProfile = Pick<Exclude<Occurrence["queue"], null>, "index" | "
 export function beginInvocation(
   run: Run,
   position: Position,
-  { id, profile, index, tried }: ChosenProfile & { readonly id: string },
+  { id, profile, ...place }: ChosenProfile & { readonly id: string },
   now: string,
 ): Run {
   const { attempt, queue } = occurrenceAt(run, position);
@@ -37,7 +37,7 @@ export function beginInvocation(
   };
   const chosen = changeOccurrence(run, position, (each) => ({
     ...each,
-    queue: { ...queue!, index, tried },
+    queue: { ...queue!, ...place },
     delay: null,
   }));
   return { ...chosen, invocations: [...run.invocations, invocation] };

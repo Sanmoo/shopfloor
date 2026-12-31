@@ -7,7 +7,7 @@ import type {
   RequiredEnd,
 } from "./invocation.ts";
 import { mustCease, type Restriction } from "./recording.ts";
-import type { Delivery, Occurrence, Run } from "./run.ts";
+import type { Delivery, Occurrence, QuotaWait, Run } from "./run.ts";
 import {
   stopForAccess,
   stopForAttempts,
@@ -19,6 +19,8 @@ import {
   type LimitCode,
   type Moment,
 } from "./stops.ts";
+
+type Queue = Exclude<Occurrence["queue"], null>;
 
 /** A turn cut by a fall may have gone on for this long after its last mark. */
 const secondsUnmarked = 60;
@@ -37,7 +39,10 @@ export const limitEffects = {
 /** What each cause does to the attempt. null: it goes on, and another invocation serves it. */
 const effects: Readonly<
   Record<
-    Exclude<EndCause, "provider-failed" | "not-started" | RefusedDelivery["cause"]>,
+    Exclude<
+      EndCause,
+      "provider-failed" | "delegate-quota" | "not-started" | RefusedDelivery["cause"]
+    >,
     { readonly fails: Fact } | { readonly stops: LimitCode } | null
   >
 > = {
@@ -47,7 +52,6 @@ const effects: Readonly<
   "controller-gone": null,
   "internal-failure": null,
   "sandbox-silent": null,
-  "delegate-quota": null,
   "sandbox-lost": { fails: vanished },
   "agent-ended": {
     fails: { code: "agent-ended", text: "O agente parou sem entregar o resultado." },
@@ -266,7 +270,8 @@ function applyCause(
   moment: Moment,
 ): Run {
   if (end.cause === "provider-failed")
-    return failModel(run, position, { model, category: end.category, queue }, moment);
+    return failModel(run, position, { ...end, model, queue }, moment);
+  if (end.cause === "delegate-quota") return waitForQuota(run, position, end, moment.now);
   if (end.cause === "not-started") return failToStart(run, position, { model, end, queue }, moment);
   if (
     end.cause === "output-rejected" ||
@@ -299,7 +304,7 @@ function failToStart(
   if (!refusal) return failAttempt(run, position, notStarted, moment);
   const failed = failAttempt(run, position, modelFailed, moment);
   const reason = profileFailures["not-provisioned"];
-  return advanceQueue(failed, position, { model, reason, queue }, moment);
+  return advanceQueue(failed, position, { agent: refusal.agent, model, reason, queue }, moment);
 }
 
 /** Without quota, the same attempt goes on when the model comes back. */
@@ -307,10 +312,12 @@ function failModel(
   run: Run,
   position: Position,
   {
+    agent,
     model,
     category,
     queue,
   }: {
+    readonly agent: string;
     readonly model: string;
     readonly category: FailureCategory;
     readonly queue: OfferedQueue | null;
@@ -326,9 +333,48 @@ function failModel(
   return advanceQueue(
     failed,
     position,
-    { model, reason: profileFailures[category], queue },
+    { agent, model, reason: profileFailures[category], queue },
     moment,
   );
+}
+
+/** Nobody works on it until one of these models comes back. It is not a failure: the attempt, and its place in the queue, stay as they are. */
+const waitForQuota = (
+  run: Run,
+  position: Position,
+  { agent, queue, models }: Omit<QuotaWait, "kind" | "since">,
+  now: string,
+): Run =>
+  changeOccurrence(run, position, (each) => ({
+    ...each,
+    delay: null,
+    waiting: { kind: "quota", since: now, agent, queue, models },
+  }));
+
+/** The occurrences that wait for quota. When the requester asked for the end of the run, nothing waits any more. */
+export const quotaWaits = ({
+  level,
+  occurrences,
+}: Run): readonly { readonly position: Position; readonly waiting: QuotaWait }[] =>
+  level.level === "ended"
+    ? []
+    : occurrences.flatMap(({ position, waiting }) =>
+        waiting?.kind === "quota" ? [{ position, waiting }] : [],
+      );
+
+export const endWait = (run: Run, position: Position): Run =>
+  changeOccurrence(run, position, (each) => ({ ...each, waiting: null }));
+
+/** No profile of the queue of the activity is left. When one of them only had no quota, it waits, and then begins again from the first one. */
+export function endQueue(
+  run: Run,
+  position: Position,
+  { agent, id, tried, withoutQuota }: Omit<Queue, "index"> & { readonly agent: string },
+  moment: Moment,
+): Run {
+  if (withoutQuota.length === 0) return stopForQueue(run, position, tried, moment);
+  const again = changeOccurrence(run, position, (each) => ({ ...each, queue: null }));
+  return waitForQuota(again, position, { agent, queue: id, models: withoutQuota }, moment.now);
 }
 
 /** The next profile takes the place of the one that failed. A queue that is not the same any more begins again. */
@@ -336,6 +382,7 @@ function advanceQueue(
   run: Run,
   position: Position,
   failed: {
+    readonly agent: string;
     readonly model: string;
     readonly reason: Fact;
     readonly queue: OfferedQueue | null;
@@ -351,9 +398,10 @@ function advanceQueue(
   const index = isOver ? queue.index : queue.index + 1;
   const advanced = changeOccurrence(run, position, (each) => ({
     ...each,
-    queue: { id: queue.id, index, tried },
+    queue: { ...queue, index, tried },
   }));
-  return isOver ? stopForQueue(advanced, position, tried, moment) : advanced;
+  if (!isOver) return advanced;
+  return endQueue(advanced, position, { ...queue, agent: failed.agent, tried }, moment);
 }
 
 export const occurrenceAt = ({ occurrences }: Run, position: Position): Occurrence =>

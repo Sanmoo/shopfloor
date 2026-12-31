@@ -160,7 +160,7 @@ describe("the queues are compared", () => {
   /** The queue of the activity when it stopped was the one of now. */
   async function comparing(...codes: readonly StopCode[]) {
     const place = stopped(codes);
-    const queue = { id: await idOf(place), index: 0, tried: [] };
+    const queue = { id: await idOf(place), index: 0, tried: [], withoutQuota: [] };
     place.set({ occurrences: [occurrence({ queue })] });
     return { place, ...comparer(place) };
   }
@@ -193,7 +193,12 @@ describe("the queues are compared", () => {
       expect(place.run()).toMatchObject({ stops: [], resolvedStops: ["p1"] });
       expect(wake).toHaveBeenCalledOnce();
       await look();
-      expect(place.occurrence().queue).toEqual({ id: await idOf(place), index: 0, tried: [] });
+      expect(place.occurrence().queue).toEqual({
+        id: await idOf(place),
+        index: 0,
+        tried: [],
+        withoutQuota: [],
+      });
     },
   );
 

@@ -33,6 +33,7 @@ import type { SetAlarm, Supervisors } from "../../src/application/ports.ts";
 import { createProvideEnvironment } from "../../src/application/provide-environment.ts";
 import { createQuotas } from "../../src/application/quotas.ts";
 import { recover } from "../../src/application/recover.ts";
+import { createRetryQuota } from "../../src/application/retry-quota.ts";
 import { createRunOrders } from "../../src/application/run-orders.ts";
 import { createStartAgent, type StartAgent } from "../../src/application/start-agent.ts";
 import { createStopActs } from "../../src/application/stop-acts.ts";
@@ -378,7 +379,9 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       stopActs: createStopActs({ ...orders, definitionContent, moment }),
       compare: createCompareQueues({
         ...deps,
-        modelQueue,
+        quotas,
+        moment,
+        modelQueue: queues,
         definitionContent,
         elapsed: () => clock.elapsed(),
       }),
@@ -392,6 +395,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       accept,
       recover: () => recover({ runs, sessions, folders }),
       provideEnvironment: createProvideEnvironment(deps),
+      retryQuota: createRetryQuota({ ...deps, quotas, operatingCondition: condition }),
       /** Does what is due once, as the loop does. Answers when to ask again. `null`: nothing is due. */
       look: async (signal = new AbortController().signal) => {
         const [object] = work.objects();

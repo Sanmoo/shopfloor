@@ -4,7 +4,7 @@ import type { Profile } from "../../src/domain/process.ts";
 import type { Occurrence } from "../../src/domain/run.ts";
 import type { Move } from "../doubles/agent-script.ts";
 import { occurrence, profile } from "../invocation.ts";
-import { factory, flush, orderOf, secret, start } from "./ceasing.ts";
+import { factory, flush, ofFirst, orderOf, secret, start } from "./ceasing.ts";
 
 const hangs: Move = { hang: true };
 const bash: Move = { calls: [{ tool: "bash", input: { command: "npm test" } }] };
@@ -20,7 +20,7 @@ async function working(
 ) {
   const place = factory(script);
   const offered = await place.modelQueue.current({ agent: "builder" });
-  const queue = { id: "id" in offered ? offered.id : "", index: 0, tried: [] };
+  const queue = { id: "id" in offered ? offered.id : "", index: 0, tried: [], withoutQuota: [] };
   place.kept.runs.set("r1", { ...place.run(), occurrences: [occurrence({ queue, ...before })] });
   const controller = place.controller();
   const attended = await controller.begin(null, order);
@@ -187,7 +187,7 @@ describe("nothing begins", () => {
   test("once the end was asked for: neither a process nor a turn", async () => {
     const place = factory([hangs]);
     const { supervise, require } = place.controller();
-    const attended = supervise({ run: "r1", invocation: "i1" });
+    const attended = supervise(ofFirst);
     require();
     expect(attended.create(orderOf(null))).toBeNull();
     await attended.turn({ kind: "correct", text: "x" }, forAWhile());
@@ -196,7 +196,7 @@ describe("nothing begins", () => {
   });
   test("once it was told to stop, before the record says so", () => {
     const place = factory([hangs]);
-    const attended = place.controller().supervise({ run: "r1", invocation: "i1" });
+    const attended = place.controller().supervise(ofFirst);
     attended.halt();
     expect(attended.create(orderOf(null))).toBeNull();
     expect(place.machine.processes.size).toBe(0);
@@ -204,7 +204,7 @@ describe("nothing begins", () => {
   test("a turn, between the process and the order to stop", async () => {
     const place = factory([hangs]);
     const { supervise, require } = place.controller();
-    const attended = supervise({ run: "r1", invocation: "i1" });
+    const attended = supervise(ofFirst);
     expect(await attended.create(orderOf(null))).toMatchObject({ kind: "ready" });
     await attended.turn({ kind: "correct", text: "x" }, AbortSignal.abort());
     require();
@@ -645,6 +645,8 @@ describe("the delegations", () => {
   const unanswered = async (asked: Promise<unknown>) =>
     expect(await Promise.race([asked, flush()])).toBeUndefined();
 
+  const { provider, credential, model } = profile;
+  const account = { provider, credential, model };
   test("without quota: the invocation ends, and the attempt waits with the position it had", async () => {
     const place = await delegating(offer(profile));
     await place.begin();
@@ -656,6 +658,8 @@ describe("the delegations", () => {
       at: start,
       cause: "delegate-quota",
       agent: "reviewer",
+      queue: "queue of reviewer",
+      models: [account],
     });
     expect(place.quotas.until(profile)).toBe("2026-12-30T11:00:00.000Z");
     expect(place.woken).toEqual(["invocation/i1"]);
@@ -664,6 +668,7 @@ describe("the delegations", () => {
       attempt: 2,
       isAttemptOpen: true,
       queue: { index: 0, tried: [] },
+      waiting: { kind: "quota", agent: "reviewer", queue: "queue of reviewer", models: [account] },
     });
     expect(place.run().stops).toEqual([]);
     expect(place.invocation().delegations).toMatchObject([
@@ -680,7 +685,7 @@ describe("the delegations", () => {
     expect(await place.use()).toEqual({ kind: "use", index: 1 });
     // One of the queue comes back, and the agent waits for it.
     await unanswered(place.fail("transient"));
-    expect(place.invocation().end).toMatchObject({ cause: "delegate-quota" });
+    expect(place.invocation().end).toMatchObject({ cause: "delegate-quota", models: [account] });
   });
 
   test("once the end was asked for, no other model begins", async () => {

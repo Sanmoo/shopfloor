@@ -23,6 +23,10 @@ _Avoid_: retry
 
 **Parada** (`stop`): A Ocorrência ou a Execução do processo inteira não avança até um ato ou até a causa sumir. Tem causa, identidade e atos possíveis. Não é Aviso, que é de Condução, nem Impedimento de manutenção, que é de Engenharia.
 
+**Espera** (`waiting`): A Ocorrência não avança até chegar algo de fora, e continua sozinha: a resposta sobre um efeito incerto ou a volta da cota do modelo.
+
+**Espera pela cota** (`model-quota`): Espera de uma Ocorrência que não tem modelo para usar agora, e em que ao menos um voltará quando a cota da assinatura voltar. Acaba sozinha. Não é Parada, e não gasta Tentativa.
+
 **Reserva de saldo** (`reserve`): O total de tempo e de consumo que o Solicitante entrega a uma Execução do processo, com versão.
 _Avoid_: orçamento; reserva, sozinha
 

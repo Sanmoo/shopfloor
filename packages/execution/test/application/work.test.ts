@@ -284,15 +284,16 @@ describe("the environment", () => {
 });
 
 test("another queue: the first profile is the one in use, and the attempt goes on", async () => {
-  const reason = { code: "credits", text: "sem crédito" };
-  const queue = { id: "another", index: 1, tried: [{ model: "claude-haiku-5-5", reason }] };
+  const reason = { code: "credits", text: "x" };
+  const tried = [{ model: "claude-haiku-5-5", reason }];
+  const queue = { id: "another", index: 1, tried, withoutQuota: [] };
   const place = preparing({ sandbox: sandbox(), occurrences: [occurrence({ queue })] });
   await place.startUnit();
   const { look } = place.controller();
   await look();
   const { id } = place.occurrence().queue!;
   expect(id).not.toBe("another");
-  expect(place.occurrence().queue).toEqual({ id, index: 0, tried: [] });
+  expect(place.occurrence().queue).toEqual({ id, index: 0, tried: [], withoutQuota: [] });
   place.set({ occurrences: [occurrence({ queue: { ...queue, id } })] });
   await look();
   expect(place.occurrence()).toMatchObject({ attempt: 2, queue: { id, index: 1 } });

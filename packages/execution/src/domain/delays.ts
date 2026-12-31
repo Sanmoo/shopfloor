@@ -1,3 +1,4 @@
+import { showInstant } from "@factory/shared/display-time";
 import type { Fact } from "../api/types.ts";
 
 /** What the team reads about an activity that is due and does not go on. */
@@ -26,8 +27,14 @@ export const delays = {
   definition: { code: "definition-unavailable", text: "Não há Definição aplicada legível." },
 } as const satisfies Readonly<Record<string, Fact>>;
 
+/** `until`: when it goes on alone. */
+export const quotaDelay = (model: string, until: string): Fact => ({
+  code: "model-quota",
+  text: `A cota de ${model} acabou. A Factory continua sozinha às ${showInstant(until, "UTC")}.`,
+});
+
 /** One whose text is not always the same. The reason of another module goes as it came. */
 export const delayOf = (
-  code: "authorization-denied" | "image-preparing" | "sandbox-refused" | "model-quota",
+  code: "authorization-denied" | "image-preparing" | "sandbox-refused",
   { text }: { readonly text: string },
 ): Fact => ({ code, text });
