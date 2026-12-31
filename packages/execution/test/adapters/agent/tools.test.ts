@@ -119,6 +119,18 @@ test("writes up to 1 MiB", async () => {
   expect([...files.keys()]).toEqual([join(folders.copy, "a")]);
 });
 
+test("runs a command of up to 131 071 bytes", async () => {
+  const { use, asked } = await readyPi();
+  // Two bytes each.
+  const command = `${"é".repeat(65_535)}x`;
+  expect(await use("bash", { command })).toMatchObject({ isError: false });
+  expect(await use("bash", { command: `${command}x` })).toMatchObject({
+    text: "The command has 131072 bytes, and the limit is 131071. Put the content in a file, in parts, and use the file.",
+    isError: true,
+  });
+  expect(asked.filter((what) => what.startsWith("run"))).toHaveLength(1);
+});
+
 test("the home folder is the one of this process, and no path of the sandbox", async () => {
   const { use, files, asked, folders } = await readyPi();
   const expected = {
