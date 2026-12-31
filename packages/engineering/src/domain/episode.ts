@@ -89,10 +89,43 @@ export function withLook<Any extends Change>(change: Any, look: Look): Any {
   const others = change.looks.filter(({ sandbox }) => sandbox !== look.sandbox);
   return { ...change, looks: isSafe(look) ? others : [...others, look] };
 }
+/** They are here: a loss that was recorded meanwhile does not say them any more. */
+const withFound = <Any extends Change>(change: Any, found: readonly string[]): Any => ({
+  ...change,
+  occurrences: change.occurrences.map((occurrence) => ({
+    ...occurrence,
+    losses: occurrence.losses.map((loss) => ({
+      ...loss,
+      commits: loss.commits.filter(({ commit }) => !found.includes(commit)),
+    })),
+  })),
+});
+/** Nobody looks for it any more. */
+export const withoutLook = <Any extends Change>(change: Any, sandbox: string): Any => ({
+  ...change,
+  looks: change.looks.filter((look) => look.sandbox !== sandbox),
+});
+/** Some of what was seen is here, and only the rest is looked for from now on. */
+export function withCame<Any extends Change>(change: Any, look: Look, came: Came): Any {
+  const { sandbox, head, branch, emergency, hasFiles, commits } = look;
+  const ifMissing = (tip: string | null) => (tip !== null && came.tips.includes(tip) ? null : tip);
+  const hasEmergency = emergency !== null && ifMissing(emergency) === null;
+  const rest: Look = {
+    ...look,
+    head: ifMissing(head),
+    branch: ifMissing(branch),
+    emergency: ifMissing(emergency),
+    hasFiles: hasFiles && !hasEmergency,
+    commits: commits.filter(({ commit }) => !came.commits.includes(commit)),
+  };
+  const looks = change.looks.map((each) => (each.sandbox === sandbox ? rest : each));
+  return { ...withFound(change, came.commits), looks };
+}
 /** All the commits of the look came, and only the files may still be only there. */
-export const withCommits = <Any extends Change>(change: Any, look: Look): Any =>
-  settled(
-    withLook(change, {
+export const withCommits = <Any extends Change>(change: Any, look: Look): Any => {
+  const found = look.commits.map(({ commit }) => commit);
+  return settled(
+    withLook(withFound(change, found), {
       ...look,
       head: null,
       branch: null,
@@ -102,6 +135,7 @@ export const withCommits = <Any extends Change>(change: Any, look: Look): Any =>
     }),
     look.sandbox,
   );
+};
 
 export const withDebt = <Any extends Change>(change: Any, debt: Debt): Any => ({
   ...change,
@@ -117,27 +151,40 @@ export const paid = (change: Change, debt: Debt): Change => ({
   ...change,
   debts: change.debts.filter((each) => keyOf(each) !== keyOf(debt)),
 });
+/** The ones that Resources still has to be told something about. */
+export const sandboxesOwing = ({ debts }: Change): ReadonlySet<string> =>
+  new Set(debts.map(({ sandbox }) => sandbox));
 /** Whether another module still has to be told something. */
 export const isOwing = ({ debts }: Change): boolean => debts.length > 0;
 
-type Tried = { readonly at: string; readonly cause: Fact; readonly unsaved: Unsaved };
-const triedIn = ({ at, cause, unsaved }: Tried) => ({
+/** `isActive`: the agent goes on there. */
+type Tried = {
+  readonly at: string;
+  readonly cause: Fact;
+  readonly unsaved: Unsaved;
+  readonly isActive: boolean;
+};
+const triedIn = ({ at, cause, unsaved: { commits, ...others }, isActive }: Tried) => ({
   lastTriedAt: at,
   cause,
-  atRisk: unsaved.commits,
-  isDataMissing: unsaved.isDataMissing || unsaved.hasStash || unsaved.nested.total > 0,
+  atRisk: commits,
+  ...others,
+  isActive,
 });
-/** The same, for who opens no episode. */
-export const triedAgain = <Any extends Change>(
+/** Changes the episode that is open there, if there is one. */
+export const withEpisode = <Any extends Change>(
   change: Any,
   sandbox: string,
-  tried: Tried,
+  other: Partial<Episode>,
 ): Any => ({
   ...change,
   episodes: change.episodes.map((each) =>
-    each === openEpisodeIn(change, sandbox) ? { ...each, ...triedIn(tried) } : each,
+    each === openEpisodeIn(change, sandbox) ? { ...each, ...other } : each,
   ),
 });
+/** The same as `atRisk`, for who opens no episode. */
+export const triedAgain = <Any extends Change>(change: Any, sandbox: string, tried: Tried): Any =>
+  withEpisode(change, sandbox, triedIn(tried));
 /** One more try to save the work of the sandbox failed. `id`: of the episode, if there is none open yet. */
 export function atRisk<Any extends Change>(
   change: Any,
@@ -147,7 +194,8 @@ export function atRisk<Any extends Change>(
   const known = triedAgain(change, sandbox, tried);
   if (openEpisodeIn(known, sandbox) !== undefined) return known;
   const { at: openedAt } = tried;
-  const episode = { id, sandbox, isOpen: true, openedAt, ...triedIn(tried) };
+  const discardedBy = null;
+  const episode = { id, sandbox, isOpen: true, openedAt, discardedBy, ...triedIn(tried) };
   const opened = { ...change, episodes: [...change.episodes, episode] };
   return withDebt(opened, { sandbox, act: "openEpisode", episode: id });
 }
@@ -155,21 +203,27 @@ export function atRisk<Any extends Change>(
 export function settled<Any extends Change>(change: Any, sandbox: string): Any {
   const known = openEpisodeIn(change, sandbox);
   if (known === undefined) return change;
-  const episodes = change.episodes.map((each) =>
-    each === known ? { ...each, isOpen: false } : each,
-  );
-  return withDebt({ ...change, episodes }, { sandbox, act: "closeEpisode", episode: known.id });
+  const next = withEpisode(change, sandbox, { isOpen: false });
+  return withDebt(next, { sandbox, act: "closeEpisode", episode: known.id });
 }
+
+/** The last good commit of the occurrence that worked there, or where it began. */
+export function safePointIn(change: Change, sandbox: string): string {
+  const code = change.sandboxes.find((each) => each.sandbox === sandbox) as OccurrenceId;
+  const occurrence = change.occurrences.findLast(isOf(code))!;
+  return progressOf(occurrence)?.commit ?? occurrence.entry;
+}
+/** Whether there may be more at risk than its commits. */
+export const isMoreAtRisk = ({ isDataMissing, hasStash, nested }: Episode): boolean =>
+  isDataMissing || hasStash || nested.total > 0;
 
 /** Of the episode that is open there. */
 export function riskIn(change: Change, sandbox: string): Risk {
   const episode = openEpisodeIn(change, sandbox)!;
-  const code = change.sandboxes.find((each) => each.sandbox === sandbox) as OccurrenceId;
-  const occurrence = change.occurrences.findLast(isOf(code))!;
   return {
     episode: episode.id,
     cause: episode.cause,
-    safePoint: progressOf(occurrence)?.commit ?? occurrence.entry,
+    safePoint: safePointIn(change, sandbox),
     atRisk: episode.atRisk.map(({ commit, subject }) => ({
       code: "commit",
       // Who shows it has only text: out of the code, the agent would call people, and put links in what the Factory says.
@@ -178,6 +232,6 @@ export function riskIn(change: Change, sandbox: string): Risk {
         .map(quoted)
         .join(" "),
     })),
-    dataMissing: episode.isDataMissing,
+    dataMissing: isMoreAtRisk(episode),
   };
 }

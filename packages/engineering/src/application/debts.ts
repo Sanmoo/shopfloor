@@ -1,6 +1,6 @@
 import type { SandboxPreservation } from "@factory/resources/api/sandbox-preservation";
-import type { Change, Debt } from "../domain/change.ts";
-import { firstDebtIn, keyOf, paid } from "../domain/episode.ts";
+import type { Debt } from "../domain/change.ts";
+import { firstDebtIn, keyOf, paid, sandboxesOwing } from "../domain/episode.ts";
 import type { ChangeRepository } from "./ports.ts";
 
 export type Debts = ReturnType<typeof createDebts>;
@@ -38,19 +38,20 @@ export function createDebts(deps: {
     }
   }
 
-  const sandboxesOf = ({ debts }: Change) => new Set(debts.map(({ sandbox }) => sandbox));
   return {
     pay,
     isOf: (object: string) => object.startsWith(prefix),
     objects: () =>
       changes
         .owing()
-        .flatMap(({ change }) => [...sandboxesOf(change)].map((sandbox) => `${prefix}${sandbox}`)),
+        .flatMap(({ change }) =>
+          [...sandboxesOwing(change)].map((sandbox) => `${prefix}${sandbox}`),
+        ),
     plan(object: string) {
       const sandbox = object.slice(prefix.length);
       const { unit, change } = changes
         .owing()
-        .find((owing) => sandboxesOf(owing.change).has(sandbox))!;
+        .find((owing) => sandboxesOwing(owing.change).has(sandbox))!;
       const mark = keyOf(firstDebtIn(change, sandbox)!);
       return { due: [{ name: "settle", mark, run: () => pay(unit, sandbox) }] };
     },

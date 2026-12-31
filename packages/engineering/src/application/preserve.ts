@@ -13,6 +13,7 @@ import {
   tipsOf,
   unsavedOf,
   withCommits,
+  withoutLook,
 } from "../domain/episode.ts";
 import { emergencyFailed, sandboxSilent } from "../domain/fact.ts";
 import { keptBy } from "../domain/inspection.ts";
@@ -20,8 +21,10 @@ import {
   emergencyMessage,
   isLost,
   outcomeOf,
+  takenWith,
   withLeft,
   withLoss,
+  withoutLoss,
   workIn,
 } from "../domain/preservation.ts";
 import type { Debts } from "./debts.ts";
@@ -58,25 +61,44 @@ export function createPreserve(deps: {
     return change;
   }
 
-  /** A loss is for good. */
+  /** A loss is for good. Of one that the team already gave up, the next start still looks for the commit. */
   function recordGone(
     request: Request,
     { decide, unknown }: Awaited<ReturnType<Receiving["remembered"]>>,
     lost: Unsaved,
   ): Answer {
-    if (unknown !== null) throw new Error(`nobody knows whether the commit ${unknown} is here`);
-    return record(request, decide, lost);
+    if (unknown !== null && !leftIn(changeOf(request.unit), request.sandbox)?.isFinal)
+      throw new Error(`nobody knows whether the commit ${unknown} is here`);
+    return record(request, decide, lost, true);
   }
 
-  /** `lost`: what nobody saves any more. */
-  function record(request: Request, decide: Decide, lost: Unsaved): Answer {
+  /** `isGone`: nobody saves any more what is `unsaved`. Until then, it is still there. */
+  function record(
+    request: Request,
+    decide: Decide,
+    unsaved: Unsaved,
+    isGone = request.final,
+  ): Answer {
     episodes.mayRecord();
     const { unit, sandbox, final } = request;
     // Nothing waits from here on: what is read is what is changed.
-    const saved = settled(decide(changeOf(unit) as StartedChange), sandbox);
-    const next = isNothing(lost) ? saved : withLoss(saved, { sandbox, at: deps.now(), ...lost });
+    const change = changeOf(unit) as StartedChange;
+    const left = leftIn(change, sandbox);
+    if (left?.isFinal) {
+      // The team gave it up meanwhile. What came all the same is not lost.
+      changes.update(unit, () => decide(change));
+      return { kind: left.outcome };
+    }
+    // This one knows better than who only knew that the sandbox ended.
+    const saved = settled(decide(left ? withoutLoss(change, sandbox) : change), sandbox);
+    const lost = isGone || left ? unsaved : nothing;
+    const loss = { sandbox, at: deps.now(), isDiscarded: false, ...lost };
+    const next = isNothing(lost) ? saved : withLoss(saved, loss);
     const outcome = outcomeOf(next, lost);
-    const after = final ? withLeft(next, sandbox, outcome) : next;
+    const after =
+      final || left
+        ? withoutLook(withLeft(next, { sandbox, outcome, isFinal: true }), sandbox)
+        : next;
     changes.update(unit, () => after, { request, outcome });
     return { kind: outcome };
   }
@@ -141,28 +163,26 @@ export function createPreserve(deps: {
 
   async function withoutSandbox(request: Request): Promise<Answer> {
     const known = await remembered(request);
-    const { unsaved } = known;
-    // Nobody can tell any more that an agent left nothing else there, since the last accepted delivery.
-    const isUnknown = !request.nothingRan && !isLost(unsaved);
-    return recordGone(request, known, isUnknown ? { ...unsaved, isDataMissing: true } : unsaved);
+    return recordGone(request, known, takenWith(known.unsaved, !request.nothingRan));
   }
 
   /** Not all of it came now. What is recorded, or came before a fall, may be all that there was. */
   async function withoutAll(request: Request, brought: Brought | undefined): Promise<Answer> {
-    const { unit, sandbox, final } = request;
+    const { unit, sandbox } = request;
     const known = await remembered(request, brought);
     const { decide, unsaved } = known;
-    if (!isLost(unsaved)) return record(request, decide, final ? unsaved : nothing);
+    if (!isLost(unsaved)) return record(request, decide, unsaved);
     // Last of all: it may have ended in the meantime.
     const situation = await deps.sandboxSituation.verify({ resource: sandbox });
-    if (situation.kind === "ceased") return recordGone(request, known, unsaved);
+    if (situation.kind === "ceased" || leftIn(changeOf(unit), sandbox))
+      return recordGone(request, known, unsaved);
     const cause = brought?.failure ? brought.failure.cause : sandboxSilent;
-    const risk = await episodes.open(unit, sandbox, { cause, unsaved, decide });
+    const risk = await episodes.open(unit, sandbox, { cause, unsaved, decide, isActive: false });
     return { kind: "not-preserved", risk };
   }
 
   async function save(request: Request, change: Change): Promise<Answer> {
-    const { sandbox, final, nothingRan } = request;
+    const { sandbox, nothingRan } = request;
     const work = workIn(change, sandbox);
     if (work === undefined) {
       if (!nothingRan) throw new Error(`the sandbox ${sandbox} has no code of the unit`);
@@ -180,17 +200,18 @@ export function createPreserve(deps: {
     return record(
       request,
       (current) => withCommits(decide(current), look),
-      // Until it is final, what is in the folder is still there.
-      final ? unsavedOf(look, all, true) : nothing,
+      unsavedOf(look, all, true),
     );
   }
 
   async function answerTo(request: Request): Promise<Answer> {
     const { unit, sandbox, final } = request;
     const change = changeOf(unit);
+    const left = leftIn(change, sandbox);
     // After the final one, nothing else runs there. Before it, an answer says nothing of the files.
-    const known =
-      leftIn(change, sandbox)?.outcome ?? (final ? undefined : answers.preservedIn(request));
+    const given = final ? undefined : answers.preservedIn(request);
+    const known = left?.isFinal ? left.outcome : given;
+    if (known === undefined) episodes.stopped(unit, sandbox);
     const answer = known === undefined ? await save(request, change) : { kind: known };
     // After a fall in the middle, who asks again pays it.
     await deps.debts.pay(unit, sandbox);

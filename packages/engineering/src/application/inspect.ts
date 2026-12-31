@@ -1,8 +1,16 @@
 import type { Around, ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import type { Change, Look } from "../domain/change.ts";
-import { entryOf, type StartedChange } from "../domain/delivery.ts";
-import { leftIn, lookAt, tipsOf, triedAgain, unsavedOf, withCommits } from "../domain/episode.ts";
+import { entryOf, type StartedChange, withAcceptance } from "../domain/delivery.ts";
+import {
+  leftIn,
+  lookAt,
+  tipsOf,
+  triedAgain,
+  unsavedOf,
+  withCommits,
+  withEpisode,
+} from "../domain/episode.ts";
 import { type Fact, sandboxSilent } from "../domain/fact.ts";
 import {
   changedByReader,
@@ -59,16 +67,21 @@ export function createInspect(deps: {
     const { unit, sandbox } = request;
     // Nothing waits from here on: what is read is what is changed.
     const { change, judgement } = decide(preparedChange(request));
+    const isActive = judgement.kind === "correctable";
     const after = () => {
-      if (received === null) return change;
+      if (received === null) return withEpisode(change, sandbox, { isActive });
       if (received.kind === "kept") return withCommits(change, look);
       const { cause } = received;
       const unsaved = unsavedOf(look, { tips: [], commits: [] }, true);
       return cause === null
-        ? change
-        : triedAgain(change, sandbox, { at: deps.now(), cause, unsaved });
+        ? withEpisode(change, sandbox, { isActive })
+        : triedAgain(change, sandbox, { at: deps.now(), cause, unsaved, isActive });
     };
-    changes.update(unit, after, { request, inspected: judgement });
+    const isAccepted = judgement.kind === "acceptable";
+    changes.update(unit, () => withAcceptance(after(), sandbox, isAccepted), {
+      request,
+      inspected: judgement,
+    });
     await deps.debts.pay(unit, sandbox);
     return judgement;
   }
@@ -80,8 +93,13 @@ export function createInspect(deps: {
     const known = await receiving.remembered(request, change, { seen: look, hasWorked: true });
     // Last of all: it may have ended in the meantime.
     const situation = await deps.sandboxSituation.verify({ resource: sandbox });
+    // The team may have given it up, and then nobody asks about it again.
+    if (leftIn(changes.find(unit)!, sandbox) !== undefined) {
+      changes.update(unit, (current) => known.decide(current as StartedChange));
+      return { kind: "not-inspectable" };
+    }
     if (situation.kind === "ceased") return { kind: "not-inspectable" };
-    const risk = await episodes.open(unit, sandbox, { cause, ...known });
+    const risk = await episodes.open(unit, sandbox, { cause, ...known, isActive: false });
     return { kind: "not-preserved", risk };
   }
 
@@ -140,6 +158,7 @@ export function createInspect(deps: {
     const situation = await deps.sandboxSituation.read({ resource: sandbox });
     if (situation.kind === "ceased") return { kind: "not-inspectable" };
 
+    episodes.stopped(request.unit, sandbox);
     const { branch } = change;
     const where = { sandbox, branch, known: keptBy(change), accepted: entryOf(change) };
     const read = await threeSteps(() => workspace.read(where));

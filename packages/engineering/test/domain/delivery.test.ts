@@ -25,6 +25,7 @@ const change: StartedChange = {
   looks: [],
   episodes: [],
   debts: [],
+  overRuns: [],
   endedAt: null,
 };
 const builder = { run: "r1", position: "0" };
@@ -49,6 +50,7 @@ const loss = (other: Partial<Loss>): Loss => ({
   commits: [],
   sandbox: "S0",
   at: "2026-12-26T10:00:00.000Z",
+  isDiscarded: false,
   isDataMissing: false,
   hasStash: false,
   nested: named(),
@@ -56,6 +58,7 @@ const loss = (other: Partial<Loss>): Loss => ({
 });
 const inS1 = (commit: string, texts: readonly string[] = []): SandboxCode => ({
   kind: "prepared",
+  isAccepted: false,
   sandbox: "S1",
   ...builder,
   commit,

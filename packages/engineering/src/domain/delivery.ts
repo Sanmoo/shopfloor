@@ -128,6 +128,16 @@ const withSandbox = (change: Change, code: SandboxCode): readonly SandboxCode[] 
   code,
 ];
 
+export const isAcceptedIn = ({ sandboxes }: Change, sandbox: string): boolean =>
+  sandboxes.some((each) => each.sandbox === sandbox && each.kind === "prepared" && each.isAccepted);
+/** Whether the last delivery that was checked there was accepted. */
+export const withAcceptance = (change: Change, sandbox: string, isAccepted: boolean): Change => ({
+  ...change,
+  sandboxes: change.sandboxes.map((each) =>
+    each.sandbox === sandbox && each.kind === "prepared" ? { ...each, isAccepted } : each,
+  ),
+});
+
 /** The command that may still be putting code in the sandbox. */
 export function commandIn({ sandboxes }: Change, sandbox: string): string | null {
   const code = sandboxes.find((each) => each.sandbox === sandbox);
@@ -147,9 +157,12 @@ export function filling(
   return { ...change, startCommit, sandboxes };
 }
 
-/** The other occurrences are over when this one begins. What they did, and is in no version, stays aside. */
-export function begun(change: StartedChange, occurrence: OccurrenceId): StartedChange {
-  const isOver = (each: Occurrence) => each.isOpen && !isOf(occurrence)(each);
+/** What these occurrences did, and is in no version, stays aside. */
+export function closed<Any extends Change>(
+  change: Any,
+  isIncluded: (occurrence: Occurrence) => boolean,
+): Any {
+  const isOver = (each: Occurrence) => each.isOpen && isIncluded(each);
   const left = change.occurrences
     .filter(isOver)
     .flatMap((each) => progressOf(each)?.commit ?? [])
@@ -162,6 +175,10 @@ export function begun(change: StartedChange, occurrence: OccurrenceId): StartedC
     ),
   };
 }
+
+/** The other occurrences are over when this one begins. */
+export const begun = (change: StartedChange, occurrence: OccurrenceId): StartedChange =>
+  closed(change, (each) => !isOf(occurrence)(each));
 
 /** The agent may work there from now on. */
 export function prepared(
@@ -187,6 +204,7 @@ export function prepared(
       : [...change.occurrences, occurrence],
     sandboxes: withSandbox(change, {
       kind: "prepared",
+      isAccepted: false,
       sandbox,
       run,
       position,

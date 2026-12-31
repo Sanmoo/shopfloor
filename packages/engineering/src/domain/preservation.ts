@@ -1,13 +1,14 @@
 import {
   type Change,
   isWorkKept,
+  type Left,
   type Loss,
   type Occurrence,
   type Outcome,
   type Unsaved,
 } from "./change.ts";
 import { isOf, type StartedChange } from "./delivery.ts";
-import { isNothing, withDebt } from "./episode.ts";
+import { isNothing, leftIn, withDebt } from "./episode.ts";
 import {
   emergencyTrailer,
   looseWith,
@@ -101,13 +102,27 @@ export const outcomeOf = (change: Change, lost: Unsaved): Outcome => {
   return isNothing(lost) ? "nothing-to-preserve" : "loss-recorded";
 };
 
-/** Nothing else runs there, and Resources has to be told. */
-export const withLeft = (change: Change, sandbox: string, outcome: Outcome): Change =>
-  withDebt(
-    {
-      ...change,
-      left: [...change.left, { sandbox, outcome }],
-      looks: change.looks.filter((look) => look.sandbox !== sandbox),
-    },
-    { sandbox, act: "release" },
-  );
+/** Nothing else runs there. What was seen there stays: some of it may be here already, without a record. */
+export const leftAs = <Any extends Change>(change: Any, left: Left): Any => ({
+  ...change,
+  left: [...change.left.filter(({ sandbox }) => sandbox !== left.sandbox), left],
+});
+/** The same, and Resources has to be told, once. */
+export function withLeft(change: Change, left: Left): Change {
+  const next = leftAs(change, left);
+  return leftIn(change, left.sandbox) === undefined
+    ? withDebt(next, { sandbox: left.sandbox, act: "release" })
+    : next;
+}
+
+/** For who knows better what was lost. */
+export const withoutLoss = <Any extends Change>(change: Any, sandbox: string): Any => ({
+  ...change,
+  occurrences: change.occurrences.map((each) => ({
+    ...each,
+    losses: each.losses.filter((loss) => loss.sandbox !== sandbox),
+  })),
+});
+/** Of a sandbox that ended. Nobody can tell any more that an agent left nothing else there, since the last accepted delivery. */
+export const takenWith = (unsaved: Unsaved, hasWorked: boolean): Unsaved =>
+  hasWorked && !isLost(unsaved) ? { ...unsaved, isDataMissing: true } : unsaved;

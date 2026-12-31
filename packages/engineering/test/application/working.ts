@@ -40,6 +40,7 @@ export async function begin(mayModify = true) {
   return {
     ...place,
     s1,
+    answered,
     changeOf,
     change,
     refs: () => [...place.local.repositories.get(777)!.refs.keys()],

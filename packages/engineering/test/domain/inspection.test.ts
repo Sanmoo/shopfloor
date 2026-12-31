@@ -103,6 +103,7 @@ function changeWith(other: Partial<StartedChange>, points: readonly Point[] = []
     looks: [],
     episodes: [],
     debts: [],
+    overRuns: [],
     endedAt: null,
     ...other,
   };

@@ -8,12 +8,16 @@ import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createCopies } from "../../src/application/copies.ts";
 import { createDebts } from "../../src/application/debts.ts";
 import { createEpisodes } from "../../src/application/episodes.ts";
+import { createFindWhatCame } from "../../src/application/find-what-came.ts";
 import { createInTurn } from "../../src/application/in-turn.ts";
 import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
+import { createPreservationRisk } from "../../src/application/preservation-risk.ts";
 import { createPreserve } from "../../src/application/preserve.ts";
 import { createReceiving } from "../../src/application/receiving.ts";
 import { createRequestPreservation } from "../../src/application/request-preservation.ts";
+import { createResourceChanges } from "../../src/application/resource-changes.ts";
+import { createRunEndings } from "../../src/application/run-endings.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
@@ -86,6 +90,7 @@ export function installation() {
     looks: [],
     episodes: [],
     debts: [],
+    overRuns: [],
     endedAt: null,
   };
   const changes = new Map([
@@ -119,6 +124,7 @@ export function installation() {
   const preservation = newPreservation();
   let ids = 0;
   let episodesOpened = 0;
+  const logged: object[] = [];
   const definition: DefinitionState = new Map();
   const operatingCondition = operatingConditionStandIn();
 
@@ -159,13 +165,15 @@ export function installation() {
       ...doubles,
       sandboxPreservation: preservationInMemory(sandboxSituation, preservation, writes),
     });
+    const newId = () => `e${(episodesOpened += 1)}`;
     const episodes = createEpisodes({
       ...doubles,
       debts,
-      newId: () => `e${(episodesOpened += 1)}`,
+      newId,
       now,
       stopping: stopping.signal,
     });
+    const received = { ...doubles, bringTarget, stopping: stopping.signal };
     const around = {
       ...doubles,
       bringTarget,
@@ -174,12 +182,7 @@ export function installation() {
       episodes,
       inTurn: createInTurn(),
       threeSteps,
-      receiving: createReceiving({
-        ...doubles,
-        bringTarget,
-        threeSteps,
-        stopping: stopping.signal,
-      }),
+      receiving: createReceiving({ ...received, threeSteps }),
       now,
       stopping: stopping.signal,
     };
@@ -212,6 +215,15 @@ export function installation() {
       inspect,
       preserve,
       requestPreservation,
+      ...createPreservationRisk(around),
+      ...createResourceChanges(around),
+      ...createRunEndings({ ...around, newId }),
+      /** After a fall, before anything else. */
+      findWhatCame: createFindWhatCame({
+        ...doubles,
+        receiving: createReceiving({ ...received, threeSteps: (step) => step() }),
+        onFailure: (about) => void logged.push(about),
+      }),
       /** What the loop does in one look, for what Resources has to be told. */
       settle: async () => {
         const due = debts.objects().flatMap((object) => debts.plan(object).due);
@@ -238,6 +250,7 @@ export function installation() {
     preservation,
     definition,
     operatingCondition,
+    logged,
     create,
   };
 }

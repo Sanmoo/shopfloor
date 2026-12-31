@@ -80,7 +80,12 @@ export function createRequestPreservation(deps: {
     const unsaved = look
       ? unsavedOf(look, { tips: [], commits: [] }, false)
       : { ...nothing, isDataMissing: true };
-    await episodes.open(unit, sandbox, { cause, unsaved, decide: (current) => current });
+    await episodes.open(unit, sandbox, {
+      cause,
+      unsaved,
+      decide: (current) => current,
+      isActive: true,
+    });
     return await record(request, (current) => current, notNow);
   }
 

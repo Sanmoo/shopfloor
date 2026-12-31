@@ -8,6 +8,7 @@ import {
   openEpisodeIn,
   tipsOf,
   unsavedOf,
+  withCame,
 } from "../domain/episode.ts";
 import {
   deliveryDamaged,
@@ -212,10 +213,11 @@ export function createReceiving(deps: {
       };
     }
     const came = await alreadyHere(unit, change, look);
+    const apply = await applied(change, cameOf(look, came), hasWorked);
     // Also without an agent, something wrote there after all was safe.
     const unsaved = unsavedOf(look, came, seen !== undefined || look.isLast);
     return {
-      decide: await applied(change, cameOf(look, came), hasWorked),
+      decide: (current) => apply(withCame(current, look, came)),
       unsaved: missing === null ? unsaved : { ...unsaved, isDataMissing: true },
       unknown: unknown ?? came.unknown,
     };
