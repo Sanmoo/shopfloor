@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { runGit } from "@factory/shared/command";
 
 /** `git` in a bare repository, without the configuration of the machine. */
@@ -77,4 +79,12 @@ async function commit(cwd: string, ref: string, message: string, changes: readon
     "get-mark :1\n",
   ];
   return await git(cwd, ["fast-import", "--quiet"], lines.join(""));
+}
+
+/** The hook of this name, which runs in the repository when something arrives. */
+export async function onArrival(cwd: string, name: string, script: string): Promise<void> {
+  const file = join(cwd, "hooks", name);
+  await mkdir(join(cwd, "hooks"), { recursive: true });
+  await writeFile(file, `#!/bin/sh\n${script}\n`);
+  await chmod(file, 0o700);
 }

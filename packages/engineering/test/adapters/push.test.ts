@@ -1,9 +1,8 @@
 // What is proven here is what `git` does to the repository of the team.
 import { once } from "node:events";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { runGit } from "@factory/shared/command";
 import { assert, expect, test, type TestContext } from "vitest";
@@ -11,7 +10,7 @@ import { createCodeHost } from "../../src/adapters/code-host.ts";
 import { isOwn } from "../../src/domain/pull-request.ts";
 import { addPullRequest, factory } from "../doubles/github.ts";
 import { engineeringFor, programOf, w1 } from "../e2e/engineering.ts";
-import { branchesOf, commitTo, git, refsOf } from "../git.ts";
+import { branchesOf, commitTo, git, onArrival, refsOf } from "../git.ts";
 
 const branch = "factory/42-9f3a1c2e";
 const signal = new AbortController().signal;
@@ -56,12 +55,7 @@ async function published(t: TestContext) {
     /** How many times the last question was asked. */
     asked: () => asked,
     /** What runs in GitHub when something arrives. */
-    onArrival: async (name: string, script: string) => {
-      const file = join(path, "hooks", name);
-      await mkdir(join(path, "hooks"), { recursive: true });
-      await writeFile(file, `#!/bin/sh\n${script}\n`);
-      await chmod(file, 0o700);
-    },
+    onArrival: (name: string, script: string) => onArrival(path, name, script),
   };
 }
 
@@ -180,38 +174,47 @@ test("a person moves or deletes the branch while it is being sent", async (t) =>
   }
 });
 
-test("GitHub says, before anything is sent, that the App may not write there", async (t) => {
+test("the first question of `git` is refused, or GitHub is out of service: nothing is sent", async (t) => {
   const { path, c1, push, run, logged } = await published(t);
   const left = await refsOf(path);
-  const words = "Permission to acme/shop.git denied to factory[bot].";
+  const denied = "Permission to acme/shop.git denied to factory[bot].";
+  let status = 403;
+  let words = "You have exceeded a secondary rate limit. Please wait a few minutes.";
   const server = createServer((_, response) =>
-    response.writeHead(403, { "content-type": "text/plain" }).end(`${words}\n`),
+    response.writeHead(status, { "content-type": "text/plain" }).end(`${words}\n`),
   );
   t.onTestFinished(() => void server.close());
   await once(server.listen(0, "127.0.0.1"), "listening");
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/acme/shop.git`;
-  run.mockImplementationOnce(({ args, ...command }) =>
-    runGit({ ...command, args: args.map((arg) => (arg.startsWith("https:") ? address : arg)) }),
-  );
+  const toServer: typeof runGit = ({ args, ...command }) =>
+    runGit({ ...command, args: args.map((arg) => (arg.startsWith("https:") ? address : arg)) });
 
-  expect(await push(c1, null)).toEqual({ kind: "refused", message: words });
-  expect(await refsOf(path)).toEqual(left);
+  run.mockImplementationOnce(toServer);
+  expect(await push(c1, null)).toEqual({ kind: "limited" });
+  words = denied;
+  run.mockImplementationOnce(toServer);
+  expect(await push(c1, null)).toEqual({ kind: "refused", message: denied });
   expect(logged).toEqual([]);
+  status = 503;
+  words = "Try again later.";
+  run.mockImplementationOnce(toServer);
+  expect(await push(c1, null)).toEqual({ kind: "not-sent" });
+  expect(logged).toMatchObject([{ code: "push-not-sent", reason: words }]);
+  expect(await refsOf(path)).toEqual(left);
 });
 
-test("the answer does not come: only a reading says whether the branch is there", async (t) => {
+test("the connection drops: before the sending, nothing left; later, only a reading says whether the branch is there", async (t) => {
   const { provider, c1, push, read, onArrival, logged } = await published(t);
-  const uncertain = { kind: "uncertain" };
   provider.trouble({ kind: "dropped" }, { bucket: "git", times: 1 });
-  expect(await push(c1, null)).toEqual(uncertain);
+  expect(await push(c1, null)).toEqual({ kind: "not-sent" });
   expect(await read()).toMatchObject({ kind: "read", tip: null });
 
   await onArrival("reference-transaction", '[ "$1" != committed ] || kill -9 "$PPID"');
-  expect(await push(c1, null)).toEqual(uncertain);
+  expect(await push(c1, null)).toEqual({ kind: "uncertain" });
   expect(await read()).toMatchObject({ kind: "read", tip: c1 });
-  const { reason: _, ...entry } = logged[0]!;
+  const { reason: _, ...entry } = logged[1]!;
   expect(entry).toEqual({ code: "push-uncertain", repository: "acme/shop", branch });
-  expect(logged).toHaveLength(2);
+  expect(logged.map(({ code }) => code)).toEqual(["push-not-sent", "push-uncertain"]);
 });
 
 test("another repository takes the name before the sending, and receives nothing", async (t) => {

@@ -120,7 +120,7 @@ export type CodeHost = {
   >;
   /**
    * Takes the branch from `expected` to `commit`, which the Installation has. `expected`: null when the branch does not exist yet.
-   * Throws, and sends nothing, if a commit of the branch would be lost. When it answers that nothing was sent, `confirm` never said yes.
+   * Throws, and sends nothing, if a commit of the branch would be lost. `limited` and `not-sent` may come after `confirm` said yes. The other ones that say that nothing was sent never do.
    */
   push(what: Sending & { readonly commit: string; readonly expected: string | null }): Promise<
     | { readonly kind: "confirmed" }

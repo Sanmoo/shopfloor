@@ -4,15 +4,18 @@ import type { CodeHost } from "../application/ports.ts";
 type Pushed = Awaited<ReturnType<CodeHost["push"]>>;
 /** `message`: what GitHub wrote. */
 type End =
-  | Exclude<Pushed, { readonly kind: "uncertain" }>
-  | { readonly kind: "uncertain"; readonly message: string | null };
+  | Exclude<Pushed, { readonly kind: "uncertain" | "withheld" | "limited" | "not-sent" }>
+  | { readonly kind: "limited" }
+  | { readonly kind: "uncertain" | "not-sent"; readonly message: string | null };
 
 const accepted = new Set([" ", "*", "="]);
 /** The branch changed after GitHub told where it was. The words depend on the version of its `git`. */
 const hasMoved =
   /(?:^|: )(?:reference already exists|reference does not exist|unable to resolve reference '\S+'|incorrect old value provided)$|: is at \w+ but expected \w+/m;
-/** GitHub refused the first question of `git`, before any commit left. A refusal later on has other words. */
-const wasDenied = /^fatal: unable to access '.+': The requested URL returned error: 403$/m;
+/** The first question of `git` had no answer, or a refusal: no commit left. Later on, the same failure has other words. */
+const neverBegan = /^fatal: unable to access '.+': (?:The requested URL returned error: (\d+)$)?/m;
+/** GitHub limits with the 403 of a refusal for good, and later it takes the same sending. */
+const isLimit = /\brate limit/i;
 
 /** What GitHub wrote. All the rest is of the `git` of this machine, which has the token. */
 const remoteLines = (stderr: string) =>
@@ -38,20 +41,30 @@ function refusalOf(reason: string, remote: readonly string[]): End {
     : { kind: "refused", message };
 }
 
-/** What became of the only reference that it sent. Without the line of it, only a refusal before the sending is sure. */
+/** Without the line of the reference, only what comes before the sending is sure. */
+function endWithoutLine(stderr: string, written: string): End {
+  const failure = neverBegan.exec(stderr);
+  if (failure === null) return { kind: "uncertain", message: written || null };
+  const [, status] = failure;
+  if (status !== "403")
+    return { kind: "not-sent", message: written || (status ? `HTTP ${status}` : null) };
+  return isLimit.test(written)
+    ? { kind: "limited" }
+    : { kind: "refused", message: written || "HTTP 403" };
+}
+
+/** What became of the only reference that it sent. */
 export function endOfPush(outcome: Outcome, sent: string): End {
   if (outcome.kind !== "exited") return { kind: "uncertain", message: null };
   const remote = remoteLines(outcome.stderr);
   const written = remote.join("\n");
-  const uncertain = { kind: "uncertain", message: written || null } as const;
   const line = lineOf(outcome.stdout, sent);
-  if (line === undefined)
-    return wasDenied.test(outcome.stderr)
-      ? { kind: "refused", message: written || "HTTP 403" }
-      : uncertain;
+  if (line === undefined) return endWithoutLine(outcome.stderr, written);
   if (accepted.has(line.sign)) return { kind: "confirmed" };
   if (line.summary === "[rejected] (stale info)") return { kind: "moved" };
   const reason = /^\[remote rejected\] \((.*)\)$/.exec(line.summary)?.[1];
   // Any other word is of this `git`, and does not say what GitHub did.
-  return reason === undefined ? uncertain : refusalOf(reason, remote);
+  return reason === undefined
+    ? { kind: "uncertain", message: written || null }
+    : refusalOf(reason, remote);
 }
