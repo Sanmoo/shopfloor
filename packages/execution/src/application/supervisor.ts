@@ -43,6 +43,13 @@ export type Attended = Supervisor & {
   fail(error: unknown): never;
 };
 
+export type Supervised = {
+  readonly run: string;
+  readonly invocation: string;
+  /** The identity of the queue of models of each agent that it may call. */
+  readonly queueOf: (agent: string) => string;
+};
+
 /** Attends an agent while it works: what it calls, what it spends, and until when it may go on. */
 export const createSupervision =
   (deps: {
@@ -66,7 +73,7 @@ export const createSupervision =
     readonly newId: () => string;
     readonly wake: (object: string) => void;
   }) =>
-  ({ run, invocation: id }: { readonly run: string; readonly invocation: string }): Attended => {
+  ({ run, invocation: id, queueOf }: Supervised): Attended => {
     const { runs, elapsed, now } = deps;
     let order: AgentOrder;
     let agent: AgentProcess | undefined;
@@ -160,6 +167,7 @@ export const createSupervision =
     const delegations = createDelegations({
       invocation: id,
       delegates: () => order.delegates,
+      queueOf,
       async ceiling() {
         const settings = await deps.harnessSettings.current();
         if (settings.kind === "configured") return settings.simultaneousDelegations;

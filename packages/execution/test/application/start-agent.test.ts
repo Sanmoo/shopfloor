@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { Profile } from "../../src/domain/process.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { modelKey } from "../doubles/records.ts";
-import { delegation, invocation, occurrence, profile, sandbox } from "../invocation.ts";
+import { occurrence, profile, sandbox } from "../invocation.ts";
 import { definition, type Place, start } from "./preparing.ts";
 import { bash, type Started, starting } from "./starting.ts";
 
@@ -165,26 +165,22 @@ const beforeEnvironment: Partial<Run> = {
 };
 
 describe("the models", () => {
-  const exhaust = ({ kept }: Place, model: Profile, until = later) =>
-    void kept.quotas.set(modelKey(model), { failedAt: start, until });
+  const exhaust = ({ kept }: Place, model: Profile) =>
+    void kept.quotas.set(modelKey(model), { failedAt: start, until: later });
+  const account = ({ provider, credential, model }: Profile) => ({ provider, credential, model });
 
-  test("without quota: nothing is asked for, nothing stops, and it goes on when the model comes back", async () => {
+  test("without quota: it waits, and nothing is asked for, nothing begins and nothing stops", async () => {
     const place = await starting(beforeEnvironment);
     exhaust(place, profile);
-    expect(await place.look()).toBe(60);
-    expect(place.run()).toMatchObject({ need: null, stops: [] });
+    expect(await place.look()).toBeUndefined();
+    expect(place.run()).toMatchObject({ need: null, stops: [], invocations: [] });
     expect(place.occurrence()).toMatchObject({
       attempt: 0,
-      delay: {
-        reason: {
-          code: "model-quota",
-          text: "A cota de claude-opus-5-5 acabou. A Factory continua sozinha às 2026-12-30 12:00 UTC.",
-        },
-      },
+      delay: null,
+      queue: null,
+      waiting: { kind: "quota", since: start, agent: "builder", models: [account(profile)] },
     });
-    await place.clock.advance(2 * 60 * 60_000 + 1000);
-    await place.look();
-    expect(place.run().need).not.toBeNull();
+    expect(place.objects()).toEqual([]);
   });
 
   test("the first without quota is skipped, and the next one works", async () => {
@@ -202,25 +198,12 @@ describe("the models", () => {
     place.modelQueue.queues = { builder: [other, profile], "spec-reviewer": [profile] };
     const queue = await place.modelQueue.current({ agent: "builder" });
     if (queue.kind !== "offered") throw new Error("the test offers it");
-    const tried = [{ model: other.model, reason: { code: "credits", text: "sem crédito" } }];
-    place.set({ occurrences: [occurrence({ queue: { id: queue.id, index: 1, tried } })] });
+    const tried = [{ model: other.model, reason: { code: "credits", text: "x" } }];
+    const inUse = { id: queue.id, index: 1, tried, withoutQuota: [] };
+    place.set({ occurrences: [occurrence({ queue: inUse })] });
     await place.look();
     expect(place.last().profile).toEqual(profile);
-    expect(place.occurrence().queue).toEqual({ id: queue.id, index: 1, tried });
-  });
-
-  test("none has quota: the first one to have it back says until when", async () => {
-    const place = await starting(beforeEnvironment);
-    place.modelQueue.queues = { builder: [profile, other], "spec-reviewer": [profile] };
-    exhaust(place, profile);
-    exhaust(place, other, "2026-12-30T11:00:00.000Z");
-    await place.look();
-    expect(place.occurrence().delay!.reason.text).toContain("claude-haiku-5-5 acabou");
-    place.kept.quotas.clear();
-    exhaust(place, profile, "2026-12-30T10:30:00.000Z");
-    exhaust(place, other, "2026-12-30T11:00:00.000Z");
-    await place.look();
-    expect(place.occurrence().delay!.reason.text).toContain("claude-opus-5-5 acabou");
+    expect(place.occurrence().queue).toEqual(inUse);
   });
 
   const unknown = {
@@ -257,34 +240,30 @@ describe("the models", () => {
     });
   });
 
-  test.each([
-    ["the time passes", [other], 2 * 60 * 60_000 + 1000],
-    ["it gets another model", [other, profile], 0],
-  ])(
-    "the quota ended for an agent that it called: it waits until %s",
-    async (_name, queue, pass) => {
-      const end = { at: start, cause: "delegate-quota", agent: "spec-reviewer" } as const;
-      const over = { end, goneAt: start, endedAt: start, commands: "stopped" } as const;
-      const place = await starting({
-        invocations: [
-          invocation({
-            ...over,
-            delegations: [delegation({ outcome: "interrupted", agent: "spec-reviewer" })],
-          }),
-        ],
-      });
-      place.modelQueue.queues = { builder: [profile], "spec-reviewer": [other] };
-      exhaust(place, other);
-      expect(await place.look()).toBe(60);
-      expect(place.occurrence().delay!.reason.text).toContain(other.model);
-      expect(place.run().invocations).toHaveLength(1);
-      // It has another model now, or this one again.
-      place.modelQueue.queues = { builder: [profile], "spec-reviewer": queue };
-      await place.clock.advance(pass);
-      await place.look();
-      expect(place.context()).toMatchObject({ interrupted: [{ agent: "spec-reviewer" }] });
-    },
-  );
+  test("the first was skipped before, and now the other one has no quota either: it waits for any of them", async () => {
+    const place = await starting();
+    place.modelQueue.queues = { builder: [profile, other], "spec-reviewer": [profile] };
+    exhaust(place, profile);
+    await place.look();
+    const { queue } = place.occurrence();
+    place.kept.quotas.clear();
+    exhaust(place, other);
+    place.set({ invocations: [], occurrences: [occurrence({ queue })] });
+    await place.look();
+    expect(place.occurrence().waiting).toMatchObject({
+      models: [account(profile), account(other)],
+    });
+  });
+
+  test("the first has no quota, and this Release does not know the other one: it waits for the first", async () => {
+    const place = await starting();
+    place.modelQueue.queues = { builder: [profile, other], "spec-reviewer": [profile] };
+    place.unknownModels.add(other.model);
+    exhaust(place, profile);
+    await place.look();
+    expect(place.run().stops).toEqual([]);
+    expect(place.occurrence().waiting).toMatchObject({ models: [account(profile)] });
+  });
 });
 
 describe("without balance, nothing begins", () => {
@@ -337,12 +316,6 @@ describe("what changed while the sandbox was prepared is seen before the agent",
       code: "operating-condition",
     },
     {
-      name: "the model has no quota",
-      change: ({ kept }) =>
-        void kept.quotas.set(modelKey(profile), { failedAt: start, until: later }),
-      code: "model-quota",
-    },
-    {
       name: "the copy of the applied Definition is damaged, and its restrictions with it",
       change: ({ definitionContent }) => {
         definitionContent.keep({ ...definition, version: nextVersion });
@@ -367,6 +340,22 @@ describe("what changed while the sandbox was prepared is seen before the agent",
       isAttemptOpen: true,
       delay: { reason: { code } },
       inputs: { sandbox: "sb1" },
+    });
+    expect(place.run()).toMatchObject({ invocations: [], stops: [] });
+  });
+
+  test("the model has no quota: it waits, with the attempt open", async () => {
+    const place = await starting();
+    const failed = { failedAt: start, until: later };
+    place.during.set(
+      inSandbox.at(-1)!,
+      () => void place.kept.quotas.set(modelKey(profile), failed),
+    );
+    expect(await place.look()).toBeUndefined();
+    expect(place.occurrence()).toMatchObject({
+      attempt: 2,
+      isAttemptOpen: true,
+      waiting: { kind: "quota", agent: "builder" },
     });
     expect(place.run()).toMatchObject({ invocations: [], stops: [] });
   });

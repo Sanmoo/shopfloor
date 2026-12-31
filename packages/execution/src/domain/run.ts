@@ -51,6 +51,7 @@ export type Waiting = { readonly since: string } & (
   /** Nobody knows whether what was sent arrived. */
   | { readonly kind: "publication" }
 );
+export type QuotaWait = Extract<Waiting, { readonly kind: "quota" }>;
 
 export type Occurrence = {
   readonly position: Position;
@@ -80,13 +81,14 @@ export type Occurrence = {
   };
   readonly spent: Spent;
   /**
-   * The profile in use, by its index in the queue of models with that identity, and the ones of it that failed. null: the next beginning reads the
-   * queue, and takes the first one.
+   * The profile in use, by its index in the queue of models with that identity, and the ones before it: the ones that failed, and the ones that were
+   * skipped because they had no quota. null: the next beginning reads the queue, and takes the first one.
    */
   readonly queue: {
     readonly id: string;
     readonly index: number;
     readonly tried: StopCause["profiles"];
+    readonly withoutQuota: readonly ModelOfAccount[];
   } | null;
   /** The conversation that the next invocation continues. */
   readonly session: KeptSession | null;

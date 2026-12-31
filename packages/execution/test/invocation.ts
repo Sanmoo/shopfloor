@@ -16,7 +16,7 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   inputs: null,
   limits: { attempts: 3, minutes: 90, costMicroUsd: 12_500_000 },
   spent: { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
-  queue: { id: "q1", index: 0, tried: [] },
+  queue: { id: "q1", index: 0, tried: [], withoutQuota: [] },
   session: null,
   delivery: null,
   resends: 0,

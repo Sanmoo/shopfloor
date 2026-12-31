@@ -1,5 +1,6 @@
 import type { EndCause, Fact, Position, Risk, StopDetails } from "../api/types.ts";
 import type { Profile } from "./process.ts";
+import type { ModelOfAccount } from "./quota.ts";
 
 /** The processes of an invocation. `boot`: of the machine, when they were read. */
 export type ProcessIdentity = {
@@ -45,7 +46,14 @@ export type RequiredEnd =
       readonly agent: string;
       readonly category: FailureCategory;
     }
-  | { readonly at: string; readonly cause: "delegate-quota"; readonly agent: string }
+  /** `queue`: the identity that it had for this invocation. `models`: the ones of it without quota. */
+  | {
+      readonly at: string;
+      readonly cause: "delegate-quota";
+      readonly agent: string;
+      readonly queue: string;
+      readonly models: readonly ModelOfAccount[];
+    }
   /** `failsAttempt`: false when it was the Factory that gave up starting it. */
   | {
       readonly at: string;

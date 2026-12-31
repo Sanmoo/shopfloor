@@ -24,7 +24,7 @@ import {
 } from "../../src/domain/invocation.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
 import { type Judgement, newRun, type Occurrence, type Run } from "../../src/domain/run.ts";
-import { delegation, invocation, occurrence, sandbox, working } from "../invocation.ts";
+import { delegation, invocation, occurrence, profile, sandbox, working } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
 const at = "2026-12-30T10:05:00.000Z";
@@ -141,7 +141,11 @@ const causes: Record<
 describe.each(Object.entries(causes))(
   "the end by `%s`",
   (cause, { isOpen, position, cause: stopped }) => {
-    const more = { failsAttempt: true, agent: "reviewer", fact: wrong, risk };
+    const lacking = { agent: "reviewer", queue: "q2", models: [profile] };
+    const more = { failsAttempt: true, ...lacking, fact: wrong, risk };
+    // It is not a failure: the place in its own queue stays too.
+    const waiting =
+      cause === "delegate-quota" ? ({ kind: "quota", since: now, ...lacking } as const) : null;
     const end = { at, cause, ...more } as RequiredEnd;
     const finish = (change: Partial<Occurrence>, run: Partial<Run> = {}) =>
       endInvocation({ ...runWith({ spent, ...change }, [gone(end)]), ...run }, "i1", left, moment);
@@ -149,7 +153,9 @@ describe.each(Object.entries(causes))(
     test("in the last attempt", () => {
       const { occurrences, stops, invocations } = finish({ attempt: 3 });
       expect(invocations).toEqual([{ ...gone(end), endedAt: now }]);
-      expect(occurrences).toEqual([occurrence({ spent, attempt: 3, isAttemptOpen: isOpen })]);
+      expect(occurrences).toEqual([
+        occurrence({ spent, attempt: 3, isAttemptOpen: isOpen, waiting }),
+      ]);
       const step = position && "build";
       expect(stops).toEqual(
         stopped ? [{ stop: "s1", openedAt: now, position, step, causes: [stopped] }] : [],
@@ -215,16 +221,33 @@ describe("the end by `provider-failed`", () => {
     test("the attempt fails, and the next profile takes the place", () =>
       expect(finish(category, same(2))).toEqual({
         isAttemptOpen: false,
-        queue: { id: "q1", index: 1, tried: [tried(category)] },
+        queue: { id: "q1", index: 1, tried: [tried(category)], withoutQuota: [] },
         stops: [],
       }));
     test("without another profile: the stop, with every one that was tried", () => {
-      const queue = { id: "q1", index: 1, tried: [tried("credits")] };
+      const queue = { id: "q1", index: 1, tried: [tried("credits")], withoutQuota: [] };
       const all = [tried("credits"), tried(category)];
       const { stops, ...occurrence } = finish(category, same(2), { queue });
       expect(occurrence).toEqual({ isAttemptOpen: false, queue: { ...queue, tried: all } });
       expect(stops).toEqual([
         { stop: "s1", openedAt: now, position: "0", step: "build", causes: [queueStop(all)] },
+      ]);
+    });
+    test("another profile only had no quota: it waits for that one, and then begins from the first, in place of the stop", () => {
+      const withoutQuota = [{ provider: "p", credential: "c", model: "m" }];
+      const queue = { id: "q1", index: 1, tried: [], withoutQuota };
+      const end = { at, cause: "provider-failed", agent: "builder", category } as const;
+      const run = { ...left, queue: same(2) };
+      const { occurrences, stops } = endInvocation(
+        runWith({ queue }, [gone(end)]),
+        "i1",
+        run,
+        moment,
+      );
+      expect(stops).toEqual([]);
+      const wait = { since: now, agent: "builder", queue: "q1", models: withoutQuota } as const;
+      expect(occurrences).toEqual([
+        occurrence({ isAttemptOpen: false, queue: null, waiting: { kind: "quota", ...wait } }),
       ]);
     });
     test("in the last attempt too: one stop, with the two causes", () =>
@@ -242,7 +265,7 @@ describe("the end by `provider-failed`", () => {
       expect(finish(category, same(1), {}, ended("ended")).stops).toEqual([]));
   });
 
-  const queue = { id: "q1", index: 0, tried: [] };
+  const queue = { id: "q1", index: 0, tried: [], withoutQuota: [] };
   test.each([same(1), { id: "q2", length: 1 }])("quota: the attempt goes on (%o)", (now) =>
     expect(finish("quota", now, { attempt: 3 })).toEqual({
       isAttemptOpen: true,

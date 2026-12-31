@@ -2,6 +2,11 @@ import type { Profile } from "./process.ts";
 
 /** The quota is of the subscription, and each model may have its own. */
 export type ModelOfAccount = Pick<Profile, "provider" | "credential" | "model">;
+export const accountOf = ({ provider, credential, model }: ModelOfAccount): ModelOfAccount => ({
+  provider,
+  credential,
+  model,
+});
 /** `until`: when the model is tried again. */
 export type Quota = { readonly failedAt: string; readonly until: string };
 

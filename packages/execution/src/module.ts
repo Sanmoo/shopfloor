@@ -59,6 +59,7 @@ import { createParticipation } from "./application/participation.ts";
 import { createProvideEnvironment } from "./application/provide-environment.ts";
 import { createQuotas } from "./application/quotas.ts";
 import { recover } from "./application/recover.ts";
+import { createRetryQuota } from "./application/retry-quota.ts";
 import { createRunOrders } from "./application/run-orders.ts";
 import { createStartAgent } from "./application/start-agent.ts";
 import { createStopActs } from "./application/stop-acts.ts";
@@ -214,14 +215,16 @@ export async function createExecution(
   });
   const bytesOf = (text: string) => Buffer.byteLength(text);
   const accept = createAccept({ ...deps, runs, supervisors, bytesOf, newId, now, wake });
-  const compare = createCompareQueues({ ...deps, runs, elapsed: () => clock.elapsed(), wake });
   const moment = () => ({ now: now(), newId });
+  const elapsed = () => clock.elapsed();
+  const compare = createCompareQueues({ ...deps, runs, quotas, elapsed, moment, wake });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,
     runControl: {
       ...orders.runControl,
       provideEnvironment: createProvideEnvironment({ ...deps, runs, wake }),
+      retryQuota: createRetryQuota({ ...deps, runs, quotas, wake }),
     },
     ...createParticipation({ ...deps, runs, records, supervisors, newId, now, wake }),
     stopActs: createStopActs({ ...deps, runs, moment, wake }),

@@ -23,6 +23,10 @@ export type RunControlSetup = {
   needEnvironment: (run: string) => Promise<string>;
   /** The allocation that the run took does not serve any more: it is released, and the run needs another one. Answers the new need. */
   release: (run: string) => Promise<string>;
+  /** The run started, and waits because its model has no quota. It is the same model for every run. */
+  waitForQuota: (run: string) => Promise<void>;
+  /** Until the run does not wait for quota any more. */
+  goOn: (run: string) => Promise<void>;
 };
 
 const run = "r1";
@@ -232,16 +236,73 @@ export const runControlContractTests = contractTests<RunControl, RunControlSetup
         },
       },
     },
+    retryQuota: {
+      accepted: {
+        "it goes on at once, and so does every other run that waits for the same model": async (
+          setup,
+        ) => {
+          await setup.waitForQuota(run);
+          await setup.waitForQuota("r2");
+          const answer = await (await setup.open()).retryQuota({ run });
+          await setup.goOn(run);
+          await setup.goOn("r2");
+          return answer;
+        },
+      },
+      "not-waiting": {
+        "it waits for an environment": async ({ needEnvironment, open }) => {
+          await needEnvironment(run);
+          return await (await open()).retryQuota({ run });
+        },
+        "again: it already goes on": async ({ waitForQuota, open }) => {
+          await waitForQuota(run);
+          const control = await open();
+          const answers = await Promise.all([
+            control.retryQuota({ run }),
+            control.retryQuota({ run }),
+          ]);
+          assert.deepEqual(answers.map(({ kind }) => kind).toSorted(), ["accepted", "not-waiting"]);
+          return await control.retryQuota({ run });
+        },
+        "the end of the run was asked for, also in a stop": async ({
+          waitForQuota,
+          open,
+          stop,
+        }) => {
+          await waitForQuota(run);
+          const control = await open();
+          await control.setLevel({ run, version: 1, level: "ended" });
+          await stop();
+          return await control.retryQuota({ run });
+        },
+      },
+      withheld: {
+        "in a stop: it goes on waiting, and may be asked for after the next start": async ({
+          waitForQuota,
+          open,
+          stop,
+        }) => {
+          await waitForQuota(run);
+          const control = await open();
+          await stop();
+          const answer = await control.retryQuota({ run });
+          const again = await (await open()).retryQuota({ run });
+          assert.equal(again.kind, "accepted");
+          return answer;
+        },
+      },
+    },
   },
 );
 
 const fromTheLoosest: readonly Level[] = ["free", "suspended", "interrupted", "ended"];
 
-/** `levels`: the one that holds for each run. `needs`: the open one of each run that started, or null. */
+/** `levels`: the one that holds for each run. `needs`: the open one of each run that started, or null. `waits`: the ones without quota. */
 export function runControlStandIn(): RunControl & {
   isStopping: boolean;
   readonly levels: Map<string, LevelOrder>;
   readonly needs: Map<string, string | null>;
+  readonly waits: Set<string>;
 } {
   /** Each need, with the allocation that it got. */
   const provided = new Set<string>();
@@ -249,6 +310,7 @@ export function runControlStandIn(): RunControl & {
     isStopping: false,
     levels: new Map(),
     needs: new Map(),
+    waits: new Set(),
     async setLevel({ run, version, level }) {
       const current = this.levels.get(run) ?? { version: 0, level: "free" };
       if (current.level === "ended" || version <= current.version) return { kind: "not-newer" };
@@ -269,6 +331,14 @@ export function runControlStandIn(): RunControl & {
       if (isOver) return { kind: "not-needed" };
       provided.add(pair);
       return { kind: "taken" };
+    },
+    async retryQuota({ run }) {
+      if (!this.needs.has(run)) throw new Error(`the run ${run} never started`);
+      if (!this.waits.has(run) || this.levels.get(run)?.level === "ended")
+        return { kind: "not-waiting" };
+      if (this.isStopping) return { kind: "withheld" };
+      this.waits.clear();
+      return { kind: "accepted" };
     },
   };
 }

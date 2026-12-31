@@ -28,7 +28,7 @@ import type {
   SetAlarm,
   Supervisors,
 } from "./ports.ts";
-import type { Attended } from "./supervisor.ts";
+import type { Attended, Supervised } from "./supervisor.ts";
 
 /** An agent that takes longer than this to open does not open any more. The slowest part of it waits 10 s for each server. */
 const msToOpen = 2 * 60_000;
@@ -49,7 +49,7 @@ export type StartAgent = (pass: Pass, activity: BoundActivity, equipped: Equippe
 export function createStartAgent(deps: {
   readonly runs: RunRepository;
   readonly supervisors: Supervisors;
-  readonly supervise: (invocation: { run: string; invocation: string }) => Attended;
+  readonly supervise: (invocation: Supervised) => Attended;
   readonly authorize: Authorize;
   readonly chooseProfile: ChooseProfile;
   readonly harnessSettings: HarnessSettings;
@@ -220,13 +220,14 @@ export function createStartAgent(deps: {
     if (isOver(known)) return known;
     const { step, definition } = activity;
     const context = contextOf(pass, equipped, known.conversation);
-    const { delegates: _, ...chosen } = known.models;
+    const { delegates, ...chosen } = known.models;
+    const queueOf = (agent: string) => delegates.get(agent)!.id;
 
     // No `await` until it is recorded. In memory first: an invocation without a supervisor was cut by a fall.
     const over = pass.mayWork();
     if (over) return over;
     const id = deps.newId();
-    const attended = deps.supervise({ run: pass.id, invocation: id });
+    const attended = deps.supervise({ run: pass.id, invocation: id, queueOf });
     deps.supervisors.set(id, attended);
     try {
       pass.record((run, { now }) => beginInvocation(run, pass.position, { id, ...chosen }, now));

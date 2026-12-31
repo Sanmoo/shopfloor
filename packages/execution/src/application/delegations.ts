@@ -1,4 +1,5 @@
 import type { RequiredEnd } from "../domain/invocation.ts";
+import { accountOf, type ModelOfAccount } from "../domain/quota.ts";
 import type { Run } from "../domain/run.ts";
 import { beginDelegation, endDelegation, runDelegationWith } from "../domain/turn.ts";
 import type { AgentHost, AgentOrder, Refused } from "./agent-port.ts";
@@ -11,8 +12,8 @@ type Open = {
   readonly queue: AgentOrder["delegates"][number]["queue"];
   /** In the queue: the one in use, or the next to look at. */
   index: number;
-  /** One of the queue failed, or was skipped, for lack of it. */
-  lacksQuota: boolean;
+  /** The ones of the queue that failed, or were skipped, for lack of it. */
+  readonly withoutQuota: ModelOfAccount[];
   /** Why the last one that was skipped may not run. */
   reason: string;
 };
@@ -24,6 +25,8 @@ export const never = <Answer>(): Promise<Answer> => new Promise(() => undefined)
 export function createDelegations(deps: {
   readonly invocation: string;
   readonly delegates: () => AgentOrder["delegates"];
+  /** The identity of the queue of models that each of them had when the invocation began. */
+  readonly queueOf: (agent: string) => string;
   /** How many may go on at the same time. */
   readonly ceiling: () => Promise<number>;
   readonly quotas: Quotas;
@@ -47,7 +50,7 @@ export function createDelegations(deps: {
     const id = `d${++count}`;
     const { queue } = deps.delegates().find(({ name }) => name === agent)!;
     change((run) => beginDelegation(run, invocation, { id, agent, from: now() }));
-    open.set(id, { agent, queue, index: 0, lacksQuota: false, reason: "no model may be used now" });
+    open.set(id, { agent, queue, index: 0, withoutQuota: [], reason: "no model may be used now" });
     return { kind: "begun", delegation: id };
   }
 
@@ -69,7 +72,8 @@ export function createDelegations(deps: {
     for (const [index, { profile, unavailable }] of delegation.queue.entries()) {
       if (index < delegation.index) continue;
       if (unavailable) delegation.reason = unavailable.fact.text;
-      else if (deps.quotas.until(profile) !== null) delegation.lacksQuota = true;
+      else if (deps.quotas.until(profile) !== null)
+        delegation.withoutQuota.push(accountOf(profile));
       else return index;
     }
     return undefined;
@@ -91,7 +95,7 @@ export function createDelegations(deps: {
       if (failure?.category === "quota") {
         const { profile } = found.queue[found.index]!;
         records.push(deps.quotas.failed(profile, failure.resetsAt));
-        found.lacksQuota = true;
+        found.withoutQuota.push(accountOf(profile));
       }
       // Another model would get the same request.
       if (failure?.category === "request") found.index = found.queue.length;
@@ -103,8 +107,10 @@ export function createDelegations(deps: {
         change((run) => runDelegationWith(run, invocation, delegation, profile), records);
         return { kind: "use", index };
       }
-      if (found.lacksQuota) {
-        deps.finish({ at: now(), cause: "delegate-quota", agent: found.agent }, records);
+      const { agent, withoutQuota: models } = found;
+      if (models.length > 0) {
+        const queue = deps.queueOf(agent);
+        deps.finish({ at: now(), cause: "delegate-quota", agent, queue, models }, records);
         return await never();
       }
       // It goes in the middle of a sentence.

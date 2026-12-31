@@ -22,7 +22,7 @@ import { createRunOrders } from "../../src/application/run-orders.ts";
 import type { Supervisor, Supervisors } from "../../src/application/ports.ts";
 import { createQuotas } from "../../src/application/quotas.ts";
 import { recover } from "../../src/application/recover.ts";
-import { createSupervision } from "../../src/application/supervisor.ts";
+import { createSupervision, type Supervised } from "../../src/application/supervisor.ts";
 import { requireEnd } from "../../src/domain/cessation.ts";
 import type { Invocation, RefusedDelivery, RequiredEnd } from "../../src/domain/invocation.ts";
 import { agentMachine, memoryFiles } from "../doubles/agent-machine.ts";
@@ -66,6 +66,13 @@ export const orderOf = (session: string | null): AgentOrder => ({
   toolOutputs: "/workspace/tool-outputs/i1",
   session: session === null ? null : { file: session },
 });
+
+/** What attends the first agent. */
+export const ofFirst: Supervised = {
+  run: "r1",
+  invocation: "i1",
+  queueOf: (agent) => `queue of ${agent}`,
+};
 
 /** One run at 10:00, with an agent that plays `script` in its sandbox, and everything that outlives a Controller. */
 export function factory(script: readonly Move[], change: Partial<Invocation> = {}) {
@@ -208,7 +215,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
           const owner = { type: "work" as const, unit: "u1" };
           await grants.grant({ id, owner, items, restrictions: [] });
         }
-        const attended = supervise({ run: "r1", invocation: "i1" });
+        const attended = supervise(ofFirst);
         supervisors.set("i1", attended);
         await attended.create({ ...orderOf(session), ...change });
         const stopping = new AbortController();

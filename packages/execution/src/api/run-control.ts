@@ -21,4 +21,11 @@ export type RunControl = {
     readonly need: string;
     readonly allocation: string;
   }): Promise<{ readonly kind: "taken" | "not-needed" } | Withheld>;
+  /**
+   * Forgets, for every run, the quota of the models that hold this one: it tries now. `not-waiting`: no occurrence of it waits for quota.
+   * Has no identity: repeating only tries again.
+   */
+  retryQuota(request: {
+    readonly run: string;
+  }): Promise<{ readonly kind: "accepted" | "not-waiting" } | Withheld>;
 };

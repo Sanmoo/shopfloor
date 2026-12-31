@@ -12,7 +12,7 @@ const isSandboxOver = ({ sandbox, invocations }: Run): boolean =>
     invocations.some((each) => each.sandbox === sandbox.resource && each.commands === "abandoned"));
 
 /** A defect of the work itself does not count: only the loop knows when it is time to try again, and then nothing else may keep it from going on. */
-const isStopped = ({ stops }: Run, position: Position) =>
+export const isStopped = ({ stops }: Run, position: Position) =>
   stops.some(
     (stop) =>
       (stop.position === null || stop.position === position) &&
@@ -48,7 +48,10 @@ export function delayFor(run: Run, position: Position, reason: Fact, now: string
 
 /** The applied Definition has another queue for the agent: the first profile is the one in use. */
 export const followQueue = (run: Run, position: Position, id: string): Run =>
-  changeOccurrence(run, position, (each) => ({ ...each, queue: { id, index: 0, tried: [] } }));
+  changeOccurrence(run, position, (each) => ({
+    ...each,
+    queue: { id, index: 0, tried: [], withoutQuota: [] },
+  }));
 
 /** Only when no need is open. */
 export function needEnvironment(run: Run, { now, newId }: Moment): Run {

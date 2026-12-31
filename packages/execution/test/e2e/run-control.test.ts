@@ -1,6 +1,6 @@
 import { assert, describe } from "vitest";
 import { runControlContractTests, runControlStandIn } from "../../api-test/run-control.ts";
-import { working } from "../invocation.ts";
+import { profile, working } from "../invocation.ts";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { requestOf } from "../request.ts";
 import { executionFor, startedExecutionFor } from "./execution.ts";
@@ -23,13 +23,19 @@ runControlContractTests("stand-in", async () => {
       control.needs.set(run, "n2");
       return "n2";
     },
+    waitForQuota: async (run) => {
+      control.needs.set(run, null);
+      control.waits.add(run);
+    },
+    goOn: async (run) => assert.isFalse(control.waits.has(run)),
   };
 });
 
-/** What the module needs from outside to say that it needs an environment. */
+/** What the module needs from outside to say that it needs an environment, or that it waits for quota. */
 function environment({
   module,
   runs,
+  records,
   images,
   definitionContent,
   advanceUntil,
@@ -38,6 +44,13 @@ function environment({
     module().start();
     await advanceUntil(() => runs.find(run)!.need !== null);
     return runs.find(run)!.need!;
+  };
+  const waitingOf = (run: string) => runs.find(run)!.occurrences[0]!.waiting;
+  /** The loop of this module already began. */
+  let begun: unknown;
+  const begin = () => {
+    if (begun !== module()) module().start();
+    begun = module();
   };
   return {
     needEnvironment: async (run: string) => {
@@ -48,6 +61,18 @@ function environment({
     release: async (run: string) => {
       images.respond = () => ({ kind: "slot-unusable" });
       return await asked(run);
+    },
+    waitForQuota: async (run: string) => {
+      definitionContent.keep(sampleDefinition());
+      const failedAt = "2026-12-30T10:00:00.000Z";
+      records.keepQuota(profile, { failedAt, until: "2026-12-30T15:00:00.000Z" });
+      await module().workRuns.implement(requestOf(run, run.replace("r", "u")));
+      begin();
+      await advanceUntil(() => waitingOf(run)?.kind === "quota");
+    },
+    goOn: async (run: string) => {
+      begin();
+      await advanceUntil(() => waitingOf(run) === null);
     },
   };
 }
