@@ -1,10 +1,12 @@
-import type { Clock } from "@factory/shared/clock";
-import { documentRepository } from "@factory/shared/document-repository";
+import { type Clock, textOf } from "@factory/shared/clock";
+import { documentRepository, type LoopRecord } from "@factory/shared/document-repository";
+import { received, receiptsTable } from "@factory/shared/receipts";
 import type { Connection, Database, SQLInputValue, Step } from "@factory/shared/sqlite";
 import { failuresTable } from "@factory/shared/work-loop";
 import type {
   Call,
   FoundRun,
+  ReceivedAct,
   RunRecord,
   RunRepository,
   TechnicalRecords,
@@ -16,6 +18,7 @@ import type { Run } from "../domain/run.ts";
 /** `runs.has_open_invocation`: one whose process, or a tool that it called, was not proved to have stopped. `restriction`: one row, or none while nobody asked the Installation. 1: it withheld it. `early_…`: what was set for a run that did not start yet. `units`: only the ones that ended. */
 export const steps: readonly Step[] = [
   `${failuresTable}
+   ${receiptsTable}
    CREATE TABLE runs (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
@@ -70,6 +73,7 @@ export const steps: readonly Step[] = [
 ];
 
 const answer = { kind: "kept" };
+type OwnRecord = Exclude<RunRecord, LoopRecord>;
 
 function keepQuota(
   db: Connection,
@@ -79,7 +83,7 @@ function keepQuota(
   db.run("INSERT OR REPLACE INTO model_quotas VALUES (?, ?, ?, ?, ?)", ...row);
 }
 
-function apply(db: Connection, record: Exclude<RunRecord, { kind: "forget" }>): void {
+function apply(db: Connection, record: OwnRecord): void {
   switch (record.kind) {
     case "call-started": {
       const { invocation, number, delegation, tool, at } = record;
@@ -106,7 +110,7 @@ function apply(db: Connection, record: Exclude<RunRecord, { kind: "forget" }>): 
 
 export function runsIn(database: Database, clock: Clock): RunRepository {
   const { read } = database;
-  const runs = documentRepository<Run, Exclude<RunRecord, { kind: "forget" }>>({
+  const runs = documentRepository<Run, OwnRecord>({
     database,
     clock,
     table: "runs",
@@ -127,6 +131,13 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
       .map((each) =>
         "damaged" in each ? { id: each.id, damaged: true } : { id: each.id, run: each.aggregate },
       );
+  const receiptOf = ({ id, name, input }: ReceivedAct) => ({
+    id,
+    at: textOf(clock.now()),
+    author: null,
+    act: name,
+    input,
+  });
   return {
     find: (run) => runs.find(run),
     openOf: (unit) => found("unit = ? AND is_final = 0", unit)[0]?.id,
@@ -137,6 +148,16 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
         answer,
         records,
       })),
+    act: (run, act, decide) =>
+      runs.update(
+        run,
+        (current) => {
+          const { run: aggregate, answer: given } = decide(current);
+          return { aggregate, answer: given };
+        },
+        receiptOf(act),
+      ),
+    answered: (act) => received(read, receiptOf(act)),
     restriction,
     open: () => found("is_final = 0"),
     acting: () => found("has_open_invocation = 1"),

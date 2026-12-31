@@ -40,6 +40,21 @@ export const mayStart = (
 export const mayFinish = (run: Run, restriction: Restriction, asked: Asked): boolean =>
   isCurrent(run, asked) && !mustCease(run, restriction);
 
+/**
+ * Whether what a delivery left may be judged once more, because the team asked for it after it could not be brought. It is to save the work, and
+ * accepts nothing: the Installation may be stopping, and the team may have interrupted the run.
+ */
+export const mayCheckAgain = (run: Run, asked: Asked): boolean =>
+  isCurrent(run, asked) &&
+  run.level.level !== "ended" &&
+  run.occurrences.some(
+    ({ position, delivery }) => position === asked.position && delivery?.judgement === null,
+  ) &&
+  run.stops.some(
+    ({ position, causes }) =>
+      position === asked.position && causes.some(({ code }) => code === "not-preserved"),
+  );
+
 /** Whether an answer about a native activity holds, at any level. `last`: the number of the one before it. */
 export const mayAnswer = (
   run: Run,

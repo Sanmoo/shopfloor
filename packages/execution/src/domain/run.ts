@@ -13,6 +13,7 @@ import type {
 import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
 import type { Activity, AgentStep, Decision, EndStep, Process, Shown } from "./process.ts";
+import type { ModelOfAccount } from "./quota.ts";
 
 /** The current version of the change after an activity, and what the inspection found. */
 export type Inspected = {
@@ -37,6 +38,20 @@ export type Result = Inspected & {
   readonly acceptedAt: string;
 };
 
+/** What has to come from outside. It is not a stop: the activity goes on alone when it comes. */
+export type Waiting = { readonly since: string } & (
+  | {
+      readonly kind: "quota";
+      /** Whose queue of models it is, and its identity. */
+      readonly agent: string;
+      readonly queue: string;
+      /** The ones without quota. Until when is always read from what the Installation knows of each one. */
+      readonly models: readonly ModelOfAccount[];
+    }
+  /** Nobody knows whether what was sent arrived. */
+  | { readonly kind: "publication" }
+);
+
 export type Occurrence = {
   readonly position: Position;
   /** The name of the activity. */
@@ -47,6 +62,8 @@ export type Occurrence = {
   readonly isAttemptOpen: boolean;
   /** Why it is due and does not go on. */
   readonly delay: Delay | null;
+  /** null: nothing. While it waits, it is not due. */
+  readonly waiting: Waiting | null;
   /** The number of the last request for its Declaration. It grows with each sandbox to ask for. */
   readonly declarations: number;
   /** The last one that was refused: the next request asks for another in its place. */
@@ -108,6 +125,8 @@ export type Progress = {
 };
 
 export type Run = Progress & {
+  /** The identities of the stops that are over. None of them opens again. */
+  readonly resolvedStops: readonly string[];
   /** It never changes. */
   readonly request: StartRequest;
   readonly level: LevelOrder;
@@ -136,6 +155,7 @@ const newOccurrence = (position: Position, step: Activity): Occurrence => ({
   attempt: 0,
   isAttemptOpen: false,
   delay: null,
+  waiting: null,
   declarations: 0,
   refusedImage: null,
   code: null,
@@ -244,6 +264,7 @@ export function newRun(
     environmentEvents: [],
     sandbox: null,
     invocations: [],
+    resolvedStops: [],
     ...progress,
     outcome: null,
   };

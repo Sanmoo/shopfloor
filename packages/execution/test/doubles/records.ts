@@ -1,6 +1,7 @@
 import type {
   Call,
   FoundRun,
+  ReceivedAct,
   RunRecord,
   RunRepository,
   TechnicalRecords,
@@ -21,6 +22,11 @@ export type Kept = {
   readonly counted: Set<string>;
   readonly quotas: Map<string, Quota>;
   readonly damaged: Set<string>;
+  /** By act: what it asked, and what it got. */
+  readonly acts: Map<
+    string,
+    { readonly asked: string; readonly answer: { readonly kind: string } }
+  >;
   restriction: Restriction;
 };
 
@@ -33,6 +39,7 @@ export const nothing = (): Kept => ({
   counted: new Set(),
   quotas: new Map(),
   damaged: new Set(),
+  acts: new Map(),
   restriction: { start: false, finish: false },
 });
 
@@ -103,6 +110,13 @@ export function recordsInMemory(
     );
   }
 
+  const written = ({ name, input }: ReceivedAct) => JSON.stringify([name, input]);
+  function answered(act: ReceivedAct) {
+    const known = kept.acts.get(act.id);
+    if (!known) return undefined;
+    return known.asked === written(act) ? known.answer : ({ kind: "conflict" } as const);
+  }
+
   const runs: RunRepository = {
     find: (run) => read(() => find(run)),
     openOf(unit) {
@@ -123,6 +137,22 @@ export function recordsInMemory(
         for (const record of records) apply(record);
         kept.runs.set(run, next);
       }),
+    act<Answer extends { readonly kind: string }>(
+      run: string,
+      act: ReceivedAct,
+      decide: (current: Run) => { run: Run; answer: Answer },
+    ) {
+      reach(writes);
+      const known = answered(act);
+      if (known) return known as Answer;
+      const { run: next, answer } = decide(find(run)!);
+      write(() => {
+        kept.runs.set(run, next);
+        kept.acts.set(act.id, { asked: written(act), answer });
+      });
+      return answer;
+    },
+    answered: (act) => read(() => answered(act)),
     restriction: () => read(() => kept.restriction),
     open: () =>
       read(() => found(kept.runs).filter((each) => !("run" in each) || each.run.outcome === null)),

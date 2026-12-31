@@ -75,6 +75,47 @@ function stopWith(before: Run, position: Position | null, cause: StopCause, mome
   return { ...run, stops: [...run.stops, stop] };
 }
 
+/** Takes these causes out of an open stop. Without any other one, it is over. */
+export function resolveCauses(
+  run: Run,
+  stop: string,
+  isResolved: (cause: StopCause) => boolean,
+): Run {
+  const open = run.stops.find((each) => each.stop === stop)!;
+  const causes = open.causes.filter((cause) => !isResolved(cause));
+  if (causes.length === 0)
+    return {
+      ...run,
+      stops: run.stops.filter((each) => each !== open),
+      resolvedStops: [...run.resolvedStops, stop],
+    };
+  return { ...run, stops: run.stops.map((each) => (each === open ? { ...each, causes } : each)) };
+}
+
+/** The same, of whatever stops the activity. */
+export const resolveAt = (
+  run: Run,
+  position: Position,
+  isResolved: (cause: StopCause) => boolean,
+): Run =>
+  run.stops
+    .filter((stop) => stop.position === position)
+    .reduce((current, { stop }) => resolveCauses(current, stop, isResolved), run);
+
+/** The open stops say the limits that hold now, after one of them changed. */
+export const showLimits = (run: Run): Run => ({
+  ...run,
+  stops: run.stops.map((stop) => {
+    const { minutes, costMicroUsd } =
+      run.occurrences.find(({ position }) => position === stop.position)?.limits ?? run.reserve;
+    const limits = { minutes, costMicroUsd };
+    return {
+      ...stop,
+      causes: stop.causes.map((cause) => (cause.limits ? { ...cause, limits } : cause)),
+    };
+  }),
+});
+
 /** No attempt is left. `last`: why the last one failed. */
 export const stopForAttempts = (
   run: Run,

@@ -33,6 +33,7 @@ import { createQuotas } from "../../src/application/quotas.ts";
 import { recover } from "../../src/application/recover.ts";
 import { createRunOrders } from "../../src/application/run-orders.ts";
 import { createStartAgent, type StartAgent } from "../../src/application/start-agent.ts";
+import { createStopActs } from "../../src/application/stop-acts.ts";
 import { createSupervision } from "../../src/application/supervisor.ts";
 import { createWork } from "../../src/application/work.ts";
 import { changeOccurrence } from "../../src/domain/cessation.ts";
@@ -173,6 +174,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       operatingCondition: condition,
       sandboxSituation: situation,
     };
+    const moment = () => ({ now: deps.now(), newId: deps.newId });
     const log = (entry: object) => void logged.push(entry);
     const quotas = createQuotas({ records, now: deps.now });
     const authorize = createAuthorize({
@@ -369,6 +371,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     return {
       ...work,
       ...createRunOrders(orders),
+      stopActs: createStopActs({ ...orders, definitionContent, moment }),
       ...createParticipation(orders),
       runs,
       records,

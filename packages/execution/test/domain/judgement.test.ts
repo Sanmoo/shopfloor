@@ -9,6 +9,7 @@ import type { AgentStep, EndStep, Process } from "../../src/domain/process.ts";
 import type { Delivery, Judgement, Occurrence, Run } from "../../src/domain/run.ts";
 import { invocation, occurrence, resultWith, sandbox, working } from "../invocation.ts";
 import { started } from "../started.ts";
+import { stopFor } from "../stops.ts";
 import { verify } from "./verify.ts";
 
 const at = "2026-12-30T10:05:00.000Z";
@@ -271,6 +272,36 @@ test.each<[string, Run, boolean, ReturnType<typeof nextOf>]>([
   expect(nextOf(run, "0", () => isAttended)).toBe(expected);
 });
 
+describe("what could not be brought is judged once more: the risk is over with any other answer", () => {
+  const asked = stopFor(runWith(over), ["not-preserved"], { now: at, newId: () => "p1" });
+  test.each<[string, Inspection, readonly string[], string, readonly object[]]>([
+    ["it is right", acceptable, [], "approved", []],
+    ["its form is wrong", acceptable, ["title: required"], "returned", []],
+    ["what it left is wrong", { kind: "correctable", reasons: [fact] }, [], "returned", []],
+    ["the sandbox is gone", { kind: "not-inspectable" }, [], "discarded", []],
+    [
+      "it is refused for good: another stop",
+      { kind: "integrity-lost", fact },
+      [],
+      "discarded",
+      [{ stop: "s1", causes: [{ code: "failed", fact }] }],
+    ],
+  ])("%s", (_name, inspection, problems, judgement, open) => {
+    const run = judged(asked, inspection, problems);
+    expect(run.occurrences[0]!.delivery!.judgement!.kind).toBe(judgement);
+    expect(run).toMatchObject({ stops: open, resolvedStops: ["p1"] });
+    expect(run.stops).toHaveLength(open.length);
+  });
+  test("it still cannot be brought: the same stop, with what is at risk now", () => {
+    const other = { ...risk, episode: null, atRisk: [fact] };
+    const run = judged(asked, { kind: "not-preserved", risk: other });
+    const details = { kind: "risk", risk: other };
+    const causes = [{ code: "not-preserved", acts: ["checkAgain"], details }];
+    expect(run).toMatchObject({ stops: [{ stop: "p1", causes }], resolvedStops: [] });
+    expect(run.occurrences[0]!.delivery).toEqual(delivery({ kind: "not-preserved" }));
+  });
+});
+
 test.each<[string, Judgement | null, boolean]>([
   ["nobody judged it", null, false],
   ["it was approved", approved, false],
@@ -378,6 +409,14 @@ describe("the result", () => {
         end: { position: "1/c0/0" },
         stops: [],
       }));
+  });
+
+  test("nothing stops the activity any more, and what stops the whole run does", () => {
+    const now = { now: at, newId: () => "p1" };
+    const own = stopFor(runWith(over), ["access-blocked"], now);
+    const { stops } = stopFor(own, ["reserve-exhausted"], { ...now, newId: () => "p2" });
+    const run = acceptedWith(approved, standard, { stops });
+    expect(run).toMatchObject({ stops: [{ stop: "p2" }], resolvedStops: ["p1"] });
   });
 
   test("what was already there is not recorded again", () => {

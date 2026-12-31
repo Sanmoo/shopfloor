@@ -7,7 +7,7 @@ import { occurrenceAt } from "../domain/cessation.ts";
 import { accept, type Inspection, judge, nextOf } from "../domain/judgement.ts";
 import { outputProblems } from "../domain/output.ts";
 import type { Process } from "../domain/process.ts";
-import { mayFinish } from "../domain/recording.ts";
+import { type Asked, mayCheckAgain, mayFinish, type Restriction } from "../domain/recording.ts";
 import { agentStepAt, type Run } from "../domain/run.ts";
 import { type Moment, stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
@@ -45,13 +45,15 @@ export function createAccept({
   readonly plan: (object: string) => { readonly due: readonly Operation[] };
 } {
   const moment = () => ({ now: now(), newId });
+  const may = (run: Run, restriction: Restriction, asked: Asked) =>
+    mayFinish(run, restriction, asked) || mayCheckAgain(run, asked);
 
   const due = () =>
     openOccurrences(runs).flatMap(({ object, id, run, occurrence }) => {
       const { position, attempt, delivery } = occurrence;
       const phase = nextOf(run, position, (agent) => supervisors.get(agent)?.isHalted() === false);
       const asked = { position, attempt };
-      if (phase === null || !mayFinish(run, runs.restriction(), asked)) return [];
+      if (phase === null || !may(run, runs.restriction(), asked)) return [];
       return [{ object, id, run, asked, phase, delivery: delivery! }];
     });
   type Due = ReturnType<typeof due>[number];
@@ -92,7 +94,7 @@ export function createAccept({
       const last = occurrenceAt(current, asked.position).delivery;
       const isSame =
         last?.number === delivery.number && last.judgement?.kind === delivery.judgement?.kind;
-      return isSame && mayFinish(current, restriction, asked) ? change(current, moment()) : current;
+      return isSame && may(current, restriction, asked) ? change(current, moment()) : current;
     });
     wake();
   }

@@ -4,14 +4,16 @@ import type { Level } from "../../src/api/types.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
 import {
   mayAnswer,
+  mayCheckAgain,
   mayFinish,
   mayStart,
   mustCease,
   type Restriction,
 } from "../../src/domain/recording.ts";
-import { firstProgress, newRun, type Run } from "../../src/domain/run.ts";
+import { firstProgress, type Judgement, newRun, type Run } from "../../src/domain/run.ts";
 import { invocation, occurrence, resultWith } from "../invocation.ts";
 import { requestOf } from "../request.ts";
+import { stopFor } from "../stops.ts";
 
 const run: Run = {
   ...newRun(
@@ -74,6 +76,35 @@ describe("a delivery is accepted, sent back or ended by a native activity", () =
     const now = { ...run, ...change.run };
     const it = { ...asked, ...change.asked };
     expect(mayFinish(now, change.restriction ?? none, it)).toBe(false);
+  });
+});
+
+describe("what could not be brought is judged once more", () => {
+  const delivered = (judgement: Judgement | null) => ({
+    occurrences: [occurrence({ delivery: { number: 1, judgement } })],
+  });
+  const atRisk = stopFor({ ...run, ...delivered(null) }, ["not-preserved"], {
+    now: "",
+    newId: () => "p1",
+  });
+  test.each<Case<typeof asked>>([
+    ["free", {}],
+    ["suspended", { run: at("suspended") }],
+    ["interrupted", { run: at("interrupted") }],
+  ])("%s", (_name, change) => {
+    expect(mayCheckAgain({ ...atRisk, ...change.run }, asked)).toBe(true);
+  });
+  const elsewhere = atRisk.stops.map((stop) => ({ ...stop, position: "2" }));
+  const { stops: others } = stopFor(run, ["failed"], { now: "", newId: () => "p1" });
+  test.each<Case<typeof asked>>([
+    ...notCurrent,
+    ["it is ended by the requester", { run: at("ended") }],
+    ["nothing is at risk", { run: { stops: others } }],
+    ["it was judged", { run: delivered({ kind: "approved", version: null, change: null }) }],
+    ["it is of another occurrence", { run: { stops: elsewhere } }],
+  ])("not when %s", (_name, change) => {
+    const it = { ...asked, ...change.asked };
+    expect(mayCheckAgain({ ...atRisk, ...change.run }, it)).toBe(false);
   });
 });
 

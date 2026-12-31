@@ -1,0 +1,94 @@
+import { assert, vi } from "vitest";
+import { stopActsContractTests, stopActsStandIn } from "../../api-test/stop-acts.ts";
+import { occurrenceAt } from "../../src/domain/cessation.ts";
+import type { Run } from "../../src/domain/run.ts";
+import { invocation, occurrence, sandbox } from "../invocation.ts";
+import { stopFor } from "../stops.ts";
+import { startedExecutionFor } from "./execution.ts";
+
+stopActsContractTests("stand-in", async () => {
+  const acts = stopActsStandIn();
+  for (const run of ["r1", "r2"]) acts.stopRun(run, []);
+  return {
+    open: async () => {
+      acts.isStopping = false;
+      return acts;
+    },
+    stop: async () => void (acts.isStopping = true),
+    stopRun: async (run, causes) => acts.stopRun(run, causes),
+    spend: async (run, spent) => void (acts.runs.get(run)!.spent = spent),
+    limitsOf: async (run) => acts.runs.get(run)!.limits,
+    stopsOf: async (run) =>
+      [...acts.runs.get(run)!.stops].flatMap(([stop, causes]) =>
+        causes.length > 0 ? [{ stop, causes }] : [],
+      ),
+    save: async (run) => acts.save(run),
+  };
+});
+
+stopActsContractTests("real", async (t) => {
+  const { runs, module, restart, stop, clock, change: engineering } = await startedExecutionFor(t);
+  const at = "2026-12-30T10:00:00.000Z";
+  // The last agent of `r1` delivered, and nobody could look at what it left.
+  const first = { unit: "u1", run: "r1", position: "0", attempt: 3 };
+  await engineering.effectiveDeclaration({ ...first, request: 1 });
+  await engineering.prepare({ ...first, sandbox: "sb1", mayModify: true });
+  const over = invocation({
+    turns: [{ from: at, to: at, markedAt: at }],
+    end: { at, cause: "level" },
+    goneAt: at,
+    endedAt: at,
+    commands: "stopped",
+  });
+  const change = (id: string, own: (run: Run) => Run) => runs.update(id, own);
+  for (const id of ["r1", "r2"])
+    change(id, (run) => ({
+      ...run,
+      sandbox: sandbox(),
+      invocations: [over],
+      occurrences: [
+        occurrence({
+          attempt: 3,
+          delivery: { number: 1, output: {}, judgement: { kind: "not-preserved" } },
+        }),
+      ],
+    }));
+  const read = (id: string) => runs.find(id)!;
+  let stops = 0;
+  return {
+    open: async () => (await restart()).stopActs,
+    async stop() {
+      await stop();
+      await module().installationChanges.changed();
+    },
+    async stopRun(id, causes) {
+      const stop = `p${++stops}`;
+      change(id, (run) => stopFor(run, causes, { now: at, newId: () => stop }));
+      return stop;
+    },
+    async spend(id, { minutes, costMicroUsd }) {
+      const spent = { seconds: minutes * 60, costMicroUsd, unknownMessages: 0 };
+      change(id, (run) => ({
+        ...run,
+        occurrences: [{ ...occurrenceAt(run, "0"), spent }],
+      }));
+    },
+    async limitsOf(id) {
+      const { attempts, minutes, costMicroUsd } = occurrenceAt(read(id), "0").limits;
+      return { attempts, minutes: minutes!, costMicroUsd: costMicroUsd! };
+    },
+    stopsOf: async (id) =>
+      read(id).stops.map(({ stop, causes }) => ({ stop, causes: causes.map(({ code }) => code) })),
+    async save(id) {
+      // With the loop, and the Installation still stopping.
+      module().start();
+      await vi.waitFor(
+        async () => {
+          await clock.advance(250);
+          assert.isEmpty(read(id).stops);
+        },
+        { timeout: 8000, interval: 5 },
+      );
+    },
+  };
+});

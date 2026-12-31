@@ -55,11 +55,6 @@ async function delivering(
       }),
     toResult: () => until(() => now().result !== null),
     toStop: () => until(() => run().stops.length > 0 && isOver()),
-    /** The stop is resolved, as the team is going to do it. */
-    resolve: (changed: Partial<Occurrence> = {}) => {
-      engine.set({ stops: [], occurrences: [{ ...now(), ...changed }] });
-      engine.bell.wake();
-    },
     /** What may never happen, and what the loop would do again. */
     wrongs: () => [...engine.accusations, ...engine.failures],
     last: () => run().invocations.at(-1)!,
@@ -135,7 +130,7 @@ test("what Engineering finds takes none of the times that the form has", async (
 });
 
 test("an agent that never delivers: nobody inspects what it left, and the third time is the last", async () => {
-  const { toStop, inspected, run, wrongs, resolve, until, heard, last } = await delivering([
+  const { toStop, inspected, run, wrongs, resolveStops, until, heard, last } = await delivering([
     [],
     [],
     [],
@@ -149,7 +144,7 @@ test("an agent that never delivers: nobody inspects what it left, and the third 
     stops: [{ causes: [{ code: "output-invalid", fact: { code: "nothing-delivered" } }] }],
   });
   // The next attempt knows why, and has its own times.
-  resolve();
+  await resolveStops();
   await until(() => heard.length === 4 && last().turns.length === 1);
   expect(heard[3]).toMatchObject({ kind: "begin", context: { returned: nothingCame } });
   expect(run().occurrences[0]).toMatchObject({ attempt: 2, resends: 0 });
@@ -166,7 +161,7 @@ test("the code was refused: the next agent starts from what was good, and hears 
   ]);
   await place.toStop();
   await place.leaveSandbox();
-  place.resolve();
+  await place.resolveStops();
   await place.toResult();
   expect(place.heard[1]).toMatchObject({
     context: { code: [{ commit: "c1" }], recovery: [{ code: "commits-refused" }] },
@@ -451,7 +446,76 @@ test("the work could not be brought: the agent ends, and nobody else goes there"
   expect(place.occurrence().delivery).toEqual(delivery);
   expect(place.inspected).toHaveLength(1);
   expect(place.run().invocations).toHaveLength(1);
+  // The team asks before it fixed anything, and then after.
+  const [stop] = place.run().stops;
+  await place.resolveStops();
+  await place.until(() => place.occurrence().delivery?.judgement !== null);
+  expect(place.run().stops).toEqual([stop]);
+  await place.answerAgain();
+  await place.toResult();
+  expect(place.run()).toMatchObject({ invocations: [{}], stops: [], resolvedStops: [stop!.stop] });
   expect(place.wrongs()).toEqual([]);
+});
+
+describe("the work could not be brought, and the team asks again while nothing may be accepted", () => {
+  const orders = {
+    "the Installation stops": [
+      (place: Conducted) => place.stopInstallation(),
+      (place: Conducted) => place.startInstallation(),
+    ],
+    "the team interrupted it": [
+      (place: Conducted) => place.interrupt(),
+      (place: Conducted) => place.free(),
+    ],
+  } as const;
+  const names = Object.keys(orders) as (keyof typeof orders)[];
+  async function stopped(moves: Parameters<typeof delivering>[0], name: keyof typeof orders) {
+    const place = await delivering(moves);
+    place.engineering.silent.add("sb1");
+    await place.toStop();
+    await orders[name][0](place);
+    return place;
+  }
+
+  test.each(names)("%s: it is judged, and accepted only after", async (name) => {
+    const place = await stopped([[deliver]], name);
+    await place.answerAgain();
+    await place.until(() => place.run().stops.length === 0);
+    await place.pass(300);
+    expect(place.occurrence()).toMatchObject({
+      result: null,
+      delivery: { judgement: { kind: "approved" } },
+    });
+    await orders[name][1](place);
+    await place.toResult();
+    expect(place.run().invocations).toHaveLength(1);
+    expect(place.wrongs()).toEqual([]);
+  });
+
+  test.each(names)("%s: it has to be corrected, and an agent hears it only after", async (name) => {
+    const place = await stopped([(engine) => [leaveFile()(engine), deliver], [deliver]], name);
+    await place.answerAgain();
+    await place.until(() => place.run().stops.length === 0);
+    await place.pass(300);
+    expect(place.heard).toHaveLength(1);
+    await orders[name][1](place);
+    await place.until(() => place.heard.length > 1);
+    expect(place.heard[1]).toMatchObject({
+      context: { returned: expect.stringContaining("a.ts") as string },
+    });
+    expect(place.occurrence()).toMatchObject({ attempt: 1 });
+    expect(place.accusations).toEqual([]);
+  });
+
+  test("the requester ended it: nobody looks at it any more", async () => {
+    const place = await delivering([[deliver]]);
+    place.engineering.silent.add("sb1");
+    await place.toStop();
+    await place.end();
+    await place.answerAgain();
+    await place.pass(300);
+    expect(place.inspected).toHaveLength(1);
+  });
 });
 
 describe("the last cent goes with the message that delivers", () => {
@@ -469,7 +533,8 @@ describe("the last cent goes with the message that delivers", () => {
       occurrences: [{ attempt: 1, isAttemptOpen: true }],
       stops: [{ causes: [{ code: "cost-exhausted" }] }],
     });
-    place.resolve({ limits: { ...limits, costMicroUsd: 1_000_000 } });
+    await place.resolveStops();
+    expect(place.occurrence().limits).toEqual({ ...limits, costMicroUsd: 20_000_000 });
     await place.toResult();
     expect(place.heard[1]).toMatchObject({ kind: "begin", context: { returned: missing } });
     expect(place.occurrence()).toMatchObject({ attempt: 1 });
@@ -513,7 +578,7 @@ test.each(["judged", "accepted"])(
       stops: [{ position: null, causes: [{ code: "process-unreadable" }] }],
     });
     place.definitionContent.repair(definition.version);
-    place.resolve();
+    await place.resolveStops();
     await place.toResult();
     expect(place.inspected).toHaveLength(1);
     expect(place.wrongs()).toEqual([]);

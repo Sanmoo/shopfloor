@@ -17,11 +17,12 @@ const isStopped = ({ stops }: Run, position: Position) =>
 /** Whether the next thing of the run is that an agent takes this activity forward, now or when what delays it goes away. */
 export const isWaitingForAgent = (
   run: Run,
-  { position, limits, result, delivery }: Occurrence,
+  { position, limits, result, delivery, waiting }: Occurrence,
 ): boolean =>
   run.outcome === null &&
   run.level.level !== "ended" &&
   result === null &&
+  waiting === null &&
   !isHeld(delivery) &&
   // No agent publishes.
   limits.minutes !== null &&

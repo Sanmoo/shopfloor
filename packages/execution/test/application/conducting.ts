@@ -1,4 +1,5 @@
-import type { Value } from "../../src/api/types.ts";
+import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
+import type { StopCause, StopCode, Value } from "../../src/api/types.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Run } from "../../src/domain/run.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
@@ -16,6 +17,17 @@ type Fate = "is right" | "comes back" | "is refused" | "waits";
 /** The orders after which what an agent delivered does not count. */
 const forbidding = ["interrupted", "ended", "the Installation stops"];
 
+/** What nothing but an act of the team takes away. */
+const heldByTheTeam: readonly StopCode[] = [
+  "attempts-exhausted",
+  "failed",
+  "output-invalid",
+  "preparation-blocked",
+  "process-unreadable",
+  "time-exhausted",
+  "cost-exhausted",
+  "reserve-exhausted",
+];
 /** `r1` with the real use cases, conducted by hand, and who accuses what may never happen, from what is outside of the record. */
 export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   const place = preparing(change, nothing(), (turn) => {
@@ -44,6 +56,11 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   const refused = new Set<string>();
   /** The activities with a result. */
   const accepted = new Set<string>();
+  /** The stops that somebody asked something about. */
+  const named = new Set<string>();
+  /** How many attempts there may be, by the process and by the acts; and the sandbox of the one refused for good, until somebody gives another. */
+  let attempts = place.occurrence().limits.attempts;
+  let refusedLast: string | undefined;
   place.witness.turns = (end) => {
     delivered = end.kind === "delivered" ? end.output : undefined;
   };
@@ -57,7 +74,9 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     };
     const fate = fates[answer.kind];
     last = { sandbox, number, answer, fate };
-    if (answer.kind === "integrity-lost") refused.add(sandbox);
+    if (answer.kind !== "integrity-lost") return;
+    refused.add(sandbox);
+    refusedLast = sandbox;
   };
   function noteDelivery(before: Run | undefined, next: Run): void {
     const numberIn = (run?: Run) => run?.occurrences[0]?.delivery?.number;
@@ -65,10 +84,18 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     if (number !== undefined && number !== numberIn(before))
       deliveredIn = next.invocations.at(-1)!.sandbox;
   }
+  function noteStops(before: Run | undefined, next: Run): void {
+    const open = new Set(next.stops.map(({ stop }) => stop));
+    const isOnlyOfTheTeam = ({ code }: StopCause) => heldByTheTeam.includes(code);
+    for (const { stop, causes } of before?.stops ?? [])
+      if (!open.has(stop) && !named.has(stop) && causes.some(isOnlyOfTheTeam))
+        accusations.push("a stop is over, and nobody resolved it");
+  }
   const keep = kept.runs.set.bind(kept.runs);
   kept.runs.set = (id, next) => {
     const before = kept.runs.get(id);
     noteDelivery(before, next);
+    noteStops(before, next);
     for (const { position, result } of next.occurrences) {
       const known = before?.occurrences.find((each) => each.position === position);
       if (result === null || known?.result) continue;
@@ -100,6 +127,12 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       [gone.has(resource), "an agent is born in a sandbox that is gone"],
       [refused.has(resource), "an agent is born in a sandbox whose code was refused"],
       [isUnjudged(), "an agent is born over a delivery that waits"],
+      [known!.attempt > attempts, "an agent is born in an attempt that nobody gave"],
+      // One that was lost before anybody heard the answer is a failure like any other.
+      [
+        refusedLast !== undefined && !gone.has(refusedLast),
+        "an agent is born after its code was refused, and nobody gave another attempt",
+      ],
       [
         [...commands].some((command) => command.resource === resource),
         "an agent is born beside a command of another one",
@@ -245,6 +278,69 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         costMicroUsd: 20_000_000,
       }),
     );
+
+  type Asked = { readonly ask: () => Promise<{ readonly kind: string }>; readonly answer: string };
+  /** The acts that got an answer. */
+  const answered: Asked[] = [];
+  let acts = 0;
+  /** Two people ask for the same thing at the same time. Only one of them gets it, and each act asked again gets the same answer. */
+  async function act(
+    stop: string,
+    ask: (acts: StopActs, on: ActOn) => Promise<{ readonly kind: string }>,
+  ): Promise<readonly { readonly kind: string; readonly remaining?: readonly StopCode[] }[]> {
+    named.add(stop);
+    const asks = [++acts, ++acts].map((id) => async () => {
+      return await ask(controller.stopActs, { run: "r1", stop, act: `act-${id}` });
+    });
+    let answers: Awaited<ReturnType<typeof act>> = [];
+    await order(async () => void (answers = await Promise.all(asks.map((each) => each()))));
+    if (answers.filter(({ remaining }) => remaining?.length === 0).length > 1)
+      accusations.push("two acts resolved the same stop");
+    for (const [index, answer] of answers.entries())
+      if (answer.kind !== "withheld")
+        answered.push({ ask: asks[index]!, answer: JSON.stringify(answer) });
+    for (const known of answered) {
+      let again = "";
+      await order(async () => void (again = JSON.stringify(await known.ask())));
+      if (again !== known.answer) accusations.push(`an act got ${known.answer}, and then ${again}`);
+    }
+    return answers;
+  }
+  /** What the team does about each cause: first it fixes what is wrong, and then it asks. */
+  async function resolveStops(): Promise<void> {
+    async function grant(stop: string) {
+      const answers = await act(stop, (acts, on) => acts.grantAttempt(on));
+      if (answers.every(({ kind }) => kind !== "done")) return;
+      attempts += 1;
+      refusedLast = undefined;
+    }
+    const check = (stop: string) => act(stop, (acts, on) => acts.checkAgain(on));
+    const proceed = (stop: string) => act(stop, (acts, on) => acts.proceed(on));
+    async function raise(stop: string, limit: "minutes" | "cost", value: number) {
+      await act(stop, (acts, on) => acts.setLimit({ ...on, limit, value }));
+      await proceed(stop);
+    }
+    const answers: Readonly<Record<StopCode, (stop: string) => Promise<unknown>>> = {
+      "attempts-exhausted": grant,
+      failed: grant,
+      "output-invalid": grant,
+      "queue-exhausted": (stop) => act(stop, (acts, on) => acts.restartQueue(on)),
+      "time-exhausted": (stop) => raise(stop, "minutes", 180),
+      "cost-exhausted": (stop) => raise(stop, "cost", 20_000_000),
+      async "reserve-exhausted"(stop) {
+        await setMinutes(180);
+        await proceed(stop);
+      },
+      "preparation-blocked": check,
+      "process-unreadable": check,
+      "access-blocked": check,
+      "not-preserved": check,
+      "condition-without-value": async () => undefined,
+    };
+    for (const { stop, causes } of place.run().stops)
+      for (const { code } of causes) await answers[code](stop);
+  }
+
   const isOver = () => place.run().invocations.every(({ endedAt }) => endedAt !== null);
 
   return {
@@ -312,13 +408,12 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       await setMinutes(0);
       orders.add("no time is left");
     },
-    /** With what resolves a stop, which no act does yet. */
     giveTime: async () => {
       orders.delete("no time is left");
       await setMinutes(180);
-      place.set({ stops: [] });
-      wake();
+      await resolveStops();
     },
+    resolveStops,
     loseSandbox: async () => {
       const resource = place.run().sandbox?.resource;
       if (!resource) return;
@@ -335,14 +430,9 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       const resource = place.run().sandbox?.resource;
       if (resource) engineering.silent.add(resource);
     },
-    /** With what asks again about a delivery, which no act does yet. */
     answerAgain: async () => {
       engineering.silent.clear();
-      const { delivery, ...occurrence } = place.occurrence();
-      if (delivery?.judgement?.kind !== "not-preserved") return;
-      const asked = { ...delivery, number: delivery.number + 1, judgement: null };
-      place.set({ stops: [], occurrences: [{ ...occurrence, delivery: asked }] });
-      wake();
+      await resolveStops();
     },
     /** As who leaves it is going to do. */
     leaveSandbox: async () => {

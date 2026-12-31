@@ -1,0 +1,91 @@
+import type { Act, OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import type { DefinitionVersion } from "@factory/definition/api/types";
+import type { ActOn, StopActs } from "../api/stop-acts.ts";
+import type { Stop, Withheld } from "../api/types.ts";
+import type { Run } from "../domain/run.ts";
+import {
+  actOn,
+  checkAgain,
+  type Decided,
+  grantAttempt,
+  proceed,
+  restartQueue,
+  setLimit,
+} from "../domain/stop-acts.ts";
+import type { Moment } from "../domain/stops.ts";
+import type { RunRepository } from "./ports.ts";
+
+type Decide<Extra> = (run: Run, open: Stop) => Decided<Extra>;
+
+/** What the team asks about a stop. Nothing begins here: what an act takes out of the way, the loop takes forward by the rules of always. */
+export function createStopActs({
+  runs,
+  operatingCondition,
+  definitionContent,
+  moment,
+  wake,
+}: {
+  readonly runs: RunRepository;
+  readonly operatingCondition: OperatingCondition;
+  readonly definitionContent: DefinitionContent;
+  readonly moment: () => Moment;
+  /** The loop has something new to do. */
+  readonly wake: () => void;
+}): StopActs {
+  const isWithheld = async (act: Act) =>
+    (await operatingCondition.check({ act })).kind === "withheld";
+
+  /** Without waiting for anyone: what was asked just before still holds. */
+  function answer<Extra extends { readonly kind: string } = never>(
+    { act, ...input }: ActOn,
+    name: keyof StopActs,
+    isStopping: boolean,
+    decide: Decide<Extra>,
+  ) {
+    const received = { id: act, name, input };
+    type Answer = Decided<Extra>["answer"] | { readonly kind: "conflict" } | Withheld;
+    if (isStopping) return (runs.answered(received) as Answer) ?? ({ kind: "withheld" } as const);
+    const { run, stop } = input;
+    const given = runs.act(run, received, (current) =>
+      actOn(current, stop, name, (open) => decide(current, open)),
+    );
+    wake();
+    return given;
+  }
+
+  return {
+    grantAttempt: async (request) =>
+      answer(request, "grantAttempt", await isWithheld("accept"), grantAttempt),
+    restartQueue: async (request) =>
+      answer(request, "restartQueue", await isWithheld("accept"), restartQueue),
+    proceed: async (request) => answer(request, "proceed", await isWithheld("accept"), proceed),
+    setLimit: async (request) =>
+      answer(request, "setLimit", await isWithheld("accept"), (run, open) =>
+        setLimit(run, open, request),
+      ),
+    async checkAgain(request) {
+      const read = () => {
+        const found = runs.find(request.run);
+        if (!found) throw new Error(`the run ${request.run} does not exist`);
+        return found;
+      };
+      const { definition, process } = read().request;
+      const version = definition as DefinitionVersion;
+      const [isAccepting, isPreserving, content] = await Promise.all([
+        isWithheld("accept"),
+        isWithheld("preserve"),
+        definitionContent.read({ version }),
+      ]);
+      // To save the work of an agent goes on while the Installation stops.
+      const isAtRisk = read().stops.some(
+        ({ stop, causes }) =>
+          stop === request.stop && causes.some(({ code }) => code === "not-preserved"),
+      );
+      const known = content.kind === "read" ? content.definition.processes[process]! : null;
+      return answer(request, "checkAgain", isAtRisk ? isPreserving : isAccepting, (run, open) =>
+        checkAgain(run, open, known, moment()),
+      );
+    },
+  };
+}

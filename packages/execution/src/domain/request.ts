@@ -14,7 +14,7 @@ const maxPathCharacters = 1024;
 /** Execution writes them, next to the files of the request. */
 const ownFiles = ["request/change.json", "request/checkouts.json"];
 
-const isWholeAboveZero = (value: number) => Number.isSafeInteger(value) && value > 0;
+export const isWholeAboveZero = (value: number) => Number.isSafeInteger(value) && value > 0;
 
 function pathProblem(path: string): string | undefined {
   if (Array.from(path).length > maxPathCharacters)
