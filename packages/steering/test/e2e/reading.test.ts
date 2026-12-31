@@ -302,6 +302,7 @@ test("what is known of the sources survives a restart, also of one that nobody f
     source: 1,
     reference: "acme/a#41",
     open_unit: `unit of ${id}`,
+    cycle: 1,
     definition: `acme/factory-definition@${"1".repeat(40)}`,
     is_observed: 1,
     observation: 3,

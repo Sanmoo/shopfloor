@@ -3,8 +3,10 @@ import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { PollingCadence } from "@factory/administration/api/polling-cadence";
+import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import type { LiveBindings } from "@factory/definition/api/live-bindings";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
@@ -21,7 +23,9 @@ import { openContents } from "./adapters/contents.ts";
 import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
 import { createTracker } from "./adapters/tracker.ts";
 import { createAuthorization } from "./application/authorization.ts";
+import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createEnter } from "./application/enter.ts";
+import { createLiveBindings } from "./application/live-bindings.ts";
 import { createObserve } from "./application/observe.ts";
 import { createRecover } from "./application/recover.ts";
 import { createSend } from "./application/send.ts";
@@ -70,6 +74,8 @@ export type Adapters = {
 
 export type Module = {
   installationChanges: InstallationChanges;
+  candidateValidation: CandidateValidation;
+  liveBindings: LiveBindings;
   /** Not a contract: the ones that answer who asks for an authorization will call it. */
   authorization: ReturnType<typeof createAuthorization>;
 };
@@ -113,6 +119,8 @@ export async function createSteering(
         return { kind: "noted" };
       },
     },
+    candidateValidation: createCandidateValidation({ tickets, ...definition }),
+    liveBindings: createLiveBindings(tickets),
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {

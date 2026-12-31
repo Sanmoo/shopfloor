@@ -1,3 +1,4 @@
+import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { CycleRecords, TicketRepository } from "../../src/application/ports.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import type { Source } from "../../src/domain/source.ts";
@@ -58,6 +59,22 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
         kept.units.push(unit);
         return decide(ticket, { unit, sequence, draw });
       });
+    },
+    bindings() {
+      reach(writes);
+      return kept.units.length;
+    },
+    openUnits() {
+      reach(writes);
+      return [...tickets].flatMap(([id, { open, page }]) =>
+        open === null
+          ? []
+          : {
+              use: `${page.reference.toLowerCase()} (w${open.cycle})`,
+              definition: open.binding.definition as DefinitionVersion,
+              binding: damaged.has(id) ? null : open.binding,
+            },
+      );
     },
     knowsUnit(unit) {
       reach(writes);

@@ -205,6 +205,9 @@ export const leftOut = (ticket: Ticket): Ticket => ({
   evaluation: null,
 });
 
+/** The unit ended: from then on, nothing of the ticket is bound. */
+export const unitEnded = (ticket: Ticket): Ticket => ({ ...ticket, open: null });
+
 /** The work loop took on the last observation. */
 export const followed = (ticket: Ticket): Ticket => ({
   ...judged(ticket),

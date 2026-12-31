@@ -17,7 +17,14 @@ import { expect, type TestContext, vi } from "vitest";
 import { columnsOf, steps, ticketsIn } from "../../src/adapters/records.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
 import { owing } from "../../src/domain/ticket/effects.ts";
-import type { Ticket } from "../../src/domain/ticket/ticket.ts";
+import { admitted } from "../../src/domain/ticket/entry.ts";
+import {
+  type Binding,
+  newTicket,
+  type Ticket,
+  ticketId,
+  unitEnded,
+} from "../../src/domain/ticket/ticket.ts";
 import { createSteering, type Deps, type Lifecycle, type Module } from "../../src/module.ts";
 import { at, definitionOf, idOf, label } from "../application/installation.ts";
 import { type Issue, newWorld, worldOf } from "../doubles/github.ts";
@@ -84,6 +91,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
     provider,
     limiter,
     deps,
+    definitionContent,
     apply,
     operatingCondition,
     pollingCadence,
@@ -167,19 +175,43 @@ export async function steeringFor(
       const id = idOf(issue);
       const { ticket } = find(id)!;
       const open = openUnit(`unit of ${id}`);
-      const { open_unit, definition, is_observed, owes } = columnsOf({ ...ticket, open });
+      const {
+        open_unit,
+        definition,
+        cycle: number,
+        is_observed,
+        owes,
+      } = columnsOf({ ...ticket, open });
       database.transaction((db) =>
         db.run(
-          "UPDATE tickets SET document = ?, open_unit = ?, definition = ?, is_observed = ?, owes = ? WHERE id = ?",
+          "UPDATE tickets SET document = ?, open_unit = ?, definition = ?, cycle = ?, is_observed = ?, owes = ? WHERE id = ?",
           JSON.stringify({ ...ticket, open }),
           open_unit,
           definition,
+          number,
           is_observed,
           owes,
           id,
         ),
       );
       return id;
+    },
+    /** Opens a unit in a new ticket, without the entry. Answers how the team knows it, and how to end it: nobody decides that yet. */
+    bind: (number: number, change: Partial<Binding>) => {
+      const tickets = ticketsIn(database, clock);
+      const id = ticketId(1, String(number));
+      const reference = `acme/app#${number}`;
+      const page = { reference, title: "", url: "", editedAt: null, foreignPullRequest: null };
+      const now = textOf(clock.now());
+      const observation = { kind: "observed", sentAt: now, item: { kind: "gone" } } as const;
+      const seen = { observation, page };
+      const identity = { source: 1, node: `I_${number}`, number, createdAt: now };
+      tickets.create(id, newTicket(identity, seen, null));
+      const { binding, request } = openUnit("any", change);
+      tickets.admit(id, (ticket, drawn) =>
+        admitted(ticket, { ...seen, binding, request, readTo: null }, drawn, now),
+      );
+      return { use: `${reference} (w1)`, end: () => tickets.update(id, unitEnded) };
     },
     /** What a decision of the Factory owes to the ticket: nobody decides it yet. */
     owe: (issue: Issue, ...intentions: readonly Intention[]) => {

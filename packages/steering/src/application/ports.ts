@@ -1,9 +1,18 @@
+import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
 import type { WrittenComment } from "../domain/ticket/request.ts";
 import type { Drawn } from "../domain/ticket/entry.ts";
-import type { Page, Ticket } from "../domain/ticket/ticket.ts";
+import type { Binding, Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
+
+/** A unit that did not end. `use`: how the team knows it, as `acme/app#41 (w1)`. Only `binding` needs the document. */
+export type LiveUnit = {
+  readonly use: string;
+  readonly definition: DefinitionVersion;
+  /** null: the record is damaged. */
+  readonly binding: Binding | null;
+};
 
 /** By the identity. */
 export type TicketRepository = {
@@ -15,6 +24,10 @@ export type TicketRepository = {
   update(id: string, decide: (current: Ticket, draw: () => string) => Ticket): void;
   /** As `update`, for who opens a unit: nobody else gets what is given here, and the bindings get another revision. */
   admit(id: string, decide: (current: Ticket, drawn: Drawn) => Ticket): void;
+  /** A number that rises with every unit that opens, and with nothing else. */
+  bindings(): number;
+  /** Also the ones of the damaged records. */
+  openUnits(): readonly LiveUnit[];
   /** Whether a ticket of the Installation ever opened it. */
   knowsUnit(unit: string): boolean;
   /** The digest of every content that a ticket mentions. null: a record is damaged, and nobody knows all of them. */
