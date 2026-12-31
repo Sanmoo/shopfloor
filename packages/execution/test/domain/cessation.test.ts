@@ -178,7 +178,7 @@ describe.each(Object.entries(causes))(
 describe("the end by `provider-failed`", () => {
   const model = "claude-opus-5-5";
   const reasons = {
-    credits: "sem crédito",
+    credits: "o provider pediu saldo extra, que a assinatura não cobre",
     transient: "sobrecarregado ou sem resposta",
     unknown: "falhou por um motivo que a Factory não reconhece: confira o login e o nome do modelo",
   };

@@ -4,14 +4,25 @@ import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { textOf } from "@factory/shared/clock";
 import type { FailureCategory, ProviderFailure } from "../../application/agent-port.ts";
 
+/**
+ * The subscription does not include what was asked, and only paying apart from it would: to wait for the quota brings nothing. The bridge calls
+ * every 429 a quota, and says which window of it is over when there is one: `overage` is what is paid apart, and not a window.
+ */
+const asksForMore = (text: string) =>
+  /(extra usage|usage credits) (is |are )?required|requires usage credits/i.test(text) ||
+  /^Claude quota exceeded — rate limit( \(overage\).*?)?: .*(extra usage|usage credits|spend limit)/is.test(
+    text,
+  );
+
 /** The first one that matches decides. */
 const signals: readonly {
   readonly category: FailureCategory;
   readonly matches: (text: string, message: AssistantMessage) => boolean;
 }[] = [
   { category: "request", matches: (_, message) => isContextOverflow(message) },
+  { category: "credits", matches: asksForMore },
   { category: "quota", matches: (text) => text.startsWith("Claude quota exceeded") },
-  { category: "credits", matches: (text) => text.includes("out of extra usage") },
+  { category: "credits", matches: (text) => /out of (extra usage|usage credits)/.test(text) },
   { category: "request", matches: (text) => /^API Error: (400|413|422)/.test(text) },
   { category: "transient", matches: (_, message) => isRetryableAssistantError(message) },
 ];

@@ -150,7 +150,10 @@ test("delegate names each agent that it may call", async () => {
 
 test.for([
   ["overloaded_error: MARK", "the model was overloaded or did not answer"],
-  ["out of extra usage: MARK", "the provider has no credit left"],
+  [
+    "out of extra usage: MARK",
+    "the model asks for a paid extra that the subscription does not include",
+  ],
   ["API Error: 400 MARK", "the provider refused the request"],
   ["MARK", "the model failed"],
 ])(
