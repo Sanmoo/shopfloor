@@ -35,7 +35,7 @@ const isRegular = ({ kind }: Entry) => kind === "file" || kind === "executable";
 /** What `ls-tree -z --long` writes for a file: `100644 blob <object>      12<tab>docs/rules.md`. Without `--long`, there is no size. */
 function entryIn(record: string): Entry {
   const tab = record.indexOf("\t");
-  const [mode, , object, size = "-"] = record.slice(0, tab).split(/ +/) as [
+  const [mode, , object, size] = record.slice(0, tab).split(/ +/) as [
     string,
     string,
     string,

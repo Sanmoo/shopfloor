@@ -341,7 +341,7 @@ test("with more files than a Declaration may have, no content comes, and each on
   const { read, fetches } = await transferFor(t, {
     files: { ...manyFiles(64), ".factory/link": link },
   });
-  assert(read.kind === "read");
+  assert(read.kind === "too-many");
   expect(read.files).toHaveLength(65);
   expect(read.files[0]).toEqual({ path: "10", content: new Uint8Array(), executable: false });
   expect(read.files.at(-1)).toEqual({ path: "link", content: null, executable: false });

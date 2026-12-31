@@ -19,6 +19,10 @@ const filesOf = (...paths: string[]): FolderRead => ({
   files: paths.map((path) => ({ path, content: new Uint8Array(1), executable: false })),
 });
 const good = filesOf("Dockerfile");
+const onlyNames: FolderRead = {
+  kind: "too-many",
+  files: [{ path: "Dockerfile", content: new Uint8Array(), executable: false }],
+};
 const write = { contents: "write", pull_requests: "write" };
 
 type Case = Partial<CandidateState> & {
@@ -204,6 +208,11 @@ test.each<[string, Case, Finding[]]>([
   [
     "a folder that nobody lists",
     { repositories: having({ kind: "too-large" }) },
+    [invalid("A pasta tem arquivos demais.")],
+  ],
+  [
+    "a folder whose contents nobody brought, also when its names serve",
+    { repositories: having(onlyNames) },
     [invalid("A pasta tem arquivos demais.")],
   ],
   [

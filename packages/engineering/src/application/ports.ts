@@ -309,8 +309,9 @@ export type WithDeadline = <T>(
   deadlineAt: string,
   work: (signal: AbortSignal) => Promise<T>,
 ) => Promise<T>;
+/** `too-many`: every regular file comes empty, because nobody brought the contents. It never serves. */
 export type FolderRead =
-  | { readonly kind: "read"; readonly files: readonly DeclarationFile[] }
+  | { readonly kind: "read" | "too-many"; readonly files: readonly DeclarationFile[] }
   | { readonly kind: "missing" | "too-large" }
   | NotRead;
 /** What a Definition names on GitHub, before anybody uses it. Keeps nothing. An abort is silence. */
