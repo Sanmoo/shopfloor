@@ -2,7 +2,7 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, onTestFinished, test } from "vitest";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
-import { invocation, working } from "../invocation.ts";
+import { invocation, profile, working } from "../invocation.ts";
 import { started } from "../started.ts";
 
 const at = "2026-12-30T10:05:00.000Z";
@@ -16,7 +16,7 @@ function records() {
   });
   const runs = runsIn(database, controlledClock(at));
   runs.create("r1", started);
-  return { database, runs };
+  return { database, runs, quotas: recordsIn(database) };
 }
 
 test("a call may run until its end says that the sandbox answered it", () => {
@@ -45,6 +45,20 @@ test("a message counts once, also when it comes twice, and the change that repea
   expect(runs.uncounted([message, { ...message, id: "m2" }])).toEqual([{ ...message, id: "m2" }]);
   expect(() => count("a2")).toThrow("UNIQUE");
   expect(runs.find("r1")!.allocation).toBe("a1");
+});
+
+test("the last failure for lack of quota holds, for that model of that account", () => {
+  const { runs, quotas } = records();
+  const { provider, credential, model } = profile;
+  const id = { provider, credential, model };
+  const first = { failedAt: at, until: "2026-12-30T11:05:00.000Z" };
+  runs.update("r1", (run) => run, [{ kind: "quota", ...id, ...first }]);
+  expect(quotas.quota(profile)).toEqual(first);
+  for (const other of [{ provider: "x" }, { credential: "x" }, { model: "x" }])
+    expect(quotas.quota({ ...id, ...other })).toBeUndefined();
+  const last = { failedAt: at, until: "2026-12-30T10:30:00.000Z" };
+  quotas.keepQuota(profile, last);
+  expect(quotas.quota(profile)).toEqual(last);
 });
 
 test("the columns say what the document says, also when nobody can read it", () => {

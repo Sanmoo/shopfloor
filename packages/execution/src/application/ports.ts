@@ -1,4 +1,5 @@
 import type { LevelOrder, ReserveOrder } from "../domain/orders.ts";
+import type { ModelOfAccount, Quota } from "../domain/quota.ts";
 import type { Restriction } from "../domain/recording.ts";
 import type { Run } from "../domain/run.ts";
 
@@ -63,6 +64,8 @@ export type RunRecord =
     }
   /** Throws if it was already counted. */
   | ({ readonly kind: "message-counted" } & CountedId)
+  /** Takes the place of the last one of that model. */
+  | ({ readonly kind: "quota" } & ModelOfAccount & Quota)
   /** The object owes nothing more, and its failures are erased. */
   | { readonly kind: "forget"; readonly object: string };
 
@@ -113,6 +116,10 @@ export type TechnicalRecords = {
   keepEarlyReserve(run: string, order: ReserveOrder): void;
   /** What the Installation withholds now. Takes the place of the last one. */
   restrict(restriction: Restriction): void;
+  /** The last failure of the model for lack of quota. It may be over. */
+  quota(model: ModelOfAccount): Quota | undefined;
+  /** Takes the place of the last one. */
+  keepQuota(model: ModelOfAccount, quota: Quota): void;
   /** The first instant stays. */
   endUnit(unit: string, endedAt: string): void;
 };

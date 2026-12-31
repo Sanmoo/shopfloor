@@ -1,6 +1,6 @@
 import type { Definition } from "@factory/definition/api/types";
 import type { Fact, Position } from "../api/types.ts";
-import { at } from "../domain/cessation.ts";
+import { occurrenceAt } from "../domain/cessation.ts";
 import { delays } from "../domain/delays.ts";
 import { delayFor, isWaitingForAgent } from "../domain/preparation.ts";
 import type { AgentStep } from "../domain/process.ts";
@@ -56,7 +56,7 @@ export function passOf(
 
   function wait(reason: Fact, seconds = 60): Over {
     const known = run();
-    if (!isWaitingForAgent(known, at(known, position))) return { again: undefined };
+    if (!isWaitingForAgent(known, occurrenceAt(known, position))) return { again: undefined };
     const delayed = (current: Run) => delayFor(current, position, reason, moment().now);
     if (delayed(known) !== known) runs.update(id, delayed);
     return { again: { waitSeconds: seconds } };
@@ -64,7 +64,7 @@ export function passOf(
 
   function held(): Over | null {
     const current = run();
-    const occurrence = at(current, position);
+    const occurrence = occurrenceAt(current, position);
     const { attempt } = occurrence;
     const asked = { position, attempt, hasBalance: true, mustLeaveSandbox: false };
     const isDue = isWaitingForAgent(current, occurrence);
@@ -76,7 +76,7 @@ export function passOf(
     id,
     position,
     run,
-    occurrence: () => at(run(), position),
+    occurrence: () => occurrenceAt(run(), position),
     async ask(call) {
       signal.throwIfAborted();
       const over = held();
@@ -101,7 +101,7 @@ export function passOf(
     settle(change) {
       let over = null as Over | null;
       runs.update(id, (current) => {
-        if (at(current, position).isAttemptOpen) return change(current, moment());
+        if (occurrenceAt(current, position).isAttemptOpen) return change(current, moment());
         over = { again: undefined };
         return current;
       });

@@ -93,6 +93,7 @@ test("the first activity is due in the same record, and nothing began", async (t
         spent: { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
         queue: null,
         session: null,
+        delivery: null,
         result: null,
       },
     ],

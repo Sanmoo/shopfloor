@@ -1,3 +1,4 @@
+import type { ModelQueue } from "@factory/definition/api/model-queue";
 import type { AccessGrants } from "@factory/resources/api/access-grants";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
@@ -7,6 +8,7 @@ import {
   endInvocation,
   invocationOf,
   type LeftSession,
+  type OfferedQueue,
   noteSituation,
   proveCommands,
   proveGone,
@@ -52,6 +54,7 @@ export function createCease(deps: {
   readonly sandboxOperation: SandboxOperation;
   readonly sandboxSituation: SandboxSituation;
   readonly accessGrants: AccessGrants;
+  readonly modelQueue: ModelQueue;
   readonly newId: () => string;
   readonly now: () => string;
   /** Ends early when the signal aborts. */
@@ -123,8 +126,15 @@ export function createCease(deps: {
     return isGone;
   }
 
+  /** The queue of the agent whose model failed. After another end, nobody needs it. */
+  async function queueOf(end: RequiredEnd): Promise<OfferedQueue | null> {
+    if (end.cause !== "provider-failed") return null;
+    const queue = await deps.modelQueue.current({ agent: end.agent });
+    return queue.kind === "offered" ? { id: queue.id, length: queue.profiles.length } : null;
+  }
+
   /** Ends the accesses, keeps the conversations and records the end. */
-  async function conclude(run: string, { id, position, grants }: Invocation) {
+  async function conclude(run: string, { id, position, grants, end }: Invocation) {
     // First of all: an open access holds the stop of the Installation, and a full disk may keep the rest from being done.
     for (const grant of grants) await deps.accessGrants.end({ id: grant });
 
@@ -137,10 +147,11 @@ export function createCease(deps: {
       kept.push({ delegation, digest, session: messages[0]?.session ?? null });
       found.push(...messages);
     }
+    const queue = await queueOf(end!);
 
     // No `await` until it is recorded: a message that the process had sent may still be counted before.
     const messages = runs.uncounted(found);
-    const left = { sessions: kept, messages, calls: runs.callsOf(id) };
+    const left = { sessions: kept, messages, calls: runs.callsOf(id), queue };
     const before = runs.find(run)?.occurrences.find((each) => each.position === position)?.session;
     runs.update(
       run,

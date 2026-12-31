@@ -3,7 +3,7 @@ import type { AgentFolders, RunRepository, SessionStore } from "./ports.ts";
 
 const sessionsOf = ({ occurrences, invocations }: Run) => [
   ...occurrences.flatMap(({ session }) => session ?? []),
-  ...invocations.flatMap(({ delegationSessions }) => delegationSessions),
+  ...invocations.flatMap(({ delegations }) => delegations.flatMap(({ session }) => session ?? [])),
 ];
 
 /** Erases what a fall left. The folder of an invocation that did not end stays: its session is still to be kept. */

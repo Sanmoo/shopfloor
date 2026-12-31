@@ -10,14 +10,42 @@ export type ProcessIdentity = {
 /** `to`: null while it is open. `markedAt`: until when its time is already in what the occurrence spent. */
 export type Turn = { readonly from: string; readonly to: string | null; readonly markedAt: string };
 
+export type FailureCategory = "transient" | "quota" | "credits" | "request" | "unknown";
+
 /** Why an invocation has to end, and since when. The first one stays. */
 export type RequiredEnd =
-  | { readonly at: string; readonly cause: Exclude<EndCause, "not-started"> }
+  | {
+      readonly at: string;
+      readonly cause: Exclude<EndCause, "not-started" | "provider-failed" | "delegate-quota">;
+    }
+  /** `agent`: whose queue of models it is. */
+  | {
+      readonly at: string;
+      readonly cause: "provider-failed";
+      readonly agent: string;
+      readonly category: FailureCategory;
+    }
+  | { readonly at: string; readonly cause: "delegate-quota"; readonly agent: string }
   /** `failsAttempt`: false when it was the Factory that gave up starting it. */
   | { readonly at: string; readonly cause: "not-started"; readonly failsAttempt: boolean };
 
 /** `session`: the identity that Pi gave it. null: no message says it. `digest`: the SHA-256 of the kept file. */
 export type KeptSession = { readonly session: string | null; readonly digest: string };
+
+/** It is here before its agent begins. */
+export type Delegation = {
+  /** Unique in its invocation. */
+  readonly id: string;
+  readonly agent: string;
+  /** The last one with which it ran. null: none was used yet. */
+  readonly profile: Profile | null;
+  readonly from: string;
+  readonly to: string | null;
+  /** null: it goes on. */
+  readonly outcome: "completed" | "failed" | "interrupted" | null;
+  /** Filled in at the end of the invocation. null: it left none. */
+  readonly session: KeptSession | null;
+};
 
 export type Invocation = {
   readonly id: string;
@@ -43,7 +71,8 @@ export type Invocation = {
   readonly commands: "unproven" | "stopped" | "abandoned";
   /** The conversation it left, by the identity that Pi gave it. The occurrence has the file. */
   readonly session: string | null;
-  readonly delegationSessions: readonly (KeptSession & { readonly delegation: string })[];
+  /** In the order in which they began. */
+  readonly delegations: readonly Delegation[];
   /** Filled in at the end. */
   readonly calls: readonly { readonly tool: string; readonly count: number }[];
 };

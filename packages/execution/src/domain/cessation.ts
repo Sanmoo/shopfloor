@@ -1,8 +1,15 @@
 import type { EndCause, Fact, Position } from "../api/types.ts";
-import type { Invocation, KeptSession, RequiredEnd } from "./invocation.ts";
+import type { FailureCategory, Invocation, KeptSession, RequiredEnd } from "./invocation.ts";
 import { mustCease, type Restriction } from "./recording.ts";
 import type { Occurrence, Run } from "./run.ts";
-import { stopForAttempts, stopForLimit, type LimitCode, type Moment } from "./stops.ts";
+import {
+  stopForAttempts,
+  stopForFailure,
+  stopForLimit,
+  stopForQueue,
+  type LimitCode,
+  type Moment,
+} from "./stops.ts";
 
 /** A turn cut by a fall may have gone on for this long after its last mark. */
 const secondsUnmarked = 60;
@@ -12,13 +19,17 @@ export const vanished: Fact = { code: "sandbox-vanished", text: "O ambiente sumi
 
 /** What each cause does to the attempt. null: it goes on, and another invocation serves it. */
 const effects: Readonly<
-  Record<EndCause, { readonly fails: Fact } | { readonly stops: LimitCode } | null>
+  Record<
+    Exclude<EndCause, "provider-failed">,
+    { readonly fails: Fact } | { readonly stops: LimitCode } | null
+  >
 > = {
   level: null,
   installation: null,
   "controller-gone": null,
   "internal-failure": null,
   "sandbox-silent": null,
+  "delegate-quota": null,
   "sandbox-lost": { fails: vanished },
   "agent-ended": {
     fails: { code: "agent-ended", text: "O agente parou sem entregar o resultado." },
@@ -32,6 +43,19 @@ const effects: Readonly<
   "reserve-cost": { stops: "reserve-exhausted" },
 };
 
+const modelFailed: Fact = { code: "provider-failed", text: "O modelo falhou." };
+/** Another attempt would send the same one. */
+const requestRefused: Fact = { code: "request-refused", text: "O pedido ao modelo foi recusado." };
+/** What makes the queue go on to the next profile, and why the one before it is out. */
+const profileFailures: Readonly<Record<Exclude<FailureCategory, "quota" | "request">, Fact>> = {
+  credits: { code: "credits", text: "sem crédito" },
+  transient: { code: "transient", text: "sobrecarregado ou sem resposta" },
+  unknown: {
+    code: "unknown",
+    text: "falhou por um motivo que a Factory não reconhece: confira o login e o nome do modelo",
+  },
+};
+
 const secondsBetween = (from: string, to: string) =>
   Temporal.Instant.from(from).until(to).total("seconds");
 
@@ -41,7 +65,7 @@ export const invocationOf = ({ invocations }: Run, id: string): Invocation | und
 const openTurn = (run: Run, id: string) =>
   invocationOf(run, id)?.turns.find(({ to }) => to === null);
 
-const changeInvocation = (
+export const changeInvocation = (
   run: Run,
   id: string,
   change: (invocation: Invocation) => Invocation,
@@ -147,7 +171,10 @@ type Left = {
   /** The ones that nobody counted yet. */
   readonly messages: readonly { readonly costMicroUsd: number | null }[];
   readonly calls: readonly { readonly tool: string }[];
+  readonly queue: OfferedQueue | null;
 };
+/** The queue of models that an agent has now. null: nobody knows, or the agent is gone. */
+export type OfferedQueue = { readonly id: string; readonly length: number };
 
 function countsOf(calls: Left["calls"]): Invocation["calls"] {
   const counts = new Map<string, number>();
@@ -159,15 +186,22 @@ function countsOf(calls: Left["calls"]): Invocation["calls"] {
 export function endInvocation(run: Run, id: string, left: Left, moment: Moment): Run {
   const invocation = invocationOf(run, id);
   if (!invocation?.end || invocation.goneAt === null || invocation.endedAt !== null) return run;
-  const { position, end } = invocation;
+  const { position, end, goneAt } = invocation;
   const activity = left.sessions.findLast(({ delegation }) => delegation === null);
   const ended = changeInvocation(run, id, (each) => ({
     ...each,
     endedAt: moment.now,
     session: activity?.session ?? null,
-    delegationSessions: left.sessions.flatMap(({ delegation, session, digest }) =>
-      delegation === null ? [] : [{ delegation, session, digest }],
-    ),
+    delegations: each.delegations.map((delegation) => {
+      const kept = left.sessions.findLast((one) => one.delegation === delegation.id);
+      return {
+        ...delegation,
+        // One that nobody ended stopped with the process.
+        to: delegation.to ?? goneAt,
+        outcome: delegation.outcome ?? "interrupted",
+        session: kept ? { session: kept.session, digest: kept.digest } : null,
+      };
+    }),
     calls: countsOf(left.calls),
   }));
   const kept = changeOccurrence(ended, position, (each) => ({
@@ -175,27 +209,104 @@ export function endInvocation(run: Run, id: string, left: Left, moment: Moment):
     session: activity ? { session: activity.session, digest: activity.digest } : each.session,
   }));
   return failLost(
-    applyCause(spendMessages(kept, position, left.messages), position, end, moment),
+    applyCause(
+      spendMessages(kept, position, left.messages),
+      { position, end, model: invocation.profile.model, queue: left.queue },
+      moment,
+    ),
     invocation.sandbox,
     moment,
   );
 }
 
-function applyCause(run: Run, position: Position, end: RequiredEnd, moment: Moment): Run {
+function applyCause(
+  run: Run,
+  {
+    position,
+    end,
+    model,
+    queue,
+  }: {
+    readonly position: Position;
+    readonly end: RequiredEnd;
+    readonly model: string;
+    readonly queue: OfferedQueue | null;
+  },
+  moment: Moment,
+): Run {
+  if (end.cause === "provider-failed")
+    return failModel(run, position, { model, category: end.category, queue }, moment);
   const effect = effects[end.cause];
   if (effect === null || (end.cause === "not-started" && !end.failsAttempt)) return run;
   if ("fails" in effect) return failAttempt(run, position, effect.fails, moment);
-  return stopForLimit(run, at(run, position), effect.stops, moment);
+  return stopForLimit(run, occurrenceAt(run, position), effect.stops, moment);
 }
 
-export const at = ({ occurrences }: Run, position: Position) =>
+/** Without quota, the same attempt goes on when the model comes back. */
+function failModel(
+  run: Run,
+  position: Position,
+  {
+    model,
+    category,
+    queue,
+  }: {
+    readonly model: string;
+    readonly category: FailureCategory;
+    readonly queue: OfferedQueue | null;
+  },
+  moment: Moment,
+): Run {
+  if (category === "quota") return run;
+  if (category === "request") {
+    const closed = closeAttempt(run, position);
+    return stopForFailure(closed, occurrenceAt(run, position), requestRefused, moment);
+  }
+  const failed = failAttempt(run, position, modelFailed, moment);
+  return advanceQueue(
+    failed,
+    position,
+    { model, reason: profileFailures[category], queue },
+    moment,
+  );
+}
+
+/** The next profile takes the place of the one that failed. A queue that is not the same any more begins again. */
+export function advanceQueue(
+  run: Run,
+  position: Position,
+  failed: {
+    readonly model: string;
+    readonly reason: Fact;
+    readonly queue: OfferedQueue | null;
+  },
+  moment: Moment,
+): Run {
+  const { queue } = occurrenceAt(run, position);
+  if (queue === null || queue.id !== failed.queue?.id) {
+    return changeOccurrence(run, position, (each) => ({ ...each, queue: null }));
+  }
+  const tried = [...queue.tried, { model: failed.model, reason: failed.reason }];
+  const isOver = queue.index + 1 >= failed.queue.length;
+  const index = isOver ? queue.index : queue.index + 1;
+  const advanced = changeOccurrence(run, position, (each) => ({
+    ...each,
+    queue: { id: queue.id, index, tried },
+  }));
+  return isOver ? stopForQueue(advanced, position, tried, moment) : advanced;
+}
+
+export const occurrenceAt = ({ occurrences }: Run, position: Position): Occurrence =>
   occurrences.find((each) => each.position === position) as Occurrence;
+
+const closeAttempt = (run: Run, position: Position) =>
+  changeOccurrence(run, position, (each) => ({ ...each, isAttemptOpen: false }));
 
 /** The open attempt ends without a result, and the next one begins alone, if there is one. */
 export function failAttempt(run: Run, position: Position, fact: Fact, moment: Moment): Run {
-  const occurrence = at(run, position);
+  const occurrence = occurrenceAt(run, position);
   if (!occurrence.isAttemptOpen) return run;
-  const failed = changeOccurrence(run, position, (each) => ({ ...each, isAttemptOpen: false }));
+  const failed = closeAttempt(run, position);
   return occurrence.attempt < occurrence.limits.attempts
     ? failed
     : stopForAttempts(failed, occurrence, fact, moment);

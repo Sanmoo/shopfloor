@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { expect, test, type TestContext } from "vitest";
-import { invocation, occurrence, working } from "../invocation.ts";
+import { delegation, invocation, occurrence, working } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 import { executionFor } from "./execution.ts";
 
@@ -26,7 +26,7 @@ async function leftovers(t: TestContext) {
     ...working(run),
     occurrences: [occurrence({ session: session("a") })],
     invocations: [
-      invocation({ ...over, delegationSessions: [{ ...session("b"), delegation: "d1" }] }),
+      invocation({ ...over, delegations: [delegation({ session: session("b") }), delegation()] }),
       invocation({ id: "i2" }),
     ],
   }));

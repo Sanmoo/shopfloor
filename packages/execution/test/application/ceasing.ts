@@ -1,4 +1,5 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { modelQueueStandIn } from "@factory/definition/api-test/model-queue";
 import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
@@ -24,6 +25,11 @@ import { started } from "../started.ts";
 export const start = "2026-12-30T10:00:00.000Z";
 /** The value of a credential, which nothing may repeat. */
 export const secret = "marked-credential";
+
+type SimpleCause = Exclude<
+  RequiredEnd["cause"],
+  "not-started" | "provider-failed" | "delegate-quota"
+>;
 
 export const orderOf = (session: string | null): AgentOrder => ({
   invocation: "i1",
@@ -59,6 +65,8 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
   situation.situations.set("sb1", { kind: "alive" });
   const grants = accessGrantsStandIn();
   const operatingCondition = operatingConditionStandIn();
+  const modelQueue = modelQueueStandIn();
+  modelQueue.queues = { builder: [profile] };
   /** What a tool of the Factory answers with. */
   const tool = Promise.withResolvers<string>();
   let ids = 0;
@@ -95,6 +103,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
           return answer;
         },
       },
+      modelQueue,
       newId: () => `stop-${++ids}`,
       now: () => textOf(clock.now()),
       sleep: (ms, signal) => clock.sleep(ms, signal),
@@ -141,7 +150,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
         await flush();
         return agent;
       },
-      require: (cause: Exclude<RequiredEnd["cause"], "not-started"> = "level") => {
+      require: (cause: SimpleCause = "level") => {
         const at = textOf(clock.now());
         runs.update("r1", (current) => requireEnd(current, { at, cause }, () => true));
       },
@@ -181,6 +190,7 @@ export function factory(script: readonly Move[], change: Partial<Invocation> = {
     situation,
     grants,
     operatingCondition,
+    modelQueue,
     tool,
     controller,
     run: () => kept.runs.get("r1")!,

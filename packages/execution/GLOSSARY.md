@@ -48,6 +48,8 @@ _Avoid_: worker
 **Prazo de comando**: O tempo máximo que Execução dá a um comando na Sandbox.
 _Avoid_: timeout, sozinho
 
+**Posição na fila de perfis**: O perfil da fila vigente em que uma Ocorrência, ou uma delegação, está.
+
 **Limite individual** (`limits`): O máximo de Tentativas, de tempo ou de consumo de uma Ocorrência.
 
 **Consumo** (`spent`): O custo, em dólares, das mensagens de modelo de uma Ocorrência, estimado a preço de catálogo. Nunca é fatura.
