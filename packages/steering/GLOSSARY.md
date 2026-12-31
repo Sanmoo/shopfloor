@@ -33,3 +33,5 @@ _Avoid_: spec, que é do método do processo
 **Ato**: O que o comando pede. Cada ato tem uma palavra.
 
 **Referência**: `aN` ou `wN`, como o comando cita um Aviso ou um Trabalho daquele Ticket.
+
+**Leitura preservada**: Primeira leitura completa de um item do tracker feita para uma Unidade. Vale para ela até o fim, mesmo que alguém edite o item.

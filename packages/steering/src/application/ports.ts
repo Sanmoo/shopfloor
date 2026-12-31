@@ -3,6 +3,7 @@ import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
 import type { WrittenComment } from "../domain/ticket/request.ts";
 import type { Drawn } from "../domain/ticket/entry.ts";
+import type { Outcome, Readings } from "../domain/readings.ts";
 import type { Binding, Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
 
@@ -28,9 +29,11 @@ export type TicketRepository = {
   bindings(): number;
   /** Also the ones of the damaged records. */
   openUnits(): readonly LiveUnit[];
+  /** The ticket where this unit is open. undefined: none, or its record is damaged. */
+  withUnit(unit: string): Ticket | undefined;
   /** Whether a ticket of the Installation ever opened it. */
   knowsUnit(unit: string): boolean;
-  /** The digest of every content that a ticket mentions. null: a record is damaged, and nobody knows all of them. */
+  /** The digest of every content that a ticket or a reading mentions. null: a record is damaged, and nobody knows all of them. */
   mentioned(): ReadonlySet<string> | null;
   /** Without the damaged ones. By the identity. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
@@ -40,10 +43,32 @@ export type TicketRepository = {
   withEffects(): readonly string[];
 };
 
-/** The files with the text of the requests. */
+/** A question of an agent. `item`: its number in the source, or null when it asks for none there. */
+export type ReadingCall = {
+  readonly unit: string;
+  readonly call: string;
+  readonly occurrence: string;
+  readonly item: number | null;
+};
+
+/** What the agents of each unit read of the tracker. */
+export type ReadingRepository = {
+  /** Without any reading yet, an empty one. */
+  find(unit: string): Readings | "damaged";
+  /** Answers what stays. Throws if the record is damaged. */
+  update(unit: string, decide: (current: Readings) => Readings): Readings;
+  /** What the call heard. undefined: it was not answered yet. */
+  outcomeOf(unit: string, call: string): Outcome | undefined;
+  /** Throws if the call has one, or if the record of the unit is damaged. */
+  answered(call: ReadingCall, outcome: Outcome): void;
+};
+
+/** The files with the text of the requests and of the readings. */
 export type Contents = {
   /** Answers its digest, only when it is on disk. */
   add(text: string): Promise<string>;
+  /** null: the file is not there, cannot be read, or is no longer what was written. */
+  read(digest: string): Promise<string | null>;
   /** Removes the others. */
   keepOnly(digests: ReadonlySet<string>): Promise<void>;
 };
@@ -99,7 +124,7 @@ export type Batch = {
 /** An issue. `name`: `owner/name`, as it is now. */
 export type Place = { readonly name: string; readonly number: number };
 /** What the reading is for. */
-export type Purpose = "periodic" | "on-demand" | "verification" | "reconciliation";
+export type Purpose = "periodic" | "on-demand" | "verification" | "reconciliation" | "agent-read";
 /** `close`: as completed. */
 export type Write =
   | { readonly kind: "comment"; readonly body: string }
@@ -115,6 +140,28 @@ export type Sent =
   /** Nothing happened. */
   | { readonly kind: "withheld" }
   | Refusal;
+
+/** Proved: the source has no issue with this number. `outside-source`: it was transferred. */
+export type NoIssue = { readonly kind: "outside-source" | "not-an-issue" | "not-found" };
+/** An issue, with up to 100 of its comments, the oldest first. */
+export type NumberedIssue = {
+  readonly kind: "read";
+  readonly sentAt: string;
+  /** Where it is now. */
+  readonly repository: number;
+  readonly name: string;
+  readonly number: number;
+  readonly title: string;
+  readonly state: string;
+  readonly url: string;
+  readonly body: string;
+  readonly opener: Pick<WrittenComment, "author" | "isPerson" | "association">;
+  readonly comments: readonly Omit<WrittenComment, "isOwn" | "updatedAt">[];
+  /** How many there are, with the ones that did not come. */
+  readonly total: number;
+  /** Where the older ones end. null: there are no others. */
+  readonly before: string | null;
+};
 
 export type Tracker = {
   /** Asks at least once, also without sources and tickets: only so the quota is known again. */
@@ -135,6 +182,17 @@ export type Tracker = {
       }
     | Refusal
   >;
+  /** An issue for an agent, by its number in the repository `node`. `before`: only the comments older than that. */
+  readNumbered(request: {
+    readonly node: string;
+    readonly number: number;
+    readonly before: string | null;
+    readonly signal: AbortSignal;
+  }): Promise<
+    NumberedIssue | { readonly kind: "missing"; readonly name: string } | NoIssue | Refusal
+  >;
+  /** Why `readNumbered` said that it is missing. `name`: what it answered. */
+  readAbsence(request: Place & { readonly signal: AbortSignal }): Promise<NoIssue | Refusal>;
   /** What became of an item that the batch did not bring. `name`: `owner/name`, as it is now. */
   readMissing(request: {
     readonly name: string;

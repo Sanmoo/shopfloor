@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/graphql",
+    "body": {
+      "query": "query Numbered($repository: ID!, $number: Int!, $before: String) {\n  rateLimit { cost }\n  source: node(id: $repository) {\n    ... on Repository {\n      nameWithOwner hasIssuesEnabled\n      item: issueOrPullRequest(number: $number) {\n        __typename\n        ... on Issue {\n          number title state stateReason url body\n          repository { databaseId nameWithOwner }\n          author { __typename login }\n          authorAssociation\n          comments(last: 100, before: $before) {\n            totalCount\n            pageInfo { hasPreviousPage startCursor }\n            nodes { fullDatabaseId createdAt body author { __typename login } authorAssociation }\n          }\n        }\n      }\n    }\n  }\n}",
+      "variables": {
+        "repository": "R_kgDOWitwUw",
+        "number": 48,
+        "before": null
+      }
+    }
+  },
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4785",
+    "x-ratelimit-reset": "1798690770",
+    "x-ratelimit-resource": "graphql",
+    "x-ratelimit-used": "215"
+  },
+  "body": {
+    "data": {
+      "rateLimit": {
+        "cost": 1
+      },
+      "source": {
+        "nameWithOwner": "Sanmoo/shopfloor",
+        "hasIssuesEnabled": true,
+        "item": {
+          "__typename": "Issue",
+          "number": 48,
+          "title": "O filtro de credenciais não reconhece o token atual do GitHub App",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "url": "https://github.com/Sanmoo/shopfloor/issues/48",
+          "body": "## Hoje\n\nDesde 2 de outubro de 2026, todo token de instalação de um GitHub App nasce na forma `ghs_APPID_JWT`, com cerca de 520 caracteres, `.`, `_` e `-` ([anúncio do GitHub](https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/)). `packages/shared/src/secret-shapes/` só conhece a forma antiga:\n\n- `containsSecret` responde `false` para um token novo. É ela que vai impedir uma credencial num commit ou no resultado do agente;\n- `maskSecrets` apaga só até o primeiro ponto. O conteúdo e a assinatura do token ficam no `log`.\n\nNada vazou: nenhum módulo usa a peça ainda, e a do GitHub não escreve o token.\n\n## Esperado\n\nAs duas reconhecem e apagam o token inteiro, na forma antiga e na nova. A expressão é a que o GitHub recomenda, `[A-Za-z0-9._-]{36,}` depois do prefixo.\n\n## Critérios de aceitação\n\n1. Um token falso na forma nova é reconhecido por `containsSecret` e apagado inteiro por `maskSecrets`.\n2. Um começo de token cortado no meio da segunda ou da terceira parte também some inteiro.\n3. Os casos que já existem continuam passando.\n4. O guia de arquitetura traz a expressão nova.\n",
+          "repository": {
+            "databaseId": 1512796243,
+            "nameWithOwner": "Sanmoo/shopfloor"
+          },
+          "author": {
+            "__typename": "User",
+            "login": "Sanmoo"
+          },
+          "authorAssociation": "OWNER",
+          "comments": {
+            "totalCount": 1,
+            "pageInfo": {
+              "hasPreviousPage": false,
+              "startCursor": "Y3Vyc29yOnYyOpHPAAAAAeWtJNA="
+            },
+            "nodes": [
+              {
+                "fullDatabaseId": "8148296912",
+                "createdAt": "2026-12-28T11:10:53Z",
+                "body": "Um agente está trabalhando nesta issue, na branch `ticket/48-token-do-app`, em `.worktrees/48-token-do-app`.",
+                "author": {
+                  "__typename": "User",
+                  "login": "Sanmoo"
+                },
+                "authorAssociation": "OWNER"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -58,6 +58,13 @@ export const ticketReadingContractTests = contractTests<TicketReading, TicketRea
           assert.isNotEmpty(answer.text);
           return answer;
         },
+        "a place after the end": async (setup) => {
+          const reference = await setup.write("The button is blue.");
+          const request = { ...setup.activity, call: "i1/1", reference, offset: 1_000_000 };
+          const answer = await (await setup.open()).read(request);
+          assert.match(answer.text, /^invalid-offset: /);
+          return answer;
+        },
         "the tracker does not answer: it says so in 5 minutes": async (setup) => {
           const reference = await setup.write("The button is blue.");
           await setup.silence();
@@ -70,6 +77,28 @@ export const ticketReadingContractTests = contractTests<TicketReading, TicketRea
     },
   },
 );
+
+const unavailable: ToolAnswer = {
+  kind: "tool-error",
+  text: "unavailable: the tracker could not be read now. Go on, and try again later.",
+};
+
+function pageOf(
+  text: string | undefined,
+  { reference, offset }: Pick<Request, "reference" | "offset">,
+): ToolAnswer {
+  if (text === undefined)
+    return {
+      kind: "tool-error",
+      text: `not-found: ${reference} does not exist, or the factory cannot see it.`,
+    };
+  if (offset >= text.length)
+    return {
+      kind: "tool-error",
+      text: `invalid-offset: the text has ${text.length} characters.`,
+    };
+  return { kind: "answered", text: text.slice(offset) };
+}
 
 /** `items`: the text of each one, by its reference. `isSilent`: the tracker does not answer. `asked`: every request, also a repeated one. */
 export function ticketReadingStandIn(): TicketReading & {
@@ -87,14 +116,9 @@ export function ticketReadingStandIn(): TicketReading & {
     async read(request) {
       this.asked.push(request);
       const { call, reference, offset } = request;
-      const text = this.isSilent ? undefined : this.items.get(reference);
-      const problem = this.isSilent
-        ? "unavailable: the tracker could not be read now. Go on, and try again later."
-        : `not-found: ${reference} does not exist, or the factory cannot see it.`;
-      const answer: ToolAnswer = this.answers.get(call) ?? {
-        kind: text === undefined ? "tool-error" : "answered",
-        text: text?.slice(offset) ?? problem,
-      };
+      const answer =
+        this.answers.get(call) ??
+        (this.isSilent ? unavailable : pageOf(this.items.get(reference), { reference, offset }));
       this.answers.set(call, answer);
       return answer;
     },

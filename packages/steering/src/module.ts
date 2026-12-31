@@ -7,6 +7,7 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { LiveBindings } from "@factory/definition/api/live-bindings";
+import type { TicketReading } from "@factory/execution/api/ticket-reading";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
@@ -20,6 +21,8 @@ import {
 } from "@factory/shared/sqlite";
 import { startWorkLoop } from "@factory/shared/work-loop";
 import { openContents } from "./adapters/contents.ts";
+import { deadlineOf } from "./adapters/deadline.ts";
+import { readingRepository } from "./adapters/readings.ts";
 import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
 import { createTracker } from "./adapters/tracker.ts";
 import { createAuthorization } from "./application/authorization.ts";
@@ -29,6 +32,7 @@ import { createLiveBindings } from "./application/live-bindings.ts";
 import { createObserve } from "./application/observe.ts";
 import { createRecover } from "./application/recover.ts";
 import { createSend } from "./application/send.ts";
+import { createTicketReading } from "./application/ticket-reading.ts";
 import { createWork } from "./application/work.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -76,6 +80,7 @@ export type Module = {
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
   liveBindings: LiveBindings;
+  ticketReading: TicketReading;
   /** Not a contract: the ones that answer who asks for an authorization will call it. */
   authorization: ReturnType<typeof createAuthorization>;
 };
@@ -84,7 +89,7 @@ export async function createSteering(
   { directory, clock, log, github, administration, definition }: Deps,
   { openDatabase: open = openDatabase }: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
-  const contents = await openContents(join(directory, "contents"));
+  const contents = await openContents(join(directory, "contents"), log);
   const database = open(databaseIn(directory), steps);
   const tickets = ticketsIn(database, clock);
   const records = cycleIn(database);
@@ -109,6 +114,16 @@ export async function createSteering(
     ...definition,
     now,
   });
+  const stopping = new AbortController();
+  const ticketReading = createTicketReading({
+    tickets,
+    records,
+    readings: readingRepository(database, clock),
+    contents,
+    tracker,
+    operatingCondition,
+    within: deadlineOf(clock, stopping.signal),
+  });
   const work = createWork({ tickets, records, observe, enter, send });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
@@ -121,12 +136,14 @@ export async function createSteering(
     },
     candidateValidation: createCandidateValidation({ tickets, ...definition }),
     liveBindings: createLiveBindings(tickets),
+    ticketReading,
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {
       loop = startWorkLoop({ ...work, database, clock, log });
     },
     async stop() {
+      stopping.abort();
       await loop?.stop();
     },
     close: () => database.close(),

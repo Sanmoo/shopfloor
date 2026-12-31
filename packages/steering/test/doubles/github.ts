@@ -41,7 +41,10 @@ export type Issue = {
   readonly createdAt: string;
   title: string;
   body: string;
+  /** Who opened it. null: the account was deleted. */
+  author: Author | null;
   isOpen: boolean;
+  stateReason: "COMPLETED" | "NOT_PLANNED" | "REOPENED" | null;
   labels: string[];
   editedAt: string | null;
   subIssues: number;
@@ -52,6 +55,7 @@ export type Issue = {
   readonly comments: Written[];
 };
 
+const owner: Author = { __typename: "User", login: "owner", association: "OWNER" };
 /** The account of the Factory. */
 export const factory: Author = { __typename: "Bot", login: "factory" };
 const appId = 1;
@@ -97,7 +101,9 @@ export function newWorld() {
         createdAt: new Date(Date.UTC(2026, 11, 1) + number * 60_000).toISOString(),
         title: `Ticket ${number}`,
         body: `Text of ${number}`,
+        author: owner,
         isOpen: true,
+        stateReason: null,
         labels,
         editedAt: null,
         subIssues: 0,
@@ -153,10 +159,29 @@ function shownComments({ comments }: Issue, since: string | null): readonly Writ
   return shown.filter(({ updatedAt }) => since === null || updatedAt >= since);
 }
 
-/** Of who commented. */
+/** Of who wrote something. */
 const permissionOf = ({ issues }: Tracked, login: string) =>
-  issues.flatMap(({ comments }) => comments).find(({ author }) => author?.login === login)!.author!
-    .permission ?? "read";
+  issues
+    .flatMap((issue) => [issue, ...issue.comments])
+    .find(({ author }) => author?.login === login)!.author!.permission ?? "read";
+
+/** Up to 100, from the newest one back. `before`: the identity of a comment. */
+function pageBefore({ comments }: Issue, before: string | null, last = pageSize) {
+  const older = comments.filter(({ id }) => before === null || id < Number(before));
+  const page = older.slice(-last);
+  return { page, start: page.length < older.length ? String(page[0]!.id) : null };
+}
+
+/** What has this number in a repository. A pull request is one that says that it closes an issue. */
+function numbered({ issues }: Tracked, repository: Repository | undefined, number: number) {
+  const there = issues.filter((issue) => issue.repository === repository);
+  const issue = there.find((one) => one.number === number);
+  if (issue) return issue;
+  const isPullRequest = there.some(({ pullRequests }) =>
+    pullRequests.some((pullRequest) => pullRequest.number === number),
+  );
+  return isPullRequest ? "pull-request" : null;
+}
 
 /** false: it does not have the label. */
 function unlabel(issue: Issue, label: string): boolean {
@@ -170,6 +195,10 @@ function unlabel(issue: Issue, label: string): boolean {
  * before the last question. The others leave nothing there.
  */
 export type Fate = "answered" | "lost" | "vanished" | "refused" | "not-sent" | "limited" | "held";
+
+/** null: a pull request, or an issue that left. */
+const issueIn = (found: ReturnType<typeof numbered>): Issue | null =>
+  found !== null && found !== "pull-request" && isThere(found) ? found : null;
 
 /** What the test sees and says of the readings. */
 type Asked = {
@@ -189,6 +218,34 @@ type Asked = {
   /** What happens after the last question, before anything is written. */
   beforeWriting: () => void;
 };
+
+const personOf = (author: Author | null) => ({
+  author: author?.login ?? "ghost",
+  isPerson: author?.__typename === "User",
+  association: author?.association ?? "NONE",
+});
+
+/** One page of an issue, as an agent sees it. */
+function contentOf(issue: Issue, before: string | null) {
+  const { title, body, number, repository, isOpen, stateReason, author, comments } = issue;
+  const { page, start } = pageBefore(issue, before);
+  const reason = { COMPLETED: " (completed)", NOT_PLANNED: " (not planned)", REOPENED: "" };
+  return {
+    repository: repository.number,
+    name: repository.name,
+    number,
+    title,
+    state: isOpen ? "open" : `closed${stateReason ? reason[stateReason] : ""}`,
+    url: `https://github.com/${repository.name}/issues/${number}`,
+    body,
+    opener: personOf(author),
+    comments: page.map(({ id, createdAt, body: said, author: by }) => {
+      return { id, createdAt, body: said, ...personOf(by) };
+    }),
+    total: comments.length,
+    before: start,
+  };
+}
 
 /** What the application sees of it. */
 export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker & Asked {
@@ -238,6 +295,12 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
     if (write.kind === "remove-label") unlabel(issue, write.label);
     if (write.kind === "close") issue.isOpen = false;
     return { kind: "accepted" };
+  }
+
+  /** Who gives up does not wait for the answer. */
+  async function waitOr(signal: AbortSignal) {
+    const gaveUp = new Promise((resolve) => signal.addEventListener("abort", resolve));
+    await Promise.race([tracker.wait(), gaveUp]);
   }
 
   const tracker: Tracker & Asked = {
@@ -292,6 +355,31 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
         : { kind: "failed", notBefore: null };
     },
 
+    async readNumbered({ node, number, before, signal }) {
+      const sentAt = now();
+      tracker.asked.push({ at: sentAt, what: `item ${number} before ${before}` });
+      const refusal = tracker.refuse([`#${number}`]);
+      const repository = world.repositories.find((one) => one.node === node)!;
+      const { isVisible, hasIssues, name } = repository;
+      const found = numbered(world, repository, number);
+      const issue = issueIn(found);
+      const content = issue && contentOf(issue, before);
+      await waitOr(signal);
+      if (refusal || signal.aborted) return refusal ?? nobodyKnows;
+      if (!isVisible || !hasIssues) return nobodyKnows;
+      if (content) return { kind: "read", sentAt, ...content };
+      return found === "pull-request" ? { kind: "not-an-issue" } : { kind: "missing", name };
+    },
+
+    async readAbsence({ name, number, signal }) {
+      tracker.asked.push({ at: now(), what: `absence of ${number}` });
+      const refusal = tracker.refuse([`absence of ${number}`]);
+      await waitOr(signal);
+      if (refusal || signal.aborted) return refusal ?? nobodyKnows;
+      const issue = numbered(world, world.byName(name), number) as Issue | null;
+      return { kind: issue?.fate === "transferred" ? "outside-source" : "not-found" };
+    },
+
     async readMissing({ name, number }) {
       const sentAt = now();
       tracker.asked.push({ at: sentAt, what: `${name}#${number}` });
@@ -320,21 +408,19 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
           createdAt,
           updatedAt,
           body,
-          author: author?.login ?? "ghost",
           isOwn: author === factory,
-          isPerson: author?.__typename === "User",
-          association: author?.association ?? "NONE",
+          ...personOf(author),
         }));
       return { kind: "read", comments, hasMore: shown.length > pageSize };
     },
 
-    async readAccess({ name, login }) {
+    async readAccess({ name, login, signal }) {
       tracker.asked.push({ at: now(), what: `access ${login}` });
       const refusal = tracker.refuse([`access ${login}`]);
       const isThere = same(world.byName(name)!.name, name);
       const permission = permissionOf(world, login);
-      await tracker.wait();
-      if (refusal || !isThere) return refusal ?? nobodyKnows;
+      await waitOr(signal);
+      if (refusal || !isThere || signal.aborted) return refusal ?? nobodyKnows;
       return { kind: "read", mayWrite: permission === "admin" || permission === "write" };
     },
 
@@ -391,8 +477,19 @@ export function worldOf(world: Tracked, clock: Clock): World {
               pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
             };
           },
+          issueOrPullRequest({ number }: { number: number }) {
+            const found = numbered(world, repository, number);
+            if (found === "pull-request") return { __typename: "PullRequest" };
+            const issue = issueIn(found);
+            return issue && ticketOf(issue);
+          },
         }
       : null;
+
+  const writerOf = (author: Author | null) => ({
+    author,
+    authorAssociation: author?.association ?? "NONE",
+  });
 
   const ticketOf = (issue: Issue) => {
     const { node, id, number, title, body, isOpen, labels, editedAt, subIssues, repository } =
@@ -410,10 +507,21 @@ export function worldOf(world: Tracked, clock: Clock): World {
       repository: repositoryOf(repository),
       labels: { nodes: labels.map((name) => ({ name })) },
       subIssuesSummary: { total: subIssues },
-      comments: ({ last }: { last: number }) => ({
-        totalCount: issue.comments.length,
-        nodes: issue.comments.slice(-last).map((comment) => ({ fullDatabaseId: comment.id })),
-      }),
+      stateReason: issue.stateReason,
+      ...writerOf(issue.author),
+      comments({ last, before = null }: { last: number; before?: string | null }) {
+        const { page, start } = pageBefore(issue, before, last);
+        return {
+          totalCount: issue.comments.length,
+          pageInfo: { hasPreviousPage: start !== null, startCursor: start },
+          nodes: page.map((comment) => ({
+            fullDatabaseId: comment.id,
+            createdAt: comment.createdAt,
+            body: comment.body,
+            ...writerOf(comment.author),
+          })),
+        };
+      },
       closedByPullRequestsReferences: {
         nodes: issue.pullRequests.map((pullRequest) => ({
           ...pullRequest,

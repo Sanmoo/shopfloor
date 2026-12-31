@@ -29,7 +29,8 @@ export type Seen =
     };
 
 const failed = { kind: "failed", notBefore: null } as const;
-const nameIn = (reference: string) => reference.slice(0, reference.lastIndexOf("#"));
+/** `owner/name`, of `owner/name#41`. */
+export const nameIn = (reference: string) => reference.slice(0, reference.lastIndexOf("#"));
 
 const labelIn = ({ labels }: Found, { intention }: Effect): string | null =>
   (intention.type === "admission-label" &&
