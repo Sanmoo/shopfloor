@@ -68,6 +68,23 @@ test("the quota of one of the models is back: it goes on in the same attempt, an
   expect(world.run().need).not.toBeNull();
 });
 
+test("the second model was in use when the quota ended, and the queue changes and changes back: it begins from the first one", async () => {
+  const world = await waiting();
+  const { queues } = world.modelQueue;
+  const offered = await world.modelQueue.current({ agent: "builder" });
+  const inUse = { ...place, id: offered.kind === "offered" ? offered.id : "" };
+  world.set({ allocation: "a1", occurrences: [occurrence({ queue: inUse })] });
+  await world.work();
+  expect(world.occurrence().waiting).toMatchObject({ kind: "quota" });
+  world.modelQueue.queues = { builder: [{ ...profile, model: "claude-sonnet-5-6" }] };
+  await world.compare();
+  expect(world.occurrence().waiting).toBeNull();
+  world.modelQueue.queues = queues;
+  await world.clock.advance(6 * hour);
+  await world.work();
+  expect(world.occurrence().queue).toMatchObject({ id: inUse.id, index: 0 });
+});
+
 test.each([
   ["the agent has another queue", { builder: [other] }],
   ["the agent is not there any more", {}],

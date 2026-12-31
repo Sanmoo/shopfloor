@@ -202,13 +202,50 @@ describe("the queues are compared", () => {
     },
   );
 
-  test("the other causes stay", async () => {
-    const { place, run } = await comparing("queue-exhausted", "attempts-exhausted");
+  test("the other causes stay; and when the queue is the one of before again, it still begins from the first profile", async () => {
+    const { place, run, look } = await comparing("queue-exhausted", "attempts-exhausted");
+    const before = place.modelQueue.queues;
+    const exhausted = { ...place.occurrence().queue!, index: 1 };
+    place.set({ occurrences: [occurrence({ queue: exhausted, isAttemptOpen: false })] });
     place.modelQueue.queues = { builder: [other], "spec-reviewer": [profile] };
     await run();
     expect(place.run()).toMatchObject({
       stops: [{ stop: "p1", causes: [{ code: "attempts-exhausted" }] }],
     });
+    place.modelQueue.queues = before;
+    await place.controller().stopActs.grantAttempt(on());
+    await look();
+    expect(place.occurrence().queue).toMatchObject({ id: await idOf(place), index: 0 });
+  });
+
+  test("only an agent that it calls was missing: with the same queue, it keeps its place", async () => {
+    const place = preparing();
+    const id = await idOf(place);
+    const queue = { id, index: 1, tried: [], withoutQuota: [] };
+    place.set({ occurrences: [occurrence({ queue })] });
+    const { queues } = place.modelQueue;
+    place.modelQueue.queues = { builder: queues!["builder"]! };
+    await place.controller().look();
+    expect(place.run().stops).toHaveLength(1);
+    place.modelQueue.queues = queues;
+    await comparer(place).run();
+    expect(place.run().stops).toEqual([]);
+    expect(place.occurrence().queue).toEqual(queue);
+  });
+
+  test("the team resolves it while the queue is read: the place where the activity goes on stays", async () => {
+    const { place, run } = await comparing("queue-exhausted");
+    place.modelQueue.queues = { builder: [other], "spec-reviewer": [profile] };
+    const current = place.modelQueue.current.bind(place.modelQueue);
+    const queue = { id: "new", index: 1, tried: [], withoutQuota: [] };
+    place.modelQueue.current = async (request) => {
+      place.modelQueue.current = current;
+      await place.controller().stopActs.restartQueue(on());
+      place.set({ occurrences: [occurrence({ queue })] });
+      return await current(request);
+    };
+    await run();
+    expect(place.occurrence().queue).toEqual(queue);
   });
 
   test("nothing is applied, or the bound version cannot be read: nobody knows, and it waits", async () => {

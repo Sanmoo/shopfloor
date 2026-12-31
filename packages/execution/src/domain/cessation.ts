@@ -103,6 +103,10 @@ export const changeOccurrence = (
   occurrences: run.occurrences.map((each) => (each.position === position ? change(each) : each)),
 });
 
+/** The next beginning reads the queue of models, and takes the first profile again. */
+export const beginQueueAgain = (run: Run, position: Position): Run =>
+  changeOccurrence(run, position, (each) => ({ ...each, queue: null }));
+
 /** Asks the invocations that `isMeant` chooses to end. An end asked before stays as it was, with its instant and its cause. */
 export const requireEnd = (
   run: Run,
@@ -373,7 +377,7 @@ export function endQueue(
   moment: Moment,
 ): Run {
   if (withoutQuota.length === 0) return stopForQueue(run, position, tried, moment);
-  const again = changeOccurrence(run, position, (each) => ({ ...each, queue: null }));
+  const again = beginQueueAgain(run, position);
   return waitForQuota(again, position, { agent, queue: id, models: withoutQuota }, moment.now);
 }
 
@@ -390,9 +394,7 @@ function advanceQueue(
   moment: Moment,
 ): Run {
   const { queue } = occurrenceAt(run, position);
-  if (queue === null || queue.id !== failed.queue?.id) {
-    return changeOccurrence(run, position, (each) => ({ ...each, queue: null }));
-  }
+  if (queue === null || queue.id !== failed.queue?.id) return beginQueueAgain(run, position);
   const tried = [...queue.tried, { model: failed.model, reason: failed.reason }];
   const isOver = queue.index + 1 >= failed.queue.length;
   const index = isOver ? queue.index : queue.index + 1;
