@@ -6,7 +6,7 @@ import {
   sandboxSituationStandIn,
 } from "../../api-test/sandbox-situation.ts";
 import { markedKey } from "../doubles/provider-world.ts";
-import { builtProgram, sandbox } from "../sandbox.ts";
+import { buildProgram, sandbox } from "../sandbox.ts";
 import { offered, r1, requested, s1 } from "./resources.ts";
 
 sandboxSituationContractTests("stand-in", async () => {
@@ -176,9 +176,7 @@ test("the reading fails: the loop reads again 10 seconds after, and not at its n
 });
 
 describe("with the program that goes in every image", () => {
-  beforeAll(async () => {
-    await builtProgram();
-  }, 120_000);
+  beforeAll(buildProgram, 120_000);
 
   test("the provider starts the machine again: it answers after `verify`, and the command that ran is lost", async (t) => {
     const { root, link, restart } = await sandbox();

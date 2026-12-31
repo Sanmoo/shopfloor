@@ -5,12 +5,10 @@ import { join } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import type { SandboxTransport } from "../../src/adapters/sandbox-transport.ts";
 import { temporaryFolder } from "../folder.ts";
-import { builtProgram } from "../sandbox.ts";
+import { buildProgram } from "../sandbox.ts";
 import { operable } from "./operable.ts";
 
-beforeAll(async () => {
-  await builtProgram();
-}, 120_000);
+beforeAll(buildProgram, 120_000);
 
 const text = (content: string) => new TextEncoder().encode(content);
 const commandOf = (resource: string, script: string) => ({

@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,19 +7,15 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
-import { afterAll, expect, onTestFinished } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { createSandboxLink } from "../src/adapters/sandbox-link.ts";
 import type { SandboxTransport } from "../src/adapters/sandbox-transport.ts";
 
-const folder = mkdtempSync(join(tmpdir(), "factory-program-"));
-afterAll(() => rm(folder, { recursive: true }));
-
-let built: Promise<string> | undefined;
-/** Compiled once in each test process. The first time in a machine is slow: a `beforeAll` gives it 120 seconds. */
-export const builtProgram = (): Promise<string> => (built ??= build());
-
-async function build(): Promise<string> {
-  const program = join(folder, "factory-sandbox");
+let program: string;
+/** For the `beforeAll` of each file that uses a sandbox: it compiles the program, and answers how to delete it. The first time in a machine is slow: give it 120 seconds. */
+export async function buildProgram(): Promise<() => Promise<void>> {
+  const folder = await mkdtemp(join(tmpdir(), "factory-program-"));
+  program = join(folder, "factory-sandbox");
   const outcome = await runCommand({
     file: "go",
     args: ["build", "-o", program, "."],
@@ -35,7 +30,7 @@ async function build(): Promise<string> {
     );
   if (outcome.kind !== "exited" || outcome.code !== 0)
     throw new Error(`go build: ${outcome.kind === "exited" ? outcome.stderr : outcome.kind}`);
-  return program;
+  return () => rm(folder, { recursive: true });
 }
 
 const isolated = ["--user", "--map-auto", "--map-root-user"];
@@ -75,7 +70,6 @@ while read -r line; do if test "$line" = restart; then kill -9 -1; echo restarte
 
 /** A sandbox with the real program, and a link to it by a small transport, like the one of a provider. */
 export async function sandbox() {
-  const program = await builtProgram();
   const place = await mkdtemp(join(tmpdir(), "factory-sandbox-"));
   const root = join(place, "root");
   const socket = join(place, "socket");

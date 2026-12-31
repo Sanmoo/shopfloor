@@ -1,15 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterAll, onTestFinished } from "vitest";
+import { onTestFinished } from "vitest";
 import type { AgentMaterials } from "../../src/application/ports.ts";
 
 type Request = Parameters<AgentMaterials["assemble"]>[0];
 
-const root = mkdtempSync(join(tmpdir(), "materials-"));
-afterAll(() => rmSync(root, { recursive: true }));
+/** It stays there: the files of tests share the process, and no one of them knows that it is the last. */
+const root = join(tmpdir(), "factory-empty-materials");
 const made = new Set<string>();
-/** Always empty, and the same one for every test of the file: to make them again takes longer than most of what is proved. */
+/** Always empty, and the same one for every test: to make them again takes longer than most of what is proved. */
 function empty(name: string): string {
   const path = join(root, name);
   if (!made.has(name)) mkdirSync(path, { recursive: true });

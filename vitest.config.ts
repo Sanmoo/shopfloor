@@ -13,9 +13,23 @@ for (const feature of globSync("test/**/*.feature")) {
     throw new Error(`${feature}: no .test.ts with its name calls \`scenarios(\``);
 }
 
+// `vi.mock` changes a module for the whole process: these files have one of their own.
+const mocking = globSync("**/*.test.ts", { exclude: ["**/node_modules/**"] }).filter((file) =>
+  /^vi\.mock\(/m.test(readFileSync(file, "utf8")),
+);
+const files = { include: ["**/*.test.ts"], exclude: ["**/node_modules/**", ...mocking] };
+
 export default defineConfig({
   test: {
-    include: ["**/*.test.ts"],
+    // The others share the processes, and what they imported. A test leaves no global state, and these undo what one forgot.
+    projects: [
+      { extends: true, test: { name: "shared", ...files, isolate: false } },
+      ...(mocking.length > 0
+        ? [{ extends: true, test: { name: "mocking", include: mocking } } as const]
+        : []),
+    ],
+    restoreMocks: true,
+    unstubGlobals: true,
     allowOnly: false,
     testTimeout: 10_000,
     coverage: {

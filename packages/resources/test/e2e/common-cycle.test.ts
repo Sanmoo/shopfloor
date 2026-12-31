@@ -5,13 +5,11 @@ import { beforeAll, expect, type TestContext, vi } from "vitest";
 import type { SandboxOperation } from "../../src/api/sandbox-operation.ts";
 import type { Slots } from "../../src/api/slots.ts";
 import { temporaryFolder } from "../folder.ts";
-import { builtProgram, sandbox } from "../sandbox.ts";
+import { buildProgram, sandbox } from "../sandbox.ts";
 import { expectNothingLeft, offered, runTheProgram } from "./operable.ts";
 import { at, begun, obtaining, owner, r1, resourcesFor, s1 } from "./resources.ts";
 
-beforeAll(async () => {
-  await builtProgram();
-}, 120_000);
+beforeAll(buildProgram, 120_000);
 
 const s2 = { id: "s2", owner: { type: "work", unit: "W2" } } as const;
 
