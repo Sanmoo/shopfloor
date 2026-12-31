@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync } from "node:fs";
-import { constants, DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
+import {
+  constants,
+  DatabaseSync,
+  type SQLInputValue,
+  type SQLOutputValue,
+  type StatementSync,
+} from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 export type { SQLInputValue, SQLOutputValue }; // the others cannot import node:sqlite
@@ -49,16 +55,22 @@ const onlyMechanism = new Set([
 const refuseToModule = (action: number) =>
   onlyMechanism.has(action) ? constants.SQLITE_DENY : constants.SQLITE_OK;
 
-const readerOf = (db: () => DatabaseSync): Reader => ({
-  one: (sql, ...values) =>
-    db()
-      .prepare(sql)
-      .get(...values),
-  all: (sql, ...values) =>
-    db()
-      .prepare(sql)
-      .all(...values),
+type Prepare = (sql: string) => StatementSync;
+const readerOf = (prepare: Prepare): Reader => ({
+  one: (sql, ...values) => prepare(sql).get(...values),
+  all: (sql, ...values) => prepare(sql).all(...values),
 });
+
+/** The loop asks the same questions again and again, and to prepare one takes longer than to answer it. */
+function keeping(db: DatabaseSync): Prepare {
+  const kept = new Map<string, StatementSync>();
+  return (sql) => {
+    // Of a closed one, `prepare` says so.
+    const statement = (db.isOpen && kept.get(sql)) || db.prepare(sql);
+    kept.set(sql, statement);
+    return statement;
+  };
+}
 
 function transact<T>(db: DatabaseSync, work: (connection: Connection) => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -76,7 +88,7 @@ function transact<T>(db: DatabaseSync, work: (connection: Connection) => T): T {
   };
   db.setAuthorizer(refuseToModule);
   const result = work({
-    ...readerOf(current),
+    ...readerOf((sql) => current().prepare(sql)),
     run: (sql, ...values) =>
       Number(
         current()
@@ -128,7 +140,7 @@ function open(path: string, journal: "wal" | "memory", steps: readonly Step[]): 
   reader.setAuthorizer(refuseToModule);
   const connections = opening.move();
   return {
-    read: readerOf(() => reader),
+    read: readerOf(keeping(reader)),
     transaction: (work) => transact(writer, work),
     close: () => connections.dispose(),
   };
