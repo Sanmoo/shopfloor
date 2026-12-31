@@ -1,5 +1,6 @@
 import { workAuthorizationContractTests } from "@factory/engineering/api-test/work-authorization";
 import { canceled, runAsked, runOver } from "../../src/domain/work/work.ts";
+import { asked, over } from "../runs.ts";
 import { runningFor } from "./running.ts";
 
 workAuthorizationContractTests("real", async (t) => {
@@ -18,7 +19,7 @@ workAuthorizationContractTests("real", async (t) => {
       works.update(unit, (work) => canceled(work, cause));
     },
     async replace() {
-      works.update(unit, (work) => runAsked(runOver(work, current.run), "r2"));
+      works.update(unit, (work) => runAsked(runOver(work, current.run, over), asked("r2")));
       return { unit, run: "r2" };
     },
     doubt,

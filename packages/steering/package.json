@@ -16,6 +16,7 @@
     "@factory/definition": "*",
     "@factory/engineering": "*",
     "@factory/execution": "*",
+    "@factory/resources": "*",
     "@factory/shared": "*",
     "zod": "4.6.7"
   },

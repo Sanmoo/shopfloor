@@ -11,23 +11,24 @@ import {
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
+import { asked, over } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "label-removed", text: "a label `go` foi retirada" };
 const authorized: Standing = { withdrawal: null, isDeliveredElsewhere: false, isKnown: true };
 const everything: Standing = { withdrawal: cause, isDeliveredElsewhere: true, isKnown: false };
 
-const free = runAsked(born("github:1:7", 1), "r1");
+const free = runAsked(born("github:1:7", 1), asked("r1"));
 const checking = mergeSeen(free, "undetermined", now);
 const interruptedToo = interrupted(checking, now);
 const ending = canceled(interruptedToo, cause);
-const over = ended(runOver(ending, "r1"));
+const last = ended(runOver(ending, "r1", over), now);
 const no = (code: string, text: string) => ({ kind: "no", reason: { code, text } });
 
 type Row = readonly [string, run: string, Work, Standing | null, answer: object];
 // Whatever is below in the table holds too, in each row that comes first.
 test.for<Row>([
-  ["it ended", "r2", over, everything, no("work-ended", "o Trabalho terminou")],
+  ["it ended", "r2", last, everything, no("work-ended", "o Trabalho terminou")],
   ["it is ending", "r2", ending, everything, no("work-ending", "o Trabalho está sendo encerrado")],
   [
     "another run",
@@ -39,7 +40,7 @@ test.for<Row>([
   [
     "no run",
     "r1",
-    runOver(interruptedToo, "r1"),
+    runOver(interruptedToo, "r1", over),
     everything,
     no("run-replaced", "outra execução tomou o lugar desta"),
   ],
@@ -82,7 +83,7 @@ test.for<Row>([
   [
     "only the recorded level",
     "r1",
-    mergeSeen(free, "elsewhere", now),
+    mergeSeen(free, { pullRequest: 7, branch: "release/2.x" }, now),
     authorized,
     no("held", "o Trabalho está suspenso"),
   ],
@@ -92,7 +93,7 @@ test.for<Row>([
 });
 
 test("what is certain of the Work is still said when nobody can read the ticket", () => {
-  expect([over, ending, free].map((work) => answerTo("r2", work, null))).toMatchObject([
+  expect([last, ending, free].map((work) => answerTo("r2", work, null))).toMatchObject([
     { reason: { code: "work-ended" } },
     { reason: { code: "work-ending" } },
     { reason: { code: "run-replaced" } },

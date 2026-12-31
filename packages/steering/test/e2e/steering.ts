@@ -31,6 +31,7 @@ import { createSteering, type Deps, type Lifecycle, type Module } from "../../sr
 import { at, definitionOf, idOf, label } from "../application/installation.ts";
 import { type Issue, newWorld, worldOf } from "../doubles/github.ts";
 import { temporaryFolder } from "../folder.ts";
+import { neighbors } from "../neighbors.ts";
 import { openUnit } from "../open-unit.ts";
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
@@ -69,6 +70,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
   /** Nobody enters until a test asks for it: the others count the calls and open the units themselves. */
   const entry = { isOpen: false };
   apply("1", labels);
+  const { resources, execution, engineering } = neighbors();
   const deps: Deps = {
     directory: join(folder, "steering"),
     off: [],
@@ -85,6 +87,9 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
       pollingCadence,
     },
     definition: { definitionContent, definitionBinding },
+    resources,
+    execution,
+    engineering,
   };
   return {
     clock,
@@ -98,6 +103,9 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
     operatingCondition,
     pollingCadence,
     entry,
+    resources,
+    execution,
+    engineering,
   };
 }
 

@@ -4,7 +4,8 @@ import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
 import { followed } from "../domain/ticket/ticket.ts";
 import type { createControl } from "./control.ts";
 import type { Known } from "./groups.ts";
-import { ofEffects, ofTicket, ofTicketDebts, ofWork } from "./objects.ts";
+import { debtsTo, ofEffects, ofTicket, ofTicketDebts, ofWork, ofWorkDebts } from "./objects.ts";
+import { type createPay, isPayable, type Payable } from "./pay.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { readTicket } from "./ticket.ts";
 
@@ -27,8 +28,9 @@ export function createWork(deps: {
   readonly send: (id: string, effect: string, signal: AbortSignal) => Waited;
   readonly giveBirth: (id: string, unit: string) => void;
   readonly control: ReturnType<typeof createControl>;
+  readonly debts: ReturnType<typeof createPay>;
 }) {
-  const { tickets, records, works, observe, enter, send, control } = deps;
+  const { tickets, records, works, observe, enter, send, control, debts } = deps;
   /** The last ticket was not even evaluated: the Installation is stopping, and the others would hear the same. */
   let isEntryHeld = false;
 
@@ -86,9 +88,19 @@ export function createWork(deps: {
   }
 
   function planWork(unit: string) {
-    const mark = control.pending(unit);
-    if (mark === null) return { due: [] };
-    return { due: [{ name: "control", mark, run: async () => control.run(unit) }] };
+    const pending = control.pending(unit);
+    if (pending === null) return { due: [] };
+    const run = async () =>
+      pending.name === "control" ? control.run(unit) : control.checkAgain(unit);
+    return { due: [{ ...pending, run }] };
+  }
+
+  /** Each one by its name: one that waits, or that failed, does not hold the one that takes its place. */
+  function planDebts(place: string) {
+    const [unit, receiver] = place.split("/") as [string, Payable];
+    const next = debts.next(unit, receiver);
+    const run = (signal: AbortSignal) => debts.pay(unit, receiver, signal);
+    return { due: [{ name: `pay ${next}`, mark: next, run }] };
   }
 
   function planFollow(id: string) {
@@ -105,6 +117,11 @@ export function createWork(deps: {
       ...works.toBeBorn().map(({ ticket }) => `${ofTicketDebts}${ticket}`),
       ...tickets.withEffects().map((id) => `${ofEffects}${id}`),
       ...works.going().map((unit) => `${ofWork}${unit}`),
+      ...works
+        .owing()
+        .flatMap(({ unit, receivers }) =>
+          receivers.filter(isPayable).map((receiver) => debtsTo(unit, receiver)),
+        ),
     ],
 
     plan(object: string, now: Temporal.Instant) {
@@ -112,6 +129,7 @@ export function createWork(deps: {
       if (object === entryObject) return planEntry(now);
       if (object.startsWith(ofEffects)) return planEffects(object.slice(ofEffects.length), now);
       if (object.startsWith(ofTicketDebts)) return planBirth(object.slice(ofTicketDebts.length));
+      if (object.startsWith(ofWorkDebts)) return planDebts(object.slice(ofWorkDebts.length));
       if (object.startsWith(ofWork)) return planWork(object.slice(ofWork.length));
       return planFollow(object.slice(ofTicket.length));
     },

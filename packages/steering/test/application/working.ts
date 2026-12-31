@@ -1,4 +1,5 @@
 import { runAsked } from "../../src/domain/work/work.ts";
+import { asked } from "../runs.ts";
 import { idOf, installation, label } from "./installation.ts";
 
 /** The ticket 41, which asks to enter after the first cycle. */
@@ -17,6 +18,6 @@ export async function running() {
   await process.control();
   const { unit } = place.ticket().open!;
   const { works } = place.kept;
-  works.set(unit, runAsked(works.get(unit)!, "r1"));
+  works.set(unit, runAsked(works.get(unit)!, asked("r1")));
   return { ...place, process, unit, work: () => works.get(unit)! };
 }

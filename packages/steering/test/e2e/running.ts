@@ -3,9 +3,10 @@ import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
 import { cycleIn, ticketsIn } from "../../src/adapters/records.ts";
 import { createControl } from "../../src/application/control.ts";
-import { runAsked, type Work } from "../../src/domain/work/work.ts";
+import { dueTo, runAsked, type Work } from "../../src/domain/work/work.ts";
 import { idOf, label } from "../application/installation.ts";
 import type { Issue } from "../doubles/github.ts";
+import { asked } from "../runs.ts";
 import { steeringFor } from "./steering.ts";
 
 const until = { interval: 1, timeout: 5_000 };
@@ -39,16 +40,27 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   await cycle();
   await module().stop();
   for (const [index, issue] of issues.entries())
-    works.update(unitOf(issue), (work) => runAsked(work, `r${index + 1}`));
+    works.update(unitOf(issue), (work) => runAsked(work, asked(`r${index + 1}`)));
 
   const now = () => textOf(clock.now());
   const tickets = ticketsIn(database, clock);
-  const control = createControl({ tickets, records: cycleIn(database), works, now });
-  /** Every Work has taken on what the last cycle recorded, or cannot. */
+  const control = createControl({
+    tickets,
+    records: cycleIn(database),
+    works,
+    now,
+    newId: () => "",
+    operatingCondition: place.operatingCondition,
+  });
+  /** Every Work has taken on what the last cycle recorded, and Execution knows of it, or somebody cannot. */
   const isSettled = () => {
     const broken = failures(database).map(({ object }) => object);
-    for (const unit of issues.map(unitOf))
-      if (!broken.includes(`work/${unit}`)) expect(control.pending(unit)).toBeNull();
+    for (const unit of issues.map(unitOf)) {
+      if (broken.includes(`work/${unit}`)) continue;
+      expect(control.pending(unit)).toBeNull();
+      const isBroken = broken.includes(`work-debts/${unit}/execution`);
+      if (!isBroken) expect(dueTo(works.find(unit) as Work, "execution")).toBeUndefined();
+    }
   };
 
   /** The next cycle, and what the loop does after it. Then the loop stops. */
@@ -68,8 +80,9 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   }
   /** From now on, whatever is not of this module throws, also in a module that is created later. */
   function isolate() {
-    const { administration, definition, github } = deps;
-    const others = [...Object.values(administration), ...Object.values(definition), github];
+    const { administration, definition, resources, execution, engineering, github } = deps;
+    const modules = [administration, definition, resources, execution, engineering];
+    const others = [...modules.flatMap((module) => Object.values<object>(module)), github];
     for (const other of others)
       for (const [name, member] of Object.entries(other))
         if (typeof member === "function")

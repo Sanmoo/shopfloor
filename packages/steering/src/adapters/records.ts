@@ -19,7 +19,7 @@ import { readDigests } from "./readings.ts";
  * `definition`: the version that `open_unit` is bound to. `cycle`: its number, 1 of `w1`.
  * `observation`: the number of the last one that was recorded.
  * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
- * `works.id`: the unit. `works.owes`: another module still has to know something of it.
+ * `works.id`: the unit. `works.owes`: who still has to know something of it, with commas. Empty: nobody.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
  * `tracker_readings.id`: the unit. `tracker_calls.outcome`: in JSON.
@@ -59,7 +59,7 @@ export const steps: readonly Step[] = [
      ticket TEXT NOT NULL,
      cycle INTEGER NOT NULL,
      status TEXT NOT NULL,
-     owes INTEGER NOT NULL,
+     owes TEXT NOT NULL,
      UNIQUE (ticket, cycle)
    ) STRICT;
    CREATE TABLE identities (
