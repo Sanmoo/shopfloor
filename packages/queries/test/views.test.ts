@@ -22,11 +22,13 @@ const own = {
     ["resource-attention.list", "Recursos"],
     ["resource-failures.list", "Recursos"],
     ["administration-failures.list", "Administração"],
+    ["execution-failures.list", "Execução"],
   ],
   problems: [
     ["resource-attention.list", "Recursos"],
     ["resource-failures.list", "Recursos"],
     ["administration-failures.list", "Administração"],
+    ["execution-failures.list", "Execução"],
   ],
   images: [
     ["image-list.list", "Recursos"],
@@ -142,7 +144,8 @@ describe("a reading that does not answer is told in its place, and never seems t
   test("without anything, it warns once of each context", async () => {
     const { logged, views } = installation();
     const { view } = await views(Object.assign({}, ...Object.values(failing))).status();
-    const blocks = [unavailable(), unavailable("Definição"), unavailable("Recursos")];
+    const contexts = ["Administração", "Definição", "Recursos", "Execução"];
+    const blocks = contexts.map(unavailable);
     expect(view).toEqual({ complete: false, blocks });
     const ofStatus = own.status.map(([reading]) => reading);
     const all = ["installation-view.view", "time-zone.current", ...ofStatus];

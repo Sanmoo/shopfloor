@@ -239,10 +239,12 @@ test("Administration works over the files of this Installation", async (t) => {
     return () => {};
   };
   const context = { root, release: "0.1.0", mode: "cli", clock, logOf, exit: () => {} } as const;
-  const { administration, definition, resources } = await modules.create(context, (_name, create) =>
-    create(),
+  const { administration, definition, resources, execution } = await modules.create(
+    context,
+    (_name, create) => create(),
   );
   expect(await administration.providerUsage.view()).toEqual({ kind: "windows-only", windows });
+  execution.close();
   resources.close();
   definition.close();
   administration.close();

@@ -256,9 +256,14 @@ describe("the first `apply`", () => {
     const { root, open: openFor } = await installationFor(t);
     await onlyPrograms(t, { git: "echo git version 2.40.1", flock: "exit 0" });
 
-    expect(await openFor("apply-configuration")).toEqual({
+    const machineChecks = async () => ["Falta um programa."];
+    const change = { modules: { ...modules, machineChecks } };
+    expect(await openFor("apply-configuration", change)).toEqual({
       kind: "machine-refused",
-      reasons: ["O `git` 2.40.1 é antigo. Instale a versão 2.47 ou posterior."],
+      reasons: [
+        "O `git` 2.40.1 é antigo. Instale a versão 2.47 ou posterior.",
+        "Falta um programa.",
+      ],
     });
     expect(await readdir(root)).not.toContain("records");
   });

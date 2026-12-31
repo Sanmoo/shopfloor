@@ -2,6 +2,7 @@ import os from "node:os";
 import type { Installation } from "@factory/administration/module";
 import { rootTooLong } from "@factory/cli/module";
 import { runCommand } from "@factory/shared/command";
+import type { Modules } from "./modules.ts";
 
 /** What the program says of its version. null: the machine does not have it. */
 async function versionOf(program: string): Promise<string | null> {
@@ -35,8 +36,13 @@ export async function lockProblems(): Promise<string[]> {
 /** Everything that keeps a Controller from running here, but Node, which was the first to be checked. */
 export async function machineProblems(
   socket: ReturnType<Installation["socket"]>,
+  { machineChecks }: Pick<Modules, "machineChecks">,
 ): Promise<string[]> {
-  const [git, ofLock] = await Promise.all([versionOf("git"), lockProblems()]);
+  const [git, ofLock, ofModules] = await Promise.all([
+    versionOf("git"),
+    lockProblems(),
+    machineChecks(),
+  ]);
   const machine = `${os.type()} ${os.machine()}`;
   return [
     ...(machine === "Linux x86_64"
@@ -44,6 +50,7 @@ export async function machineProblems(
       : [`A Factory só roda em Linux x86_64. Esta máquina é ${machine}.`]),
     ...gitProblem(git),
     ...ofLock,
+    ...ofModules,
     ...(socket.kind === "root-too-long" ? [rootTooLong(socket.socketBytes)] : []),
   ];
 }

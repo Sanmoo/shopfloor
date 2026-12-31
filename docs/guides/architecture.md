@@ -92,7 +92,7 @@ O repositório é um monorepo de npm workspaces. Cada parte é um pacote privado
 ```text
 packages/resources/
 ├── package.json       # o que é público e de que depende
-├── tsconfig.json      # só `extends` e `"include": ["."]`; em Execução, também `skipLibCheck`, pelos tipos do Pi
+├── tsconfig.json      # só `extends` e `"include": ["."]`; em Execução e na montagem, também `skipLibCheck`, pelos tipos do Pi
 ├── GLOSSARY.md
 ├── src/
 │   ├── api/
@@ -652,20 +652,23 @@ A `main` pode ter código de uma capacidade incompleta, desde que nada numa Inst
 
 ## Partida
 
-| Requisito da máquina                              | Conferido por                                         |
-| ------------------------------------------------- | ----------------------------------------------------- |
-| Linux x86_64                                      | Montagem                                              |
-| Node `>= 26.15.1 < 27`                            | `factory.mjs`                                         |
-| `git` 2.47 ou posterior                           | Montagem                                              |
-| `flock`, do `util-linux`                          | Montagem                                              |
-| `bubblewrap`, com namespaces de usuário liberados | `machineChecks()`, de Execução, chamada pela montagem |
+| Requisito da máquina                              | Conferido por                                                   |
+| ------------------------------------------------- | --------------------------------------------------------------- |
+| Linux x86_64                                      | Montagem                                                        |
+| Node `>= 26.15.1 < 27`                            | `factory.mjs`                                                   |
+| `git` 2.47 ou posterior                           | Montagem                                                        |
+| `flock`, do `util-linux`                          | Montagem                                                        |
+| `bubblewrap`, com namespaces de usuário liberados | `machineChecks()`, de Execução, chamada pela montagem           |
+| Claude Code, só se a Definição aplicada o usa     | `appliedDefinitionChecks()`, de Execução, chamada pela montagem |
 
-O `git` da Sandbox tem o mesmo mínimo. O systemd não é exigido. A recusa diz de uma vez tudo o que falta, menos o Node, que é conferido antes de tudo.
+O `git` da Sandbox tem o mesmo mínimo. O systemd não é exigido. A recusa diz de uma vez tudo o que falta, menos o Node, que é conferido antes de tudo, e o Claude Code, que só se confere com os registros abertos. Ele não vem na Release, e a partida nunca o exige por si: um time pode não o usar.
+
+Um `git`, um `flock` ou um `bwrap` que não responde em 10 s não prova nada sobre a máquina: a partida sai com 1, e não com uma recusa, para o supervisor repetir.
 
 1. Escrever `controller-starting` no `log`. Conferir a máquina e se o caminho do socket cabe, por `socket()`, de Administração. Com os dois aceitos, pegar a trava, que usa o `flock`. A trava é de Administração e diz quem a tem. Com um Controlador vivo, a partida é recusada na hora. Com uma CLI, tenta de novo por até 30 s e então sai com 1, para o supervisor repetir.
 2. Ler a situação dos registros, por `openInstallation`, de Administração, e agir como ela manda: partir, criar, arquivar ou recusar. Arquivar é renomear `records/` inteira para `archive/<versão>-<createdAt>/`. Só se cria ou arquiva depois de aceitar a máquina e o `config.yaml`.
 3. Para criar: apagar uma `records.new/` que tenha sobrado, montar ali o banco de cada módulo com `createRecords`, gravar `state.json` por último, sincronizar a pasta e renomeá-la para `records/`.
-4. Criar, recuperar e iniciar os módulos. **Um banco só faz a partida ser recusada** quando falta, está vazio, é de outra versão ou não é um SQLite íntegro (`SQLITE_NOTADB`, `SQLITE_CORRUPT`). Qualquer outra falha ao abrir, como disco cheio ou permissão, é falha do armazenamento: `storage-failed`, com o arquivo e o motivo, e saída 1. Na partida, `start-refused` e `storage-failed` levam o arquivo e o motivo como texto, sem `error`: com ele, o `log` trataria a recusa como falha do armazenamento.
+4. Criar os módulos; perguntar a Execução, por `appliedDefinitionChecks()`, se falta o Claude Code que a Definição aplicada usa; recuperá-los; e iniciá-los. Se falta, a partida é recusada, e nenhum módulo recupera nem inicia: `recover`, de Administração, já grava que a Factory partiu, e uma partida recusada pareceria uma queda. **Um banco só faz a partida ser recusada** quando falta, está vazio, é de outra versão ou não é um SQLite íntegro (`SQLITE_NOTADB`, `SQLITE_CORRUPT`). Qualquer outra falha ao abrir, como disco cheio ou permissão, é falha do armazenamento: `storage-failed`, com o arquivo e o motivo, e saída 1. Na partida, `start-refused` e `storage-failed` levam o arquivo e o motivo como texto, sem `error`: com ele, o `log` trataria a recusa como falha do armazenamento.
 5. Abrir o socket da CLI e escrever `controller-started` no `log`. Antes disso, um ato poderia gravar um arquivo que `recover` ainda vai varrer.
 
 Uma partida recusada escreve uma linha `start-refused`, com todos os motivos, e sai com 2. A recusa pelo Node escreve as mesmas duas linhas, sem carregar nenhum `.ts`. O `run/controller.sock` que sobrou de uma queda é apagado com a trava na mão, antes de abrir o novo.

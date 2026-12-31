@@ -12,6 +12,7 @@
     "@factory/administration": "*",
     "@factory/cli": "*",
     "@factory/definition": "*",
+    "@factory/execution": "*",
     "@factory/queries": "*",
     "@factory/resources": "*",
     "@factory/shared": "*"

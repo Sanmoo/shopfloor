@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { openInstallation } from "@factory/administration/module";
 import { systemClock } from "@factory/shared/clock";
+import { runCommand } from "@factory/shared/command";
 import { assert, beforeAll, expect, test, vi } from "vitest";
 import { isAttending } from "../src/client.ts";
 import { fasterBy, installedFor, keepCompiled, programs } from "./installed.ts";
@@ -29,6 +30,38 @@ test.for(["20.19.0", "26.5.1", "26.15.0", "27.15.1"])(
     expect(await readdir(root)).toEqual(["config.yaml", "factory", "releases"]);
   },
 );
+
+test("a machine that cannot isolate an agent is refused, with everything else that it lacks", async (t) => {
+  const { root } = await installedFor(t);
+  const folder = join(root, "programs");
+  await mkdir(folder);
+  await symlink(process.execPath, join(folder, "node"));
+  const before = await readdir(root);
+
+  // A space where nobody may create another.
+  const outcome = await runCommand({
+    file: "/usr/bin/bwrap",
+    args: [
+      ..."--dev-bind / / --unshare-user --disable-userns".split(" "),
+      join(root, "factory"),
+      "run",
+    ],
+    cwd: root,
+    env: { PATH: folder },
+    timeoutSeconds: 9,
+    maxOutputBytes: 10_000,
+  });
+  assert(outcome.kind === "exited");
+  expect(outcome.code).toBe(2);
+  expect(outcome.stderr.trimEnd().split("\n").slice(1, -1)).toEqual([
+    "O `git` não foi encontrado. Instale a versão 2.47 ou posterior.",
+    "O programa `flock` não foi encontrado. Instale o pacote `util-linux`.",
+    expect.stringMatching(
+      /^O `bwrap` não consegue isolar processos nesta máquina: .+ Libere os namespaces de usuário\./,
+    ),
+  ]);
+  expect(await readdir(root)).toEqual(before);
+});
 
 /** When the Factory begins to listen to the signals. */
 const onceListening = (work: string) =>
@@ -69,6 +102,7 @@ test("one process attends the CLI, and another is refused", async (t) => {
   expect(await readdir(join(root, "records"))).toEqual([
     "administration",
     "definition",
+    "execution",
     "resources",
     "state.json",
   ]);

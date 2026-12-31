@@ -4,6 +4,7 @@ import { installationViewStandIn } from "@factory/administration/api-test/instal
 import { providerUsageStandIn } from "@factory/administration/api-test/provider-usage";
 import { timeZoneStandIn } from "@factory/administration/api-test/time-zone";
 import { definitionStatusStandIn } from "@factory/definition/api-test/definition-status";
+import { executionFailuresStandIn } from "@factory/execution/api-test/execution-failures";
 import { imageListStandIn } from "@factory/resources/api-test/image-list";
 import { resourceAttentionStandIn } from "@factory/resources/api-test/resource-attention";
 import { resourceFailuresStandIn } from "@factory/resources/api-test/resource-failures";
@@ -29,6 +30,7 @@ export function installation() {
     imageList: imageListStandIn(),
     resourceAttention: resourceAttentionStandIn(),
     resourceFailures: resourceFailuresStandIn(),
+    executionFailures: executionFailuresStandIn(),
   };
   contracts.installationView.controller = {
     state: "running",
@@ -81,6 +83,7 @@ export const failing = {
   "image-list.list": { imageList: { list: fail } },
   "resource-attention.list": { resourceAttention: { list: fail } },
   "resource-failures.list": { resourceFailures: { list: fail } },
+  "execution-failures.list": { executionFailures: { list: fail } },
 } satisfies Record<string, Partial<Deps>>;
 
 const cell = (text: string): Cell => ({ text, link: null });

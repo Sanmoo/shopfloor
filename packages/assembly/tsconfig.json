@@ -1,4 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
+  // It imports Execution and, with it, the types of Pi, which do not compile. What this package writes is still checked.
+  "compilerOptions": { "skipLibCheck": true },
   "include": ["."]
 }

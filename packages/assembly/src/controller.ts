@@ -82,7 +82,7 @@ export async function runController(
   async function live(): Promise<ExitCode> {
     log({ code: "controller-starting" });
     const socket = installation.socket();
-    const unfit = await machineProblems(socket);
+    const unfit = await machineProblems(socket, modules);
     if (socket.kind === "root-too-long" || unfit.length > 0) return refuse(unfit);
 
     await using ending = new AsyncDisposableStack();
@@ -110,9 +110,15 @@ export async function runController(
       exit: () => end(0),
     } as const;
     const created = await openModules(modules, context, ending);
+    // Before `recover`, which already writes that this start happened: a refused one would look like a fall.
+    // It is the first reading of the applied Definition, which may be where its database turns out to be damaged.
+    const lacking = await withDatabase(root, "definition", () =>
+      created.execution.appliedDefinitionChecks(),
+    );
+    if (lacking.length > 0) return refuse(lacking);
+
     const all = Object.entries(created);
     for (const [name, module] of all) await withDatabase(root, name, () => module.recover());
-
     onStop(() => created.administration.stopRequested());
     const limit = () => clock.sleep(longestWait);
     ending.defer(async () => {

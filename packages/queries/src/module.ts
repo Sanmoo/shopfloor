@@ -4,6 +4,7 @@ import type { InstallationView } from "@factory/administration/api/installation-
 import type { ProviderUsage } from "@factory/administration/api/provider-usage";
 import type { TimeZone } from "@factory/administration/api/time-zone";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
+import type { ExecutionFailures } from "@factory/execution/api/execution-failures";
 import type { ImageList } from "@factory/resources/api/image-list";
 import type { ResourceAttention } from "@factory/resources/api/resource-attention";
 import type { ResourceFailures } from "@factory/resources/api/resource-failures";
@@ -31,8 +32,9 @@ export function createQueries(deps: {
   readonly imageList: ImageList;
   readonly resourceAttention: ResourceAttention;
   readonly resourceFailures: ResourceFailures;
+  readonly executionFailures: ExecutionFailures;
 }): { readonly views: Views } {
-  const { log, configurationView, definitionStatus, providerUsage } = deps;
+  const { log, configurationView, definitionStatus, providerUsage, executionFailures } = deps;
   const { administrationFailures, slotOccupation, imageList, resourceAttention } = deps;
   const read = readingWith(log);
   const screen = screensOver({ ...deps, read });
@@ -47,6 +49,7 @@ export function createQueries(deps: {
       read("resource-attention.list", () => resourceAttention.list()),
       ofResources(),
       read("administration-failures.list", () => administrationFailures.list()),
+      read("execution-failures.list", () => executionFailures.list()),
     ]);
   const usage = () => read("provider-usage.view", () => providerUsage.view());
   return {

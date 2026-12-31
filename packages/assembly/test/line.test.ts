@@ -13,14 +13,13 @@ beforeAll(keepCompiled);
 test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);
   const answered: string[] = [];
-  const code = await live({}, async (administration, definition, resources) => {
+  const code = await live({}, async (administration, definition, resources, execution) => {
     const views = viewsStandIn();
-    const all = Object.entries({ ...administration, ...definition, ...resources, views }).flatMap(
-      ([subject, contract]) => {
-        const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-        return Object.keys(contract).map((operation) => `${words}.${operation}`);
-      },
-    );
+    const contracts = { ...administration, ...definition, ...resources, ...execution, views };
+    const all = Object.entries(contracts).flatMap(([subject, contract]) => {
+      const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+      return Object.keys(contract).map((operation) => `${words}.${operation}`);
+    });
     for (const name of all) {
       // An act without its argument breaks before it does anything.
       const call = callController({ socket, release: "0.1.0", clock, seconds: 30 }, name);

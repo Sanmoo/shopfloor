@@ -277,6 +277,7 @@ describe("Resources", () => {
     target: null,
   };
   const unreadable = [{ what: "a Sandbox", id: "S1" }];
+  const unconfirmed = [{ invocation: "i1", unit: "W1", since: slot.since, text: "t" }];
   test.for<{ name: string; given: (contracts: Contracts) => void; said: string | null }>([
     {
       name: "one that only the team solves",
@@ -289,6 +290,12 @@ describe("Resources", () => {
       said: "1 problema na Instalação",
     },
     {
+      name: "an agent whose end nobody proved",
+      given: ({ executionFailures }) =>
+        (executionFailures.kept = { failures: [], unconfirmed, unreadable: [] }),
+      said: "1 problema na Instalação",
+    },
+    {
       name: "a defect that the Factory still repeats",
       given: ({ administrationFailures }) =>
         (administrationFailures.kept = [{ ...defect, exhausted: false }]),
@@ -296,13 +303,19 @@ describe("Resources", () => {
     },
     {
       name: "all of them, also with the records closed",
-      given({ administrationFailures, installationView, resourceAttention, resourceFailures }) {
-        installationView.closedAt = "2026-12-26T18:00:00.000Z";
+      given(contracts) {
+        const { administrationFailures, resourceAttention, resourceFailures } = contracts;
+        contracts.installationView.closedAt = "2026-12-26T18:00:00.000Z";
         administrationFailures.kept = [defect];
         resourceAttention.kept = [issue];
+        contracts.executionFailures.kept = {
+          failures: [defect],
+          unconfirmed,
+          unreadable: [{ run: "r1", unit: "W1" }],
+        };
         resourceFailures.kept = { failures: [defect, { ...defect, exhausted: false }], unreadable };
       },
-      said: "4 problemas na Instalação",
+      said: "7 problemas na Instalação",
     },
   ])("the problems: $name", async ({ given, said }) => {
     const contracts = installation();

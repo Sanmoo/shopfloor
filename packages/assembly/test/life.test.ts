@@ -142,16 +142,18 @@ const eight = [
   "experimentation",
 ] as const;
 
-/** Eight modules that write down what they are asked, but for what `change` replaces. */
+/** Eight modules that write down what they are asked, but for what `change` replaces. `lacking`: tells what the applied Definition needs, and is not here. */
 function noting(
   notes: string[],
   change: (
     context: Context,
   ) => Partial<Record<(typeof eight)[number], Partial<Lifecycle>>> = () => ({}),
+  lacking: () => Promise<readonly string[]> = async () => [],
 ): Modules {
   return {
     exposed: [],
     records: {},
+    machineChecks: async () => [],
     async create(context, open) {
       const note = (what: string, name: string) => notes.push(`${what} ${name}`);
       const created = [];
@@ -164,13 +166,18 @@ function noting(
             stop: async () => void note("stop", name),
             close: () => void note("close", name),
             stopRequested: () => context.exit("confirmed"),
+            async appliedDefinitionChecks() {
+              notes.push("check the applied Definition");
+              return await lacking();
+            },
             ...change(context)[name],
           };
         });
         created.push([name, module] as const);
       }
       note("mode", context.mode);
-      return { administration: created[0]![1], ...Object.fromEntries(created) };
+      const all = Object.fromEntries(created);
+      return { ...all, administration: created[0]![1], execution: created[3]![1] };
     },
   };
 }
@@ -197,12 +204,39 @@ test("everyone goes through a stage before the first one enters the next", async
   expect(notes).toEqual([
     ...each("create"),
     "mode controller",
+    "check the applied Definition",
     ...each("recover"),
     "listen to the host",
     ...each("start"),
     ...each("stop", backwards),
     ...each("close", backwards),
   ]);
+});
+
+test("without what the applied Definition needs, nobody recovers nor starts, and the reasons are said", async (t) => {
+  const { logged, live } = await installationFor(t);
+  const notes: string[] = [];
+  const reasons = ["Falta um programa."];
+  const onStop = () => void notes.push("listen to the host");
+  const modules = noting(notes, undefined, async () => reasons);
+  expect(await live({ modules, onStop })).toBe(2);
+  expect(logged().at(-1)).toEqual({ code: "start-refused", module: "assembly", reasons });
+  expect(notes).toEqual([
+    ...each("create"),
+    "mode controller",
+    "check the applied Definition",
+    ...each("close", backwards),
+  ]);
+});
+
+test("the database of Definition may turn out to be damaged only when the applied one is read", async (t) => {
+  const { logged, live } = await installationFor(t);
+  const modules = noting([], undefined, () => Promise.reject(malformed));
+  expect(await live({ modules })).toBe(2);
+  expect(logged().at(-1)).toMatchObject({
+    code: "start-refused",
+    reasons: [expect.stringContaining("`records/definition/records.db`") as string],
+  });
 });
 
 test("in the mode `cli`, nobody recovers nor starts", async (t) => {

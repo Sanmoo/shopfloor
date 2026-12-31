@@ -37,8 +37,9 @@ test("nothing stopped", async () => {
 });
 
 test("everything that may stop, each with what solves it, without a Controller", async () => {
-  const { administrationFailures, installationView, resourceAttention, resourceFailures, views } =
-    installation();
+  const contracts = installation();
+  const { administrationFailures, installationView, resourceAttention, resourceFailures } =
+    contracts;
   installationView.controller = { state: "stopped", end: null, at: null };
   resourceAttention.kept = [
     silent,
@@ -60,8 +61,14 @@ test("everything that may stop, each with what solves it, without a Controller",
   };
   const notice = { object: "changes/resources", operation: "announce", times: 1, exhausted: false };
   administrationFailures.kept = [{ ...defect, ...notice }];
+  const text = "Um processo de agente não comprovou a parada. Encerre o processo na máquina.";
+  contracts.executionFailures.kept = {
+    failures: [{ ...defect, object: "events/r1/steering", operation: "deliver" }],
+    unconfirmed: [{ invocation: "i1", unit: "W2", since: "2026-12-26T08:50:00.000Z", text }],
+    unreadable: [{ run: "r2", unit: "W3" }],
+  };
 
-  const { view } = await views().problems();
+  const { view } = await contracts.views().problems();
   expect(view).toEqual({
     // The issues of a damaged record cannot be known.
     complete: false,
@@ -87,11 +94,17 @@ test("everything that may stop, each with what solves it, without a Controller",
         { next: [null, `factory resource ${id} verify`] },
       ),
       table(
+        "Agentes sem fim confirmado",
+        ["Invocação", "De quem", "O que fazer", "Desde"],
+        [["i1", "W2", text, "2026-12-26 05:50 -03:00"]],
+      ),
+      table(
         "Registros estragados",
         ["O quê", "Identidade"],
         [
           ["a Sandbox", "S2"],
           ["a Imagem", "I1"],
+          ["a Execução do processo", "r2"],
         ],
       ),
       damaged("Siga «Registro estragado», no guia de instalação."),
@@ -105,6 +118,14 @@ test("everything that may stop, each with what solves it, without a Controller",
           "Error: broken",
         ],
         ["Recursos", `resource/${id}`, "end", "6", "2026-12-26 07:15 -03:00", "Error: broken"],
+        [
+          "Execução",
+          "events/r1/steering",
+          "deliver",
+          "6",
+          "2026-12-26 07:15 -03:00",
+          "Error: broken",
+        ],
       ),
       note("Consulte o registro do Controlador. Depois da correção, a Factory tenta sozinha."),
     ],
@@ -127,12 +148,19 @@ test("a defect that the Factory still repeats asks for nobody", async () => {
   expect(view).toEqual({ complete: true, blocks: [defects(row)] });
 });
 
-test("only one thing of Resources stopped: it never says that nothing did", async () => {
+test("only one thing stopped: it never says that nothing did", async () => {
   const issue = installation();
   issue.resourceAttention.kept = [silent];
   const record = installation();
   record.resourceFailures.kept = { failures: [], unreadable: [{ what: "a Imagem", id: "I1" }] };
-  for (const { views } of [issue, record]) {
+  const agent = installation();
+  const since = "2026-12-26T08:50:00.000Z";
+  agent.executionFailures.kept = {
+    failures: [],
+    unconfirmed: [{ invocation: "i1", unit: "W2", since, text: "Encerre o processo." }],
+    unreadable: [],
+  };
+  for (const { views } of [issue, record, agent]) {
     expect((await views().problems()).view.blocks).not.toContainEqual(note("Nada parou."));
   }
 });
