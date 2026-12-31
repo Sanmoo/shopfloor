@@ -134,6 +134,10 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       );
   return {
     find: (unit) => changes.find(unit),
+    read(unit) {
+      const [found] = changes.where("id = ?", unit);
+      return found && ("damaged" in found ? "damaged" : found.aggregate);
+    },
     isNameTaken: ({ repository, branch }) =>
       changes.where("repository = ? AND branch = ?", repository.toLowerCase(), branch).length > 0,
     create: (unit, aggregate) => void changes.create(unit, { aggregate, answer }),

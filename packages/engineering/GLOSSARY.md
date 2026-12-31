@@ -54,3 +54,11 @@ _Avoid_: checkpoint
 **Estratégia de abertura** (`openPullRequestAs`): Como o PR próprio nasce num alvo: em rascunho, que é o padrão, ou fora dele.
 
 **PR próprio** (`pullRequest`): O PR que a Factory criou para a Mudança de um Trabalho e vinculou à Unidade. Há no máximo um por Unidade.
+
+**Comentário operacional** (`comment`): O único comentário de conversa que a Factory mantém no PR próprio, sempre substituído inteiro.
+
+**Escrita impedida** (`blocked`): Uma escrita do comentário operacional que terminou sem acontecer e que a Factory não refaz sozinha. Só um pedido de nova verificação libera outra.
+
+**Integração observada** (`integrated`): O fato de o provedor mostrar o PR próprio integrado, com o destino determinado: no destino vinculado ou fora dele.
+
+**Desvio de destino** (`integrated-elsewhere`): Integração observada fora do destino. Não é Entrega.

@@ -11,6 +11,8 @@ import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
 export type ChangeRepository = {
   /** Throws when the record is damaged. */
   find(unit: string): Change | undefined;
+  /** The same, and never throws because of a damaged record. */
+  read(unit: string): Change | "damaged" | undefined;
   /** Whether a unit of that repository has the name, also when its record is damaged. */
   isNameTaken(change: Pick<Change, "repository" | "branch">): boolean;
   /** Throws if the unit exists, or if another one of the repository has the name of the branch. */

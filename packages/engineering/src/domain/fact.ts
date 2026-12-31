@@ -86,6 +86,10 @@ export const unrelatedHistory: Fact = {
   code: "unrelated-history",
   text: "o histórico não corresponde ao que foi entregue",
 };
+/** Of a loss. */
+export const sandboxVanished: Fact = { code: "sandbox-vanished", text: "o ambiente sumiu" };
+export const lossAccepted: Fact = { code: "discarded", text: "o time aceitou a perda" };
+export const stashLost: Fact = { code: "stash-lost", text: "o stash do Builder não foi guardado" };
 export const declarationMissing = (path: string): Fact => ({
   code: "declaration-missing",
   text: `a Declaração de ambiente não existe em ${quoted(path)}`,
@@ -172,3 +176,14 @@ export const declarationInvalid = (problems: readonly Problem[]): Fact => ({
   code: "declaration-invalid",
   text: `a Declaração de ambiente é inválida: ${toldOf(problems).join(" ")}`,
 });
+/** `names`: the folders. */
+export function nestedLost({ total, names }: Listed): Fact {
+  const told = names.slice(0, longestList).map(quoted);
+  const others = total > told.length ? [`mais ${total - told.length}`] : [];
+  const all = new Intl.ListFormat("pt-BR").format([...told, ...others]);
+  const text =
+    total > 1
+      ? `os repositórios Git ${all}, dentro do código, não foram guardados`
+      : `o repositório Git ${all}, dentro do código, não foi guardado`;
+  return { code: "nested-repository", text };
+}

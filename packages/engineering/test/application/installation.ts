@@ -21,6 +21,7 @@ import { createRequestPreservation } from "../../src/application/request-preserv
 import { createResourceChanges } from "../../src/application/resource-changes.ts";
 import { createRunEndings } from "../../src/application/run-endings.ts";
 import { createSendBranch } from "../../src/application/send-branch.ts";
+import { createSituations } from "../../src/application/situations.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
@@ -239,6 +240,7 @@ export function installation() {
       preserve,
       requestPreservation,
       ...createPreservationRisk(around),
+      ...createSituations(doubles),
       ...createResourceChanges(around),
       ...createRunEndings({ ...around, newId }),
       /** After a fall, before anything else. */

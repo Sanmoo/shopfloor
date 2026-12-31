@@ -10,11 +10,10 @@ type Request = typeof request;
 export const branch = "factory/42-9f3a1c2e";
 
 /** An agent of W1 has the code of `main`, of `acme/shop`, in S1. */
-export async function working(
-  t: TestContext,
+export async function workingIn(
+  place: Awaited<ReturnType<typeof engineeringFor>>,
   files: Record<string, InGit> = { "code.txt": "a1\n" },
 ) {
-  const place = await engineeringFor(t);
   const { path } = await place.publish("acme/shop", 777);
   const all = { ...files, ".factory/Dockerfile": "FROM debian:13\n" };
   const start = await commitOnly(path, "refs/heads/main", all);
@@ -73,4 +72,6 @@ export async function working(
     },
   };
 }
+export const working = async (t: TestContext, files?: Record<string, InGit>) =>
+  await workingIn(await engineeringFor(t), files);
 export type Working = Awaited<ReturnType<typeof working>>;
