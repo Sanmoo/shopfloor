@@ -5,6 +5,8 @@ export type RunSessions = {
    */
   copy(request: { readonly session: string; readonly into: string }): Promise<
     | { readonly kind: "copied" | "file-exists" | "not-a-folder" }
+    /** `reason`: of the system. A folder that does not let anyone write, or a full disk, for example. */
+    | { readonly kind: "not-written"; readonly reason: string }
     | {
         readonly kind: "unavailable";
         readonly code: "session-missing" | "session-altered" | "session-unreadable";

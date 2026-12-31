@@ -18,11 +18,12 @@ export async function openSessionStore(directory: string): Promise<SessionStore>
         await copyFile(kept, into, constants.COPYFILE_EXCL);
         return "copied";
       } catch (error) {
-        const { code } = error as NodeJS.ErrnoException;
+        const { code, message } = error as NodeJS.ErrnoException;
         if (code === "EEXIST") return "file-exists";
         if (code === "ENOENT" || code === "ENOTDIR")
           return existsSync(kept) ? "not-a-folder" : "missing";
-        throw error;
+        // The disk is of who asked for the copy: thrown, a full one would look like the end of the storage of the Factory. What comes after the comma are the paths.
+        return { reason: message.split(", ")[0]! };
       }
     },
   };
