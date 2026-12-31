@@ -36,8 +36,7 @@ export function createRunSessions({
 }): RunSessions {
   /** The digest of the file, or why there is none. */
   function find(session: string): { readonly digest: string } | Problem {
-    // As the document has it: the identity came from outside.
-    const found = runs.citing(JSON.stringify(session));
+    const found = runs.citing(session);
     const kept = found
       .flatMap((each) => ("run" in each ? sessionsOf(each.run) : []))
       .find((each) => each.session === session);

@@ -168,7 +168,7 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
     open: () => found("is_final = 0"),
     acting: () => found("has_open_invocation = 1"),
     owing: () => found("owes_event = 1"),
-    unsettled: () => found("is_final = 0 OR owes_event = 1 OR has_open_invocation = 1"),
+    unsettled: () => found("is_final = 0 OR owes_event = 1"),
     all: () => found("TRUE"),
     citing: (text) => found("instr(document, ?) > 0", text),
     damaged: () =>

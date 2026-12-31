@@ -44,7 +44,7 @@ export type RunRepository = {
   acting(): readonly FoundRun[];
   /** The same, of the ones with an event that somebody did not confirm. */
   owing(): readonly FoundRun[];
-  /** The same, of all of those: the ones that are not final, or have an agent or an event without an end. */
+  /** The same, of the ones that are not final, or have an event that somebody did not confirm. A final one has no agent. */
   unsettled(): readonly FoundRun[];
   /** The same, of every run. */
   all(): readonly FoundRun[];
