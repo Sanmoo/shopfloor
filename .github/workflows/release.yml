@@ -1,7 +1,13 @@
 name: release
 
-# A rehearsal: it builds the Release and tries it, and publishes nothing.
-on: workflow_dispatch
+# It builds the Release and tries it. Without `publish`, it is a rehearsal.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publica a Release no fim. Sem isto, é um ensaio.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +23,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
+      last: ${{ steps.last.outputs.last }}
     steps:
       - name: Only on the main branch
         if: github.ref != 'refs/heads/main'
@@ -31,6 +38,16 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-machine
+
+      - name: Something new to publish
+        id: last
+        if: inputs.publish
+        run: |
+          last=$(node scripts/release/last.ts)
+          echo "last=$last" | tee -a "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
 
       # From the root: in another folder, git-cliff only counts the commits that change it.
       - name: Version
@@ -56,6 +73,8 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.sha256.outputs.sha256 }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -66,6 +85,13 @@ jobs:
       - uses: ./.github/actions/setup-machine
 
       - run: npm run release:build -- --version="$VERSION"
+
+      # Apart from the files, so that `publish` notices if both of them change.
+      - name: SHA-256
+        id: sha256
+        run: |
+          sum=$(cat "dist/factory-$VERSION.tar.gz.sha256")
+          echo "sha256=${sum%% *}" | tee -a "$GITHUB_OUTPUT"
 
       - run: node scripts/release/compare.ts --version="$VERSION"
 
@@ -138,3 +164,38 @@ jobs:
           retention-days: 14
           # After a success there is none.
           if-no-files-found: ignore
+
+  # A published Release never changes. After a failure, repeating this job finishes what was left.
+  publish:
+    needs: [prepare, test, build, acceptance]
+    # It also asks that all of them passed, because it has no `always()` nor another function like it.
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that can write in the repository.
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-machine
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: factory-${{ needs.prepare.outputs.version }}
+          path: dist/
+
+      - name: Publish
+        # With `exec`, a cancellation reaches the script.
+        run: exec node scripts/release/publish.ts --version="$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: v${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          LAST: ${{ needs.prepare.outputs.last }}
