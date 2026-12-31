@@ -35,9 +35,11 @@ import { answersIn, changesIn, publicationsIn, repositoriesIn, steps } from "./a
 import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
+import type { ChangeSituation } from "./api/change-situation.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { PreservationRisk } from "./api/preservation-risk.ts";
 import type { WorkAuthorization } from "./api/work-authorization.ts";
+import type { ReadinessSituation } from "./api/readiness-situation.ts";
 import type { WorkUnits } from "./api/work-units.ts";
 import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
 import { createBringTarget } from "./application/bring-target.ts";
@@ -59,6 +61,7 @@ import { createRequestPreservation } from "./application/request-preservation.ts
 import { createResourceChanges } from "./application/resource-changes.ts";
 import { createRunEndings } from "./application/run-endings.ts";
 import { createSendBranch } from "./application/send-branch.ts";
+import { createSituations } from "./application/situations.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
@@ -115,6 +118,8 @@ export type Module = {
   workUnits: WorkUnits;
   engineeringFailures: EngineeringFailures;
   preservationRisk: PreservationRisk;
+  changeSituation: ChangeSituation;
+  readinessSituation: ReadinessSituation;
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
   changeAroundActivity: ChangeAroundActivity;
@@ -268,6 +273,7 @@ export async function createEngineering(
       }),
     },
     preservationRisk: createPreservationRisk(around),
+    ...createSituations({ changes }),
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
     unfinishedPublishActivity: publishActivity,

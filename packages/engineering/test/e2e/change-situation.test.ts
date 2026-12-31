@@ -1,0 +1,129 @@
+import { assert } from "vitest";
+import {
+  changeSituationContractTests,
+  changeSituationStandIn,
+  sampleChange,
+} from "../../api-test/change-situation.ts";
+import { nestedLost, stashLost } from "../../src/domain/fact.ts";
+import { engineeringFor, w1, w2 } from "./engineering.ts";
+import { type Working, workingIn } from "./working.ts";
+
+changeSituationContractTests("stand-in", async () => {
+  const standIn = changeSituationStandIn();
+  const { kept } = standIn;
+  const none = { publishedVersion: null, pullRequest: null, readAt: null };
+  let u1 = sampleChange({ ...none, versions: [], points: [] });
+  kept.set("u1", u1).set("u2", u1);
+  const change = (next: Partial<typeof u1>) => void kept.set("u1", (u1 = { ...u1, ...next }));
+  const [at, later] = ["2026-12-26T10:00:00.000Z", "2026-12-26T10:10:00.000Z"];
+  const cause = { code: "sandbox-silent", text: "o ambiente não responde" };
+  const [episode, commit] = ["e1", { commit: "c1", subject: "c1" }];
+  const failed = (lastTriedAt: string) =>
+    change({ episodes: [{ episode, openedAt: at, cause, lastTriedAt }] });
+  const lose = (code: string, text: string) => {
+    const line = { at, lost: [], dataMissing: false };
+    const causes = [stashLost, nestedLost({ total: 1, names: ["web/"] })];
+    const losses = causes.map((each) => ({ ...line, cause: each }));
+    change({
+      episodes: [],
+      losses: [{ ...line, cause: { code, text }, lost: [commit] }, ...losses],
+    });
+  };
+  return {
+    open: async () => standIn,
+    unit: "u1",
+    other: "u2",
+    damage: async (unit) => void kept.set(unit, "unreadable"),
+    async save() {
+      change({ points: ["c1"] });
+      return "c1";
+    },
+    async accept() {
+      change({ versions: [{ number: 1, tip: "c2", promotedAt: at }], points: ["c1", "c2"] });
+      return "c2";
+    },
+    async fail() {
+      failed(at);
+      return { episode, commit };
+    },
+    failAgain: async () => failed(later),
+    async saveAll() {
+      change({ episodes: [], points: ["c1"] });
+      return "c1";
+    },
+    cease: async () => lose("sandbox-vanished", "o ambiente sumiu"),
+    discard: async () => lose("discarded", "o time aceitou a perda"),
+  };
+});
+
+changeSituationContractTests("real", async (t) => {
+  const place = await engineeringFor(t);
+  await place.register(w1);
+  await place.register(w2, "43");
+  const { database, sandboxOperation } = place;
+  const take = sandboxOperation.takeFile.bind(sandboxOperation);
+  let agent: Working | undefined;
+  const working = async () => (agent ??= await workingIn(place));
+  let cessation = 0;
+  async function preserve() {
+    const answer = await (await working()).preserve((cessation += 1), { final: true });
+    return answer.kind === "not-preserved" ? answer.risk.episode : null;
+  }
+  const rows = () => database.read.all("SELECT * FROM changes");
+  return {
+    async open() {
+      const module = await place.restart();
+      module.start();
+      return {
+        async read(request) {
+          const before = rows();
+          const answer = await module.changeSituation.read(request);
+          assert.deepEqual(rows(), before);
+          return answer;
+        },
+      };
+    },
+    unit: w1,
+    other: w2,
+    damage: async (unit) => void place.damageChange(unit),
+    async save() {
+      const { commit, requestPreservation } = await working();
+      const saved = await commit("c1");
+      assert.equal((await requestPreservation("1")).kind, "answered");
+      return saved;
+    },
+    async accept() {
+      const { commit, inspect } = await working();
+      const tip = await commit("c2");
+      assert.equal((await inspect(1)).kind, "acceptable");
+      return tip;
+    },
+    async fail() {
+      const { commit, inside } = await working();
+      const made = await commit("c1");
+      await inside("echo later > code.txt; git stash --quiet; git init --quiet web");
+      sandboxOperation.takeFile = async () => ({ kind: "missing" });
+      const episode = await preserve();
+      assert(episode !== null);
+      return { episode, commit: { commit: made, subject: "c1" } };
+    },
+    async failAgain() {
+      assert(await preserve());
+    },
+    async saveAll() {
+      const { inside } = await working();
+      await inside("git stash drop --quiet; rm -r web");
+      sandboxOperation.takeFile = take;
+      assert.isNull(await preserve());
+      return await inside("git rev-parse HEAD");
+    },
+    async cease() {
+      (await working()).vanish("S1");
+      await place.module().resourceChanges.changed({ owner: { type: "work", unit: w1 } });
+    },
+    async discard(episode) {
+      const act = { unit: w1, episode, act: "act-1" };
+      assert.equal((await place.module().preservationRisk.discarded(act)).kind, "recorded");
+    },
+  };
+});
