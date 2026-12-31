@@ -148,14 +148,14 @@ Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de se
 
 `version`, `definition.apply` e, em `sandboxProviders`, `name`, `type` e `capacity` já vêm preenchidos. Não os mude, menos o `name`, se quiser. Faltam estes:
 
-| Campo obrigatório             | De onde vem                                                                                                                                                                                                             |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `definition.repository`       | O repositório da Definição, que você cria: um repositório do GitHub, como `dono/nome`, na mesma conta do App, ou o caminho absoluto de um repositório Git desta máquina. Pode estar vazio até você escrever a Definição |
-| `definition.branch`           | A branch desse repositório que vale. Quase sempre `main`                                                                                                                                                                |
-| `githubApp.id`                | O «App ID», do passo 5 de [O GitHub App](#o-github-app)                                                                                                                                                                 |
-| `githubApp.privateKey`        | O nome do arquivo em `credentials/`, do passo 7 de [O GitHub App](#o-github-app)                                                                                                                                        |
-| `sandboxProviders[0].key`     | O nome do arquivo em `credentials/`, do passo 5 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                              |
-| `sandboxProviders[0].project` | O identificador do projeto, do passo 4 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                                       |
+| Campo obrigatório             | De onde vem                                                                                                                                                                                                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `definition.repository`       | O repositório da Definição, que você cria: um repositório do GitHub, como `dono/nome`, na mesma conta do App, ou o caminho absoluto de um repositório Git desta máquina. O repositório pode estar vazio até você [escrever a Definição](usage.md#escrever-a-definição) |
+| `definition.branch`           | A branch desse repositório que vale. Quase sempre `main`                                                                                                                                                                                                               |
+| `githubApp.id`                | O «App ID», do passo 5 de [O GitHub App](#o-github-app)                                                                                                                                                                                                                |
+| `githubApp.privateKey`        | O nome do arquivo em `credentials/`, do passo 7 de [O GitHub App](#o-github-app)                                                                                                                                                                                       |
+| `sandboxProviders[0].key`     | O nome do arquivo em `credentials/`, do passo 5 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                                                                             |
+| `sandboxProviders[0].project` | O identificador do projeto, do passo 4 de [A conta da Lizard](#a-conta-da-lizard)                                                                                                                                                                                      |
 
 Um exemplo inteiro. Troque os valores pelos seus:
 
@@ -231,7 +231,7 @@ timeZone: UTC # o fuso das telas, como America/Sao_Paulo ou -03:00
 
    Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai. A linha `slot-changes-failed`, aqui encurtada, é esperada nesta Release e não pede nada: ela sai a cada partida, parada e Configuração aplicada.
 
-4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada: aplique-a com os comandos de `definition`, em [Os comandos](usage.md#os-comandos).
+4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada: siga [Escrever a Definição](usage.md#escrever-a-definição).
 
    ```sh
    factory status
@@ -691,13 +691,13 @@ O que o modelo vê pode acabar num PR. Se algum alvo é público, prefira o toke
 
    **Ela é só do login.** O Claude Code escreve nela: renova o login e guarda arquivos seus. Não use a sua `~/.claude`, nem uma cópia ou um link dela.
 
-4. Entre. Os comandos deste passo e do 5 são para o mesmo terminal. O primeiro acha o programa.
+4. Entre. Os comandos deste passo e do 5 são para o mesmo terminal. O primeiro acha o programa: troque `0.1.0` pela Release em uso.
 
    ```sh
    claude=$(find ~/factory/releases/0.1.0/node_modules -type f -name claude)
    ```
 
-   **Com o login comum,** autorize no navegador, que se abre sozinho. Se a página mostrar um código, cole-o no terminal.
+   **Com o login comum,** autorize no navegador, que se abre sozinho. Se ele não se abre, como numa máquina sem tela, abra em outra o endereço que o terminal mostra. Se a página mostrar um código, cole-o no terminal.
 
    ```sh
    CLAUDE_CONFIG_DIR=~/factory/credentials/claude-login "$claude" auth login
@@ -718,9 +718,10 @@ O que o modelo vê pode acabar num PR. Se algum alvo é público, prefira o toke
 
    **Anote a data em que ele vence,** e troque-o antes: a Factory não avisa.
 
-5. Confira. A resposta tem de trazer `"loggedIn": true`. Isso diz que o login está na pasta, e não que a Anthropic o aceita.
+5. Confira. A resposta tem de trazer `"loggedIn": true`. Isso diz que o login está na pasta, e não que a Anthropic o aceita. O `unset` tira do terminal o que faria a resposta ser `true` mesmo com a pasta vazia.
 
    ```sh
+   unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
    CLAUDE_CONFIG_DIR=~/factory/credentials/claude-login "$claude" auth status
    ```
 
