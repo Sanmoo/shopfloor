@@ -11,6 +11,8 @@ import type {
 import { hostCalls, type ToAgent, toController } from "./messages.ts";
 
 const maxErrorBytes = 64 * 1024;
+/** A file may have 8 MiB. More of them wait until the process takes the answers of these. */
+const filesAtOnce = 4;
 
 /** An agent process that the system did not create. */
 export function neverStarted(reason: string): AgentProcess {
@@ -53,9 +55,21 @@ export function converse(
     });
   });
 
-  function send(message: ToAgent): void {
+  /** `left`: when the message is out of this process, or cannot go any more. */
+  function send(message: ToAgent, left = () => undefined as void): void {
     // One that does not arrive needs nothing: the process ended, and `ended` says it.
-    if (child.connected) child.send(message, () => undefined);
+    if (child.connected) child.send(message, left);
+    else left();
+  }
+
+  /** The turn of each file, in lanes. */
+  const lanes = Array.from({ length: filesAtOnce }, () => Promise.resolve());
+  let files = 0;
+  function inLane(answer: () => Promise<void>): Promise<void> {
+    const lane = files++ % filesAtOnce;
+    const mine = lanes[lane]!.then(answer);
+    lanes[lane] = mine.catch(() => undefined);
+    return mine;
   }
 
   async function receive(raw: unknown): Promise<void> {
@@ -71,8 +85,12 @@ export function converse(
         turn.resolve(message.end);
         break;
       case "ask": {
-        const value = await answerOf(host, message.what, message.with);
-        send({ kind: "answer", id: message.id, value });
+        const { id, what } = message;
+        const answer = async () => {
+          const value = await answerOf(host, what, message.with);
+          await new Promise<void>((left) => send({ kind: "answer", id, value }, left));
+        };
+        await (what === "readFile" ? inLane(answer) : answer());
       }
     }
   }
