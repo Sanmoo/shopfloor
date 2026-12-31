@@ -28,8 +28,8 @@ export type Ending = {
   readonly sendings: readonly string[];
 };
 
-/** What the other modules are told. `over`: it stopped, or was never created. */
-export type Fact = "open" | "over";
+/** What the other modules are told. `open/2`: it came back for the second time. `over`: it stopped, or was never created. */
+export type Fact = "open" | `open/${number}` | "over";
 
 /** The record of one sandbox. It exists before anything is asked of the provider. */
 export type Resource = {
@@ -71,6 +71,8 @@ export type Resource = {
   readonly blocked: Blocked | null;
   /** To find out what became of a creation without an answer, or whether the instance still runs. Null: nobody has to. */
   readonly looks: Looks | null;
+  /** How many times nobody knew whether it still ran, and it did. */
+  readonly returns: number;
   /** When one more reading was asked for, by the team or by the sending of an end, until it is made. */
   readonly check: string | null;
   /** Since both protections are gone. */
@@ -124,9 +126,10 @@ export function nameContent(
   };
 }
 
-export function factOf({ outcome, isReady }: Resource): Fact | null {
+export function factOf({ outcome, isReady, returns }: Resource): Fact | null {
   if (outcome !== null) return "over";
-  return isReady ? "open" : null;
+  if (!isReady) return null;
+  return returns === 0 ? "open" : `open/${returns}`;
 }
 
 export function untoldOf(resource: Resource): readonly Informed[] {
@@ -260,6 +263,7 @@ export function born(
     waiting: null,
     blocked: null,
     looks: null,
+    returns: 0,
     check: null,
     ending: null,
     cessation: null,

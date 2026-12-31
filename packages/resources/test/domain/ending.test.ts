@@ -51,6 +51,7 @@ const requested: Resource = {
   waiting: null,
   blocked: null,
   looks: null,
+  returns: 0,
   check: null,
   ending: null,
   cessation: null,
