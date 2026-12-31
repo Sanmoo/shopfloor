@@ -7,15 +7,14 @@ import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import type { LocalRepositories, NotBrought } from "../application/ports.ts";
 import { emergencyTrailer, factoryEmail } from "../domain/inspection.ts";
+import { unitRef } from "../domain/repository.ts";
 import { type Command, createGit, minute, type Ran } from "./git.ts";
 import { endGitIn } from "./leftovers.ts";
 
 const copySeconds = 30 * minute;
 
-export const unitRef = ({ unit, commit }: { unit: string; commit: string }) =>
-  `refs/units/${unit}/${commit}`;
 /** The last tip that came. It is never deleted: without it, all that it has would come again. */
-const targetRef = (branch: string) =>
+export const targetRef = (branch: string) =>
   `refs/targets/${createHash("sha256").update(branch).digest("hex").slice(0, 16)}`;
 
 /** Where the repository of this number is. `directory`: of the module. */
