@@ -1,23 +1,15 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
-import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { describe, expect, test, vi } from "vitest";
 import { createRunOrders } from "../../src/application/run-orders.ts";
-import { firstProgress, newRun, type Run, unreadableProcess } from "../../src/domain/run.ts";
-import { firstLevel } from "../../src/domain/orders.ts";
+import { type Run, unreadableProcess } from "../../src/domain/run.ts";
 import { nothing, recordsInMemory, type Kept } from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
 import { working } from "../invocation.ts";
 import { ordersOver, orderedAt } from "../orders.ts";
-import { requestOf } from "../request.ts";
+import { started } from "../started.ts";
 
 const run = "r1";
 const operatingCondition = operatingConditionStandIn();
-const { processes } = sampleDefinition();
-const started: Run = newRun(
-  requestOf(run, "u1"),
-  { level: firstLevel, reserve: undefined },
-  firstProgress(processes["standard"]!),
-);
 const runs = (change: Partial<Run> = {}) => new Map([[run, { ...started, ...change }]]);
 
 type Orders = ReturnType<typeof ordersOver>;

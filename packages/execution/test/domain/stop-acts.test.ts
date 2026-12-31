@@ -335,7 +335,9 @@ describe("checkAgain", () => {
     const unread: Run = { ...started, occurrences: [], stops: [] };
     const run = openWith(unread, ["process-unreadable"]);
     test("now it can be read: the first activity is due", () => {
-      expect(acts.checkAgain(run, "p1").run).toEqual({ ...started, resolvedStops: ["p1"] });
+      const occurrences = [{ ...started.occurrences[0]!, since: at }];
+      const { run: after } = acts.checkAgain(run, "p1");
+      expect(after).toEqual({ ...started, occurrences, resolvedStops: ["p1"] });
     });
     test("it still cannot: that stop is over, and another one says it", () => {
       const { run: after, answer } = acts.checkAgain(run, "p1", null);

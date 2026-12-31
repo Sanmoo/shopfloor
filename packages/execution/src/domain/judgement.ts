@@ -176,7 +176,7 @@ export function goOnFrom(run: Run, position: Position, process: Process, moment:
   const isRest = ({ code }: StopCause) => code === "not-preserved" && !!run.sandbox?.preservation;
   const resolved = resolveAt(run, position, (cause) => !isRest(cause));
   const next = advanceFrom(process, resolved);
-  const followed = follow(resolved, next);
+  const followed = follow(resolved, next, moment.now);
   if (next.withoutValue !== null) return stopForCondition(followed, next.withoutValue, moment);
   // The reserve may be over since the last message. Until here it held nothing.
   return next.due.reduce(

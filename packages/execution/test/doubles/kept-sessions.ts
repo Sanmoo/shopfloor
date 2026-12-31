@@ -39,6 +39,11 @@ export function sessionsInMemory(
         if (text === undefined) return "missing";
         return digestOf(text) === digest ? "intact" : "altered";
       },
+      async copy(digest, into) {
+        if (files.texts.has(into)) return "file-exists";
+        await write(() => files.write(into, files.read(`${kept}${digest}`)));
+        return "copied";
+      },
       remove: (digest) => write(() => files.texts.delete(`${kept}${digest}`)),
       keepOnly: (digests) =>
         write(() => {

@@ -272,7 +272,7 @@ describe("a stop waits", () => {
 
   test("for the process, then for the tool, and not for the session", async () => {
     const { place, controller } = await deaf();
-    const { safeStop, work } = controller;
+    const { safeStop, work, executionFailures } = controller;
     await installation(true)(controller, place);
     expect(await safeStop.check()).toEqual({ kind: "pending", items: [processRuns] });
 
@@ -287,6 +287,23 @@ describe("a stop waits", () => {
         },
       ],
     });
+
+    await place.clock.advance(600_000);
+    // Of another run, whose record says nothing any more.
+    place.kept.runs.set("r2", working({ ...started, request: requestOf("r2", "u2") }));
+    place.kept.damaged.add("r2");
+    expect(await executionFailures.list()).toMatchObject({
+      unconfirmed: [
+        {
+          invocation: "i1",
+          unit: "u1",
+          since: start,
+          text: "Uma ferramenta da Factory não respondeu no prazo. Reinicie o Controlador.",
+        },
+      ],
+      unreadable: [{ run: "r2", unit: "u2" }],
+    });
+    place.kept.runs.delete("r2");
 
     place.tool.resolve();
     await flush();

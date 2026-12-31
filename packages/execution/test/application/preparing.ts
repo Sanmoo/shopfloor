@@ -46,7 +46,7 @@ import { createRunOrders } from "../../src/application/run-orders.ts";
 import { createStartAgent, type StartAgent } from "../../src/application/start-agent.ts";
 import { createStopActs } from "../../src/application/stop-acts.ts";
 import { createSupervision } from "../../src/application/supervisor.ts";
-import { tellingStops } from "../../src/application/telling.ts";
+import { noticing } from "../../src/application/telling.ts";
 import { createWork } from "../../src/application/work.ts";
 import { changeOccurrence } from "../../src/domain/cessation.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
@@ -183,7 +183,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
   function controller(writes: Writes = endless()) {
     const { runs: known, records } = recordsInMemory(kept, writes);
     const now = () => textOf(clock.now());
-    const runs = tellingStops(known, now);
+    const runs = noticing(known, now);
     async function asked<Answer>(name: string, call: () => Promise<Answer>): Promise<Answer> {
       reach(writes);
       calls.push(name);

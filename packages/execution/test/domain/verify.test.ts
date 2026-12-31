@@ -1,17 +1,10 @@
 import { expect, test } from "vitest";
 import type { Stop } from "../../src/api/types.ts";
 import { advance, type AdvanceFunction } from "../../src/domain/advance.ts";
-import { firstLevel } from "../../src/domain/orders.ts";
 import type { Process, Step } from "../../src/domain/process.ts";
-import {
-  newRun,
-  type Occurrence,
-  type Result,
-  type Run,
-  unreadableProcess,
-} from "../../src/domain/run.ts";
+import { type Occurrence, type Result, type Run, unreadableProcess } from "../../src/domain/run.ts";
 import { occurrence, resultWith } from "../invocation.ts";
-import { requestOf } from "../request.ts";
+import { started } from "../started.ts";
 import { verify } from "./verify.ts";
 
 const end = (name: string): Step => ({ kind: "end", name, outcome: "complete", show: [] });
@@ -68,11 +61,8 @@ const otherwise = { position: "1", case: "otherwise" } as const;
 const nothingToChange = { position: "1", case: 0 } as const;
 
 const runWith = (progress: Partial<Run>): Run => ({
-  ...newRun(
-    requestOf("r1", "u1"),
-    { level: firstLevel, reserve: undefined },
-    { occurrences: [], decisions: [], end: null, stops: [] },
-  ),
+  ...started,
+  occurrences: [],
   ...progress,
 });
 const publishing = {

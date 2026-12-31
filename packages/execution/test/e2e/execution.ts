@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
@@ -27,6 +28,7 @@ import { runEndingsStandIn } from "../../api-test/run-endings.ts";
 import { runEventsStandIn } from "../../api-test/run-events.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
+import type { KeptSession } from "../../src/domain/invocation.ts";
 import {
   type Adapters,
   createExecution,
@@ -36,6 +38,7 @@ import {
 import { agentMachine, diskFiles } from "../doubles/agent-machine.ts";
 import { profile } from "../invocation.ts";
 import { requestOf } from "../request.ts";
+import { consistentAnswers } from "./answers.ts";
 
 export const instant = "2026-12-30T10:00:00.000Z";
 
@@ -63,10 +66,13 @@ export async function executionFor(
   harnessSettings.values = { piRetries: 5, simultaneousDelegations: 2 };
   const clock = controlledClock(instant);
   const log = vi.fn<Log>();
-  const sandboxOperation = sandboxOperationStandIn(
-    ({ signal }) =>
-      new Promise((resolve) => signal.addEventListener("abort", () => resolve({ exitCode: 0 }))),
-  );
+  /** Until then, each command goes on, unless somebody interrupts it. */
+  const commandsEnd = Promise.withResolvers<void>();
+  const sandboxOperation = sandboxOperationStandIn(async ({ signal }) => {
+    const aborted = new Promise((resolve) => signal.addEventListener("abort", resolve));
+    await Promise.race([aborted, commandsEnd.promise]);
+    return { exitCode: 0 };
+  });
   const sandboxSituation = sandboxSituationStandIn();
   const accessGrants = accessGrantsStandIn();
   const modelQueue = modelQueueStandIn();
@@ -97,11 +103,8 @@ export async function executionFor(
     },
   };
   const authorization = advanceAuthorizationStandIn();
-  for (const [unit, run] of [
-    ["u1", "r1"],
-    ["u2", "r2"],
-  ] as const)
-    authorization.units.set(unit, { run, answer: { kind: "yes" } });
+  for (const number of [1, 2, 8, 9, 10, 11])
+    authorization.units.set(`u${number}`, { run: `r${number}`, answer: { kind: "yes" } });
   const change = changeAroundActivityStandIn();
   change.commits.set("c1", { "a.ts": "one" });
   change.declarations.set("c1", { Dockerfile: "FROM debian:13" });
@@ -160,15 +163,24 @@ export async function executionFor(
   t.onTestFinished(async () => {
     pause?.resolve();
     await module.stop();
-    module.close();
-    const { read } = database;
-    const tables = read.all("SELECT name FROM sqlite_schema WHERE type = 'table'");
-    const rows = tables.map(({ name }) => read.all(`SELECT * FROM ${String(name)}`));
-    expect(JSON.stringify([rows, log.mock.calls.map(([line]) => inspect(line))])).not.toContain(
-      secret,
-    );
-    database.close();
-    memory.discard();
+    try {
+      const answers = await consistentAnswers(module, database);
+      const { read } = database;
+      const tables = read.all("SELECT name FROM sqlite_schema WHERE type = 'table'");
+      const rows = tables.map(({ name }) => read.all(`SELECT * FROM ${String(name)}`));
+      const logged = log.mock.calls.map(([line]) => inspect(line));
+      const told = [steering.received, endings.steering.received, endings.engineering.received];
+      const kept = await readdir(join(directory, "contents"), { withFileTypes: true });
+      const sessions = kept
+        .filter((entry) => entry.isFile())
+        .map(({ parentPath, name }) => readFile(join(parentPath, name), "utf8"));
+      const all = JSON.stringify([rows, answers, logged, told, await Promise.all(sessions)]);
+      expect(all).not.toContain(secret);
+    } finally {
+      module.close();
+      database.close();
+      memory.discard();
+    }
   });
   return {
     clock,
@@ -184,6 +196,7 @@ export async function executionFor(
     definitionContent,
     modelQueue,
     sandboxOperation,
+    endCommands: () => commandsEnd.resolve(),
     sandboxSituation,
     accessGrants,
     images,
@@ -233,6 +246,12 @@ export async function executionFor(
     stop: async () => void (operatingCondition.isStopping = true),
     /** Until the end of the test, the module only does what it is asked for. */
     pauseLoop: () => void (pause = Promise.withResolvers()),
+    /** As the Factory keeps it at the end of an agent. */
+    keepSession: async (session: string, content: string): Promise<KeptSession> => {
+      const digest = createHash("sha256").update(content).digest("hex");
+      await writeFile(join(directory, "contents", digest), content);
+      return { session, digest };
+    },
     /** As a disk may leave it. */
     damage: (run: string) =>
       database.transaction((db) => db.run("UPDATE runs SET document = '{' WHERE id = ?", run)),

@@ -167,7 +167,8 @@ export function createCease(deps: {
     );
     supervisors.delete(id);
     // One that did not change is still the same file.
-    if (before && !runs.isCited(before.digest)) await deps.sessions.remove(before.digest);
+    if (before && runs.citing(before.digest).length === 0)
+      await deps.sessions.remove(before.digest);
     await deps.folders.discard(id);
   }
 

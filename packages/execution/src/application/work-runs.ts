@@ -39,7 +39,12 @@ export function createWorkRuns({
       const known = runs.find(run);
       if (known) return { kind: isSameContent(known.request, request) ? "accepted" : "conflict" };
       if (condition.kind === "withheld") return { kind: "withheld" };
-      const early = { level: records.earlyLevel(run), reserve: records.earlyReserve(run) };
+      const startedAt = now();
+      const early = {
+        level: records.earlyLevel(run),
+        reserve: records.earlyReserve(run),
+        startedAt,
+      };
       if (early.level.level === "ended") return { kind: "already-ended" };
       const busy = runs.openOf(unit);
       if (busy !== undefined) return { kind: "unit-busy", run: busy };
@@ -47,8 +52,13 @@ export function createWorkRuns({
       const reason = requestProblem(request, definition, bytesOf);
       if (reason !== undefined) return { kind: "invalid", reason };
       const progress = definition
-        ? firstProgress(definition.processes[process]!)
-        : { occurrences: [], decisions: [], end: null, stops: [unreadableProcess(newId(), now())] };
+        ? firstProgress(definition.processes[process]!, startedAt)
+        : {
+            occurrences: [],
+            decisions: [],
+            end: null,
+            stops: [unreadableProcess(newId(), startedAt)],
+          };
       const first = newRun(request, early, progress);
       runs.create(run, first);
       objectsOf(run, first).forEach(wake);

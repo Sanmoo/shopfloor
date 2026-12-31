@@ -98,6 +98,8 @@ export type Occurrence = {
   readonly attempt: number;
   /** false: the next beginning is of another attempt. */
   readonly isAttemptOpen: boolean;
+  /** Since when it is as it is: due, in progress, waiting, stopped or done. */
+  readonly since: string;
   /** Why it is due and does not go on. */
   readonly delay: Delay | null;
   /** null: nothing. While it waits, it is not due. */
@@ -194,6 +196,7 @@ export type Run = Progress & {
   readonly resolvedStops: readonly string[];
   /** It never changes. */
   readonly request: StartRequest;
+  readonly startedAt: string;
   readonly level: LevelOrder;
   /** The one that holds now. */
   readonly reserve: ReserveOrder;
@@ -216,6 +219,8 @@ export type Run = Progress & {
   readonly invocations: readonly Invocation[];
   /** null: it is not final. */
   readonly outcome: "concluded" | "ended" | null;
+  /** When it got the outcome. */
+  readonly finishedAt: string | null;
 };
 
 const nothingSpent: Spent = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
@@ -254,11 +259,13 @@ function newPublication(step: Activity, occurrences: readonly Occurrence[]): Pub
 const newOccurrence = (
   { position, step }: Advance["due"][number],
   occurrences: readonly Occurrence[],
+  since: string,
 ): Occurrence => ({
   position,
   step: step.kind === "agent" ? step.name : "publish",
   attempt: 0,
   isAttemptOpen: false,
+  since,
   delay: null,
   waiting: null,
   declarations: 0,
@@ -305,23 +312,23 @@ const endAt = (
 });
 
 /** Adds what comes next. */
-export const follow = <Known extends Progress>(run: Known, next: Advance): Known => ({
+export const follow = <Known extends Progress>(run: Known, next: Advance, now: string): Known => ({
   ...run,
   occurrences: [
     ...run.occurrences,
-    ...next.due.map((each) => newOccurrence(each, run.occurrences)),
+    ...next.due.map((each) => newOccurrence(each, run.occurrences, now)),
   ],
   decisions: [...run.decisions, ...next.decisions],
   end: next.end && endAt(next.end, run.occurrences),
 });
 
 /** Throws for a process that has nothing to do and does not end. The Definition refuses one. */
-export function firstProgress(process: Process): Progress {
+export function firstProgress(process: Process, now: string): Progress {
   const nothing: Progress = { occurrences: [], decisions: [], end: null, stops: [] };
   const next = advanceFrom(process, nothing);
   if (next.due.length === 0 && !next.end)
     throw new Error("the process stops before its first activity");
-  return follow(nothing, next);
+  return follow(nothing, next, now);
 }
 
 /** The kept copy of the bound version is damaged. */
@@ -350,11 +357,20 @@ export const unreadableProcess = (stop: string, openedAt: string): Stop => ({
 /** `level` and `reserve`: what was set before the start. */
 export function newRun(
   request: StartRequest,
-  { level, reserve }: { readonly level: LevelOrder; readonly reserve: ReserveOrder | undefined },
+  {
+    level,
+    reserve,
+    startedAt,
+  }: {
+    readonly level: LevelOrder;
+    readonly reserve: ReserveOrder | undefined;
+    readonly startedAt: string;
+  },
   progress: Progress,
 ): Run {
   return {
     request,
+    startedAt,
     level,
     reserve: reserve ?? { version: 1, ...request.reserve },
     allocation: request.allocation,
@@ -368,5 +384,6 @@ export function newRun(
     resolvedStops: [],
     ...progress,
     outcome: null,
+    finishedAt: null,
   };
 }
