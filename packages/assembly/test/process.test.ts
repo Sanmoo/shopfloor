@@ -3,9 +3,11 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { openInstallation } from "@factory/administration/module";
 import { systemClock } from "@factory/shared/clock";
-import { assert, expect, test, vi } from "vitest";
+import { assert, beforeAll, expect, test, vi } from "vitest";
 import { isAttending } from "../src/client.ts";
-import { fasterBy, installedFor, programs } from "./installed.ts";
+import { fasterBy, installedFor, keepCompiled, programs } from "./installed.ts";
+
+beforeAll(keepCompiled);
 
 test.for(["20.19.0", "26.5.1", "26.15.0", "27.15.1"])(
   "Node %s is refused, without loading any `.ts`",

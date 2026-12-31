@@ -7,12 +7,10 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { beforeAll, expect, test } from "vitest";
 import { createSandboxLink } from "../../src/adapters/sandbox-link.ts";
 import type { SandboxTransport } from "../../src/adapters/sandbox-transport.ts";
-import { builtProgram, sandbox } from "../sandbox.ts";
+import { buildProgram, sandbox } from "../sandbox.ts";
 
 // The program is the real one: what these tests prove is that the two sides of the protocol agree.
-beforeAll(async () => {
-  await builtProgram();
-}, 120_000);
+beforeAll(buildProgram, 120_000);
 
 const text = (content: string) => new TextEncoder().encode(content);
 /** A sandbox whose server already runs. */

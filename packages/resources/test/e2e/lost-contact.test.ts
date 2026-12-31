@@ -5,12 +5,10 @@ import { scenarios } from "@factory/shared/scenarios";
 import { beforeAll, expect, type TestContext, vi } from "vitest";
 import type { SandboxTransport } from "../../src/adapters/sandbox-transport.ts";
 import type { SandboxOperation } from "../../src/api/sandbox-operation.ts";
-import { builtProgram } from "../sandbox.ts";
+import { buildProgram } from "../sandbox.ts";
 import { expectNothingLeft, letGo, operable } from "./operable.ts";
 
-beforeAll(async () => {
-  await builtProgram();
-}, 120_000);
+beforeAll(buildProgram, 120_000);
 
 type Request = Parameters<SandboxTransport["exchange"]>[0];
 type Ran = Awaited<ReturnType<SandboxOperation["run"]>>;

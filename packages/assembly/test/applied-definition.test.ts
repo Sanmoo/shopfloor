@@ -3,9 +3,11 @@ import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { runGit } from "@factory/shared/command";
 import { scenarios } from "@factory/shared/scenarios";
-import { assert, expect, type TestContext } from "vitest";
+import { assert, beforeAll, expect, type TestContext } from "vitest";
 import { example } from "./installation.ts";
-import { fasterBy, installedFor } from "./installed.ts";
+import { fasterBy, installedFor, keepCompiled } from "./installed.ts";
+
+beforeAll(keepCompiled);
 
 /** A Definition that the Release accepts, without any warning. */
 const files = {

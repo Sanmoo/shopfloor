@@ -3,10 +3,12 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { usedFunctions } from "@factory/cli/module";
 import { viewsStandIn } from "@factory/queries/api-test/views";
-import { expect, test } from "vitest";
+import { beforeAll, expect, test } from "vitest";
 import { callController } from "../src/client.ts";
 import { example, installationFor } from "./installation.ts";
-import { fasterBy, installedFor } from "./installed.ts";
+import { fasterBy, installedFor, keepCompiled } from "./installed.ts";
+
+beforeAll(keepCompiled);
 
 test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);

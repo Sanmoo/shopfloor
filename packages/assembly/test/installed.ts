@@ -1,18 +1,21 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
-import { copyFile, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { afterAll, vi, type TestContext } from "vitest";
+import { vi, type TestContext } from "vitest";
 import { installationFor } from "./installation.ts";
 
 const parts = join(import.meta.dirname, "../..");
 export const programs = [dirname(process.execPath), process.env["PATH"]].join(delimiter);
 
-/** What a process compiled serves to the next ones, also of another test of the same file: it is most of the life of the first one. */
-const compiled = mkdtempSync(join(tmpdir(), "assembly-compiled-"));
-afterAll(() => rm(compiled, { recursive: true }));
+let compiled: string;
+/** For the `beforeAll` of each file that installs a Release. What a process compiled serves to the next ones, also of another test: it is most of the life of the first one. Answers how to delete it. */
+export async function keepCompiled(): Promise<() => Promise<void>> {
+  const folder = await mkdtemp(join(tmpdir(), "assembly-compiled-"));
+  compiled = folder;
+  return () => rm(folder, { recursive: true });
+}
 
 /** What makes the clock of a process that many times faster. A stop takes at least one round of 2 s, and to
  *  wait for it in one test is enough. */

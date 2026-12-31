@@ -11,7 +11,7 @@ import {
 import type { SandboxTransport } from "../../src/adapters/sandbox-transport.ts";
 import { temporaryFolder } from "../folder.ts";
 import { lizard } from "../neighbors.ts";
-import { builtProgram } from "../sandbox.ts";
+import { buildProgram } from "../sandbox.ts";
 import { operable } from "./operable.ts";
 
 /** Runs the command in the folder that plays the sandbox. */
@@ -71,9 +71,7 @@ sandboxOperationContractTests("stand-in", async (t) => {
   };
 });
 
-beforeAll(async () => {
-  await builtProgram();
-}, 120_000);
+beforeAll(buildProgram, 120_000);
 
 sandboxOperationContractTests("real", async (t) => {
   let isFar = false;
