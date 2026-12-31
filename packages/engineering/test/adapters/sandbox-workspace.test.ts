@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxWorkspace } from "../../src/application/ports.ts";
-import { assert, describe, expect, test, type TestContext } from "vitest";
+import { assert, describe, expect, test, type TestContext, vi } from "vitest";
 import { createSandboxWorkspace } from "../../src/adapters/sandbox-workspace.ts";
 import {
   bundleProgram,
@@ -364,6 +364,9 @@ PATH='${process.env["PATH"]}' exec git "$@"
     "",
   ]);
   const out = "/workspace/transfer/out";
+  // Of one that was killed in the middle.
+  await mkdir(local("/workspace/transfer"));
+  await writeFile(local(`${out}.lock`), "");
   // What the agent threw away is not a reason to fail.
   expect(await run(bundleProgram, ...checkout, out, made, commit)).toMatchObject({
     exitCode: 0,
@@ -372,6 +375,38 @@ PATH='${process.env["PATH"]}' exec git "$@"
   const heads = await git(source, ["bundle", "list-heads", local(out)]);
   expect(heads).toBe(`${made} refs/factory/${made}`);
   expect(await run(bundleProgram, ...checkout, out, made, made)).not.toMatchObject({ exitCode: 0 });
+});
+
+test("a program that lost its contact, and goes on, changes nothing of another one", async (t) => {
+  const image = await temporaryFolder(t);
+  const [held, go] = [join(image, "held"), join(image, "go")];
+  // The first one that compares the files waits there.
+  const script = `#!/bin/sh
+PATH='${process.env["PATH"]}'
+case "$*" in *diff-files*) if mkdir '${held}' 2> /dev/null; then while ! test -e '${go}'; do sleep 0.02; done; fi;; esac
+exec git "$@"
+`;
+  await writeFile(join(image, "git"), script, { mode: 0o755 });
+  const { local, run } = await sandboxFor(t, { PATH: `${image}:${process.env["PATH"]}` });
+  const repository = local("/workspace/checkout/.git");
+  await mkdir(repository, { recursive: true });
+  await git(repository, ["init", "--quiet", "--bare"]);
+  const made = await commitTo(repository, "refs/heads/main", "a1");
+  await git(repository, ["config", "core.bare", "false"]);
+  await git(repository, ["symbolic-ref", "HEAD", "refs/heads/main"]);
+  await writeFile(local("/workspace/checkout/code.txt"), "changed");
+  // Of one that was killed: Linux never gives this number to a process.
+  await mkdir(local("/workspace/control/4194305"), { recursive: true });
+
+  const checkout = ["/workspace/checkout", "/workspace/control"] as const;
+  const reading = run(readProgram, ...checkout, "main", made);
+  await vi.waitFor(() => access(held), 5000);
+  expect(await run(emergencyProgram, ...checkout, made, "x")).toMatchObject({ exitCode: 0 });
+  await writeFile(go, "");
+  const read = await reading;
+  assert("stdout" in read);
+  expect(Buffer.from(read.stdout).toString()).toContain("uncommitted 1\n- code.txt\n");
+  expect(await readdir(local("/workspace/control"))).toEqual([]);
 });
 
 test("a state that cannot be read to the end does not look like one", async (t) => {
@@ -383,7 +418,20 @@ test("a state that cannot be read to the end does not look like one", async (t) 
   await git(repository, ["init", "--quiet", "--bare"]);
   await commitTo(repository, "refs/heads/main", "a1");
   await git(repository, ["symbolic-ref", "HEAD", "refs/heads/main"]);
-  expect(await read()).toMatchObject({ exitCode: 0 });
+  const told = async () => {
+    const answer = await read();
+    assert("stdout" in answer);
+    return Buffer.from(answer.stdout).toString();
+  };
+  expect(await told()).toContain("stash no");
+  // What `rebase --autostash` and `merge --autostash` took from the folder.
+  await mkdir(join(repository, "rebase-merge"));
+  await mkdir(join(repository, "rebase-apply"));
+  for (const name of ["rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"]) {
+    await writeFile(join(repository, name), `${commit}\n`);
+    expect(await told()).toContain("stash yes");
+    await rm(join(repository, name));
+  }
   const tree = await git(repository, ["rev-parse", "main^{tree}"]);
   await rm(join(repository, "objects", tree.slice(0, 2), tree.slice(2)));
   expect(await read()).not.toMatchObject({ exitCode: 0 });

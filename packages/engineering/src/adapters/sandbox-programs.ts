@@ -16,10 +16,14 @@ git() {
 
 /**
  * A repository of the Factory over the objects of the one of the agent. It has none of its configuration, of its exclusions, nor
- * of the marks in its index.
+ * of the marks in its index. Each program has its own: one that lost its contact goes on, and would change the files of the next.
  */
 const newControl = `
+# The name is of the process. One that was killed left its own there.
+for left in "$control"/*; do kill -0 "\${left##*/}" 2> /dev/null || rm -rf "$left"; done
+control=$control/$$
 rm -rf "$control"
+trap 'rm -rf "$control"' EXIT
 git init --quiet --bare --object-format=sha1 --template= "$control"
 objects=$(cd "$checkout" && git rev-parse --path-format=absolute --git-path objects)
 printf '%s\\n' "$objects" > "$control/objects/info/alternates"
@@ -100,11 +104,20 @@ head=$(commitOf HEAD)
 echo "head $head"
 echo "branch $(commitOf "refs/heads/$branch")"
 echo "at $(git symbolic-ref --quiet HEAD || echo -)"
-if git rev-parse --verify --quiet refs/stash > "$control/stash"; then echo 'stash yes'; else echo 'stash no'; fi
-operation=no
-for name in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
-  if test -e "$(git rev-parse --git-path "$name")"; then operation=yes; fi
-done
+# Whether the repository has one of these files.
+hasAny() {
+  for name; do shift; set -- "$@" --git-path "$name"; done
+  git rev-parse "$@" > "$control/paths"
+  while IFS= read -r path; do
+    if test -e "$path"; then echo yes; return; fi
+  done < "$control/paths"
+  echo no
+}
+# What --autostash took from the folder is apart until the operation ends.
+stash=$(hasAny rebase-merge/autostash rebase-apply/autostash MERGE_AUTOSTASH)
+if git rev-parse --verify --quiet refs/stash > "$control/stash"; then stash=yes; fi
+echo "stash $stash"
+operation=$(hasAny rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer)
 echo "operation $operation"
 
 tree=$head
@@ -194,26 +207,32 @@ enter() {
   sed "s/^/100644 $empty\t/" "$control/files" > "$control/entries"
   git update-index --index-info < "$control/entries"
 }
+# The names go to the log: without them, nobody knows what to correct in the sandbox.
+allKept() { if test -s "$1"; then head -n 5 "$1" >&2; exit 1; fi; }
 enter "$control/added"
-${listOthers}test ! -s "$control/closed"
+${listOthers}allKept "$control/closed"
 enter "$control/others"
 # A name that Git refuses is passed over, without a failure: what was seen and is not in the index would be lost.
 echo > "$control/seen"
 cat "$control/others" >> "$control/seen"
 ${listOthers}chosen -v '${folder}' "$control/others" > "$control/left"
 chosen -Fxf "$control/seen" "$control/left" > "$control/refused"
-test ! -s "$control/refused"
+allKept "$control/refused"
 
 # What a checkout converted did not change.
 git update-index -q --refresh > "$control/refreshed" || true
 unlike --diff-filter=D
 mv "$control/unlike" "$control/gone"
 unlike --diff-filter=d
-test ! -s "$control/unseen"
-# The bytes of the folder are the ones that come back in another one.
-${onlyBytes}
+allKept "$control/unseen"
+# The bytes of the folder are the ones that come back in another one. A text in UTF-16 without a mark is also good UTF-8, and would come
+# back converted twice: it is kept as Git keeps it, unless some file is not in the encoding that it should have.
+mkdir -p "$control/info"
+echo '* -text -ident !eol !filter' > "$control/info/attributes"
 git update-index --force-remove --stdin < "$control/gone"
-git update-index --remove --stdin < "$control/unlike"
+if ! git update-index --remove --stdin < "$control/unlike" 2> "$control/wrong"; then
+  ${onlyBytes}  git update-index --remove --stdin < "$control/unlike"
+fi
 while IFS= read -r line; do
   inside=$(git ls-files -- ":(literal)\${line#*\t}")
   if test -z "$inside" && test -d "\${line#*\t}"; then
@@ -235,7 +254,6 @@ checkout=$1 control=$2 bundle=$3 tips=$4
 shift 4
 ${ownGit}${newControl}
 mkdir -p "\${bundle%/*}"
-rm -f "$bundle"
 export GIT_DIR="$control"
 for known; do
   shift
@@ -247,6 +265,8 @@ for tip in $tips; do
   set -- "$@" "refs/factory/$tip"
 done
 # To look for what the files have in common takes most of the deadline of a large delivery, and seldom makes it much smaller.
-git -c pack.window=0 bundle create --quiet "$bundle" "$@"
+git -c pack.window=0 bundle create --quiet "$control/bundle" "$@"
+# Not there from the start: one that was killed would leave a lock, and no other would ever be made.
+mv -f "$control/bundle" "$bundle"
 echo bundled
 `;
