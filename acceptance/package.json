@@ -1,0 +1,12 @@
+{
+  "name": "@factory/acceptance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "tsc -p . --pretty false"
+  },
+  "dependencies": {
+    "@lizard-build/sdk": "1.0.44"
+  }
+}
