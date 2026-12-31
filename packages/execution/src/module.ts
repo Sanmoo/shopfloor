@@ -41,6 +41,7 @@ import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
 import type { WorkRuns } from "./api/work-runs.ts";
 import type { AgentProcesses, AgentSessions, ModelCatalog } from "./application/agent-port.ts";
+import { createAppliedDefinitionChecks } from "./application/applied-definition-checks.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createCease } from "./application/cease.ts";
 import type { Supervisors } from "./application/ports.ts";
@@ -106,6 +107,8 @@ export type Execution = {
   runReserve: RunReserve;
   runUnits: RunUnits;
   candidateValidation: CandidateValidation;
+  /** What the applied Definition needs and is not here: one text for each. The start is refused with them. None: it may go on. */
+  appliedDefinitionChecks: () => Promise<readonly string[]>;
   // What Administration asks.
   installationChanges: InstallationChanges;
   safeStop: SafeStop;
@@ -168,6 +171,11 @@ export async function createExecution(
     candidateValidation: createCandidateValidation({
       ...deps,
       catalog,
+      hasClaudeCode: isInstalled,
+      release,
+    }),
+    appliedDefinitionChecks: createAppliedDefinitionChecks({
+      ...deps,
       hasClaudeCode: isInstalled,
       release,
     }),
