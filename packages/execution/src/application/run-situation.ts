@@ -1,4 +1,5 @@
 import type { KnownRun, RunSituation } from "../api/run-situation.ts";
+import { delays } from "../domain/delays.ts";
 import type { Restriction } from "../domain/recording.ts";
 import type { Occurrence, Run } from "../domain/run.ts";
 import { delayOf, stateOf, stateOfRun } from "../domain/situation.ts";
@@ -22,9 +23,14 @@ export function createRunSituation({
         return known && { ...known, until: null };
       }
       // A limit that ended in the meantime stops it too, and it still has no model.
-      if ((state !== "waiting" && state !== "stopped") || waiting?.kind !== "quota") return null;
+      if (!waiting || (state !== "waiting" && state !== "stopped")) return null;
+      const { since: start } = waiting;
+      if (waiting.kind === "publication")
+        return { reason: delays.publication, since: start, until: null };
       const known = quotas.delay(waiting.models);
-      return known && { ...known, since: waiting.since };
+      if (known) return { ...known, since: start };
+      // The next look of the Controller ends the wait. A stop already says why it does not go on.
+      return state === "waiting" ? { reason: delays.quotaOver, since: start, until: null } : null;
     }
     return { position, step, state, since, delay: delay() };
   }

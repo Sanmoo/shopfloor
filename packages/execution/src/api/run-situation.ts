@@ -22,9 +22,9 @@ export type KnownRun = {
     readonly position: Position;
     readonly step: string;
     readonly state: OccurrenceState;
-    /** Since when it is in that state. */
+    /** Since when it is in that state. When only the Installation stops or comes back, the state may change, and this does not. */
     readonly since: string;
-    /** Why it does not go on, when no stop says it. `until`: only in `model-quota`, when it tries again. */
+    /** Why it does not go on, when no stop says it. One that waits always has it. `until`: only in `model-quota`, when it tries again. */
     readonly delay: {
       readonly reason: Fact;
       readonly since: string;

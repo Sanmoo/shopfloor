@@ -6,6 +6,7 @@ import type {
   RunSituation,
   RunState,
 } from "../src/api/run-situation.ts";
+import type { Fact } from "../src/api/types.ts";
 
 /** A run whose agent worked, and that cannot publish until somebody fixes something. */
 export const sampleSituation: KnownRun = {
@@ -63,7 +64,7 @@ export type RunSituationSetup = {
   begin: {
     /** As `sampleSituation` says. */
     sample: () => Promise<string>;
-    /** With its first activity in that state since 10:00 of 2026-12-30. One that is due waits for a slot, with the text of Execution. */
+    /** With its first activity in that state since 10:00 of 2026-12-30. One that is due waits for a slot, and one that waits, to know whether the pull request was opened. */
     withActivity: (state: OccurrenceState) => Promise<string>;
     /** In that state. It has a stop, which nobody resolved. */
     ofState: (state: RunState) => Promise<string>;
@@ -84,6 +85,15 @@ const withoutQuota = {
   },
   since: "2026-12-30T10:00:00.000Z",
   until: "2026-12-30T15:00:00.000Z",
+};
+
+/** Of the activities that no stop holds. */
+const reasons: { readonly [State in OccurrenceState]?: Fact } = {
+  due: { code: "no-allocation", text: "Espera uma Vaga." },
+  waiting: {
+    code: "publication-uncertain",
+    text: "Ainda não se sabe se o PR foi aberto. A Factory continua conferindo.",
+  },
 };
 
 async function known({ situation }: RunSituationSetup, run: string) {
@@ -133,9 +143,8 @@ export const runSituationContractTests = contractTests<RunSituation, RunSituatio
               const [activity] = answer.occurrences;
               assert(activity?.state === state);
               const since = "2026-12-30T10:00:00.000Z";
-              const reason = { code: "no-allocation", text: "Espera uma Vaga." };
-              const delay = state === "due" ? { reason, since, until: null } : null;
-              assert.deepEqual(activity.delay, delay);
+              const reason = reasons[state];
+              assert.deepEqual(activity.delay, reason ? { reason, since, until: null } : null);
               assert.equal(answer.stops.length, state === "stopped" ? 1 : 0);
               return answer;
             },
