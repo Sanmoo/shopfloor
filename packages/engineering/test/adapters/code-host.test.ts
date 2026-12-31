@@ -128,34 +128,21 @@ const pushed = (line: string, stderr = ""): Outcome => ({
 });
 const lineOf = (summary: string) => `!\t${c1}:refs/heads/${branch}\t${summary}`;
 
-/** GitHub answers this to the first question of `git`. */
-const beforeSendingEnds = (status: number, remote: string): Outcome => ({
+/** The first question of `git` ends like this. */
+const unreachable = (words: string, remote = ""): Outcome => ({
   kind: "exited",
   code: 128,
   stdout: Buffer.from(""),
-  stderr: `${remote}fatal: unable to access 'https://github.com/acme/shop.git/': The requested URL returned error: ${status}\n`,
+  stderr: `${remote}fatal: unable to access 'https://github.com/acme/shop.git/': ${words}\n`,
 });
+const beforeSendingEnds = (status: number, remote: string) =>
+  unreachable(`The requested URL returned error: ${status}`, remote);
 
 const uncertain: { what: string; push: Outcome; reason: string }[] = [
   { what: "the deadline", push: { kind: "timed-out" }, reason: "timed-out" },
   { what: "a signal", push: { kind: "killed", signal: "SIGKILL" }, reason: "killed" },
   { what: "the stop of the module", push: { kind: "aborted" }, reason: "aborted" },
   { what: "too many words", push: { kind: "output-too-large" }, reason: "output-too-large" },
-  {
-    what: "the network",
-    push: {
-      kind: "exited",
-      code: 128,
-      stdout: Buffer.from(""),
-      stderr: `fatal: unable to access 'https://github.com/acme/shop.git/': ${token}\n`,
-    },
-    reason: "code 128",
-  },
-  {
-    what: "GitHub out of service",
-    push: beforeSendingEnds(503, "remote: Try again later.\n"),
-    reason: "Try again later.",
-  },
   {
     what: "a refusal when the commits were already on the way",
     push: {
@@ -194,6 +181,29 @@ test.for(uncertain)("nobody knows whether it arrived: $what", async ({ push, rea
   const entry = { code: "push-uncertain", repository: "acme/shop", branch, reason };
   expect(logged).toEqual([entry]);
 });
+
+test.for<[what: string, push: Outcome, reason: string]>([
+  ["the network", unreachable(token), "code 128"],
+  ["out of service", beforeSendingEnds(503, "remote: Try again later.\n"), "Try again later."],
+  ["too many calls, without a word", beforeSendingEnds(429, ""), "HTTP 429"],
+])("the first question of `git` had no answer: nothing was sent (%s)", async (given) => {
+  const [, push, reason] = given;
+  const { codeHost, logged } = codeHostFor({ push });
+  expect(await codeHost.push(sending)).toEqual({ kind: "not-sent" });
+  expect(logged).toEqual([{ code: "push-not-sent", repository: "acme/shop", branch, reason }]);
+});
+
+test.for([
+  "remote: You have exceeded a secondary rate limit. Please wait a few minutes.\n",
+  "remote: API rate limit exceeded for installation ID 1.\n",
+])(
+  "GitHub limits the calls, with the same status as a refusal for good: nothing was sent (%s)",
+  async (remote) => {
+    const { codeHost, logged } = codeHostFor({ push: beforeSendingEnds(403, remote) });
+    expect(await codeHost.push(sending)).toEqual({ kind: "limited" });
+    expect(logged).toEqual([]);
+  },
+);
 
 test("no permission to write, when GitHub does not say it in words", async () => {
   const { codeHost } = codeHostFor({ push: beforeSendingEnds(403, "") });

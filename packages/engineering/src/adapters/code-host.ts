@@ -142,10 +142,10 @@ export function createCodeHost(deps: {
       const outcome = await deps.runGit(command);
       const end = endOfPush(outcome, sent);
       if (end.kind !== "confirmed" && end.kind !== "moved") refused.add(number);
-      if (end.kind !== "uncertain") return end;
+      if (end.kind !== "uncertain" && end.kind !== "not-sent") return end;
       const code = outcome.kind === "exited" ? `code ${outcome.code}` : outcome.kind;
-      log({ code: "push-uncertain", repository: name, branch, reason: end.message ?? code });
-      return { kind: "uncertain" };
+      log({ code: `push-${end.kind}`, repository: name, branch, reason: end.message ?? code });
+      return { kind: end.kind };
     },
 
     async createPullRequest({ repository, branch, base, isDraft, ...rest }) {
