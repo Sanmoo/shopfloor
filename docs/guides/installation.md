@@ -670,7 +670,7 @@ Esta Release ainda não cria Sandboxes. Mas você já pode escrever o `Dockerfil
 
 Só para quem usa a assinatura da Anthropic, que é o caso da [Definição modelo](usage.md#começar-pela-definição-modelo). Os agentes chegam ao modelo pelo Claude Code, com um login guardado numa pasta de `credentials/`, à parte do que você usa no dia a dia. Esta Release ainda não chama agentes: isto pode esperar a que chamar.
 
-**A assinatura só serve ao trabalho do próprio assinante.** Use a sua, e não a de outra pessoa.
+**A assinatura é de quem instala a Factory.** Use a sua, e não a de outra pessoa. Com ela, a sua Factory atende os Tickets de todo o time, também os que outra pessoa escreveu.
 
 Escolha um dos dois jeitos de entrar:
 
