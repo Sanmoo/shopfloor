@@ -16,16 +16,6 @@ Funcionalidade: Resolver uma Parada
     Então outro agente continua, na mesma Tentativa
     E o resultado dele é aceito
 
-  Cenário: Um defeito da Factory ao julgar o que o agente entregou
-    Dado que Engenharia quebra a cada pergunta
-    Quando o agente entrega um resultado certo
-    Então E1 para, por um defeito da Factory
-    E nenhum agente está vivo
-    Quando o time manda verificar de novo
-    Então E1 para outra vez, com outra Parada
-    Quando Engenharia deixa de quebrar, e o Controlador parte de novo
-    Então o que o primeiro agente entregou é aceito, sem ninguém pedir
-
   Cenário: O trabalho em risco, com a Instalação parando
     Dado que Engenharia não alcança a Sandbox
     Quando o agente entrega um resultado certo

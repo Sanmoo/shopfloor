@@ -139,7 +139,10 @@ scenarios(import.meta.filename, begin, {
   },
   "nada começa na Sandbox": async ({ e1, recorded }) => {
     await recorded(() =>
-      expect(e1().occurrences[0]!.delay?.reason.code).toBe("earlier-commands-ending"),
+      expect(e1().occurrences[0]!.delay?.reason).toEqual({
+        code: "earlier-commands-ending",
+        text: "Um comando do agente anterior ainda não terminou. A Factory continua conferindo.",
+      }),
     );
   },
   "o comando enfim para": ({ command }) => command.resolve(),
