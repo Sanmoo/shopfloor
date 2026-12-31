@@ -91,6 +91,71 @@ export const declarationMissing = (path: string): Fact => ({
   text: `a Declaração de ambiente não existe em ${quoted(path)}`,
 });
 
+export const superseded: Fact = {
+  code: "superseded",
+  text: "esta execução ou esta versão não é mais a atual",
+};
+/** `reason`: a fixed text of who answers for the Work. */
+export const notAuthorized = (reason: string): Fact => ({ code: "not-authorized", text: reason });
+export const authorizationInconclusive: Fact = {
+  code: "authorization-inconclusive",
+  text: "a Factory ficou sem conseguir ler o Ticket até as consultas acabarem",
+};
+export const operatingConditionStopped: Fact = {
+  code: "operating-condition",
+  text: "a Instalação ficou em parada até as consultas acabarem",
+};
+export const nothingToPublish: Fact = {
+  code: "nothing-to-publish",
+  text: "o processo pediu para publicar sem que o código mudasse",
+};
+export const emergencyInVersion: Fact = {
+  code: "emergency-commit",
+  text: "a versão tem um commit de segurança que não pode ser publicado",
+};
+export const otherRepository: Fact = {
+  code: "other-repository",
+  text: "o repositório não é mais o mesmo",
+};
+export const severalPullRequests: Fact = {
+  code: "several-pull-requests",
+  text: "há mais de um PR com a marca deste Trabalho",
+};
+export const pullRequestClosed: Fact = { code: "pull-request-closed", text: "o PR está fechado" };
+export const targetChanged = (branch: string): Fact => ({
+  code: "target-changed",
+  text: `o destino do PR mudou para ${quoted(branch)}`,
+});
+export const foreignPullRequest = (number: number): Fact => ({
+  code: "foreign-pull-request",
+  text: `já há um PR aberto para a branch, o #${number}, que a Factory não criou`,
+});
+export const noAnswer: Fact = { code: "no-answer", text: "o GitHub não respondeu a tempo" };
+export const branchNameTaken: Fact = {
+  code: "branch-name-taken",
+  text: "já existe uma referência com o nome da branch",
+};
+export const branchChanged: Fact = {
+  code: "branch-changed",
+  text: "a branch mudou no GitHub",
+};
+export const providerRefused: Fact = {
+  code: "provider-refused",
+  text: "o GitHub recusou o envio",
+};
+export const workflowChangedHere = (path: string): Fact => ({
+  code: "workflow-changed-here",
+  text: `esta mudança altera ${quoted(path)}, e o GitHub App não pode escrever workflows`,
+});
+export const workflowChangedOnTarget = (path: string, target: string): Fact => ({
+  code: "workflow-changed-on-target",
+  text: `a ${quoted(target)} mudou ${quoted(path)} depois que este Trabalho começou, e o GitHub App não pode escrever workflows`,
+});
+export const absentAfterSending: Fact = {
+  code: "absent-after-sending",
+  text: "o GitHub não respondeu, e o efeito não apareceu",
+};
+
 const longestList = 10;
 /** `text`: a sentence, which may have the path as code. */
 type Problem = { readonly path: string; readonly text: string };

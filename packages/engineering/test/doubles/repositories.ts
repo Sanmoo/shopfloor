@@ -27,7 +27,7 @@ export type LocalState = {
   /** What every reading of the files of a commit answers. null: it works. */
   reading: "failed" | "too-large" | null;
   /** The same, of every check and of every bundle. */
-  checking: "failed" | null;
+  checking: "failed" | "damaged" | null;
   bundling: "damaged" | "full" | "path-refused" | "failed" | null;
   /** The commits of each bundle that is lent now, by its path. */
   readonly bundles: Map<string, ReadonlySet<string>>;
@@ -38,7 +38,7 @@ export type LocalState = {
   /** What every delivery that arrives answers, and every reading of commits. null: it works. */
   receiving: "damaged" | "full" | "failed" | null;
   /** What of the commits cannot be read. */
-  studying: "commits" | "files" | null;
+  studying: "commits" | "files" | "workflows" | null;
 };
 
 /** The commit, and all that comes before it. */
@@ -157,6 +157,15 @@ export function localRepositoriesInMemory(
       const emergencies = commits.filter((each) => graph.get(each)!.isEmergency);
       const largeFiles = commits.flatMap((each) => graph.get(each)!.largeFiles ?? []);
       return { kind: "read", emergencies, largeFiles };
+    },
+    async workflowsIn({ commit, without }) {
+      reach(writes);
+      if (state.studying === "workflows") return { kind: "failed" };
+      const [one, other] = [commit, without].map((each) => graph.get(each)!.files);
+      const paths = Object.keys({ ...one, ...other }).filter(
+        (path) => path.startsWith(".github/workflows/") && one![path] !== other![path],
+      );
+      return { kind: "read", paths };
     },
     async bundle({ number, unit, commit, others }, use) {
       reach(writes);

@@ -5,11 +5,13 @@ import type {
   Inspected,
   InspectionRequest,
   PreservationRequest,
+  PublicationRepository,
   Ready,
   RepositoryRecords,
 } from "../../src/application/ports.ts";
 import type { Change, Outcome } from "../../src/domain/change.ts";
 import { isOwing } from "../../src/domain/episode.ts";
+import { isGoingOn, type Publication, publicationId } from "../../src/domain/publication.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -70,6 +72,37 @@ export function changesInMemory(
     },
     owing: () => those(isOwing),
     looking: () => those(({ looks }) => looks.length > 0),
+  };
+}
+
+/** `kept`: by the id. */
+export function publicationsInMemory(
+  kept: Map<string, Publication>,
+  writes: Writes,
+): Omit<PublicationRepository, "damaged"> {
+  return {
+    find(id) {
+      reach(writes);
+      return kept.get(id);
+    },
+    create(publication) {
+      reach(writes);
+      kept.set(publicationId(publication), publication);
+      writes.done += 1;
+    },
+    update(id, decide) {
+      reach(writes);
+      kept.set(id, decide(kept.get(id)!));
+      writes.done += 1;
+    },
+    ofUnit(unit) {
+      reach(writes);
+      return [...kept.values()].filter((each) => each.unit === unit);
+    },
+    goingOn() {
+      reach(writes);
+      return [...kept].filter(([, each]) => isGoingOn(each)).map(([id]) => id);
+    },
   };
 }
 

@@ -3,6 +3,7 @@ import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/t
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change, Outcome } from "../domain/change.ts";
 import type { CheckoutState, Faults, TipsRead } from "../domain/inspection.ts";
+import type { Publication } from "../domain/publication.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
 
@@ -21,6 +22,20 @@ export type ChangeRepository = {
   /** The ones where something was seen in a sandbox, and is not all here. The same. */
   looking(): ReturnType<ChangeRepository["owing"]>;
   /** The units whose record cannot be read. */
+  damaged(): readonly string[];
+};
+
+/** By `publicationId`. They throw when a record that they need is damaged. */
+export type PublicationRepository = {
+  find(id: string): Publication | undefined;
+  /** Throws if it exists. */
+  create(publication: Publication): void;
+  /** One transaction. Throws if it does not exist. */
+  update(id: string, decide: (current: Publication) => Publication): void;
+  ofUnit(unit: string): readonly Publication[];
+  /** The ones where GitHub still has to receive something, or to say whether it did. Without the ones whose record cannot be read. */
+  goingOn(): readonly string[];
+  /** The units of the ones whose record cannot be read. */
   damaged(): readonly string[];
 };
 
@@ -231,6 +246,12 @@ export type LocalRepositories = {
   faultsIn(
     range: Range,
   ): Promise<({ readonly kind: "read" } & Faults) | { readonly kind: "failed" }>;
+  /** The files of `.github/workflows/` that are not the same in the two commits, also the ones that one of them does not have. */
+  workflowsIn(
+    range: Range,
+  ): Promise<
+    { readonly kind: "read"; readonly paths: readonly string[] } | { readonly kind: "failed" }
+  >;
   /** Ends what a fall left running, and deletes what it left by halves. Once, before anything else. */
   recover(): Promise<void>;
 };

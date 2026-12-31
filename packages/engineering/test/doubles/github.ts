@@ -43,6 +43,12 @@ export type GitHubState = {
   isDown: boolean;
   /** Of each thing that the Factory sends, in order. Then, `answered`. */
   readonly fates: Fate[];
+  /** The commit of each branch that left for GitHub, in order, whatever came of it. */
+  readonly sent?: string[];
+  /** Why GitHub does not take the next branch, when it leaves. */
+  refusal?: Awaited<ReturnType<CodeHost["push"]>> | undefined;
+  /** What happens in the world while the next sending is prepared, before its last question. */
+  meanwhile?: ((signal: AbortSignal) => void | Promise<void>) | undefined;
 };
 
 export const byName = ({ repositories }: GitHubState, name: string) =>
@@ -144,9 +150,9 @@ export function codeHostIn(
     return fate === "answered" ? answer! : ({ kind: "uncertain" } as const);
   }
   return {
-    async read({ repository, branch }) {
+    async read({ repository, branch, signal }) {
       reach(writes);
-      if (state.isDown) return { kind: "inconclusive" };
+      if (state.isDown || signal.aborted) return { kind: "inconclusive" };
       const found = byNode(state, repository.node);
       if (found === undefined) return { kind: "no-access" };
       return {
@@ -169,7 +175,8 @@ export function codeHostIn(
       };
     },
 
-    async push({ repository: { number, name }, branch, commit, expected, confirm }) {
+    async push({ repository: { number, name }, branch, commit, expected, confirm, signal }) {
+      await state.meanwhile?.(signal);
       if (!historyOf(commit).includes(expected ?? commit))
         throw new Error(`${commit} does not come after ${expected}, in ${branch}`);
       // All that keeps a branch from leaving comes before the last question.
@@ -181,6 +188,7 @@ export function codeHostIn(
       const problem = { kind: found ? "other-repository" : "not-sent" } as const;
       const perform = () => {
         const { branches } = found!;
+        if (state.refusal) return state.refusal;
         if (branches[branch] === commit) return { kind: "confirmed" } as const;
         if ((branches[branch] ?? null) !== expected) return { kind: "moved" } as const;
         const reference = inTheWayOf(found!, branch);
@@ -188,7 +196,12 @@ export function codeHostIn(
         branches[branch] = commit;
         return { kind: "confirmed" } as const;
       };
-      return await send(confirm, perform, found?.number === number ? undefined : problem);
+      const leave = async () => {
+        const mayLeave = await confirm();
+        if (mayLeave) state.sent?.push(commit);
+        return mayLeave;
+      };
+      return await send(leave, perform, found?.number === number ? undefined : problem);
     },
 
     async createPullRequest({ repository: { name }, branch, base, title, body, ...rest }) {

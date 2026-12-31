@@ -1,7 +1,14 @@
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, test, type TestContext } from "vitest";
-import { answersIn, changesIn, steps } from "../../src/adapters/records.ts";
+import { failures } from "@factory/shared/work-loop";
+import { answersIn, changesIn, publicationsIn, steps } from "../../src/adapters/records.ts";
+import {
+  attempted,
+  looked,
+  newPublication,
+  type Publication,
+} from "../../src/domain/publication.ts";
 
 const change = {
   asked: { definition: "acme/factory-definition@1", target: "app", ticketSlug: "42", footer: "" },
@@ -121,4 +128,43 @@ test("the answer of a preparation, of a delivery or of a preservation is kept wi
   changes.update(unit, (current) => current, { request: call, told });
   expect(answers.toldIn(call)).toEqual(told);
   expect(answers.toldIn({ ...call, call: "i1/2" })).toBeUndefined();
+});
+
+test("a publication is open until it has an end, and takes its failures with it", (t) => {
+  const database = databaseFor(t);
+  const publications = publicationsIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
+  const asked = { attempt: 1, request: 1, version: "c1", title: null, body: null, show: [] };
+  const at = "2026-12-26T10:00:00.000Z";
+  const [one, other, third] = ["1", "2", "3"].map((position) =>
+    newPublication({ unit: position === "3" ? "w2" : "w1", run: "r1", position }, asked, at),
+  ) as [Publication, Publication, Publication];
+  for (const each of [one, other, third]) publications.create(each);
+  expect(() => publications.create(one)).toThrow("UNIQUE");
+  expect(publications.ofUnit("w1")).toEqual([one, other]);
+  expect(publications.goingOn()).toEqual(["w1/r1/1", "w1/r1/2", "w2/r1/3"]);
+
+  database.transaction((db) => {
+    for (const { unit, position } of [one, other])
+      db.run(
+        `INSERT INTO failures (object, operation, times, first_at, next_at, message)
+         VALUES (?, 'advance', 1, ?, ?, 'x')`,
+        `publication/${unit}/r1/${position}`,
+        at,
+        at,
+      );
+  });
+  publications.update("w1/r1/1", (current) => attempted(current, null));
+  expect(failures(database)).toHaveLength(2);
+  publications.update("w1/r1/1", (current) => looked(current, 0, { kind: "confirmed" }, at));
+  expect(publications.goingOn()).toEqual(["w1/r1/2", "w2/r1/3"]);
+  expect(failures(database)).toMatchObject([{ object: "publication/w1/r1/2" }]);
+
+  // One that cannot be read holds only its unit, where nobody knows what is confirmed.
+  database.transaction((db) =>
+    db.run("UPDATE publications SET document = 'x' WHERE id = 'w1/r1/2'"),
+  );
+  expect(publications.goingOn()).toEqual(["w2/r1/3"]);
+  expect(publications.damaged()).toEqual(["w1"]);
+  expect(() => publications.ofUnit("w1")).toThrow("the document of w1/r1/2 cannot be read");
+  expect(publications.ofUnit("w2")).toEqual([third]);
 });

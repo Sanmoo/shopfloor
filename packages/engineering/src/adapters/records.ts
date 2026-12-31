@@ -2,7 +2,7 @@ import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type { Connection, Database, Step } from "@factory/shared/sqlite";
-import { failuresTable } from "@factory/shared/work-loop";
+import { failuresTable, forget } from "@factory/shared/work-loop";
 import type {
   Answered,
   AnswerRecords,
@@ -12,16 +12,19 @@ import type {
   InspectionRequest,
   PreparationRequest,
   PreservationRequest,
+  PublicationRepository,
   Ready,
   RepositoryRecords,
 } from "../application/ports.ts";
 import type { Change, Outcome } from "../domain/change.ts";
 import { isOwing } from "../domain/episode.ts";
+import { isGoingOn, objectOf, type Publication, publicationId } from "../domain/publication.ts";
 import type { PendingCopy } from "../domain/repository.ts";
 
 /**
  * `changes.id`: the unit. `changes.repository`: in lower case, because GitHub does not tell the case apart.
  * `changes.is_owing`: 1 while another module still has to be told something.
+ * `publications.is_open`: 1 while GitHub still has to receive something, or to say whether it did.
  * `repositories.pending`: the first copy, in JSON, while it is still to be done.
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
  */
@@ -36,6 +39,12 @@ export const steps: readonly Step[] = [
      ended_at TEXT,
      is_owing INTEGER NOT NULL,
      UNIQUE (repository, branch)
+   ) STRICT;
+   CREATE TABLE publications (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     unit TEXT NOT NULL,
+     is_open INTEGER NOT NULL
    ) STRICT;
    CREATE TABLE repositories (
      number INTEGER PRIMARY KEY,
@@ -141,6 +150,43 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
         .where("TRUE")
         .filter((found) => "damaged" in found)
         .map(({ id }) => id),
+  };
+}
+
+export function publicationsIn(database: Database, clock: Clock): PublicationRepository {
+  const publications = documentRepository<Publication, never>({
+    database,
+    clock,
+    table: "publications",
+    columns: (publication) => ({
+      unit: publication.unit,
+      is_open: Number(isGoingOn(publication)),
+    }),
+    apply: forget,
+  });
+  const find = (id: string) => publications.find(id);
+  return {
+    find,
+    create: (aggregate) =>
+      void publications.create(publicationId(aggregate), { aggregate, answer }),
+    update: (id, decide) =>
+      void publications.update(id, (current) => {
+        const aggregate = decide(current);
+        // A fall right after this would leave the failures of what is over.
+        const over = { kind: "forget", object: objectOf(id) } as const;
+        return { aggregate, answer, records: isGoingOn(aggregate) ? [] : [over] };
+      }),
+    ofUnit: (unit) => publications.where("unit = ?", unit).map(({ id }) => find(id)!),
+    goingOn: () =>
+      publications
+        .where("is_open = 1")
+        .filter((found) => !("damaged" in found))
+        .map(({ id }) => id),
+    damaged: () =>
+      publications
+        .where("TRUE")
+        .filter((found) => "damaged" in found)
+        .map(({ id }) => id.split("/")[0]!),
   };
 }
 

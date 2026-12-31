@@ -41,7 +41,15 @@ _Avoid_: checkpoint
 
 **Perda registrada** (`loss`): O registro de que um progresso não confirmado deixou de ser recuperável, com o que se sabe do que se perdeu.
 
+**Publicação** (`publication`): Uma realização da operação «publicar» para uma versão: o envio da branch e, quando falta, a criação do PR próprio. Não é o comentário de Condução no Ticket.
+
 **Branch do Trabalho** (`branch`): A branch do repositório do alvo que recebe a versão publicada de um Trabalho. O nome é fixado no registro da Unidade e nunca muda.
+
+**Efeito** (`effect`): Uma escrita no provedor com intenção própria, como o envio da branch ou a criação do PR.
+
+**Ponta confirmada**: O último commit que a Factory confirmou na Branch do Trabalho no GitHub. É a ponta esperada de todo envio.
+
+**Seleção** (`show`): Os resultados que o processo escolheu para mostrar ao time, no pedido de publicação. Sai da Seleção que o processo declara, em Definição.
 
 **Estratégia de abertura** (`openPullRequestAs`): Como o PR próprio nasce num alvo: em rascunho, que é o padrão, ou fora dele.
 
