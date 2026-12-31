@@ -6,14 +6,17 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { run } from "../program.ts";
-import { interruptible, isPublished, publish, rowOf } from "../proofs.ts";
+import { type Destination, interruptible, isPublished, publish, rowOf } from "../proofs.ts";
 import type { Part } from "../run-parts.ts";
 import { confirm } from "../terminal.ts";
 import { hideAccount } from "./subscription/account.ts";
 import { envFor, logIn, usualLogin } from "./subscription/login.ts";
 
-const mark = "subscription-proofs";
-const destination = { issue: 184, title: "## Resultado do teste com a assinatura", mark };
+const destination: Destination = {
+  issue: 184,
+  title: "## Resultado do teste com a assinatura",
+  mark: "subscription-proofs",
+};
 const script = fileURLToPath(
   new URL("../../../packages/execution/test/real/subscription.ts", import.meta.url),
 );
@@ -34,33 +37,51 @@ No resultado, «reprovou» é o contrário do que a spec espera. «Falhou» é u
 motivo, que aparece na tela, e rode de novo. Se esta parte já aparece como feita, responda «s» a «Refazer?».
 Se o motivo falar em saldo extra (\`extra usage\` ou \`usage credits\`), não o ligue: comente na issue ${destination.issue}.`;
 
-export const subscription: Part = {
+export const subscription = subscriptionPart({
   name: "Teste da assinatura",
-  writes: [],
-  missing: async () => {
-    const { code, stdout, stderr } = await run(process.execPath, [script]);
-    if (code !== 0)
-      throw new Error(`o programa dos agentes não abre: rode \`npm ci\`. ${stderr.trim()}`);
-    const missing = JSON.parse(stdout) as string[];
-    if (!(await hasClaude())) missing.push("o programa `claude`");
-    if (missing.length > 0) return missing;
-    console.log(introduction);
-    return (await confirm("Usar a cota e começar?")) ? [] : ["o seu sim"];
-  },
-  isDone: () => isPublished(destination),
-  run: async () => {
-    const { rows, samples, left } = await proveAll();
-    await publish(
-      destination,
-      rows.map(({ name, result, otherwise }) => rowOf(name, result, otherwise)),
-      [],
-      samples,
-    );
-    if (left !== undefined) throw new Error(left);
-    if (rows.some(({ result }) => /^(reprovou|falhou)/.test(result)))
-      throw new Error(`nem toda prova passou: a issue ${destination.issue} diz o que fazer`);
-  },
-};
+  proofs: "one-agent",
+  destination,
+  introduction,
+});
+
+interface Asked {
+  readonly name: string;
+  /** Which ones the program of the agents runs. */
+  readonly proofs: "one-agent" | "two-agents";
+  readonly destination: Destination;
+  readonly introduction: string;
+}
+
+/** With a login of its own, which lasts only as long as the proofs. */
+export function subscriptionPart({ name, proofs, destination, introduction }: Asked): Part {
+  return {
+    name,
+    writes: [],
+    missing: async () => {
+      const { code, stdout, stderr } = await run(process.execPath, [script]);
+      if (code !== 0)
+        throw new Error(`o programa dos agentes não abre: rode \`npm ci\`. ${stderr.trim()}`);
+      const missing = JSON.parse(stdout) as string[];
+      if (!(await hasClaude())) missing.push("o programa `claude`");
+      if (missing.length > 0) return missing;
+      console.log(introduction);
+      return (await confirm("Usar a cota e começar?")) ? [] : ["o seu sim"];
+    },
+    isDone: () => isPublished(destination),
+    run: async () => {
+      const { rows, samples, left } = await proveAll(proofs, destination.mark);
+      await publish(
+        destination,
+        rows.map(({ name, result, otherwise }) => rowOf(name, result, otherwise)),
+        [],
+        samples,
+      );
+      if (left !== undefined) throw new Error(left);
+      if (rows.some(({ result }) => /^(reprovou|falhou)/.test(result)))
+        throw new Error(`nem toda prova passou: a issue ${destination.issue} diz o que fazer`);
+    },
+  };
+}
 
 const hasClaude = (): Promise<boolean> =>
   run("claude", ["--version"], { env: envFor("/nonexistent") }).then(
@@ -75,7 +96,7 @@ interface Row {
 }
 
 /** Whatever happens, ends the agents and erases the login. */
-const proveAll = () =>
+const proveAll = (proofs: Asked["proofs"], mark: string) =>
   interruptible(
     "encerro os agentes e apago o login de teste. Nada foi publicado. Outro Ctrl+C devolve o terminal, e a limpeza termina sem ele.",
     async (signal) => {
@@ -85,7 +106,7 @@ const proveAll = () =>
       mkdirSync(login, { mode: 0o700 });
       const { samples, lineOf } = hideAccount(login);
       // Before the login: if this process dies, it is the one that erases the folder.
-      const agents = fork(script, [folder], {
+      const agents = fork(script, [folder, proofs], {
         detached: true,
         env: {},
         stdio: ["ignore", "ignore", "pipe", "ipc"],
