@@ -266,7 +266,7 @@ export type FolderRead =
   | NotRead;
 /** What a Definition names on GitHub, before anybody uses it. Keeps nothing. An abort is silence. */
 export type CandidateTargets = {
-  /** One query for all of them, and what the App may do in each one. The answers come in the same order. `permissions`: null when nobody knows. */
+  /** One query for all of them, the list of where the App is if one is public, and what the App may do in each one. The answers come in the same order. `permissions`: null when nobody knows. */
   look(
     asked: readonly { readonly repository: string; readonly branch: string }[],
     signal: AbortSignal,
@@ -278,6 +278,8 @@ export type CandidateTargets = {
           /** `owner/name`, as it is now. */
           readonly name: string;
           readonly isArchived: boolean;
+          /** Whether the App is installed in it. GitHub shows a public one also without that, and the permissions say nothing of it. */
+          readonly hasApp: boolean | NotRead;
           readonly hasBranch: boolean;
         }
       | { readonly kind: "missing" }

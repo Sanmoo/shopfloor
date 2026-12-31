@@ -81,6 +81,11 @@ function* inRepository(
       `O repositório ${quoted(repository)} está arquivado.`,
       `Desarquive-o, ou retire o alvo \`${name}\`.`,
     );
+  if (found.kind === "found" && found.hasApp === false)
+    yield say(
+      `O GitHub App não está instalado em ${quoted(repository)}, que é público: a Factory o lê, mas não pode escrever nele.`,
+      `Instale o GitHub App nele, ou corrija o nome no alvo \`${name}\`.`,
+    );
   const lacks = (key: string) => permissions && !/^(write|admin)$/.test(permissions[key] ?? "");
   const lacking = Object.entries(needed).filter(([key]) => lacks(key));
   if (lacking.length > 0) {
@@ -156,16 +161,18 @@ export function createCandidateValidation(deps: {
     // Without it, GitHub shows neither the branches nor the files. What it did not show may be there.
     if (found.kind === "missing" || (permissions && !permissions["contents"])) return known;
     if (found.kind !== "found") return [...known, targetNotRead(of, found)];
-    if (!found.hasBranch) {
+    const { hasApp, hasBranch } = found;
+    if (!hasBranch) {
       const noBranch = errorIn(
         "target-not-usable",
         `targets.${name}.base`,
         `A branch ${quoted(base)} não existe em ${quoted(repository)}.`,
         `Crie a branch, ou corrija \`base\` no alvo \`${name}\`.`,
       );
-      return [...known, noBranch];
+      known.push(noBranch);
     }
-    if (environment.from === "definition") return known;
+    if (typeof hasApp === "object") return [...known, targetNotRead(of, hasApp)];
+    if (!hasBranch || environment.from === "definition") return known;
     const from = { name: found.name, branch: base, folder, signal };
     const read = await deps.targets.readFolder(from);
     return [...known, ...(await inDeclaration(of, `${folder}/`, read))];

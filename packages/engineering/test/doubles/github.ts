@@ -27,6 +27,8 @@ type RepositoryState = {
   /** The tip of each one. */
   branches: Record<string, string>;
   isArchived?: boolean;
+  /** null: a public one where the App is not installed. */
+  hasApp?: "public" | null;
   readonly pullRequests: PullRequestState[];
 };
 /**
@@ -235,6 +237,7 @@ export function worldOf(state: GitHubState): World {
       id: found.node,
       nameWithOwner: found.name,
       isArchived: found.isArchived ?? false,
+      isPrivate: found.hasApp === undefined,
       ref: ({ qualifiedName }: { qualifiedName: string }) =>
         refIn(found, qualifiedName.replace("refs/heads/", "")),
       refs: ({ refPrefix, first }: { refPrefix: string; first: number }) => ({
@@ -254,7 +257,7 @@ export function worldOf(state: GitHubState): World {
       },
     };
 
-  /** The request for a pull request, which is all that anybody asks by REST. */
+  /** The request for a pull request. */
   function create(path: string, asked: Asked) {
     if (state.fates.shift() === "refused")
       return { status: 403, body: { message: "Resource not accessible by integration" } };
@@ -269,6 +272,11 @@ export function worldOf(state: GitHubState): World {
 
   return {
     rest({ method, path, body }) {
+      if (path === "/installation/repositories?per_page=100") {
+        const installed = state.repositories.filter(({ hasApp }) => hasApp !== null);
+        const repositories = installed.map(({ number }) => ({ id: number }));
+        return { status: 200, body: { total_count: installed.length, repositories } };
+      }
       if (method !== "POST" || !path.endsWith("/pulls")) throw new Error(`${method} ${path}`);
       const { draft: isDraft, ...asked } = body as Omit<Asked, "isDraft"> & { draft: boolean };
       return create(path, { ...asked, isDraft });

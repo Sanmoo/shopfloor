@@ -30,11 +30,14 @@ const never = AbortSignal.any([]);
 function targetsWith({
   permissions = known,
   reply = answered(null),
+  pages = [],
   incoming = "",
   run = runGit,
 }: {
   permissions?: Awaited<ReturnType<GitHub["permissions"]>>;
   reply?: Reply;
+  /** Of the repositories where the App is. */
+  pages?: Reply[];
   incoming?: string;
   run?: typeof runGit;
 }) {
@@ -42,6 +45,7 @@ function targetsWith({
   const github = {
     permissions: async () => permissions,
     graphql: vi.fn<GitHub["graphql"]>(async () => reply),
+    rest: vi.fn<GitHub["rest"]>(async () => pages.shift()!),
     git: async () =>
       permissions.kind === "known" ? { kind: "ready" as const, env: {} } : permissions,
   };
@@ -54,10 +58,28 @@ const asked = [
   { repository: "acme/shop", branch: "main" },
   { repository: "acme/api", branch: "main" },
 ];
-const shop = { nameWithOwner: "acme/shop", isArchived: false, ref: { id: "R" } };
-const api = { nameWithOwner: "acme/renamed", isArchived: true, ref: null };
-const foundShop = { kind: "found", name: "acme/shop", isArchived: false, hasBranch: true };
-const foundApi = { kind: "found", name: "acme/renamed", isArchived: true, hasBranch: false };
+const shop = {
+  databaseId: 777,
+  nameWithOwner: "acme/shop",
+  isArchived: false,
+  isPrivate: true,
+  ref: { id: "R" },
+};
+const api = {
+  ...shop,
+  databaseId: 778,
+  nameWithOwner: "acme/renamed",
+  isArchived: true,
+  ref: null,
+};
+const foundShop = {
+  kind: "found",
+  name: "acme/shop",
+  isArchived: false,
+  hasApp: true,
+  hasBranch: true,
+};
+const foundApi = { ...foundShop, name: "acme/renamed", isArchived: true, hasBranch: false };
 const missing = { kind: "missing" };
 const silent = { kind: "silent" };
 /** What GitHub says when the organization only takes some addresses. */
@@ -122,14 +144,48 @@ test.each<[string, unknown, unknown[], number, number?]>([
 ])(
   "what GitHub says of each repository: %s",
   async (_, body, repositories, lines, status = 200) => {
-    const { targets, logged } = targetsWith({ reply: answered(body, status) });
+    const { github, targets, logged } = targetsWith({ reply: answered(body, status) });
     expect(await targets.look(asked, never)).toEqual({
       permissions: known.permissions,
       repositories,
     });
+    expect(github.rest).not.toHaveBeenCalled();
     expect(logged.map(({ code }) => code)).toEqual(Array(lines).fill("unexpected-answer"));
   },
 );
+
+const pageOf = (total: number, ids: number[], next: string | null = null): Reply => {
+  const repositories = ids.map((id) => ({ id }));
+  return { ...answered({ total_count: total, repositories }), next } as Reply;
+};
+const second = "/installation/repositories?per_page=100&page=2";
+const closed = { reason: "limited", retryAt: "2026-12-26T10:07:00.000Z" } as const;
+test.each<[string, Reply[], unknown]>([
+  ["in the second page", [pageOf(3, [1, 2], second), pageOf(3, [777])], true],
+  ["in the first page, and nobody asks for the second", [pageOf(3, [1, 777], second)], true],
+  ["in none", [pageOf(3, [1, 2], second), pageOf(3, [778])], false],
+  ["in none, and there are more than the ones that came", [pageOf(3, [1, 2])], silent],
+  ["GitHub refuses", [answered({ message }, 403)], denied],
+  [
+    "one goes away after the first page, and the one of the target crosses to it",
+    [pageOf(4, [1, 2], second), pageOf(3, [778])],
+    silent,
+  ],
+  [
+    "the limit in the second page",
+    [pageOf(3, [1], second), { kind: "not-done", ...closed }],
+    { kind: "limited", retryAt: closed.retryAt },
+  ],
+  ["the connection drops", [dropped], silent],
+])("where the App is, for a public repository: %s", async (_, pages, hasApp) => {
+  const reply = answered({ data: { r0: { ...shop, isPrivate: false }, r1: api } });
+  const { github, targets } = targetsWith({ reply, pages });
+  const { repositories } = await targets.look(asked, never);
+  expect(repositories).toEqual([{ ...foundShop, hasApp }, foundApi]);
+  expect(pages).toEqual([]);
+  const paths = github.rest.mock.calls.map(([{ path }]) => path);
+  expect(paths).toEqual(["/installation/repositories?per_page=100", second].slice(0, paths.length));
+});
 
 const retryAt = "2026-12-26T10:07:00.000Z";
 const notDone = (reason: "token-unavailable" | "aborted", detail: string): NotDone => ({
@@ -170,13 +226,13 @@ test("a connection that drops in the query, and a signal that came before everyt
 });
 
 type Seen = Awaited<ReturnType<CandidateTargets["look"] | CandidateTargets["readFolder"]>>;
-test.each(["permissions", "graphql", "git"] as const)(
+test.each(["permissions", "graphql", "rest", "git"] as const)(
   "an answer of `%s` that does not come ends with the signal",
   async (what) => {
     const over = new AbortController();
-    const reply = answered({ data: { r0: shop, r1: api } });
+    const reply = answered({ data: { r0: { ...shop, isPrivate: false }, r1: api } });
     const { github, targets } = targetsWith({ reply });
-    // Only the query takes a signal, and then it ends by it.
+    // Only two of them take a signal, and then they end by it.
     const hang = vi.fn<(request?: { signal?: AbortSignal }) => Promise<Reply>>(async (request) => {
       const { promise, resolve } = Promise.withResolvers<Reply>();
       request?.signal?.addEventListener("abort", () => resolve(dropped));
@@ -189,7 +245,8 @@ test.each(["permissions", "graphql", "git"] as const)(
     await vi.waitFor(() => expect(hang).toHaveBeenCalledOnce());
     over.abort();
     const seen = await answer;
-    expect("repositories" in seen ? seen.repositories[0] : seen).toEqual(silent);
+    const first = "repositories" in seen ? seen.repositories[0] : seen;
+    expect(first).toEqual(what === "rest" ? { ...foundShop, hasApp: silent } : silent);
   },
 );
 

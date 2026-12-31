@@ -24,10 +24,11 @@ const queryOf = (asked: readonly Asked[]) => `
       .map(({ repository, branch }, index) => {
         const [owner, name] = repository.split("/").map((part) => JSON.stringify(part));
         const ref = `ref(qualifiedName: ${JSON.stringify(`refs/heads/${branch}`)}) { id }`;
-        return `r${index}: repository(owner: ${owner}, name: ${name}) { nameWithOwner isArchived ${ref} }`;
+        return `r${index}: repository(owner: ${owner}, name: ${name}) { ...One ${ref} }`;
       })
       .join("\n")}
-  }`;
+  }
+  fragment One on Repository { databaseId nameWithOwner isArchived isPrivate }`;
 
 const text = z.string().optional().catch(undefined);
 const problem = z.object({
@@ -41,9 +42,15 @@ const answer = z.object({
   errors: z.array(problem).default([]),
 });
 const shape = z.object({
+  databaseId: z.int().positive(),
   nameWithOwner: repositoryName,
   isArchived: z.boolean(),
+  isPrivate: z.boolean(),
   ref: z.object({ id: z.string() }).nullable(),
+});
+const installedPage = z.object({
+  total_count: z.int(),
+  repositories: z.array(z.object({ id: z.int() })),
 });
 const denial = z.object({ status: z.literal(403), body: z.object({ message: z.string() }) });
 
@@ -73,7 +80,7 @@ async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<
 /** `incoming`: where a repository is while it is read. */
 export function createCandidateTargets(deps: {
   incoming: string;
-  github: Pick<GitHub, "git" | "graphql" | "permissions">;
+  github: Pick<GitHub, "git" | "graphql" | "permissions" | "rest">;
   log: Log;
   runGit: typeof runGit;
 }): CandidateTargets {
@@ -87,16 +94,39 @@ export function createCandidateTargets(deps: {
     return denied ? deniedBy(denied.body.message) : silent;
   }
 
+  /** Which of these repositories have the App. The numbers never change, and a name does. */
+  async function readInstalled(
+    wanted: readonly number[],
+    signal: AbortSignal,
+  ): Promise<ReadonlySet<number> | NotRead> {
+    const seen = new Set<number>();
+    const hasAll = () => wanted.every((number) => seen.has(number));
+    let total = 0;
+    let path: string | null = "/installation/repositories?per_page=100";
+    while (path !== null && !hasAll()) {
+      const reply = await github.rest({ purpose: "on-demand", method: "GET", path, signal });
+      if (reply.kind !== "answered") return reply.kind === "not-done" ? notReadBy(reply) : silent;
+      const { data: page, error } = installedPage.safeParse(reply.body);
+      if (error) return unexpected(reply, { path, error });
+      for (const { id } of page.repositories) seen.add(id);
+      // One that goes away meanwhile pulls the others back, over the end of a page that has already come.
+      total = Math.max(total, page.total_count);
+      path = reply.next;
+    }
+    // With a page that did not come, or a list that moved meanwhile, one that is missing may be there.
+    return seen.size < total && !hasAll() ? silent : seen;
+  }
+
   function readRepository(
     { data, errors }: z.infer<typeof answer>,
     alias: string,
     repository: string,
-  ): Looked {
+  ) {
     const found = data[alias];
     const problems = errors.filter(({ path }) => path[0] === alias);
     // With another error, a null does not mean that it does not exist.
     if (found === null && problems.every(({ type }) => type === "NOT_FOUND"))
-      return { kind: "missing" };
+      return { kind: "missing" } as const;
     const { data: read, error } = shape.safeParse(found);
     if (error || problems.length > 0) {
       log({ code: "unexpected-answer", repository, problems, error });
@@ -104,8 +134,8 @@ export function createCandidateTargets(deps: {
       const denied = problems.find(({ type }) => type === "FORBIDDEN");
       return denied?.message === undefined ? silent : deniedBy(denied.message);
     }
-    const { nameWithOwner: name, isArchived, ref } = read;
-    return { kind: "found", name, isArchived, hasBranch: ref !== null };
+    const { databaseId: number, nameWithOwner: name, isArchived, isPrivate, ref } = read;
+    return { kind: "found", number, name, isArchived, isPrivate, hasBranch: ref !== null } as const;
   }
 
   return {
@@ -123,12 +153,21 @@ export function createCandidateTargets(deps: {
         return none(reply.kind === "not-done" ? notReadBy(reply) : silent);
       const { data: whole, error } = answer.safeParse(reply.body);
       if (error) return none(unexpected(reply, { problems: Object(reply.body).errors, error }));
-      return {
-        permissions,
-        repositories: asked.map(({ repository }, index) =>
-          readRepository(whole, `r${index}`, repository),
-        ),
-      };
+      const read = asked.map(({ repository }, index) =>
+        readRepository(whole, `r${index}`, repository),
+      );
+      const others = read.flatMap((one) =>
+        one.kind === "found" && !one.isPrivate ? [one.number] : [],
+      );
+      const installed = await readInstalled(others, signal);
+      const repositories = read.map((one): Looked => {
+        if (one.kind !== "found") return one;
+        const { number, isPrivate, ...found } = one;
+        // Without the App, GitHub does not show a private one.
+        const isListed = "kind" in installed ? installed : installed.has(number);
+        return { ...found, hasApp: isPrivate || isListed };
+      });
+      return { permissions, repositories };
     },
 
     async readFolder({ name, branch, folder, signal }) {

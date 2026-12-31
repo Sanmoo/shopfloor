@@ -103,6 +103,11 @@ const noBranch = errorIn(
   "A branch `main` não existe em `acme/shop`.",
   "Crie a branch, ou corrija `base` no alvo `shop`.",
 );
+const noApp = errorIn(
+  "repository",
+  "O GitHub App não está instalado em `acme/shop`, que é público: a Factory o lê, mas não pode escrever nele.",
+  "Instale o GitHub App nele, ou corrija o nome no alvo `shop`.",
+);
 const noDeclaration = errorIn(
   "environment",
   "A Declaração de ambiente não existe em `.factory/`.",
@@ -179,6 +184,16 @@ test.each<[string, Case, Finding[]]>([
     { targets: { shop: { changesWorkflows: true } } },
     [noWorkflows],
   ],
+  [
+    "a public one without the App, whose files are read too",
+    { repositories: { "acme/shop": { hasApp: false, branches: { main: { kind: "missing" } } } } },
+    [noApp, noDeclaration],
+  ],
+  [
+    "no branch, in a public one that nobody knows if it has the App",
+    { repositories: { "acme/shop": { hasApp: { kind: "silent" }, branches: {} } } },
+    [noBranch, silent],
+  ],
   ["no branch", { repositories: noMain }, [noBranch]],
   ["no Declaration", { repositories: having({ kind: "missing" }) }, [noDeclaration]],
   [
@@ -210,6 +225,11 @@ const limited = { kind: "limited", retryAt: "2026-12-26T10:07:00.000Z" } as cons
 const refused = { kind: "refused", reason: "O GitHub App 1 não está instalado." } as const;
 test.each<[string, Case, unknown[]]>([
   ["GitHub in silence", { permissions: null, repositories: unanswered }, [silent]],
+  [
+    "silence only in where the App is",
+    { repositories: { "acme/shop": { hasApp: { kind: "silent" }, branches: { main: good } } } },
+    [silent],
+  ],
   ["silence only in the files", { repositories: having({ kind: "silent" }) }, [silent]],
   [
     "the limit of GitHub",
