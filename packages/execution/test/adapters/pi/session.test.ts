@@ -44,6 +44,7 @@ test.each([
   { what: "without its first line", text: sample.slice(sample.indexOf("\n") + 1) },
   { what: "empty", text: "" },
   { what: "with a use in another form", text: sample.replace('"cacheRead"', '"cached"') },
+  { what: "with a negative cost", text: sample.replace('"total":0.0000035', '"total":-0.0000035') },
   {
     what: "with a compaction whose use has another form",
     text: sample.replace('"input":100,', '"in":100,'),

@@ -50,8 +50,8 @@ type Process = {
   /** The machine does not say what became of it. */
   isUnreadable: boolean;
   readonly died: PromiseWithResolvers<void>;
-  /** The owner of each session it left, and where it is. */
-  readonly sessions: Map<string | null, string>;
+  /** Each session it left: the owner, and where it is. */
+  readonly sessions: { readonly delegation: string | null; readonly path: string }[];
 };
 
 /**
@@ -86,7 +86,7 @@ export function agentMachine(
     process: Process,
   ): ReturnType<AgentProcesses["create"]> {
     const { invocation, run, agent } = order;
-    const stopping = Promise.withResolvers<void>();
+    const stopping = Promise.withResolvers<undefined>();
     let isStopping = false;
     /** What the process does after its end never happens. */
     const alive = async <Answer>(asked: Promise<Answer>): Promise<Answer> => {
@@ -96,20 +96,21 @@ export function agentMachine(
     };
 
     function conversation(delegation: string | null) {
+      const continued = delegation === null ? order.session : null;
+      const messages = continued ? messagesIn(continued.file) : [];
+      const session = messages[0]?.session ?? `session-${++sessions}`;
+      // Each profile of a delegation leaves its own.
       const path = join(
         directory,
         "agents",
         invocation,
         "sessions",
         delegation ?? "activity",
-        "session.jsonl",
+        `${session}.jsonl`,
       );
-      const continued = delegation === null ? order.session : null;
-      const messages = continued ? messagesIn(continued.file) : [];
-      const session = messages[0]?.session ?? `session-${++sessions}`;
       const save = () => files.write(path, messages.map((each) => JSON.stringify(each)).join("\n"));
       let told = messages.length;
-      process.sessions.set(delegation, path);
+      process.sessions.push({ delegation, path });
       save();
       return {
         write(costMicroUsd: number | null, delivers = false) {
@@ -176,15 +177,20 @@ export function agentMachine(
       if (asked.kind === "refused") return;
       const { delegation } = asked;
       let failure: ProviderFailure | null = null;
-      let outcome: "completed" | "failed" | "interrupted" = "failed";
-      while ((await alive(host.nextProfile({ delegation, failure }))).kind === "use") {
+      let outcome: "completed" | "failed" = "failed";
+      // Without quota the host never answers, and asks it to stop.
+      const next = () =>
+        Promise.race([alive(host.nextProfile({ delegation, failure })), stopping.promise]);
+      while ((await next())?.kind === "use") {
         const answer = await perform(turn, delegation);
         failure = answer.kind === "provider-failed" ? answer : null;
         if (failure) continue;
-        outcome = isStopping ? "interrupted" : "completed";
+        outcome = "completed";
         break;
       }
-      await alive(host.endDelegation({ delegation, outcome }));
+      await alive(
+        host.endDelegation({ delegation, outcome: isStopping ? "interrupted" : outcome }),
+      );
     }
 
     /** What is not a message of the model. */
@@ -270,7 +276,7 @@ export function agentMachine(
       askToStop() {
         if (process.isDeaf) return;
         isStopping = true;
-        stopping.resolve();
+        stopping.resolve(undefined);
         // It closes only after the turn.
         const close = async () => {
           await turn;
@@ -298,7 +304,7 @@ export function agentMachine(
             isStuck: false,
             isUnreadable: false,
             died: Promise.withResolvers(),
-            sessions: new Map(),
+            sessions: [],
           };
           processes.set(order.invocation, process);
           return begin(order, host, process);
@@ -319,8 +325,7 @@ export function agentMachine(
       sessions: {
         async left(invocation) {
           reach(writes);
-          const { sessions: left = new Map() } = processes.get(invocation) ?? {};
-          return [...left].map(([delegation, path]) => ({ delegation, path }));
+          return [...(processes.get(invocation)?.sessions ?? [])];
         },
         async messages(path) {
           reach(writes);

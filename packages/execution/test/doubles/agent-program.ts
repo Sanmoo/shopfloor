@@ -65,8 +65,8 @@ async function perform(task: Task, order: AgentOrder, host: AgentHost): Promise<
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000);
       return await stopped.promise;
     }
-    case "say-nonsense":
-      process.send?.({ kind: "nonsense" });
+    case "say":
+      process.send?.(task.message);
       return await stopped.promise;
     case "complain-and-die":
       writeSync(2, `${"x".repeat(task.bytes)}the end`);

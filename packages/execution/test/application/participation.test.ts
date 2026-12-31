@@ -43,22 +43,53 @@ async function deaf() {
   return { place, controller };
 }
 
-test.each([
+/** Each order, and the end that it asks for. */
+const orders = [
   ["interrupted", setLevel("interrupted"), "level"],
   ["ended", setLevel("ended"), "level"],
   ["the Installation stops", installation(true), "installation"],
   ["the sandbox does not answer", becomes("verifying"), "sandbox-silent"],
   ["the sandbox ceased", becomes("ceased"), "sandbox-lost"],
-] as const)(
+] as const;
+
+test.each(orders)(
+  "%s, in the middle of a command: the agent hears it with the answer, and not when the loop looks",
+  async (_name, order, cause) => {
+    const place = factory([bash]);
+    const controller = place.controller();
+    const { first } = await controller.begin();
+    await place.clock.advance(10_000);
+    expect(place.commands()).toEqual(["npm test"]);
+    await order(controller, place);
+    await first;
+    await flush();
+    expect(place.machine.processes.get("i1")!.isAlive).toBe(false);
+
+    expect((await controller.work())!.again).toBeUndefined();
+    expect(place.invocation()).toMatchObject({
+      end: { cause },
+      endedAt: expect.any(String),
+      commands: "stopped",
+    });
+    expect(place.occurrence()).toMatchObject({
+      isAttemptOpen: cause !== "sandbox-lost",
+      spent: { seconds: 10 },
+      delivery: null,
+    });
+    expect(place.commands()).toEqual(["npm test"]);
+  },
+);
+
+test.each(orders)(
   "%s: from the answer on, the agent does nothing more, even if it lives",
   async (_name, order, cause) => {
     const { place, controller } = await deaf();
     await order(controller, place);
     expect(place.invocation().end).toEqual({ at: start, cause });
-    place.tool.resolve("The item.");
+    place.tool.resolve();
     await flush();
     expect(place.machine.processes.get("i1")!.isAlive).toBe(true);
-    expect(place.commands).toEqual([]);
+    expect(place.commands()).toEqual([]);
   },
 );
 
@@ -70,10 +101,10 @@ test.each([
 ] as const)("%s: the agent goes on", async (_name, order) => {
   const { place, controller } = await deaf();
   await order(controller, place);
-  place.tool.resolve("The item.");
+  place.tool.resolve();
   await flush();
   expect(place.invocation().end).toBeNull();
-  expect(place.commands).toEqual(["npm test"]);
+  expect(place.commands()).toEqual(["npm test"]);
 });
 
 test("what the Installation withholds is recorded act by act, and nobody ends while `cease` is withheld", async () => {
@@ -130,7 +161,7 @@ test("an order in the middle of an end that another cause asked for does not cha
     end: { at: start, cause: "occurrence-cost" },
     endedAt: null,
   });
-  place.tool.resolve("The item.");
+  place.tool.resolve();
   await ending;
   await controller.work();
   expect(place.invocation()).toMatchObject({
@@ -257,7 +288,7 @@ describe("a stop waits", () => {
       ],
     });
 
-    place.tool.resolve("The item.");
+    place.tool.resolve();
     await flush();
     // As with a full disk, its session cannot be kept.
     place.files.texts.clear();

@@ -46,7 +46,7 @@ test("it stops when asked, with its command interrupted, and is counted to the l
   // It does not wait for 30 s.
   expect(await work()).toEqual({ again: undefined, took: 250 });
   expectOver(place, "level");
-  expect(place.commands).toEqual(["npm test"]);
+  expect(place.commands()).toEqual(["npm test"]);
   expect(place.invocation()).toMatchObject({
     calls: [{ tool: "bash", count: 1 }],
     session: "session-1",
@@ -69,7 +69,7 @@ test("a deaf agent is killed after 30 s, and calls nothing in between", async ()
   require();
   expect(await work()).toEqual({ again: undefined, took: 30_000 });
   // The first command was interrupted at once, and the second never began.
-  expect(place.commands).toEqual(["npm test"]);
+  expect(place.commands()).toEqual(["npm test"]);
   expectOver(place, "level");
   expect(place.occurrence().spent.seconds).toBe(30);
 });
@@ -124,7 +124,7 @@ test("without the second fact, the end waits, and the access stays open", async 
   const { seconds: before } = place.occurrence().spent;
 
   await place.clock.advance(60_000);
-  place.tool.resolve("The item.");
+  place.tool.resolve();
   await flush();
   expect((await work())!.again).toBeUndefined();
   expectOver(place, "level");
@@ -169,7 +169,7 @@ describe("without the third fact, the invocation ends, and the sandbox is not fr
     operation.reconnect("sb1");
     expect((await work())!.again).toBeUndefined();
     expect(invocation().commands).toBe("stopped");
-    expect(commands).toEqual(["npm test"]);
+    expect(commands()).toEqual(["npm test"]);
   });
 
   test("alive, and it still does not answer: that proves nothing", async () => {
@@ -212,10 +212,11 @@ test("a sandbox that fails in another way does not keep the agent alive", async 
 
 describe("a Controller that finds an invocation of another one", () => {
   test("alive: kills it at once, counts what was missing, and spends until then", async () => {
-    // The turn fell with the Controller: the message is in the session, and nobody counted it.
     const place = factory([bash, hangs]);
-    const { begin } = place.controller({ done: 0, last: 2 });
-    await begin();
+    (await place.controller().begin()).fall();
+    const { path } = place.machine.processes.get("i1")!.sessions[0]!;
+    const untold = { session: "session-1", id: "m9", costMicroUsd: 5, delivers: false };
+    place.files.write(path, `${place.files.read(path)}\n${JSON.stringify(untold)}`);
     expect(place.occurrence().spent.costMicroUsd).toBe(10_000);
     expect(place.kept.calls.get("i1")).toHaveLength(1);
     await place.clock.advance(200_000);
@@ -224,10 +225,10 @@ describe("a Controller that finds an invocation of another one", () => {
     expect(plan("invocation/i1").due).toMatchObject([{ mark: "without a supervisor" }]);
     expect(await work()).toEqual({ again: undefined, took: 0 });
     expectOver(place, "controller-gone");
-    expect(place.commands).toEqual(["npm test"]);
+    expect(place.commands()).toEqual(["npm test"]);
     expect(place.occurrence()).toMatchObject({
       isAttemptOpen: true,
-      spent: { seconds: 200, costMicroUsd: 10_000 },
+      spent: { seconds: 200, costMicroUsd: 10_005 },
     });
     // It had no answer, and the next invocation reads that.
     expect(place.kept.calls.get("i1")).toMatchObject([{ tool: "bash", endedAt: null }]);
@@ -235,7 +236,7 @@ describe("a Controller that finds an invocation of another one", () => {
 
   test("alive, and it does not end: what it spends is marked, and a clean end is not made up", async () => {
     const place = factory([hangs]);
-    await place.controller().begin();
+    (await place.controller().begin()).fall();
     const process = place.machine.processes.get("i1")!;
     process.isStuck = true;
     await place.clock.advance(200_000);
@@ -252,7 +253,7 @@ describe("a Controller that finds an invocation of another one", () => {
 
   test("dead: spends until 60 s after the last mark, and a tool of then owes nothing", async () => {
     const place = factory([reads]);
-    await place.controller().begin();
+    (await place.controller().begin()).fall();
     place.machine.processes.get("i1")!.isAlive = false;
     await place.clock.advance(3_600_000);
     expect(await place.controller().work()).toEqual({ again: undefined, took: 0 });
@@ -263,7 +264,7 @@ describe("a Controller that finds an invocation of another one", () => {
 
   test("the machine does not say, and nobody knows until when it spent", async () => {
     const place = factory([hangs]);
-    await place.controller().begin();
+    (await place.controller().begin()).fall();
     const process = place.machine.processes.get("i1")!;
     process.isUnreadable = true;
     const { work } = place.controller();
@@ -274,8 +275,9 @@ describe("a Controller that finds an invocation of another one", () => {
   test("with an end asked before the fall: the cause and the instant stay", async () => {
     const place = factory([hangs]);
     const first = place.controller();
-    await first.begin();
+    const { fall } = await first.begin();
     first.require("occurrence-cost");
+    fall();
     await place.clock.advance(5000);
     await place.controller().work();
     expect(place.invocation().end).toEqual({ at: start, cause: "occurrence-cost" });
@@ -371,13 +373,13 @@ test("the conversations of the delegations are kept, and one copied into another
   ]);
   const { begin, require, work } = place.controller();
   await begin();
-  const paths = place.machine.processes.get("i1")!.sessions;
+  const left = place.machine.processes.get("i1")!.sessions;
   const lost = JSON.stringify({ session: "x", id: "m1", costMicroUsd: 5, delivers: false });
-  for (const path of paths.values()) place.files.write(path, `${place.files.read(path)}\n${lost}`);
+  for (const { path } of left) place.files.write(path, `${place.files.read(path)}\n${lost}`);
   require();
   await work();
   const [delegated] = place.invocation().delegations;
-  expect(delegated).toMatchObject({ id: "to-reviewer", session: { session: "session-2" } });
+  expect(delegated).toMatchObject({ id: "d1", session: { session: "session-2" } });
   expect(place.contents().toSorted()).toEqual(
     [place.occurrence().session!, delegated!.session!]
       .map(({ digest }) => `contents/${digest}`)
@@ -390,7 +392,7 @@ test("a conversation cut in the middle is kept, and what it cost is what was cou
   const place = factory([{ say: "I begin." }, hangs]);
   const { begin, require, work } = place.controller();
   await begin();
-  const path = place.machine.processes.get("i1")!.sessions.get(null)!;
+  const { path } = place.machine.processes.get("i1")!.sessions[0]!;
   place.files.write(path, '{"session":');
   require();
   await work();
@@ -450,7 +452,7 @@ describe("a fall after each write", () => {
       expectOver(place, "level");
       // An end already recorded stays as it was.
       expect(place.invocation().endedAt).toBe(endedAt ?? place.invocation().endedAt);
-      expect(place.commands).toEqual(["npm test"]);
+      expect(place.commands()).toEqual(["npm test"]);
       expect(place.occurrence().spent).toMatchObject({ costMicroUsd: 20_000 });
       expect(place.occurrence().spent.seconds).toBeLessThanOrEqual(70);
       expect(place.invocation().turns[0]!.to).not.toBeNull();
