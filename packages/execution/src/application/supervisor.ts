@@ -159,7 +159,8 @@ export const createSupervision =
         if (unrecordedMs() >= msBetweenMarks) mark(false);
         const toMark = msBetweenMarks - unrecordedMs();
         const toLimit = secondsLeft(read(), own().position) * 1000 - unrecordedMs();
-        alarm = deps.setAlarm(isHalted ? toMark : Math.min(toMark, toLimit));
+        // A sum of fractions may leave less than what a clock moves by.
+        alarm = deps.setAlarm(Math.max(1, isHalted ? toMark : Math.min(toMark, toLimit)));
         await alarm.rung;
       }
     }
