@@ -2,6 +2,7 @@ import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { runGit } from "@factory/shared/command";
 import type { Log } from "@factory/shared/log";
+import type { DeclarationFile } from "@factory/resources/api/types";
 import type { CommittedFiles } from "../application/ports.ts";
 import { createGit } from "./git.ts";
 import { folderIn } from "./repositories.ts";
@@ -31,14 +32,14 @@ const kinds: Readonly<Record<string, Entry["kind"]>> = {
 };
 const isRegular = ({ kind }: Entry) => kind === "file" || kind === "executable";
 
-/** What `ls-tree -z --long` writes for a file: `100644 blob <object>      12<tab>docs/rules.md`. */
+/** What `ls-tree -z --long` writes for a file: `100644 blob <object>      12<tab>docs/rules.md`. Without `--long`, there is no size. */
 function entryIn(record: string): Entry {
   const tab = record.indexOf("\t");
-  const [mode, , object, size] = record.slice(0, tab).split(/ +/) as [
+  const [mode, , object, size = "-"] = record.slice(0, tab).split(/ +/) as [
     string,
     string,
     string,
-    string,
+    string?,
   ];
   // `git` writes `-` for a submodule, and `BAD` for an object that is missing. The reading finds that one.
   return {
@@ -62,6 +63,21 @@ function contentsIn(output: Buffer, entries: readonly Entry[]): Buffer[] | undef
     contents.push(output.subarray(start, start + size));
   }
   return contents;
+}
+
+/** `contents`: of the regular ones, in the same order. */
+function filesIn(
+  folder: string,
+  entries: readonly Entry[],
+  contents: readonly Uint8Array[],
+): DeclarationFile[] {
+  const rest = contents.values();
+  return entries.map((entry) => {
+    // The folder itself may be a link, a submodule or a file.
+    const path = Buffer.from(entry.path, "latin1").toString().replace(`${folder}/`, "");
+    const content = isRegular(entry) ? rest.next().value! : null;
+    return { path, content, executable: entry.kind === "executable" };
+  });
 }
 
 /** As many as fit in the memory each time. */
@@ -94,7 +110,17 @@ export function createCommittedFiles(deps: {
   runGit: typeof runGit;
   /** Of the module. */
   stopping: AbortSignal;
-}): CommittedFiles {
+}): CommittedFiles & {
+  /** Needs no content in the repository. Every regular file comes empty. `objects`: the contents that `readFolder` needs there. */
+  listFolder(from: Parameters<CommittedFiles["readFolder"]>[0]): Promise<
+    | {
+        readonly kind: "listed";
+        readonly files: readonly DeclarationFile[];
+        readonly objects: readonly string[];
+      }
+    | NotListed
+  >;
+} {
   const { directory, stopping: signal } = deps;
   const run = createGit(deps);
 
@@ -104,7 +130,7 @@ export function createCommittedFiles(deps: {
     args: readonly string[],
   ): Promise<{ readonly kind: "listed"; readonly entries: readonly Entry[] } | NotListed> {
     const command = { signal, maxOutputBytes };
-    const listed = await run(cwd, ["ls-tree", "-r", "-z", "--long", ...args], command);
+    const listed = await run(cwd, ["ls-tree", "-r", "-z", ...args], command);
     if (listed.kind !== "done")
       return { kind: listed.kind === "refused" ? "damaged" : listed.kind };
     const records = listed.output.toString("latin1").split("\0").slice(0, -1);
@@ -123,9 +149,24 @@ export function createCommittedFiles(deps: {
   }
 
   return {
-    async readFolder({ number, commit, folder }) {
+    async listFolder({ number, commit, folder }) {
       const cwd = folderIn(directory, number);
       const listed = await list(cwd, mebibyte, [commit, "--", folder]);
+      if (listed.kind !== "listed") return listed;
+      const { entries } = listed;
+      const files = filesIn(
+        folder,
+        entries,
+        entries.filter(isRegular).map(() => new Uint8Array()),
+      );
+      // Also of a link: `--long` asks for its size.
+      const blobs = entries.filter(({ kind }) => kind !== "submodule");
+      return { kind: "listed", files, objects: blobs.map(({ object }) => object) };
+    },
+
+    async readFolder({ number, commit, folder }) {
+      const cwd = folderIn(directory, number);
+      const listed = await list(cwd, mebibyte, ["--long", commit, "--", folder]);
       if (listed.kind !== "listed") return listed;
       const { entries } = listed;
       if (entries.length === 0) return { kind: "missing" };
@@ -143,21 +184,12 @@ export function createCommittedFiles(deps: {
         ? ({ kind: "read", contents: regular.map(placeOf) } as const)
         : await read(cwd, regular);
       if (found.kind !== "read") return found;
-      const contents = new Map<Entry, Uint8Array>(
-        regular.map((entry, index) => [entry, found.contents[index]!]),
-      );
-      const files = entries.map((entry) => {
-        // The folder itself may be a link, a submodule or a file.
-        const path = Buffer.from(entry.path, "latin1").toString().replace(`${folder}/`, "");
-        const content = contents.get(entry) ?? null;
-        return { path, content, executable: entry.kind === "executable" };
-      });
-      return { kind: "read", files };
+      return { kind: "read", files: filesIn(folder, entries, found.contents) };
     },
 
     async writeAll({ number, commit, into }) {
       const cwd = folderIn(directory, number);
-      const listed = await list(cwd, largestList, [commit]);
+      const listed = await list(cwd, largestList, ["--long", commit]);
       if (listed.kind === "too-large") throw new Error(`the commit ${commit} has too many files`);
       if (listed.kind !== "listed") return { kind: listed.kind };
       const { entries } = listed;

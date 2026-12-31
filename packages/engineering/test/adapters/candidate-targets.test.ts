@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { type Outcome, runGit } from "@factory/shared/command";
 import type { GitHub, NotDone, Reply } from "@factory/shared/github";
-import { expect, test, type TestContext, vi } from "vitest";
+import { assert, expect, test, type TestContext, vi } from "vitest";
 import { createCandidateTargets } from "../../src/adapters/candidate-targets.ts";
 import type { CandidateTargets } from "../../src/application/ports.ts";
 import { programOf } from "../e2e/engineering.ts";
@@ -251,45 +251,114 @@ test.each(["permissions", "graphql", "rest", "git"] as const)(
   },
 );
 
-/** Every address leads to a repository with two branches. */
+/** The size of each content in a repository, without bringing the ones that are missing. */
+async function contentsIn(cwd: string): Promise<string[]> {
+  const all = ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectsize)"];
+  const objects = (await git(cwd, all)).split("\n");
+  return objects.filter((object) => object.startsWith("blob ")).toSorted();
+}
+const dockerfile = { path: "Dockerfile", content: Buffer.from("FROM x\n"), executable: false };
+
+/** Every address leads to a repository with two branches. `files`: of the tip of `main`. `instead`: what `git` answers, by the program or by the option. */
 async function transferFor(
   t: TestContext,
-  { branch = "main", instead = {} }: { branch?: string; instead?: Record<string, Outcome> },
+  {
+    branch = "main",
+    files = { ".factory/Dockerfile": "FROM x\n" },
+    instead = {},
+  }: {
+    branch?: string;
+    files?: Parameters<typeof commitOnly>[2];
+    instead?: Record<string, Outcome>;
+  },
 ) {
   const folder = await temporaryFolder(t);
   const [remote, incoming] = [join(folder, "remote"), join(folder, "incoming")];
   await Promise.all([remote, incoming].map((path) => mkdir(path)));
   await git(remote, ["init", "--quiet", "--bare"]);
+  await git(remote, ["config", "uploadpack.allowFilter", "true"]);
   await commitOnly(remote, "refs/heads/main", { "old.txt": "x" });
-  const tip = await commitOnly(remote, "refs/heads/main", { ".factory/Dockerfile": "FROM x\n" });
+  const tip = await commitOnly(remote, "refs/heads/main", files);
   await git(remote, ["update-ref", "refs/tags/v1", tip]);
   await commitOnly(remote, "refs/heads/a/b", { "code.txt": "x" });
-  const came: string[] = [];
+  /** The history and the contents, before each list. */
+  const came: { history: string; contents: string[] }[] = [];
   const run = vi.fn<typeof runGit>(async (command) => {
     const program = String(programOf(command));
-    if (program === "ls-tree") came.push(await git(command.cwd, ["log", "--all", "--format=%D"]));
+    if (program === "ls-tree") {
+      const history = await git(command.cwd, ["log", "--all", "--format=%D"]);
+      came.push({ history, contents: await contentsIn(command.cwd) });
+    }
     const address = (arg: string) => (arg.startsWith("https://") ? `file://${remote}` : arg);
-    return instead[program] ?? (await runGit({ ...command, args: command.args.map(address) }));
+    const option = command.args.find((arg) => arg in instead) ?? program;
+    return instead[option] ?? (await runGit({ ...command, args: command.args.map(address) }));
   });
   const { targets, logged } = targetsWith({ incoming, run });
   const from = { name: "acme/shop", branch, folder: ".factory", signal: never };
   const read = await targets.readFolder(from);
   expect(await readdir(incoming)).toEqual([]);
-  return { read, run, logged, came };
+  const fetches = run.mock.calls.filter(([command]) => programOf(command) === "fetch").length;
+  return { read, run, logged, came, fetches };
 }
 
-test("the files of a branch come in one transfer of nothing but its tip", async (t) => {
-  const { read, run, came } = await transferFor(t, {});
-  const dockerfile = { path: "Dockerfile", content: Buffer.from("FROM x\n"), executable: false };
-  expect(read).toEqual({ kind: "read", files: [dockerfile] });
-  expect(run.mock.calls.filter(([command]) => programOf(command) === "fetch")).toHaveLength(1);
-  expect(came).toEqual(["grafted, candidate"]);
+test("the names come from nothing but the tip, and then, in one transfer, the contents of the folder alone", async (t) => {
+  const { read, run, came, fetches } = await transferFor(t, {
+    files: {
+      "large.bin": "x".repeat(1_000_000),
+      ".factory/Dockerfile": "FROM x\n",
+      ".factory/copy": "FROM x\n",
+      ".factory/link": { link: "../large.bin" },
+      ".factory/module": { submodule: "1".repeat(40) },
+    },
+  });
+  const files = [
+    dockerfile,
+    { ...dockerfile, path: "copy" },
+    { path: "link", content: null, executable: false },
+    { path: "module", content: null, executable: false },
+  ];
+  expect(read).toEqual({ kind: "read", files });
+  expect(fetches).toBe(2);
+  const history = "grafted, candidate";
+  expect(came).toEqual([
+    { history, contents: [] },
+    { history, contents: ["blob 12", "blob 7"] },
+  ]);
   // Every command ends with the deadline.
   expect(run.mock.calls.every(([{ signal }]) => signal === never)).toBe(true);
 });
 
-test("a branch without the folder", async (t) => {
-  expect((await transferFor(t, { branch: "a/b" })).read).toEqual(missing);
+const manyFiles = (count: number) => {
+  const names = Array.from({ length: count }, (_, index) => `.factory/${index + 10}`);
+  return Object.fromEntries(names.map((name) => [name, "x"]));
+};
+test("with more files than a Declaration may have, no content comes, and each one has its name", async (t) => {
+  const most = await transferFor(t, { files: manyFiles(64) });
+  assert(most.read.kind === "read");
+  expect(new Set(most.read.files.map(({ content }) => content?.length))).toEqual(new Set([1]));
+
+  const link = { link: "x" };
+  const { read, fetches } = await transferFor(t, {
+    files: { ...manyFiles(64), ".factory/link": link },
+  });
+  assert(read.kind === "read");
+  expect(read.files).toHaveLength(65);
+  expect(read.files[0]).toEqual({ path: "10", content: new Uint8Array(), executable: false });
+  expect(read.files.at(-1)).toEqual({ path: "link", content: null, executable: false });
+  expect(fetches).toBe(1);
+});
+
+test.for<[string, Parameters<typeof transferFor>[1], unknown]>([
+  ["a branch without the folder", { branch: "a/b" }, missing],
+  [
+    "a folder that is a submodule",
+    { files: { ".factory": { submodule: "1".repeat(40) } } },
+    { kind: "read", files: [{ path: ".factory", content: null, executable: false }] },
+  ],
+])("nothing more comes for %s", async ([, what, answer], t) => {
+  const { read, fetches } = await transferFor(t, what);
+  expect(read).toEqual(answer);
+  expect(fetches).toBe(1);
 });
 
 const noSpace: Outcome = {
@@ -302,8 +371,11 @@ const full = { kind: "refused", reason: "O `git` respondeu: `fatal: No space lef
 test.for<[string, Record<string, Outcome>, unknown]>([
   ["the disk is full before the transfer", { init: noSpace }, full],
   ["the disk is full in the transfer", { fetch: noSpace }, full],
+  ["the disk is full in the transfer of the contents", { "--refetch": noSpace }, full],
   ["it takes too long", { fetch: { kind: "timed-out" } }, silent],
+  ["the contents take too long", { "--refetch": { kind: "timed-out" } }, silent],
   ["what came is damaged", { "ls-tree": noSpace }, silent],
+  ["the contents that came are damaged", { "cat-file": noSpace }, silent],
   ["the reading does not end", { "ls-tree": { kind: "timed-out" } }, silent],
 ])("no file is known, and nothing stays: %s", async ([, instead, why], t) => {
   const { read, logged } = await transferFor(t, { instead });

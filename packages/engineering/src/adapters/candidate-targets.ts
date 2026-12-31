@@ -4,7 +4,7 @@ import type { runGit } from "@factory/shared/command";
 import { type Answered, type GitHub, type NotDone, retries } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { z } from "zod";
-import type { CandidateTargets, NotRead } from "../application/ports.ts";
+import type { CandidateTargets, FolderRead, NotRead } from "../application/ports.ts";
 import { quoted } from "../domain/fact.ts";
 import { createCommittedFiles } from "./committed-files.ts";
 import { createGit, type Ran } from "./git.ts";
@@ -15,6 +15,8 @@ type Asked = Parameters<CandidateTargets["look"]>[0][number];
 type Looked = Awaited<ReturnType<CandidateTargets["look"]>>["repositories"][number];
 
 const silent: NotRead = { kind: "silent" };
+/** The limit of a Declaration in Resources, which refuses more than these by the number alone. Never below that one: the files would come empty, and could pass. */
+const maxFiles = 64;
 
 /** Between quotes, GraphQL reads the same escapes that JSON writes. */
 const queryOf = (asked: readonly Asked[]) => `
@@ -138,6 +140,41 @@ export function createCandidateTargets(deps: {
     return { kind: "found", number, name, isArchived, isPrivate, hasBranch: ref !== null } as const;
   }
 
+  /** `directory`: with an empty repository, as the folder of the module. */
+  async function readFrom(
+    directory: string,
+    { name, branch, folder, signal }: Parameters<CandidateTargets["readFolder"]>[0],
+    env: Record<string, string>,
+  ): Promise<FolderRead> {
+    const cwd = folderIn(directory, 0);
+    const fetch = (...args: string[]) =>
+      run(cwd, ["fetch", "--quiet", "--no-tags", ...args], { env, signal });
+    const address = addressOf(name);
+    const commit = "refs/heads/candidate";
+    // Only the names of the files of the tip: nothing of the history, and no content yet.
+    const tip = [address, `+refs/heads/${branch}:${commit}`];
+    const brought = await fetch("--depth=1", "--filter=blob:none", ...tip);
+    if (brought.kind !== "done") return notReadIn(brought);
+
+    const files = createCommittedFiles({ ...deps, directory, stopping: signal });
+    const from = { number: 0, commit, folder };
+    const listed = await files.listFolder(from);
+    if (listed.kind === "listed") {
+      if (listed.files.length > maxFiles) return { kind: "read", files: listed.files };
+      // Without any object, `git` would bring the main branch.
+      if (listed.objects.length > 0) {
+        // To GitHub, who has the commit has its files, and it would send none of them: `--refetch` does not tell it.
+        const filled = await fetch("--refetch", address, ...listed.objects);
+        if (filled.kind !== "done") return notReadIn(filled);
+      }
+    }
+    const found = listed.kind === "listed" ? await files.readFolder(from) : listed;
+    if (found.kind === "read") return found;
+    const { kind } = found;
+    // It has just come: only this machine could have lost it, and the `log` has the reason.
+    return kind === "damaged" || kind === "failed" ? silent : { kind };
+  }
+
   return {
     async look(asked, signal) {
       // Before the query: with an older token, GitHub hides a repository that the team has just given.
@@ -170,7 +207,8 @@ export function createCandidateTargets(deps: {
       return { permissions, repositories };
     },
 
-    async readFolder({ name, branch, folder, signal }) {
+    async readFolder(asked) {
+      const { signal } = asked;
       const access = await unlessAborted(github.git(), signal);
       if (access?.kind !== "ready") return access ? notReadBy(access) : silent;
 
@@ -184,19 +222,7 @@ export function createCandidateTargets(deps: {
       await mkdir(cwd, { recursive: true });
       const created = await run(cwd, ["init", "--quiet", "--bare"], { signal });
       if (created.kind !== "done") return notReadIn(created);
-      // Only the files of the tip, and nothing of the history.
-      const fetch = ["fetch", "--quiet", "--depth=1", "--no-tags"];
-      const commit = "refs/heads/candidate";
-      const args = [...fetch, addressOf(name), `+refs/heads/${branch}:${commit}`];
-      const brought = await run(cwd, args, { env: access.env, signal });
-      if (brought.kind !== "done") return notReadIn(brought);
-
-      const files = createCommittedFiles({ ...deps, directory, stopping: signal });
-      const found = await files.readFolder({ number: 0, commit, folder });
-      if (found.kind === "read") return found;
-      const { kind } = found;
-      // It has just come: only this machine could have lost it, and the `log` has the reason.
-      return kind === "damaged" || kind === "failed" ? silent : { kind };
+      return await readFrom(directory, asked, access.env);
     },
   };
 }
