@@ -1,0 +1,13 @@
+{
+  "args": [
+    "push",
+    "--porcelain",
+    "--no-verify",
+    "--force-with-lease=refs/heads/github-proofs/one-token:",
+    "https://github.com/Sanmoo/shopfloor-proofs.git",
+    "b1e697578c796a6eb460166142c86c588991889c:refs/heads/github-proofs/one-token"
+  ],
+  "code": 0,
+  "stdout": "To https://github.com/Sanmoo/shopfloor-proofs.git\n*\tb1e697578c796a6eb460166142c86c588991889c:refs/heads/github-proofs/one-token\t[new branch]\nDone\n",
+  "stderr": "remote: \nremote: Create a pull request for 'github-proofs/one-token' on GitHub by visiting:        \nremote:      https://github.com/Sanmoo/shopfloor-proofs/pull/new/github-proofs/one-token        \nremote: \n"
+}

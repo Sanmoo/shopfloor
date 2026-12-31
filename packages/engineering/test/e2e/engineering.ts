@@ -21,7 +21,7 @@ import { createEngineering, type Lifecycle, type Module } from "../../src/module
 import { type GitHubState, worldOf } from "../doubles/github.ts";
 import { runHere } from "../sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
-import { commitOnly, git, refsOf } from "../git.ts";
+import { branchesOf, commitOnly, git, refsOf } from "../git.ts";
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const pem = key.export({ type: "pkcs8", format: "pem" });
@@ -35,7 +35,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const logged: Record<string, unknown>[] = [];
   const log = (entry: Record<string, unknown>) => void logged.push(entry);
 
-  const state: GitHubState = { repositories: [], isDown: false };
+  const state: GitHubState = { repositories: [], isDown: false, fates: [] };
   const provider = gitHubFake({ clock, worlds: { engineering: worldOf(state) } });
   const privateKeyPath = join(folder, "app.pem");
   await writeFile(privateKeyPath, pem, { mode: 0o600 });
@@ -139,7 +139,16 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
       const a1 = await commitOnly(path, "refs/heads/main", files);
       // Nobody asks for it.
       await git(path, ["update-ref", "refs/tags/v1", a1]);
-      state.repositories.push({ number, node: `R_${number}`, name, branches: { main: a1 } });
+      state.repositories.push({
+        number,
+        node: `R_${number}`,
+        name,
+        // The ones that `git` sees there.
+        get branches() {
+          return branchesOf(path);
+        },
+        pullRequests: [],
+      });
       return { path, a1 };
     },
     /** Registers a Work in the target `shop`, which is `acme/shop`. */

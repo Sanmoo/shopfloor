@@ -21,6 +21,9 @@ const targetRef = (branch: string) =>
 export const folderIn = (directory: string, number: number) =>
   join(directory, "repositories", `${number}.git`);
 
+/** On GitHub. */
+export const addressOf = (name: string) => `https://github.com/${name}.git`;
+
 const lineIn = (output: Buffer) => output.toString().trim();
 
 /** The words of `git`, and the ones of the system. */
@@ -53,7 +56,7 @@ export function createLocalRepositories(deps: {
       log({ code: "github-access-failed", reason: access.detail });
       return { kind: "failed" };
     }
-    const from = [`https://github.com/${name}.git`, `+refs/heads/${branch}:${ref}`];
+    const from = [addressOf(name), `+refs/heads/${branch}:${ref}`];
     const fetch = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", ...from];
     const { kind } = await run(cwd, fetch, { ...command, env: access.env });
     return { kind: kind === "done" ? "brought" : "failed" };

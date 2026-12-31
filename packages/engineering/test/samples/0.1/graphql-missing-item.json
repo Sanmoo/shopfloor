@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/graphql",
+    "body": {
+      "query": "query Batch($p0: ID!) {\n  rateLimit { cost }\n  p0: node(id: $p0) { ... on PullRequest {\n    id number url state mergedAt mergeCommit { oid }\n    baseRefName\n    repository { databaseId nameWithOwner }\n  } }\n}",
+      "variables": {
+        "p0": "I_kwDOWlz__88AAAABt0lblA"
+      }
+    }
+  },
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4986",
+    "x-ratelimit-reset": "1798583688",
+    "x-ratelimit-resource": "graphql",
+    "x-ratelimit-used": "14"
+  },
+  "body": {
+    "data": {
+      "rateLimit": {
+        "cost": 1
+      },
+      "p0": null
+    },
+    "errors": [
+      {
+        "type": "NOT_FOUND",
+        "path": ["p0"],
+        "locations": [
+          {
+            "line": 3,
+            "column": 3
+          }
+        ],
+        "message": "Could not resolve to a node with the global id of 'I_kwDOWlz__88AAAABt0lblA'."
+      }
+    ]
+  }
+}

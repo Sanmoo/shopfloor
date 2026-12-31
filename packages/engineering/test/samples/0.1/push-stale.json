@@ -1,0 +1,13 @@
+{
+  "args": [
+    "push",
+    "--porcelain",
+    "--no-verify",
+    "--force-with-lease=refs/heads/github-proofs/taken:",
+    "https://github.com/Sanmoo/shopfloor-proofs.git",
+    "fff428e9921d5b1a7105a02c476d105a18bb4f1f:refs/heads/github-proofs/taken"
+  ],
+  "code": 1,
+  "stdout": "To https://github.com/Sanmoo/shopfloor-proofs.git\n!\tfff428e9921d5b1a7105a02c476d105a18bb4f1f:refs/heads/github-proofs/taken\t[rejected] (stale info)\nDone\n",
+  "stderr": "error: failed to push some refs to 'https://github.com/Sanmoo/shopfloor-proofs.git'\n"
+}

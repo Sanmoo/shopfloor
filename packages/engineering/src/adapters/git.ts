@@ -39,19 +39,26 @@ function reasonOf(outcome: Exclude<Outcome, { kind: "aborted" }>): string {
   }
 }
 
-/** Runs `git` in a repository of the Installation, which is the folder `cwd`. */
+/** The command line of a `git` in a repository of the Installation, which is the folder `cwd`. */
+export const commandIn = (
+  cwd: string,
+  args: readonly string[],
+  command: Command,
+): Parameters<typeof runGit>[0] => ({
+  env: {},
+  timeoutSeconds: 4 * minute,
+  // Few commands write a list that grows with the repository.
+  maxOutputBytes: 1024 * 1024,
+  ...command,
+  // Without the folder in the arguments, `git` would look around a damaged repository, and could write in one of the user.
+  args: ["--git-dir=.", ...settings, ...args],
+  cwd,
+});
+
+/** Runs `git` there, and says only how it ended. */
 export function createGit(deps: { log: Log; runGit: typeof runGit }) {
   return async (cwd: string, args: readonly string[], command: Command = {}): Promise<Ran> => {
-    const outcome = await deps.runGit({
-      env: {},
-      timeoutSeconds: 4 * minute,
-      // Few commands write a list that grows with the repository.
-      maxOutputBytes: 1024 * 1024,
-      ...command,
-      // Without the folder in the arguments, `git` would look around a damaged repository, and could write in one of the user.
-      args: ["--git-dir=.", ...settings, ...args],
-      cwd,
-    });
+    const outcome = await deps.runGit(commandIn(cwd, args, command));
     if (outcome.kind === "exited" && outcome.code === 0)
       return { kind: "done", output: Buffer.from(outcome.stdout) };
     // The stop cut it: it did not fail.

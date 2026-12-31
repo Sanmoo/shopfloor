@@ -2,6 +2,7 @@ import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { z } from "zod";
 import type { Targets } from "../application/ports.ts";
+import { findRepository, repositoryName } from "./repository-query.ts";
 
 const fields = `
   fragment Target on Repository {
@@ -21,17 +22,12 @@ const byNode = `
     found: node(id: $node) { ...Target }
   }${fields}`;
 
-const denials = new Set(["NOT_FOUND", "FORBIDDEN"]);
 const repository = z.object({
   databaseId: z.int().positive(),
   id: z.string().min(1),
-  // It becomes part of an address.
-  nameWithOwner: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  nameWithOwner: repositoryName,
   ref: z.object({ id: z.string() }).nullable(),
 });
-const typeOfError = z.string().optional().catch(undefined);
-const failure = z.object({ errors: z.array(z.object({ type: typeOfError })).min(1) });
-const answer = z.object({ data: z.object({ found: repository.nullable() }) });
 
 export function createTargets({
   github,
@@ -47,27 +43,15 @@ export function createTargets({
     const [owner, name] = target.repository.split("/");
     const { node } = target;
     const ref = `refs/heads/${target.branch}`;
-    const reply = await github.graphql({
+    const answer = await findRepository({ github, log }, target.repository, repository, {
       purpose: "verification",
       ...(node === null
         ? { query: byName, variables: { owner, name, ref } }
         : { query: byNode, variables: { node, ref } }),
     });
-    if (reply.kind !== "answered") return { kind: "inconclusive" };
-    if (reply.status === 403) return { kind: "no-access" };
-    // With an error, a null in the data does not mean that it does not exist.
-    const { data: broken } = failure.safeParse(reply.body);
-    if (broken) {
-      const isDenied = broken.errors.some(({ type = "" }) => denials.has(type));
-      return { kind: isDenied ? "no-access" : "inconclusive" };
-    }
-    const { data: whole, error } = answer.safeParse(reply.body);
-    if (error) {
-      log({ code: "unexpected-answer", repository: target.repository, error });
-      return { kind: "inconclusive" };
-    }
-    const { found } = whole.data;
-    if (found === null) return { kind: "no-access" };
+    if (answer.kind === "limited") return { kind: "inconclusive" };
+    if (answer.kind !== "found") return { kind: answer.kind };
+    const { found } = answer;
     if (found.ref === null) return { kind: "target-missing" };
     const { databaseId: number, id, nameWithOwner } = found;
     return { kind: "found", repository: { number, node: id, name: nameWithOwner } };
