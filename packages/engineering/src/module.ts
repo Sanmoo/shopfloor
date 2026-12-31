@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
@@ -5,6 +6,8 @@ import type { OperatingCondition } from "@factory/administration/api/operating-c
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
+import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
+import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import { textOf, type Clock } from "@factory/shared/clock";
 import { runGit } from "@factory/shared/command";
 import type { GitHub } from "@factory/shared/github";
@@ -22,6 +25,7 @@ import { createCommittedFiles } from "./adapters/committed-files.ts";
 import { createDefinitionFiles } from "./adapters/definition-files.ts";
 import { answersIn, changesIn, repositoriesIn, steps } from "./adapters/records.ts";
 import { createLocalRepositories } from "./adapters/repositories.ts";
+import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { WorkUnits } from "./api/work-units.ts";
@@ -30,6 +34,9 @@ import { createBringTarget } from "./application/bring-target.ts";
 import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
 import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
+import { createInTurn } from "./application/in-turn.ts";
+import { createPrepare } from "./application/prepare.ts";
+import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
@@ -67,7 +74,11 @@ export type Deps = {
   github: GitHub;
   administration: { operatingCondition: OperatingCondition };
   definition: { definitionContent: DefinitionContent };
-  resources: { declarationCheck: DeclarationCheck };
+  resources: {
+    declarationCheck: DeclarationCheck;
+    sandboxOperation: SandboxOperation;
+    sandboxSituation: SandboxSituation;
+  };
 };
 
 export type Adapters = {
@@ -80,7 +91,7 @@ export type Module = {
   engineeringFailures: EngineeringFailures;
   installationChanges: InstallationChanges;
   /** The part of it that exists. */
-  changeAroundActivity: Pick<ChangeAroundActivity, "effectiveDeclaration" | "copyCode">;
+  changeAroundActivity: Pick<ChangeAroundActivity, "effectiveDeclaration" | "prepare" | "copyCode">;
 };
 
 export async function createEngineering(
@@ -146,6 +157,19 @@ export async function createEngineering(
           ...definition,
           incoming: join(directory, "incoming"),
         }),
+      }),
+      prepare: createPrepare({
+        ...resources,
+        changes,
+        answers,
+        records,
+        bringTarget,
+        repositories,
+        workspace: createSandboxWorkspace({ ...resources, log }),
+        inTurn: createInTurn(),
+        threeSteps: createThreeSteps(clock, stopping.signal),
+        newId: randomUUID,
+        stopping: stopping.signal,
       }),
       copyCode: createCopyCode({ changes, repositories, bringTarget, committedFiles }),
     },
