@@ -43,7 +43,7 @@ type Place = {
 /** What the agent that delegated reads. The text of the provider goes only to the host, which ends the invocation when a quota ends. */
 const reasons: Partial<Record<FailureCategory, string>> = {
   transient: "the model was overloaded or did not answer",
-  credits: "the provider has no credit left",
+  credits: "the model asks for a paid extra that the subscription does not include",
   request: "the provider refused the request",
   unknown: "the model failed",
 };

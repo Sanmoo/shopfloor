@@ -27,6 +27,43 @@ test.each([
   { text: "API Error: 401 Invalid authentication credentials", category: "unknown" },
   { text: "The proxy said: Claude quota exceeded", category: "unknown" },
   { text: "The proxy said: API Error: 400 bad", category: "unknown" },
+  // As the bridge and Claude Code write them, when no window of the subscription is over.
+  {
+    text: "Claude quota exceeded — rate limit: API Error: Usage credits required for 1M context · turn on usage credits at https://claude.ai/settings/usage",
+    category: "credits",
+  },
+  {
+    text: "Claude quota exceeded — rate limit: API Error: Extra usage is required for long context requests.",
+    category: "credits",
+  },
+  {
+    text: "Claude quota exceeded — rate limit: You're out of usage credits. Switch to another model to continue.",
+    category: "credits",
+  },
+  { text: "Fable 5 requires usage credits. /model to switch models.", category: "credits" },
+  { text: "You're out of usage credits", category: "credits" },
+  {
+    text: "Claude quota exceeded — rate limit: API Error: Server is temporarily limiting requests",
+    category: "quota",
+  },
+  // What is paid apart is over, and not a window of the subscription.
+  {
+    text: "Claude quota exceeded — rate limit (overage) — resets 6:25:16 PM: You're out of usage credits · resets Jan 12, 2027, 6:25pm (America/Sao_Paulo)",
+    category: "credits",
+  },
+  {
+    text: "Claude quota exceeded — rate limit (overage): You've hit your individual spend limit · ask your admin to raise it",
+    category: "credits",
+  },
+  {
+    text: "Claude quota exceeded — rate limit: You've hit your monthly spend limit. Switch to another model to continue.",
+    category: "credits",
+  },
+  // And when a window is.
+  {
+    text: "Claude quota exceeded — rate limit (five_hour): You're out of usage credits",
+    category: "quota",
+  },
   // Each of these matches two lines of the table, one next to the other.
   { text: "Claude quota exceeded: prompt is too long", category: "request" },
   { text: "Claude quota exceeded: You're out of extra usage", category: "quota" },

@@ -63,7 +63,7 @@ const requestRefused: Fact = { code: "request-refused", text: "O pedido ao model
 export const profileFailures: Readonly<
   Record<Exclude<FailureCategory, "quota" | "request"> | "not-provisioned", Fact>
 > = {
-  credits: { code: "credits", text: "sem crédito" },
+  credits: { code: "credits", text: "o provider pediu saldo extra, que a assinatura não cobre" },
   transient: { code: "transient", text: "sobrecarregado ou sem resposta" },
   "not-provisioned": { code: "not-provisioned", text: "credencial não configurada" },
   unknown: {
