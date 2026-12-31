@@ -8,7 +8,7 @@ const lastOf = ({ changeOf }: Working) => changeOf().occurrences.at(-1)!.points.
 test("every file comes back as it was, whatever it is, and the agent's own index stays", async (t) => {
   const place = await working(t, {
     ".gitattributes":
-      "* text=auto\n*.bat eol=crlf\nid.txt ident\n*.u16 working-tree-encoding=UTF-16\n",
+      "* text=auto\n*.bat eol=crlf\nid.txt ident\n*.u16 working-tree-encoding=UTF-16\n*.ps1 working-tree-encoding=UTF-16LE\n",
     ".gitignore": "*.log\n",
     "becomes-folder": "x",
     "becomes-file/x": "x",
@@ -29,7 +29,7 @@ test("every file comes back as it was, whatever it is, and the agent's own index
     rm -r gone; chmod -x run.sh; rm link; ln -s /nowhere/else link
     rm was-text; ln -s /etc/passwd was-text
     printf 'a\\r\\nb\\r\\n' > crlf.bat; printf 'a\\r\\nb\\n' > mixed.txt; : > empty.txt
-    printf '\\377\\376a\\000' > wide.u16; printf '\\000\\377\\r\\n' > data.bin
+    printf '\\377\\376a\\000' > wide.u16; printf 'a\\000b\\000' > no-mark.ps1; printf '\\000\\377\\r\\n' > data.bin
     echo forced > forced.log; git add --force forced.log; echo lost > ignored.log
     echo staged > staged.txt; git add staged.txt; echo later > staged.txt; chmod +x staged.txt
     echo 1 > ' a "quoted" \\back[x]*?.txt'; echo 1 > "$(printf 'new\\nline\\ttab\\001')"; echo 1 > ./--all
@@ -44,7 +44,7 @@ test("every file comes back as it was, whatever it is, and the agent's own index
   expect(changeOf().occurrences[0]!.losses).toEqual([]);
   vanish("S1");
   expect(await prepare({ attempt: 2, sandbox: "S2" })).toMatchObject({ kind: "ready" });
-  const ignored = /^\.\/ignored\.log .*\n/m;
+  const ignored = /^.*\.\/ignored\.log.*\n/gm;
   expect(files).toMatch(ignored);
   expect(await filesIn("S2")).toBe(files.replace(ignored, ""));
 
@@ -58,32 +58,38 @@ test("every file comes back as it was, whatever it is, and the agent's own index
 });
 
 test("the files are saved only when `git` can keep every one, also when HEAD is not at a commit", async (t) => {
-  const place = await working(t, { "code.txt": "a1\n", "docs/x": "a1\n" });
+  const place = await working(t, {
+    ".gitattributes": "*.u16 working-tree-encoding=UTF-16\n",
+    "code.txt": "a1\n",
+    "docs/x": "a1\n",
+  });
   const { inside, inspect, preserve, prepare, vanish, sandboxPreservation, logged, start } = place;
   await inside(`git checkout --quiet --orphan none; git branch --quiet -D ${branch}
     echo mine > code.txt`);
   // `git` goes on after each one of these, as if there was nothing there.
-  for (const [begin, end] of [
-    ["mkdir .GIT; echo x > .GIT/x", "rm -r .GIT"],
-    ["mkdir shut; echo x > shut/x; chmod 000 shut", "chmod 700 shut"],
-    ["echo mine > docs/x; chmod 600 docs", "chmod 700 docs"],
+  for (const [name, begin, end] of [
+    [".GIT/x", "mkdir .GIT; echo x > .GIT/x", "rm -r .GIT"],
+    ["shut/", "mkdir shut; echo x > shut/x; chmod 000 shut", "chmod 700 shut"],
+    ["docs/x", "echo mine > docs/x; chmod 600 docs", "chmod 700 docs"],
   ] as const) {
     await inside(begin);
     await expect(preserve()).rejects.toThrow("não foi possível criar o commit de segurança");
     expect([...sandboxPreservation.released]).toEqual([]);
-    expect(logged.splice(0)).toHaveLength(3);
+    const said = { act: "commit", detail: expect.stringMatching(new RegExp(`${name}$`)) as string };
+    expect(logged.splice(0)).toMatchObject([said, said, said]);
     await inside(end);
   }
 
-  await inside(`git init --quiet "$(printf 'a\\nb')"`);
+  // A file without the encoding that it should have is not a reason to refuse all.
+  await inside(`echo plain > plain.u16; git init --quiet "$(printf 'a\\nb')"`);
   expect(await preserve()).toEqual({ kind: "preserved" });
   const nested = { total: 1, names: ['"a\\nb/"'] };
   expect(place.changeOf().occurrences[0]!.losses).toMatchObject([{ nested }]);
   vanish("S1");
   const { commit } = lastOf(place);
   expect(await prepare({ attempt: 2, sandbox: "S2" })).toMatchObject({ checkouts: [{ commit }] });
-  const look = "cat code.txt docs/x shut/x; git rev-parse HEAD~";
-  expect(await inside(look, "S2")).toBe(`mine\nmine\nx\n${start}`);
+  const look = "cat code.txt docs/x shut/x; git show HEAD:plain.u16; git rev-parse HEAD~";
+  expect(await inside(look, "S2")).toBe(`mine\nmine\nx\nplain\n${start}`);
   // It is told to who delivers too.
   await inside("chmod 600 docs; mkdir out; chmod 000 out", "S2");
   const answer = await inspect(1, { attempt: 2, sandbox: "S2" });

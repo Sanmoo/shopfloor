@@ -65,16 +65,14 @@ export async function working(
           place.database.read.one("SELECT document FROM changes WHERE id = ?", w1)!["document"],
         ),
       ) as Change,
-    /** What is in the folder: the kind, the mode and the content of each file. `without`: a folder. */
-    filesIn: async (sandbox: string, without = ".git") =>
-      await inside(
-        `find . \\( -path ./.git -o -path './${without}' \\) -prune -o ! -type d -exec sh -c '
-          for file; do
-            printf "%s " "$file" | tr "\\n" "?"
-            if test -L "$file"; then readlink "$file"; else echo "$(stat -c %A "$file" | cut -c4) $(git hash-object --no-filters "$file")"; fi
-          done' sh {} + | LC_ALL=C sort`,
+    /** What is in the folder: the kind, the mode, the place of each link and the content of each file. `without`: a folder. */
+    filesIn: async (sandbox: string, without = ".git") => {
+      const all = `find . \\( -path ./.git -o -path './${without}' \\) -prune -o`;
+      return await inside(
+        `{ ${all} ! -type d -printf '%p %y %m %l\\n'; ${all} -type f -exec sha1sum {} +; } | LC_ALL=C sort`,
         sandbox,
-      ),
+      );
+    },
   };
 }
 export type Working = Awaited<ReturnType<typeof working>>;
