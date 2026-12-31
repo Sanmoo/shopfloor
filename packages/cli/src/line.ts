@@ -20,15 +20,14 @@ const options = {
 } as const;
 
 /** The line, without `factory`. */
-export const written = ({ noun, act, option }: Line, { id, reference, commit, limit }: Typed) =>
+export const written = ({ noun, act, option }: Line, typed: Typed) =>
   [
     noun,
-    id === null ? [] : ["--id", id],
-    reference === null ? [] : argumentsOf([reference]),
-    act ?? [],
+    typed.id === null ? [] : ["--id", typed.id],
     option ? `--${option}` : [],
-    limit === null ? [] : ["--limit", limit],
-    commit === null ? [] : argumentsOf([commit]),
+    typed.limit === null ? [] : ["--limit", typed.limit],
+    // Together: only one `--` may come before the ones that begin with `-`.
+    argumentsOf([typed.reference, act, typed.value].filter((word) => word !== null)) || [],
   ]
     .flat()
     .join(" ");
@@ -55,8 +54,10 @@ const generalHelp = (): readonly Block[] => [
 
 const helpOf = (ofNoun: readonly Line[]) =>
   help(
-    ofNoun.map(({ noun, reference = [], act, option, takes = [], help: phrase }) => [
-      [noun, reference, act ?? [], option ? `--${option}` : [], takes].flat().join(" "),
+    ofNoun.map(({ noun, reference, act, option, takes = [], help: phrase }) => [
+      [noun, reference ? "<identidade>" : [], act ?? [], option ? `--${option}` : [], takes]
+        .flat()
+        .join(" "),
       phrase.charAt(0).toUpperCase() + phrase.slice(1),
     ]),
   );
@@ -103,9 +104,9 @@ function wrongOption(found: readonly Option[], allowed: readonly string[]): stri
   return undefined;
 }
 
-/** What comes after the act, in a line that takes a commit. */
-const commitIn = (words: readonly string[], line: Line | undefined) =>
-  line?.takes?.includes("commit") ? words.slice(1, 2) : [];
+/** What comes after the act, in a line that takes a commit or a file. */
+const valueIn = (words: readonly string[], line: Line | undefined) =>
+  line?.takes && line.takes !== "[--limit <n>]" ? words.slice(1, 2) : [];
 
 /** What is wrong with the words. `line`: the one that they name. */
 function wrongWord(
@@ -115,7 +116,7 @@ function wrongWord(
   line: Line | undefined,
 ): string | undefined {
   if (ofNoun.length === 0) return `Não existe \`factory ${noun}\`.`;
-  const left = words[(line ? 1 : 0) + commitIn(words, line).length];
+  const left = words[(line ? 1 : 0) + valueIn(words, line).length];
   return left === undefined ? undefined : `Não entendi \`${left}\`.`;
 }
 
@@ -162,17 +163,27 @@ function lineOf(
   return { line, allowed };
 }
 
-/** The value that a line does not have. */
-function lacking(
+/** The identity, in a noun that has it, and the words after it. */
+function splitReference(
   ofNoun: readonly Line[],
-  line: Line | undefined,
-  { reference, commit }: Pick<Typed, "reference" | "commit">,
-): string | undefined {
-  // What is in its place is the act.
-  if (ofNoun.some(({ act }) => act !== null && act === reference)) {
-    return "Falta a identidade do Recurso.";
-  }
-  return line?.takes === "<commit>" && commit === null ? "Falta o commit." : undefined;
+  typed: readonly string[],
+): readonly [reference: string | null, words: readonly string[]] {
+  if (!ofNoun.some(({ reference }) => reference)) return [null, typed];
+  const [reference = null, ...words] = typed;
+  return [reference, words];
+}
+
+/** The act is in the place of the identity. */
+function lackingReference(ofNoun: readonly Line[], reference: string | null): string | undefined {
+  const thing = ofNoun.find(({ act }) => act !== null && act === reference)?.reference;
+  return thing && `Falta a identidade ${thing}.`;
+}
+
+/** What is missing after the act. */
+function lackingValue(line: Line | undefined, value: string | null): string | undefined {
+  if (value !== null) return undefined;
+  if (line?.takes === "<commit>") return "Falta o commit.";
+  return line?.takes === "<arquivo>" ? "Falta o arquivo." : undefined;
 }
 
 function readNoun(
@@ -182,21 +193,22 @@ function readNoun(
   isHelp: boolean,
 ): Read {
   const ofNoun = lines.filter((line) => line.noun === noun);
-  const references = ofNoun.some(({ reference }) => reference) ? typed.slice(0, 1) : [];
-  const [reference = null] = references;
-  const words = typed.slice(references.length);
+  const [reference, words] = splitReference(ofNoun, typed);
   const { line, allowed } = lineOf(ofNoun, words[0], found);
   const blocks = ofNoun.length === 0 ? generalHelp() : [helpOf(ofNoun)];
 
-  const problem = wrongWord(noun, words, ofNoun, line) ?? wrongOption(found, allowed);
+  const problem =
+    lackingReference(ofNoun, isHelp ? null : reference) ??
+    wrongWord(noun, words, ofNoun, line) ??
+    wrongOption(found, allowed);
   if (problem !== undefined) return { kind: "invalid", blocks: [note(problem), ...blocks] };
   if (isHelp) return { kind: "help", blocks };
-  const [commit = null] = commitIn(words, line);
-  const missing = lacking(ofNoun, line, { reference, commit });
+  const [value = null] = valueIn(words, line);
+  const missing = lackingValue(line, value);
   if (missing !== undefined) return { kind: "invalid", blocks: [note(missing), ...blocks] };
   // The act is missing.
   if (!line) return { kind: "invalid", blocks };
   const valueOf = (option: string) => found.find(({ name }) => name === option)?.value ?? null;
   const options = { id: valueOf("id"), limit: valueOf("limit") };
-  return { kind: "line", line, typed: { ...options, reference, commit } };
+  return { kind: "line", line, typed: { ...options, reference, value } };
 }

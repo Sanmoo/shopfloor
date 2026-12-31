@@ -41,6 +41,7 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "installation-control.reopenRecords",
     "installation-control.stop",
     "resource-acts.verifyAgain",
+    "run-sessions.copy",
     "views.configuration",
     "views.configurationHistory",
     "views.definition",
@@ -72,6 +73,15 @@ test("without a Controller, each act runs in a process of its own", async (t) =>
   expect(history.out).toContain(` ${userInfo().username}\n`);
 });
 
+/** The folder of the terminal went away, like the one of a worktree. */
+const inErasedFolder = `
+  import { mkdtempSync, rmdirSync } from "node:fs";
+  import { tmpdir } from "node:os";
+  const folder = mkdtempSync(tmpdir() + "/assembly-");
+  process.chdir(folder);
+  rmdirSync(folder);
+`;
+
 test("with a Controller, it answers each line, until the one that stops it", async (t) => {
   const { line, run } = await installedFor(t);
   const controller = run("factory run", { before: fasterBy(10) });
@@ -82,7 +92,7 @@ test("with a Controller, it answers each line, until the one that stops it", asy
   expect(status).toMatchObject({ code: 0, err: "" });
   expect(status.out).toContain(" 0.1.0\n");
   expect(status.out).toMatch(/\nVagas +0 de 1\n/);
-  const stopped = await run("factory stop").ended();
+  const stopped = await run("factory stop", { before: inErasedFolder }).ended();
   expect(stopped).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(stopped.out).toMatch(/^A parada começou\. /);
   const { code, out, lines } = await controller.ended();

@@ -1,9 +1,11 @@
+import { resolve } from "node:path";
 import type { Command, NotApplied } from "@factory/administration/api/types";
 import { replyToDefinitionApply, replyToDefinitionCheck } from "./definition-replies.ts";
 import {
   replyToApply,
   replyToCheck,
   replyToClose,
+  replyToCopy,
   replyToReopen,
   replyToStop,
   replyToVerify,
@@ -15,7 +17,8 @@ import type { Contracts, Need, Reply } from "./types.ts";
 export type Typed = {
   readonly id: string | null;
   readonly reference: string | null;
-  readonly commit: string | null;
+  /** What comes after the act: a commit or a file. */
+  readonly value: string | null;
   /** From 1 to 1000. */
   readonly limit: string | null;
 };
@@ -34,21 +37,22 @@ export type Line = {
   readonly noun: string;
   /** null: the noun is the whole line. */
   readonly act: string | null;
-  /** What comes before the act, as the help shows. It cannot be missing, in any line of the noun. */
-  readonly reference?: "<identidade>";
+  /** An identity comes before the act: of what. It cannot be missing, in any line of the noun. */
+  readonly reference?: "do Recurso" | "da Sessão";
   /** What makes it another line. The one without it comes first. */
   readonly option?: "history";
-  /** What comes after it, as the help shows. Only a `<commit>` cannot be missing. */
-  readonly takes?: "[commit]" | "<commit>" | "[--limit <n>]";
+  /** What comes after it, as the help shows. What is between `<` and `>` cannot be missing. */
+  readonly takes?: "[commit]" | "<commit>" | "<arquivo>" | "[--limit <n>]";
   /** The phrase of the help. After the first line of a noun, it goes on from that one. */
   readonly help: string;
 } & (
   | { readonly kind: "setup" }
   | { readonly kind: "run" }
   | (Called & {
-      /** Changes nothing: without an answer, nothing is unknown. */
+      /** Changes nothing in the Factory: without an answer, nothing is unknown. */
       readonly kind: "reading";
-      ask(contracts: Contracts, typed: Typed): Promise<Reply>;
+      /** `folder`: the current one. */
+      ask(contracts: Contracts, typed: Typed, folder: () => string): Promise<Reply>;
     })
   | (Called & {
       /** An act that may be repeated as it is. */
@@ -193,7 +197,7 @@ export const lines: readonly Line[] = [
     needs: "act",
     seconds: throughNetwork,
     function: "definition-application.check",
-    ask: async ({ definitionApplication }, { commit }) =>
+    ask: async ({ definitionApplication }, { value: commit }) =>
       replyToDefinitionCheck(await definitionApplication.check({ commit })),
   },
   {
@@ -207,7 +211,7 @@ export const lines: readonly Line[] = [
     function: "definition-application.apply",
     async ask({ definitionApplication }, command, typed) {
       // Without one, the line is not valid.
-      const commit = typed.commit!;
+      const commit = typed.value!;
       return replyToDefinitionApply(await definitionApplication.apply({ command, commit }), commit);
     },
   },
@@ -222,7 +226,7 @@ export const lines: readonly Line[] = [
   },
   {
     noun: "resource",
-    reference: "<identidade>",
+    reference: "do Recurso",
     act: "verify",
     help: "Lê de novo, no provedor, a situação de uma Sandbox",
     kind: "with-identity",
@@ -232,6 +236,23 @@ export const lines: readonly Line[] = [
       // Without one, the line is not valid.
       const resource = typed.reference!;
       return replyToVerify(await resourceActs.verifyAgain({ command, resource }), resource);
+    },
+  },
+  {
+    noun: "session",
+    reference: "da Sessão",
+    act: "export",
+    takes: "<arquivo>",
+    help: "Grava a conversa de um agente",
+    kind: "reading",
+    needs: "read",
+    function: "run-sessions.copy",
+    async ask({ runSessions }, typed, folder) {
+      // Without them, the line is not valid.
+      const session = typed.reference!;
+      // Who writes it is another process, in another folder.
+      const into = resolve(folder(), typed.value!);
+      return replyToCopy(await runSessions.copy({ session, into }), into);
     },
   },
 ];

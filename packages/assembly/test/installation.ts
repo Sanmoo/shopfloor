@@ -197,6 +197,7 @@ export async function installationFor(t: TestContext) {
         root,
         release,
         author: "ops",
+        folder: () => root,
         preparation: installation.preparation,
         open: (request) => openForCli(deps, request, here),
         out: (text) => (said.out += `${text}\n`),

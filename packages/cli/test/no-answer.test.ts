@@ -192,6 +192,7 @@ describe("a line that changes nothing", () => {
       contracts: {
         views: { ...views, status: fail, configurationHistory: fail, definitionHistory: fail },
         configurationApplication: { ...configurationApplication, check: fail },
+        runSessions: { copy: fail },
       },
     });
   };
@@ -204,14 +205,17 @@ describe("a line that changes nothing", () => {
     expect(await failing(line, error)).toEqual({ kind: "done", code: 3, out: "", err });
   });
 
-  test.for(["config --history", "definition --history --limit 5"])(
-    "the Controller is of another Release: `%s`",
-    async (line) => {
-      const done = { kind: "done", code: 2, out: "", err: otherRelease(line) };
-      const error = new NoAnswer("other-release", "0.2.0");
-      expect(await failing(`factory ${line}`, error)).toEqual(done);
-    },
-  );
+  test.for([
+    "config --history",
+    "definition --history --limit 5",
+    "session 5b0c export a.jsonl",
+    "session 5b0c export -- -a.jsonl",
+    "session -- -5b0c export -a.jsonl",
+  ])("the Controller is of another Release: `%s`", async (line) => {
+    const done = { kind: "done", code: 2, out: "", err: otherRelease(line) };
+    const error = new NoAnswer("other-release", "0.2.0");
+    expect(await failing(`factory ${line}`, error)).toEqual(done);
+  });
 
   test("the Controller does not know the function: it is a defect", async () => {
     const done = { kind: "done", code: 1, out: "", err: notExposed };

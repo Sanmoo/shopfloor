@@ -4,6 +4,7 @@ import type { InstallationControl } from "@factory/administration/api/installati
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Problem } from "@factory/administration/api/types";
 import type { DefinitionApplication } from "@factory/definition/api/definition-application";
+import type { RunSessions } from "@factory/execution/api/run-sessions";
 import type { Block } from "@factory/queries/api/types";
 import type { Views } from "@factory/queries/api/views";
 import type { ResourceActs } from "@factory/resources/api/resource-acts";
@@ -18,6 +19,7 @@ export type Contracts = {
   readonly definitionApplication: DefinitionApplication;
   readonly installationControl: InstallationControl;
   readonly resourceActs: ResourceActs;
+  readonly runSessions: RunSessions;
 };
 
 export type Opened =
@@ -67,6 +69,8 @@ export type CliDeps = {
   readonly release: string;
   /** The user of the system that runs the CLI. */
   readonly author: string;
+  /** The current one, for relative paths. Throws if someone erased it: only who needs it asks. */
+  readonly folder: () => string;
   /** Works without opening the Installation. */
   readonly preparation: InstallationPreparation;
   /** At most once for each line. `seconds`: the deadline of each call through the socket. */

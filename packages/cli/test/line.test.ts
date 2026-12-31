@@ -13,6 +13,7 @@ factory records     Encerra os registros, antes de trocar de Release; reabre os 
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
+factory session     Grava a conversa de um agente
 
 Para ver as linhas de um: \`factory help config\`.
 `;
@@ -34,6 +35,7 @@ factory definition apply <commit>           Aplica um commit
 `;
 const ofResource =
   "factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox\n";
+const ofSession = "factory session <identidade> export <arquivo>  Grava a conversa de um agente\n";
 const ofSetup = "factory setup  Cria o que falta na pasta da Instalação\n";
 const ofQuota = "factory quota  Mostra a cota do GitHub e as janelas fechadas\n";
 const ofStop = "factory stop  Manda o Controlador parar, guardando o progresso\n";
@@ -49,6 +51,7 @@ test.for([
   { line: "factory config --history --help", out: ofConfig },
   { line: "factory stop --help", out: ofStop },
   { line: "factory definition apply --help", out: ofDefinition },
+  { line: "factory session export --help", out: ofSession },
   { line: "factory --version", out: "0.1.0\n" },
 ])("`$line` only writes, and ends with 0", async ({ line, out }) => {
   const { asked, run } = installation();
@@ -130,6 +133,22 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     },
     { line: "factory resource 5c1e check", problem: "Não entendi `check`.", help: ofResource },
     { line: "factory resource 5c1e verify 9d2a", problem: "Não entendi `9d2a`.", help: ofResource },
+    {
+      line: "factory session export a.jsonl",
+      problem: "Falta a identidade da Sessão.",
+      help: ofSession,
+    },
+    { line: "factory session 5b0c export", problem: "Falta o arquivo.", help: ofSession },
+    {
+      line: "factory session 5b0c export a.jsonl b.jsonl",
+      problem: "Não entendi `b.jsonl`.",
+      help: ofSession,
+    },
+    {
+      line: "factory session 5b0c export -a.jsonl",
+      problem: "`-a` não vale aqui.",
+      help: ofSession,
+    },
   ])("`$line`", async ({ line, problem, help }) => {
     const { asked, run } = installation();
     const err = `${problem}\n\n${help ?? (line.startsWith("factory definition") ? ofDefinition : general)}`;
@@ -141,6 +160,7 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: "factory records", help: ofRecords },
     { line: "factory resource", help: ofResource },
     { line: "factory resource 5c1e", help: ofResource },
+    { line: "factory session 5b0c", help: ofSession },
     { line: `factory resource --id ${id} 5c1e`, help: ofResource },
     // Half of a line that the CLI wrote: another problem would hide what is missing.
     { line: `factory records --id ${id}`, help: ofRecords },

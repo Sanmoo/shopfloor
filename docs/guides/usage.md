@@ -481,6 +481,7 @@ factory records     Encerra os registros, antes de trocar de Release; reabre os 
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
+factory session     Grava a conversa de um agente
 
 Para ver as linhas de um: `factory help config`.
 ```
@@ -628,7 +629,19 @@ factory image
 Nenhuma Imagem.
 ```
 
-Nesta Release, a Factory ainda não cria Sandboxes nem Imagens. Por isso, as respostas de `problem` e `image` são, quase sempre, as daqui.
+**`session`** grava num arquivo a conversa de um agente com o modelo, com as ferramentas que ele chamou. O arquivo sai em JSONL: uma linha em JSON para cada mensagem.
+
+```sh
+factory help session
+```
+
+```text
+factory session <identidade> export <arquivo>  Grava a conversa de um agente
+```
+
+A pasta do arquivo tem de existir, e a Factory não substitui um que já está lá. Se o nome começa por `-`, ponha `--` antes dele. **A conversa tem o código e tudo o que o agente leu:** só o seu usuário abre o arquivo, e convém olhá-lo antes de o mandar a alguém.
+
+Nesta Release, a Factory ainda não cria Sandboxes nem Imagens, e não chama agentes. Por isso, as respostas de `problem` e `image` são, quase sempre, as daqui, e não há conversa para gravar.
 
 Os comandos para Tickets ainda não estão nesta Release.
 
