@@ -11,9 +11,10 @@ if (file === undefined || folder === undefined) {
 }
 // The key does not go in an argument, which the whole machine sees.
 const key = await text(process.stdin);
+const content = readFileSync(file);
 let records: Buffer;
 try {
-  records = decrypt(readFileSync(file), key);
+  records = decrypt(content, key);
 } catch {
   console.error("Não abri: a chave é outra, ou o arquivo não está inteiro.");
   process.exit(1);
