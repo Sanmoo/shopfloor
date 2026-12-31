@@ -1,5 +1,5 @@
 import type { Fact, Position } from "../api/types.ts";
-import { changeOccurrence, failAttempt, occurrenceAt } from "./cessation.ts";
+import { changeOccurrence, failAttempt, isHeld, occurrenceAt } from "./cessation.ts";
 import type { ImagePreparation, PlacedInputs, PreparedCode, Provided } from "./environment.ts";
 import type { Occurrence, Run } from "./run.ts";
 import { type Moment, stopForFailure } from "./stops.ts";
@@ -15,10 +15,14 @@ const isStopped = ({ stops }: Run, position: Position) =>
   stops.some((stop) => stop.position === null || stop.position === position);
 
 /** Whether the next thing of the run is that an agent takes this activity forward, now or when what delays it goes away. */
-export const isWaitingForAgent = (run: Run, { position, limits, result }: Occurrence): boolean =>
+export const isWaitingForAgent = (
+  run: Run,
+  { position, limits, result, delivery }: Occurrence,
+): boolean =>
   run.outcome === null &&
   run.level.level !== "ended" &&
   result === null &&
+  !isHeld(delivery) &&
   // No agent publishes.
   limits.minutes !== null &&
   !isStopped(run, position) &&
@@ -85,6 +89,7 @@ export function beginPreparation(run: Run, position: Position, { newId }: Moment
     attempt: servingAttempt(each),
     isAttemptOpen: true,
     delay: null,
+    resends: each.isAttemptOpen ? each.resends : 0,
     declarations: each.declarations + (run.sandbox ? 0 : 1),
   }));
   const asked = {

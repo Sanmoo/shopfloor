@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { AgentStep, ChooseStep } from "../../src/domain/process.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { verify } from "../domain/verify.ts";
-import { invocation, occurrence, profile, sandbox } from "../invocation.ts";
+import { invocation, occurrence, profile, resultWith, sandbox } from "../invocation.ts";
 import { definition, type Place, preparing, start } from "./preparing.ts";
 
 const level = (to: Run["level"]["level"]) => ({ level: { version: 1, level: to } });
@@ -138,7 +138,7 @@ test("the bound copy is damaged in the middle: the run stops, and what it did st
   expect(await look()).toBeNull();
 });
 
-const done = occurrence({ isAttemptOpen: false, result: { change: { exists: true } } });
+const done = occurrence({ isAttemptOpen: false, result: resultWith(true) });
 
 test("an activity after another one: the bound version says which agent does it", async () => {
   const { standard } = definition.processes;

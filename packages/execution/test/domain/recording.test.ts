@@ -10,7 +10,7 @@ import {
   type Restriction,
 } from "../../src/domain/recording.ts";
 import { firstProgress, newRun, type Run } from "../../src/domain/run.ts";
-import { invocation, occurrence } from "../invocation.ts";
+import { invocation, occurrence, resultWith } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
 const run: Run = {
@@ -22,7 +22,7 @@ const run: Run = {
   occurrences: [occurrence()],
 };
 const at = (level: Level): Partial<Run> => ({ level: { version: 1, level } });
-const accepted = occurrence({ result: { change: null } });
+const accepted = occurrence({ result: resultWith(null) });
 const none: Restriction = { start: false, finish: false };
 const asked = { position: "0", attempt: 2 };
 

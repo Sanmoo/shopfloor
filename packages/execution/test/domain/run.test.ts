@@ -14,7 +14,7 @@ test("a process that only ends has its end in the first record", () => {
   expect(firstProgress(processOf([choose]))).toEqual({
     occurrences: [],
     decisions: [{ position: "0", case: "otherwise" }],
-    end: { position: "0/otherwise/0" },
+    end: { position: "0/otherwise/0", outcome: "complete", show: [] },
     stops: [],
   });
 });

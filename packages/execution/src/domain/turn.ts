@@ -25,6 +25,7 @@ export const deliver = (run: Run, { position }: Invocation, output: Value | unde
     ...each,
     delivery: {
       number: (each.delivery?.number ?? 0) + 1,
+      judgement: null,
       ...(output !== undefined && { output }),
     },
   }));

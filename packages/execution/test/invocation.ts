@@ -1,6 +1,6 @@
 import type { Delegation, Invocation } from "../src/domain/invocation.ts";
 import type { Profile } from "../src/domain/process.ts";
-import type { Occurrence, Run, Sandbox } from "../src/domain/run.ts";
+import type { Occurrence, Result, Run, Sandbox } from "../src/domain/run.ts";
 
 /** An activity in its second attempt, of three. */
 export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
@@ -18,8 +18,17 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   queue: { id: "q1", index: 0, tried: [] },
   session: null,
   delivery: null,
+  resends: 0,
   result: null,
   ...change,
+});
+
+/** `exists`: whether the unit has a version after the activity. null: the activity has no change. */
+export const resultWith = (exists: boolean | null): Result => ({
+  output: { alerts: [] },
+  version: exists ? "c2" : null,
+  change: exists === null ? null : { produced: exists, exists, hasPullRequest: false },
+  acceptedAt: "2026-12-30T10:00:00.000Z",
 });
 
 export const sandbox = (change: Partial<Sandbox> = {}): Sandbox => ({

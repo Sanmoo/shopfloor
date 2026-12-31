@@ -1,4 +1,4 @@
-import type { EndCause, Fact, Position, StopDetails } from "../api/types.ts";
+import type { EndCause, Fact, Position, Risk, StopDetails } from "../api/types.ts";
 import type { Profile } from "./process.ts";
 
 /** The processes of an invocation. `boot`: of the machine, when they were read. */
@@ -17,12 +17,27 @@ export type AccessRefusal =
   | { readonly kind: "next-profile"; readonly agent: string }
   | { readonly kind: "impeded"; readonly fact: Fact; readonly resource: StopDetails };
 
+/** Why what the agent delivered is refused. `fact`: what the team reads. */
+export type RefusedDelivery =
+  | { readonly cause: "output-rejected" | "integrity-lost"; readonly fact: Fact }
+  | { readonly cause: "not-preserved"; readonly risk: Risk };
+
 /** Why an invocation has to end, and since when. The first one stays. */
 export type RequiredEnd =
   | {
       readonly at: string;
-      readonly cause: Exclude<EndCause, "not-started" | "provider-failed" | "delegate-quota">;
+      readonly cause: Exclude<
+        EndCause,
+        | "not-started"
+        | "provider-failed"
+        | "delegate-quota"
+        | "sandbox-lost"
+        | RefusedDelivery["cause"]
+      >;
     }
+  | ({ readonly at: string } & RefusedDelivery)
+  /** `failsAttempt`: false when the inspection found it, and only what was delivered there does not count. */
+  | { readonly at: string; readonly cause: "sandbox-lost"; readonly failsAttempt?: false }
   /** `agent`: whose queue of models it is. */
   | {
       readonly at: string;

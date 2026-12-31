@@ -24,7 +24,7 @@ import { createQuotas } from "../../src/application/quotas.ts";
 import { recover } from "../../src/application/recover.ts";
 import { createSupervision } from "../../src/application/supervisor.ts";
 import { requireEnd } from "../../src/domain/cessation.ts";
-import type { Invocation, RequiredEnd } from "../../src/domain/invocation.ts";
+import type { Invocation, RefusedDelivery, RequiredEnd } from "../../src/domain/invocation.ts";
 import { agentMachine, memoryFiles } from "../doubles/agent-machine.ts";
 import type { Move } from "../doubles/agent-script.ts";
 import { sessionsInMemory } from "../doubles/kept-sessions.ts";
@@ -39,7 +39,7 @@ export const secret = "marked-credential";
 
 type SimpleCause = Exclude<
   RequiredEnd["cause"],
-  "not-started" | "provider-failed" | "delegate-quota"
+  "not-started" | "provider-failed" | "delegate-quota" | RefusedDelivery["cause"]
 >;
 
 export const orderOf = (session: string | null): AgentOrder => ({

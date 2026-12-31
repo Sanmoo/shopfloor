@@ -1,6 +1,7 @@
-import type { Position, Spent, Stop, StopCause, Value } from "../api/types.ts";
+import type { ChangeFacts } from "../api/change-around-activity.ts";
+import type { Position, RunEnd, ShownItem, Spent, Stop, StopCause, Value } from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
-import { advance } from "./advance.ts";
+import { advance, type Advance } from "./advance.ts";
 import type {
   Delay,
   EnvironmentEvent,
@@ -11,7 +12,30 @@ import type {
 } from "./environment.ts";
 import type { Invocation, KeptSession } from "./invocation.ts";
 import type { LevelOrder, ReserveOrder } from "./orders.ts";
-import type { AcceptedResult, Activity, Decision, Process } from "./process.ts";
+import type { Activity, AgentStep, Decision, EndStep, Process, Shown } from "./process.ts";
+
+/** The current version of the change after an activity, and what the inspection found. */
+export type Inspected = {
+  readonly version: string | null;
+  readonly change: ChangeFacts | null;
+};
+/** What became of a delivery. `returned`: the agent has not answered it yet with another one. `discarded`: nothing of it counts. */
+export type Judgement =
+  | { readonly kind: "returned"; readonly text: string }
+  | ({ readonly kind: "approved" } & Inspected)
+  | { readonly kind: "not-preserved" }
+  | { readonly kind: "discarded" };
+/** `number` grows with each one of the activity. Without `output`, the agent stopped without a result. `judgement` null: nobody judged it. */
+export type Delivery = {
+  readonly number: number;
+  readonly output?: Value;
+  readonly judgement: Judgement | null;
+};
+/** It never changes. */
+export type Result = Inspected & {
+  readonly output: Readonly<Record<string, Value>>;
+  readonly acceptedAt: string;
+};
 
 export type Occurrence = {
   readonly position: Position;
@@ -49,9 +73,11 @@ export type Occurrence = {
   } | null;
   /** The conversation that the next invocation continues. */
   readonly session: KeptSession | null;
-  /** The last one. `number` grows with each one. Without `output`, the agent stopped without a result. */
-  readonly delivery: { readonly number: number; readonly output?: Value } | null;
-  readonly result: AcceptedResult | null;
+  /** The last one. null: there is none, or its result was accepted. */
+  readonly delivery: Delivery | null;
+  /** How many outputs of the attempt came back for not being what the process asks. */
+  readonly resends: number;
+  readonly result: Result | null;
 };
 
 /** The sandbox in use, or that was asked for. The three facts are independent: a later one does not erase another. */
@@ -71,12 +97,12 @@ export type Sandbox = {
 };
 
 /** Where a run is in its process. */
-type Progress = {
+export type Progress = {
   /** In the order in which they became due. */
   readonly occurrences: readonly Occurrence[];
   readonly decisions: readonly Decision[];
   /** The end that was reached. */
-  readonly end: { readonly position: Position } | null;
+  readonly end: ({ readonly position: Position } & RunEnd) | null;
   /** The open ones. */
   readonly stops: readonly Stop[];
 };
@@ -119,22 +145,64 @@ const newOccurrence = (position: Position, step: Activity): Occurrence => ({
   queue: null,
   session: null,
   delivery: null,
+  resends: 0,
   result: null,
+});
+
+/** What the process does next, from what is recorded. */
+export const advanceFrom = (
+  process: Process,
+  { occurrences, decisions }: Pick<Progress, "occurrences" | "decisions">,
+): Advance =>
+  advance(process, "implement", {
+    results: new Map(
+      occurrences.flatMap(({ position, result }) => (result ? [[position, result]] : [])),
+    ),
+    decisions: new Map(decisions.map((each) => [each.position, each])),
+  });
+
+/** What the process says of an activity that is due, and that an agent does. */
+export const agentStepAt = (process: Process, run: Run, position: Position): AgentStep =>
+  advanceFrom(process, run).due.find((each) => each.position === position)!.step as AgentStep;
+
+/** A field that the agent left out is not shown. */
+function shownItem({ title, value }: Shown, occurrences: readonly Occurrence[]): ShownItem[] {
+  if (value.from === "change") return [];
+  const activity = occurrences.find(({ step, result }) => step === value.step && result !== null);
+  const field = activity?.result?.output[value.field];
+  if (field === undefined) return [];
+  return typeof field === "string"
+    ? [{ kind: "text", title: title!, text: field }]
+    : [{ kind: "alerts", alerts: field as readonly string[] }];
+}
+
+const endAt = (
+  { step, position }: { readonly step: EndStep; readonly position: Position },
+  occurrences: readonly Occurrence[],
+): Progress["end"] => ({
+  position,
+  outcome: step.outcome,
+  show: step.show.flatMap((each) => shownItem(each, occurrences)),
+});
+
+/** Adds what comes next. */
+export const follow = <Known extends Progress>(run: Known, next: Advance): Known => ({
+  ...run,
+  occurrences: [
+    ...run.occurrences,
+    ...next.due.map(({ position, step }) => newOccurrence(position, step)),
+  ],
+  decisions: [...run.decisions, ...next.decisions],
+  end: next.end && endAt(next.end, run.occurrences),
 });
 
 /** Throws for a process that has nothing to do and does not end. The Definition refuses one. */
 export function firstProgress(process: Process): Progress {
-  const { due, decisions, end } = advance(process, "implement", {
-    results: new Map(),
-    decisions: new Map(),
-  });
-  if (due.length === 0 && !end) throw new Error("the process stops before its first activity");
-  return {
-    occurrences: due.map(({ position, step }) => newOccurrence(position, step)),
-    decisions,
-    end: end && { position: end.position },
-    stops: [],
-  };
+  const nothing: Progress = { occurrences: [], decisions: [], end: null, stops: [] };
+  const next = advanceFrom(process, nothing);
+  if (next.due.length === 0 && !next.end)
+    throw new Error("the process stops before its first activity");
+  return follow(nothing, next);
 }
 
 /** The kept copy of the bound version is damaged. */

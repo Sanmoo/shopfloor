@@ -23,7 +23,7 @@ import {
   type RequiredEnd,
 } from "../../src/domain/invocation.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
-import { newRun, type Occurrence, type Run } from "../../src/domain/run.ts";
+import { type Judgement, newRun, type Occurrence, type Run } from "../../src/domain/run.ts";
 import { delegation, invocation, occurrence, sandbox, working } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
@@ -76,11 +76,41 @@ const time = reached("time-exhausted", "O tempo da atividade acabou.");
 const cost = reached("cost-exhausted", "O custo da atividade chegou ao limite.");
 const reserve = reached("reserve-exhausted", "O limite total desta execução acabou.", true);
 
+const wrong = {
+  code: "wrong-result",
+  text: "O resultado veio fora do formato que o processo pede.",
+};
+const refused = (code: string) => ({
+  ...exhausted("", ""),
+  code,
+  fact: wrong,
+  attempts: { used: 3, limit: 3 },
+});
+const risk = {
+  episode: "e1",
+  cause: { code: "sandbox-silent", text: "o ambiente não responde" },
+  safePoint: null,
+  atRisk: [],
+  dataMissing: true,
+};
+const atRisk = {
+  ...exhausted("", ""),
+  code: "not-preserved",
+  fact: risk.cause,
+  acts: ["checkAgain", "continueFromSafePoint"],
+  attempts: null,
+  details: { kind: "risk", risk },
+};
+
 /** In the last attempt: whether it goes on, and what stops. `position` null: the whole run. */
 const causes: Record<
   Exclude<EndCause, "provider-failed">,
   { isOpen: boolean; position: string | null; cause: object | null }
 > = {
+  delivered: { isOpen: true, position: null, cause: null },
+  "output-rejected": { isOpen: false, position: "0", cause: refused("output-invalid") },
+  "integrity-lost": { isOpen: false, position: "0", cause: refused("failed") },
+  "not-preserved": { isOpen: true, position: "0", cause: atRisk },
   level: { isOpen: true, position: null, cause: null },
   installation: { isOpen: true, position: null, cause: null },
   "controller-gone": { isOpen: true, position: null, cause: null },
@@ -111,7 +141,8 @@ const causes: Record<
 describe.each(Object.entries(causes))(
   "the end by `%s`",
   (cause, { isOpen, position, cause: stopped }) => {
-    const end = { at, cause, failsAttempt: true, agent: "reviewer" } as RequiredEnd;
+    const more = { failsAttempt: true, agent: "reviewer", fact: wrong, risk };
+    const end = { at, cause, ...more } as RequiredEnd;
     const finish = (change: Partial<Occurrence>, run: Partial<Run> = {}) =>
       endInvocation({ ...runWith({ spent, ...change }, [gone(end)]), ...run }, "i1", left, moment);
 
@@ -125,10 +156,11 @@ describe.each(Object.entries(causes))(
       );
     });
 
-    test("with an attempt left: a failure begins it, without a stop", () => {
+    test("with an attempt left: a failure begins it, without a stop, unless it would only repeat", () => {
       const { occurrences, stops } = finish({ attempt: 2 });
       expect(occurrences[0]).toMatchObject({ attempt: 2, isAttemptOpen: isOpen });
-      expect(stops).toHaveLength(stopped && isOpen ? 1 : 0);
+      const isForGood = cause === "output-rejected" || cause === "integrity-lost";
+      expect(stops).toHaveLength(stopped && (isOpen || isForGood) ? 1 : 0);
     });
 
     test("with the end of the run asked for, no stop", () => {
@@ -468,6 +500,38 @@ describe("the sandbox of the run", () => {
       { causes: [{ code: "attempts-exhausted" }, { code: "cost-exhausted" }] },
       { causes: [{ code: "reserve-exhausted" }] },
     ]);
+  });
+});
+
+describe("what the end of an attempt makes of its delivery", () => {
+  const fact = { code: "x", text: "x" };
+  const after = (judgement: Judgement | null) => {
+    const delivery = { number: 1, output: "Done.", judgement };
+    return failAttempt(runWith({ delivery }), "0", fact, moment).occurrences[0]!;
+  };
+  test.each<[string, Judgement | null]>([
+    ["nobody judged it", null],
+    ["it was not preserved", { kind: "not-preserved" }],
+  ])("%s: it does not count any more", (_name, judgement) =>
+    expect(after(judgement)).toMatchObject({
+      isAttemptOpen: false,
+      delivery: { number: 1, judgement: { kind: "discarded" } },
+    }),
+  );
+  test("it came back: the next attempt still has to know why", () => {
+    const judgement = { kind: "returned", text: "Fix it." } as const;
+    expect(after(judgement)).toMatchObject({ isAttemptOpen: false, delivery: { judgement } });
+  });
+  test("it was approved: the attempt waits for its result, also with the sandbox lost", () => {
+    const judgement = { kind: "approved", version: null, change: null } as const;
+    expect(after(judgement)).toMatchObject({ isAttemptOpen: true, delivery: { judgement } });
+    const delivery = { number: 1, output: "Done.", judgement };
+    const run = runWith({ delivery }, [gone({ at, cause: "delivered" })]);
+    const lost = noteSituation(run, "sb1", "ceased", moment);
+    expect(endInvocation(lost, "i1", left, moment)).toMatchObject({
+      occurrences: [{ isAttemptOpen: true, delivery }],
+      stops: [],
+    });
   });
 });
 

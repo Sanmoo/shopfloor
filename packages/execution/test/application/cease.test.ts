@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import { requireEndOf } from "../../src/domain/cessation.ts";
+import { requireEnd, requireEndOf } from "../../src/domain/cessation.ts";
+import type { RequiredEnd } from "../../src/domain/invocation.ts";
 import type { Move } from "../doubles/agent-script.ts";
 import { sessionsInMemory } from "../doubles/kept-sessions.ts";
 import { endless } from "../doubles/writes.ts";
@@ -73,6 +74,20 @@ test("a deaf agent is killed after 30 s, and calls nothing in between", async ()
   expectOver(place, "level");
   expect(place.occurrence().spent.seconds).toBe(30);
 });
+
+test.each(["delivered", "output-rejected"] as const)(
+  "one that has nothing more to do (%s) is killed after 5 s",
+  async (cause) => {
+    const place = factory([hangs]);
+    const { begin, runs, work } = place.controller();
+    await begin();
+    place.machine.processes.get("i1")!.isDeaf = true;
+    const end = { at: start, cause, fact: { code: "wrong-result", text: "x" } } as RequiredEnd;
+    runs.update("r1", (run) => requireEnd(run, end, () => true));
+    expect(await work()).toEqual({ again: undefined, took: 5000 });
+    expectOver(place, cause);
+  },
+);
 
 test("when the Factory stops, nobody waits for the agent", async () => {
   const place = factory([bash]);

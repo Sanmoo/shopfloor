@@ -19,8 +19,10 @@ import { advanceAuthorizationStandIn } from "../../api-test/advance-authorizatio
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
+import type { ChangeAroundActivity } from "../../src/api/change-around-activity.ts";
 import { alarmsOf } from "../../src/adapters/alarm.ts";
-import type { AgentOrder } from "../../src/application/agent-port.ts";
+import type { AgentOrder, TurnEnd } from "../../src/application/agent-port.ts";
+import { createAccept } from "../../src/application/accept.ts";
 import { createAuthorize } from "../../src/application/authorize.ts";
 import { createCease } from "../../src/application/cease.ts";
 import { createChooseProfile } from "../../src/application/choose-profile.ts";
@@ -34,6 +36,7 @@ import { createStartAgent, type StartAgent } from "../../src/application/start-a
 import { createSupervision } from "../../src/application/supervisor.ts";
 import { createWork } from "../../src/application/work.ts";
 import { changeOccurrence } from "../../src/domain/cessation.ts";
+import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { agentMachine, memoryFiles } from "../doubles/agent-machine.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
@@ -43,6 +46,8 @@ import { nothing, recordsInMemory } from "../doubles/records.ts";
 import { endless, reach, type Writes } from "../doubles/writes.ts";
 import { profile } from "../invocation.ts";
 import { started } from "../started.ts";
+
+type InspectRequest = Parameters<ChangeAroundActivity["inspect"]>[0];
 
 export const start = "2026-12-30T10:00:00.000Z";
 export const definition = sampleDefinition();
@@ -94,6 +99,9 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
   const witness = {
     creates(_order: AgentOrder, _supervisors: Supervisors): void {},
     ends(_grant: string): void {},
+    /** And of how each turn ended, and of each answer about a delivery, as soon as there is one. */
+    turns(_end: TurnEnd): void {},
+    inspects(_request: InspectRequest, _answer: Inspection): void {},
   };
   /** What was asked of who prepares something outside, with the identity of each request. */
   const calls: string[] = [];
@@ -213,7 +221,12 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
         return {
           ...agent,
           ready: answerTo("ready", () => agent.ready),
-          turn: (message) => answerTo("turn", () => agent.turn(message)),
+          turn: (message) =>
+            answerTo("turn", async () => {
+              const end = await agent.turn(message);
+              witness.turns(end);
+              return end;
+            }),
         };
       },
       read: (...request) => answerTo("machine", () => agents.processes.read(...request)),
@@ -298,25 +311,36 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       modelQueue: queues,
       sleep: (ms, signal) => clock.sleep(ms, signal),
     });
+    const around: typeof engineering = {
+      ...engineering,
+      effectiveDeclaration: (request) =>
+        asked(`declaration ${request.attempt}/${request.request}`, () =>
+          engineering.effectiveDeclaration(request),
+        ),
+      prepare: (request) =>
+        asked(`prepare ${request.attempt} ${request.sandbox}`, () => engineering.prepare(request)),
+      inspect: (request) =>
+        asked(`inspect ${request.delivery}`, async () => {
+          const answer = await engineering.inspect(request);
+          witness.inspects(request, answer);
+          return answer;
+        }),
+    };
+    const accept = createAccept({
+      ...deps,
+      supervisors,
+      definitionContent: content,
+      changeAroundActivity: { engineering: around },
+      bytesOf: (text) => Buffer.byteLength(text),
+    });
     const work = createWork({
       ...deps,
+      supervisors,
       authorize,
       chooseProfile,
       startAgent: script ? startAgent : equippedOnly,
       definitionContent: content,
-      changeAroundActivity: {
-        engineering: {
-          ...engineering,
-          effectiveDeclaration: (request) =>
-            asked(`declaration ${request.attempt}/${request.request}`, () =>
-              engineering.effectiveDeclaration(request),
-            ),
-          prepare: (request) =>
-            asked(`prepare ${request.attempt} ${request.sandbox}`, () =>
-              engineering.prepare(request),
-            ),
-        },
-      },
+      changeAroundActivity: { engineering: around },
       images: {
         obtain: (request) =>
           asked(`image ${request.slot}`, async () => await images.respond(request)),
@@ -350,6 +374,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       records,
       supervisors,
       cease,
+      accept,
       recover: () => recover({ runs, sessions, folders }),
       provideEnvironment: createProvideEnvironment(deps),
       /** Does what is due once, as the loop does. Answers when to ask again. `null`: nothing is due. */

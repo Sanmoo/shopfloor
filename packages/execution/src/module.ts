@@ -44,6 +44,7 @@ import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
 import type { TicketReading } from "./api/ticket-reading.ts";
 import type { WorkRuns } from "./api/work-runs.ts";
+import { createAccept } from "./application/accept.ts";
 import type { AgentProcesses, AgentSessions, ModelCatalog } from "./application/agent-port.ts";
 import { createAppliedDefinitionChecks } from "./application/applied-definition-checks.ts";
 import { createAuthorize } from "./application/authorize.ts";
@@ -199,12 +200,15 @@ export async function createExecution(
     ...deps,
     materials,
     runs,
+    supervisors,
     authorize,
     chooseProfile,
     startAgent,
     newId,
     now,
   });
+  const bytesOf = (text: string) => Buffer.byteLength(text);
+  const accept = createAccept({ ...deps, runs, supervisors, bytesOf, newId, now, wake });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,
@@ -217,7 +221,7 @@ export async function createExecution(
       ...deps,
       runs,
       records,
-      bytesOf: (text) => Buffer.byteLength(text),
+      bytesOf,
       newId,
       now,
       wake,
@@ -236,8 +240,8 @@ export async function createExecution(
     recover: () => recover({ runs, sessions, folders }),
     start() {
       loop = startWorkLoop({
-        objects: () => [...cease.objects(), ...work.objects()],
-        plan: (object) => ({ due: [...cease.plan(object).due, ...work.plan(object).due] }),
+        objects: () => [cease, accept, work].flatMap(({ objects }) => objects()),
+        plan: (object) => ({ due: [cease, accept, work].flatMap(({ plan }) => plan(object).due) }),
         database,
         clock,
         log,

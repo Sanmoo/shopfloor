@@ -10,10 +10,6 @@ Funcionalidade: Pôr um agente para trabalhar
   Cenário: O agente encontra o que precisa
     Então ele vê a cópia do código e as skills dele
 
-  Cenário: O agente entrega
-    Quando ele entrega o resultado
-    Então a entrega fica guardada, e ele espera vivo
-
   Esquema do Cenário: Uma ordem vale na resposta, antes de a Factory fazer mais alguma coisa: <ordem>
     Dado que o laço da Factory está parado
     Quando <ordem>
