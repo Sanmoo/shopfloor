@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
+import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database, Row, Step } from "@factory/shared/sqlite";
@@ -13,7 +14,8 @@ import type { Trouble } from "../domain/trouble.ts";
 /**
  * What is outside `tickets.document` has to be found in SQL, or to survive a damaged document.
  * `source`: the number of the repository. `reference`: in lower case, because GitHub does not tell the case apart.
- * `definition`: the version that `open_unit` is bound to. `observation`: the number of the last one that was recorded.
+ * `definition`: the version that `open_unit` is bound to. `cycle`: its number, 1 of `w1`.
+ * `observation`: the number of the last one that was recorded.
  * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
@@ -29,6 +31,7 @@ export const steps: readonly Step[] = [
      reference TEXT NOT NULL,
      open_unit TEXT,
      definition TEXT,
+     cycle INTEGER,
      is_observed INTEGER NOT NULL,
      observation INTEGER NOT NULL,
      owes INTEGER NOT NULL,
@@ -75,6 +78,7 @@ export const columnsOf = (ticket: Ticket) => ({
   reference: ticket.page.reference.toLowerCase(),
   open_unit: ticket.open && ticket.open.unit,
   definition: ticket.open && ticket.open.binding.definition,
+  cycle: ticket.open && ticket.open.cycle,
   is_observed: Number(isObserved(ticket)),
   observation: ticket.observations,
   owes: Number(owesFollow(ticket)),
@@ -131,11 +135,13 @@ export function ticketsIn(
     };
   }
 
+  function find(id: string) {
+    const [found] = tickets.where("id = ?", id);
+    return found && ("damaged" in found ? "damaged" : found.aggregate);
+  }
+
   return {
-    find(id) {
-      const [found] = tickets.where("id = ?", id);
-      return found && ("damaged" in found ? "damaged" : found.aggregate);
-    },
+    find,
     create: (id, aggregate) => void tickets.create(id, { aggregate, answer }),
     update: (id, decide) =>
       void tickets.update(id, (current) => {
@@ -150,6 +156,19 @@ export function ticketsIn(
         const aggregate = decide(current, drawn);
         return { aggregate, answer, records: [...records, { kind: "admission" }] };
       }),
+    bindings: () => Number(database.read.one("SELECT bindings FROM counters")!["bindings"]),
+    openUnits: () =>
+      database.read
+        .all("SELECT * FROM tickets WHERE open_unit IS NOT NULL ORDER BY id")
+        .map((row) => {
+          const ticket = find(String(row["id"]));
+          return {
+            use: `${String(row["reference"])} (w${String(row["cycle"])})`,
+            definition: String(row["definition"]) as DefinitionVersion,
+            // A document that can be read may have lost its unit too.
+            binding: ticket === "damaged" ? null : (ticket?.open?.binding ?? null),
+          };
+        }),
     knowsUnit: (unit) => isTaken("unit", prefixOf(unit)),
     mentioned() {
       const all = tickets.where("TRUE");
