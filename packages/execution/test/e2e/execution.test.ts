@@ -16,6 +16,8 @@ import { advanceAuthorizationStandIn } from "../../api-test/advance-authorizatio
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
 import { publishActivityStandIn } from "../../api-test/publish-activity.ts";
+import { runEndingsStandIn } from "../../api-test/run-endings.ts";
+import { runEventsStandIn } from "../../api-test/run-events.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import {
   createExecution,
@@ -52,6 +54,8 @@ test("the records in a file open again, with what was set before", async (t) => 
       changeTools: { engineering: changeToolsStandIn() },
       publishActivity: { engineering: publishActivityStandIn() },
       ticketReading: { steering: ticketReadingStandIn() },
+      runEvents: { steering: runEventsStandIn() },
+      runEndings: { steering: runEndingsStandIn(), engineering: runEndingsStandIn() },
     });
     await module.recover();
     module.start();

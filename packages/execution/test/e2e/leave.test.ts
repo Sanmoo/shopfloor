@@ -64,11 +64,8 @@ const inTime = ({ clock }: World, isSo: () => void, step = 250) =>
   );
 const givesBack = async (world: World) => {
   await inTime(world, () => expect(world.e1().allocation).toBeNull());
-  expect(world.e1()).toMatchObject({
-    sandbox: null,
-    stops: [],
-    environmentEvents: [{ kind: "environment-released", allocation: "a1" }],
-  });
+  expect(world.e1()).toMatchObject({ sandbox: null, stops: [] });
+  await inTime(world, () => expect(world.steering.known("r1").released).toEqual(["a1"]));
   expect(world.sandboxes.released.size).toBe(1);
 };
 

@@ -446,7 +446,7 @@ describe("a fall after each write, or with the answer of a call lost", () => {
         "put 0 r1",
         skills,
       ]);
-      expect(place.run()).toMatchObject({ stops: [], environmentEvents: [{}] });
+      expect(place.run()).toMatchObject({ stops: [], owed: [{}] });
       expect(place.occurrence()).toMatchObject({ attempt: 1, declarations: 1 });
     }
   });

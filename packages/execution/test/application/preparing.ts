@@ -19,6 +19,8 @@ import { advanceAuthorizationStandIn } from "../../api-test/advance-authorizatio
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
 import { type PublishRequest, publishActivityStandIn } from "../../api-test/publish-activity.ts";
+import { runEndingsStandIn } from "../../api-test/run-endings.ts";
+import { runEventsStandIn } from "../../api-test/run-events.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import type { ChangeAroundActivity } from "../../src/api/change-around-activity.ts";
 import { alarmsOf } from "../../src/adapters/alarm.ts";
@@ -29,6 +31,7 @@ import { createCease } from "../../src/application/cease.ts";
 import { createChooseProfile } from "../../src/application/choose-profile.ts";
 import { createCompareQueues } from "../../src/application/compare-queues.ts";
 import { createDefects } from "../../src/application/defects.ts";
+import { createDeliver } from "../../src/application/deliver.ts";
 import { createNativeAnswers } from "../../src/application/native-answers.ts";
 import { createParticipation } from "../../src/application/participation.ts";
 import type { SetAlarm, Supervisors } from "../../src/application/ports.ts";
@@ -43,6 +46,7 @@ import { createRunOrders } from "../../src/application/run-orders.ts";
 import { createStartAgent, type StartAgent } from "../../src/application/start-agent.ts";
 import { createStopActs } from "../../src/application/stop-acts.ts";
 import { createSupervision } from "../../src/application/supervisor.ts";
+import { tellingStops } from "../../src/application/telling.ts";
 import { createWork } from "../../src/application/work.ts";
 import { changeOccurrence } from "../../src/domain/cessation.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
@@ -87,6 +91,9 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
   engineering.declarations.set("c1", { Dockerfile: "FROM debian:13" });
   engineering.target = "c1";
   const publishing = publishActivityStandIn();
+  /** Who hears of the run. */
+  const steering = { events: runEventsStandIn(), endings: runEndingsStandIn() };
+  const ofEngineering = runEndingsStandIn();
   const images = imagesStandIn();
   const sandboxes = sandboxesStandIn();
   /** The commands that run now. Each one goes on until somebody interrupts it. */
@@ -174,7 +181,9 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
 
   /** A Controller, over what the last one left. `writes`: falls after some. Each call is one: it was made, and the answer may be lost. */
   function controller(writes: Writes = endless()) {
-    const { runs, records } = recordsInMemory(kept, writes);
+    const { runs: known, records } = recordsInMemory(kept, writes);
+    const now = () => textOf(clock.now());
+    const runs = tellingStops(known, now);
     async function asked<Answer>(name: string, call: () => Promise<Answer>): Promise<Answer> {
       reach(writes);
       calls.push(name);
@@ -191,7 +200,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
           asked(request.act, () => condition.check(request)),
       },
       newId: () => `id-${++ids}`,
-      now: () => textOf(clock.now()),
+      now,
       wake: (object?: string) => bell.wake(object),
     };
     const supervisors: Supervisors = new Map();
@@ -422,6 +431,34 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       },
       moment,
     });
+    /** It is recorded there, and the answer may be lost. It is no point: nothing else of the run waits for it. */
+    const heard =
+      <Event, Answer>(tell: (event: Event) => Promise<Answer>) =>
+      async (event: Event): Promise<Answer> => {
+        reach(writes);
+        const answer = await tell(event);
+        writes.done += 1;
+        return answer;
+      };
+    const { events, endings } = steering;
+    const hearing = (by: typeof endings): typeof endings => ({
+      ...by,
+      concluded: heard((event) => by.concluded(event)),
+      ended: heard((event) => by.ended(event)),
+    });
+    const deliver = createDeliver({
+      runs,
+      folders,
+      runEvents: {
+        steering: {
+          stopOpened: heard((event) => events.stopOpened(event)),
+          stopResolved: heard((event) => events.stopResolved(event)),
+          environmentNeeded: heard((event) => events.environmentNeeded(event)),
+          environmentReleased: heard((event) => events.environmentReleased(event)),
+        },
+      },
+      runEndings: { steering: hearing(endings), engineering: hearing(ofEngineering) },
+    });
     const defects = createDefects({ ...orders, moment });
     const publish = createPublish({
       ...deps,
@@ -444,6 +481,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       ...work,
       publish,
       leave,
+      deliver,
       nativeAnswers: createNativeAnswers(deps),
       ...createRunOrders(orders),
       stopActs: createStopActs({ ...orders, definitionContent, moment }),
@@ -489,6 +527,8 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     modelQueue,
     engineering,
     publishing,
+    steering,
+    ofEngineering,
     images,
     sandboxes,
     operation,

@@ -20,15 +20,15 @@ function working(): Conducted {
 }
 
 /** An agent works, the team interrupts it and lets it go on, and another one takes its place, until the result of the activity. */
-async function follow(engine: Conducted): Promise<Conducted> {
-  const { until, commands, interrupt, free, isOver, isDone } = engine;
-  await until(() => commands.size > 0 || isDone());
-  if (!isDone()) {
+async function follow(engine: Conducted, accused?: string): Promise<Conducted> {
+  const { until, commands, interrupt, free, isOver, isAccepted } = engine;
+  await until(() => commands.size > 0 || isAccepted());
+  if (!isAccepted()) {
     await interrupt();
-    await until(() => isOver() || isDone());
+    await until(() => isOver() || isAccepted());
     await free();
   }
-  return await toTheEnd(engine);
+  return await toTheEnd(engine, accused);
 }
 
 test("from the start to the end, with an interruption: two agents, one after the other", async () => {
@@ -208,7 +208,7 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
     const engine = working();
     engine.meanwhile(points.indexOf(at) + 1, "answered", () => tell(engine));
     // Some keep it from ever getting to the end.
-    await follow(engine).catch(() => undefined);
+    await follow(engine, accused).catch(() => undefined);
     expect(engine.problems().join("\n")).toContain(accused);
   });
 });

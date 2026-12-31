@@ -193,7 +193,7 @@ describe("the environment is left", () => {
   const event = { kind: "environment-released", at, allocation: "a1" };
   test("the slot goes", () => {
     const left = leaveEnvironment(noteSaved(leaving, { kind: "preserved" }, moment), at);
-    const gone = { allocation: null, sandbox: null, retained: null, environmentEvents: [event] };
+    const gone = { allocation: null, sandbox: null, retained: null, owed: [event] };
     expect(left).toMatchObject(gone);
     expect(leaveEnvironment({ ...runWith(), sandbox: null }, at)).toMatchObject(gone);
   });
@@ -202,7 +202,7 @@ describe("the environment is left", () => {
       allocation: null,
       sandbox: null,
       retained: { allocation: "a1", episode: "e1", cause: risk.cause },
-      environmentEvents: [],
+      owed: [],
     });
   });
 });

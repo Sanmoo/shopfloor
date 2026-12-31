@@ -1,6 +1,7 @@
 import type { ChangeAroundActivity } from "../api/change-around-activity.ts";
 import type { Position, Risk } from "../api/types.ts";
 import { changeOccurrence, discarded, isBeingLeft, isHeld, riskIn } from "./cessation.ts";
+import { owe } from "./events.ts";
 import { isCeasing } from "./invocation.ts";
 import type { Occurrence, Run } from "./run.ts";
 import { type Moment, resolveAt, stopForRisk } from "./stops.ts";
@@ -137,6 +138,5 @@ export function leaveEnvironment(run: Run, now: string): Run {
   const risk = run.sandbox && riskIn(run.sandbox);
   const left = { ...run, allocation: null, sandbox: null };
   if (risk) return { ...left, retained: { allocation, episode: risk.episode, cause: risk.cause } };
-  const event = { kind: "environment-released", at: now, allocation } as const;
-  return { ...left, environmentEvents: [...run.environmentEvents, event] };
+  return owe(left, now, { kind: "environment-released", allocation });
 }

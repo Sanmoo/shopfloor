@@ -42,6 +42,8 @@ import type { ChangeTools } from "./api/change-tools.ts";
 import type { NativeAnswers } from "./api/native-answers.ts";
 import type { PublishActivity } from "./api/publish-activity.ts";
 import type { RunControl } from "./api/run-control.ts";
+import type { RunEndings } from "./api/run-endings.ts";
+import type { RunEvents } from "./api/run-events.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
 import type { StopActs } from "./api/stop-acts.ts";
@@ -56,6 +58,7 @@ import { createCease } from "./application/cease.ts";
 import { createChooseProfile } from "./application/choose-profile.ts";
 import { createCompareQueues, queuesObject } from "./application/compare-queues.ts";
 import { createDefects } from "./application/defects.ts";
+import { createDeliver } from "./application/deliver.ts";
 import { environmentsInUse } from "./application/in-use.ts";
 import { createLeave } from "./application/leave.ts";
 import type { Supervisors } from "./application/ports.ts";
@@ -70,6 +73,7 @@ import { createRunOrders } from "./application/run-orders.ts";
 import { createStartAgent } from "./application/start-agent.ts";
 import { createStopActs } from "./application/stop-acts.ts";
 import { createSupervision } from "./application/supervisor.ts";
+import { tellingStops } from "./application/telling.ts";
 import { createWorkRuns } from "./application/work-runs.ts";
 import { createWork } from "./application/work.ts";
 
@@ -117,6 +121,8 @@ export type Deps = {
   changeAroundActivity: { engineering: ChangeAroundActivity };
   changeTools: { engineering: ChangeTools };
   publishActivity: { engineering: PublishActivity };
+  runEvents: { steering: RunEvents };
+  runEndings: { steering: RunEndings; engineering: RunEndings };
 };
 
 export type Adapters = {
@@ -155,13 +161,13 @@ export async function createExecution(
   const { directory, clock, log } = deps;
   const sessions = await openSessionStore(join(directory, "contents"));
   const database = open(databaseIn(directory), steps);
-  const runs = runsIn(database, clock);
+  const now = () => textOf(clock.now());
+  const runs = tellingStops(runsIn(database, clock), now);
   const records = recordsIn(database);
   const folders = agentFolders(directory);
   const supervisors: Supervisors = new Map();
   const inUse = environmentsInUse();
   const newId = () => randomUUID();
-  const now = () => textOf(clock.now());
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   /** Without an object: something new to do with any of them. */
   const wake = (object?: string) => loop?.wake(object);
@@ -227,6 +233,7 @@ export async function createExecution(
   const accept = createAccept({ ...deps, runs, supervisors, inUse, bytesOf, newId, now, wake });
   const moment = () => ({ now: now(), newId });
   const leave = createLeave({ ...deps, runs, inUse, moment, wake });
+  const deliver = createDeliver({ ...deps, runs, folders });
   const defects = createDefects({ runs, supervisors, moment, wake });
   const elapsed = () => clock.elapsed();
   const compare = createCompareQueues({ ...deps, runs, quotas, elapsed, moment, wake });
@@ -266,12 +273,16 @@ export async function createExecution(
     start() {
       loop = startWorkLoop({
         objects: () =>
-          [cease, accept, work, publish, compare, leave].flatMap(({ objects }) => objects()),
+          [cease, accept, work, publish, compare, leave, deliver].flatMap(({ objects }) =>
+            objects(),
+          ),
         plan: (object, now) =>
           object === queuesObject
             ? compare.plan(now)
             : {
-                due: [cease, accept, work, publish, leave].flatMap(({ plan }) => plan(object).due),
+                due: [cease, accept, work, publish, leave, deliver].flatMap(
+                  ({ plan }) => plan(object).due,
+                ),
               },
         async exhausted(failure) {
           await defects(failure);

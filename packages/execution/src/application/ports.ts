@@ -38,6 +38,8 @@ export type RunRepository = {
   open(): readonly FoundRun[];
   /** The same, of the ones with an invocation whose end is not recorded. Also a damaged one: its document does not have to say it. */
   acting(): readonly FoundRun[];
+  /** The same, of the ones with an event that somebody did not confirm. */
+  owing(): readonly FoundRun[];
   /** The same, of every run. */
   all(): readonly FoundRun[];
   /** Whether the record of some run has this text, also a damaged one. */
@@ -132,6 +134,8 @@ export type SessionStore = {
 export type AgentFolders = {
   /** Without them, nothing. */
   discard(invocation: string): Promise<void>;
+  /** What the agents of the run shared. Without it, nothing. */
+  discardRun(run: string): Promise<void>;
   /** Only while recovering: erases what was being put together, and the folders of these. */
   clean(over: {
     readonly invocations: ReadonlySet<string>;

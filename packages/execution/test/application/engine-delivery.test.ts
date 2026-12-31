@@ -144,7 +144,7 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
     const engine = await beginning(course);
     engine.meanwhile(points.indexOf(at) + 1, "answered", () => tell(engine));
     // Some keep it from ever getting to the end.
-    await follow(engine).catch(() => undefined);
+    await follow(engine, accused).catch(() => undefined);
     expect(engine.problems().join("\n")).toContain(accused);
   });
 
@@ -167,8 +167,11 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
       before = engine.run();
     });
     await follow(engine);
-    engine.set(before);
-    await follow(engine);
-    expect(engine.problems()).toContain("a result is accepted twice");
+    // What was told was heard.
+    const { lastEvent, owed } = engine.run();
+    engine.set({ ...before, lastEvent, owed });
+    const accused = "a result is accepted twice";
+    await follow(engine, accused);
+    expect(engine.problems()).toContain(accused);
   });
 });

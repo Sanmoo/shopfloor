@@ -1,8 +1,10 @@
 import { assert, vi } from "vitest";
 import { stopActsContractTests, stopActsStandIn } from "../../api-test/stop-acts.ts";
 import { occurrenceAt } from "../../src/domain/cessation.ts";
+import { finalOf } from "../../src/domain/finishing.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { beginSaving, giveUpSaving } from "../../src/domain/saving.ts";
+import { finished } from "../finished.ts";
 import { invocation, occurrence, sandbox } from "../invocation.ts";
 import { stopFor } from "../stops.ts";
 import { startedExecutionFor } from "./execution.ts";
@@ -25,6 +27,11 @@ stopActsContractTests("stand-in", async () => {
       ),
     save: async (run) => acts.save(run),
     stopWithoutEpisode: async (run) => acts.stopRun(run, ["not-preserved"]),
+    finish: async (run, outcome) => {
+      const spent = { seconds: 60, costMicroUsd: 10_000, unknownMessages: 0 };
+      acts.finals.set(run, { kind: "final", outcome, spent });
+      return spent;
+    },
     leave: async () => undefined,
   };
 });
@@ -101,6 +108,10 @@ stopActsContractTests("real", async (t) => {
         giveUpSaving(beginSaving(run, true), { now: at, newId: () => "p-defect" }),
       );
       return "p-defect";
+    },
+    async finish(id, outcome) {
+      change(id, (run) => finished(run, outcome));
+      return finalOf(read(id))!.spent;
     },
     async leave(id) {
       const preserve = vi.spyOn(engineering, "preserve");

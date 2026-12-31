@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { owe } from "../../src/domain/events.ts";
 import type { Move } from "../doubles/agent-script.ts";
 import { type Conducted, conducting, right } from "./conducting.ts";
 import {
@@ -12,6 +13,7 @@ import {
   type Turn,
   watch,
 } from "./courses.ts";
+import { start } from "./preparing.ts";
 import { bash, says } from "./starting.ts";
 
 const deliver: Move = { deliver: right };
@@ -92,17 +94,17 @@ async function unsaved(): Promise<Conducted> {
 test("freed while its work is saved: nobody goes back there, and the next agent gets the work in another sandbox", async () => {
   const engine = await follow(await freedMeanwhile());
   expect([...engine.problems(), ...engine.failures]).toEqual([]);
-  const { invocations, environmentEvents } = engine.run();
+  const { invocations } = engine.run();
   expect(invocations).toMatchObject([{ sandbox: "sb1" }, { end: { cause: "delivered" } }]);
   expect(invocations[1]!.sandbox).not.toBe("sb1");
   expect(engine.occurrence()).toMatchObject({ attempt: 1 });
   // The Factory made a commit of what was in none.
   const { commit } = engine.occurrence().code!.checkouts[0]!;
   expect(engine.engineering.commits.get(commit)).toEqual({ "a.ts": "of the agent" });
-  expect(environmentEvents.map(({ kind }) => kind)).toEqual([
-    "environment-released",
-    "environment-needed",
-    "environment-released",
+  expect(engine.steering.events.received.map(({ kind }) => kind)).toEqual([
+    "environmentReleased",
+    "environmentNeeded",
+    "environmentReleased",
   ]);
 });
 
@@ -111,9 +113,9 @@ test("the requester ends it, and the work is at risk: the slot stays", async () 
   expect([...engine.problems(), ...engine.failures]).toEqual([]);
   expect(engine.run()).toMatchObject({
     retained: { allocation: "a1", episode: "episode of sb1" },
-    environmentEvents: [],
     stops: [],
   });
+  expect(engine.steering.events.received).toEqual([]);
 });
 
 test("a defect of Engineering: the run stops, and goes on when the team asks again", async () => {
@@ -202,17 +204,8 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
       lie: "nobody uses the sandbox",
       at: "preserve 1 final",
       tell: async ({ run, set, bell }) => {
-        const { environmentEvents } = run();
-        const event = {
-          kind: "environment-released",
-          at: environmentEvents[0]?.at ?? "2026-12-30T10:00:00.000Z",
-          allocation: "a1",
-        } as const;
-        set({
-          sandbox: null,
-          allocation: null,
-          environmentEvents: [...environmentEvents, event],
-        });
+        const left = { ...run(), sandbox: null, allocation: null };
+        set(owe(left, start, { kind: "environment-released", allocation: "a1" }));
         bell.wake();
       },
       accused: "a sandbox is forgotten, and it is still in use",
@@ -237,7 +230,7 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
     const engine = await freedMeanwhile();
     engine.meanwhile(points.indexOf(at) + 1, "asked", () => tell(engine));
     // Some keep it from ever getting to the end.
-    await follow(engine).catch(() => undefined);
+    await follow(engine, accused).catch(() => undefined);
     expect(engine.problems().join("\n")).toContain(accused);
   });
 });

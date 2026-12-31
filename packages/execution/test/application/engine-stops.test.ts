@@ -70,7 +70,7 @@ describe("a lie that the module cannot see, and who proves accuses it", () => {
     const { run, until, isOver } = engine;
     await until(() => run().stops.length > 0 && isOver());
     tell(engine);
-    await follow(engine);
+    await follow(engine, accused);
     expect(engine.problems().join("\n")).toContain(accused);
   });
 });

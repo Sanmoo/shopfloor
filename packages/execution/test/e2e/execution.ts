@@ -23,6 +23,8 @@ import { advanceAuthorizationStandIn } from "../../api-test/advance-authorizatio
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
 import { publishActivityStandIn } from "../../api-test/publish-activity.ts";
+import { runEndingsStandIn } from "../../api-test/run-endings.ts";
+import { runEventsStandIn } from "../../api-test/run-events.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import {
@@ -105,6 +107,8 @@ export async function executionFor(
   change.declarations.set("c1", { Dockerfile: "FROM debian:13" });
   change.target = "c1";
   const publishing = publishActivityStandIn();
+  const steering = runEventsStandIn();
+  const endings = { steering: runEndingsStandIn(), engineering: runEndingsStandIn() };
   /** While it is there, whoever slept does not go on: the loop does nothing. */
   let pause: PromiseWithResolvers<void> | undefined;
   const deps = {
@@ -131,6 +135,8 @@ export async function executionFor(
     changeTools: { engineering: changeToolsStandIn() },
     publishActivity: { engineering: publishing },
     ticketReading: { steering: ticketReadingStandIn() },
+    runEvents: { steering },
+    runEndings: endings,
   };
   /** Who waits for a record looks for it after each one. */
   const looks = new Set<() => void>();
@@ -167,6 +173,8 @@ export async function executionFor(
   return {
     clock,
     publishing,
+    steering,
+    endings,
     /** What is recorded, without the module. */
     database,
     records: recordsIn(database),
@@ -206,12 +214,12 @@ export async function executionFor(
         await systemClock.sleep(5);
       }
     },
-    /** The requester gives a slot for each need, as soon as the run says it. */
+    /** The requester gives a slot for each need, as soon as it hears of it. */
     giveSlots() {
       const given = new Set<string>();
       looks.add(() => {
         for (const found of runsIn(database, clock).open()) {
-          const need = "run" in found ? found.run.need : null;
+          const { need } = steering.known(found.id);
           if (need === null || given.has(need)) continue;
           given.add(need);
           const slot = { run: found.id, need, allocation: `slot-${given.size}` };

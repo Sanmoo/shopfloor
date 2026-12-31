@@ -2,6 +2,7 @@ import type { Sandboxes } from "@factory/resources/api/sandboxes";
 import { urgent } from "@factory/shared/retry";
 import type { ChangeAroundActivity } from "../api/change-around-activity.ts";
 import { occurrenceAt } from "../domain/cessation.ts";
+import { finish, outcomeOf } from "../domain/finishing.ts";
 import { nextOfEnvironment } from "../domain/leaving.ts";
 import type { Run } from "../domain/run.ts";
 import {
@@ -22,7 +23,7 @@ export const objectOfRun = (run: string): string => `run/${run}`;
 
 /**
  * Lets go of the environment of each run that does not need it any more, and only after Engineering said that the work there is safe. When the
- * sandbox goes on, only has the work saved.
+ * sandbox goes on, only has the work saved. A run that got to its end, and has nothing in use, finishes.
  */
 export function createLeave({
   runs,
@@ -55,7 +56,7 @@ export function createLeave({
     runs.open().flatMap((found) => {
       // A damaged record holds only its own run.
       if (!("run" in found) || inUse.has(found.id)) return [];
-      const next = nextOf(found.id, found.run);
+      const next = nextOf(found.id, found.run) ?? outcomeOf(found.run);
       return next === null ? [] : [{ ...found, object: objectOfRun(found.id), next }];
     });
 
@@ -106,12 +107,23 @@ export function createLeave({
     return undefined;
   }
 
+  /** Whatever comes from the moment in which it is due finds the run already over. */
+  const finishing = (id: string, outcome: "concluded" | "ended"): Operation => ({
+    name: "finish",
+    mark: outcome,
+    series: urgent,
+    async run() {
+      runs.update(id, (current) => finish(current, outcome, moment().now));
+    },
+  });
+
   return {
     objects: () => due().map(({ object }) => object),
     plan(asked) {
       const found = due().find(({ object }) => object === asked);
       if (!found) return { due: [] };
       const { id, next } = found;
+      if (next === "concluded" || next === "ended") return { due: [finishing(id, next)] };
       const { allocation, sandbox, occurrences } = found.run;
       const numbers = occurrences.map(({ preservations }) => preservations);
       return {

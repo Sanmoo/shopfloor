@@ -18,7 +18,11 @@ const over = invocation({
 });
 const interrupted = { version: 1, level: "interrupted" } as const;
 const event = { kind: "environment-released", at: start, allocation: "a1" };
-const left = { allocation: null, sandbox: null, environmentEvents: [event] };
+const left = {
+  allocation: null,
+  sandbox: null,
+  owed: expect.arrayContaining([expect.objectContaining(event)]) as object[],
+};
 
 /** An agent changed a file of the sandbox, and it is over. */
 async function worked(change: Partial<Run> = {}) {
@@ -273,7 +277,7 @@ describe("Engineering does not say that the work is safe", () => {
     expect(place.run()).toMatchObject({
       allocation: null,
       sandbox: null,
-      environmentEvents: [],
+      owed: [],
       stops: [],
       retained: {
         allocation: "a1",

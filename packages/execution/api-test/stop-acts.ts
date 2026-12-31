@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { contractTests } from "@factory/shared/contract-tests";
 import { assert } from "vitest";
 import type { ActAnswer, ActOn, StopActs } from "../src/api/stop-acts.ts";
-import type { StopCode, Withheld } from "../src/api/types.ts";
+import type { Final, StopCode, Withheld } from "../src/api/types.ts";
 
 type Money = { readonly minutes: number; readonly costMicroUsd: number };
 export type StopActsSetup = {
@@ -24,6 +24,8 @@ export type StopActsSetup = {
   save: (run: string) => Promise<void>;
   /** The run stops because a defect kept its work from being saved: nobody knows of an episode. Answers the identity of the stop. */
   stopWithoutEpisode: (run: string) => Promise<string>;
+  /** The run finishes so, with its stops as they are. Answers what it spent. */
+  finish: (run: string, outcome: Final["outcome"]) => Promise<Final["spent"]>;
   /** With the Controller at work, until the run has no sandbox any more. Fails if somebody is asked to save what is in it. */
   leave: (run: string) => Promise<void>;
 };
@@ -165,6 +167,36 @@ function casesOf<Answer extends { readonly kind: string }>(name: Name, ask: Ask<
         assert.deepEqual([await setup.stopsOf(run), await setup.stopsOf("r2")], before);
         return answer;
       },
+    },
+    final: {
+      "a run that concluded, and one that ended, also over a stop that was resolved and in a stop: nothing changes":
+        async (setup: StopActsSetup) => {
+          const answers: Answer[] = [];
+          for (const [each, outcome] of [
+            [run, "concluded"],
+            ["r2", "ended"],
+          ] as const) {
+            const acts = await setup.open();
+            const before = { run: each, act: `before-${each}` };
+            const resolved = await setup.stopRun(each, ["access-blocked"]);
+            await acts.checkAgain({ ...before, stop: resolved });
+            const stop = await setup.stopRun(each, [first]);
+            const known = [await setup.limitsOf(each), await setup.stopsOf(each)];
+            const spent = await setup.finish(each, outcome);
+            const final = { kind: "final", outcome, spent };
+            for (const [index, late] of [stop, resolved, stop].entries()) {
+              // The last one, with the Installation stopping.
+              if (index === 2) await setup.stop();
+              const answer = await ask(acts, { run: each, stop: late, act: `${each}-${index}` });
+              assert.deepEqual<object>(answer, final);
+              answers.push(answer);
+            }
+            const again = await acts.checkAgain({ ...before, stop: resolved });
+            assert.deepEqual(again, { kind: "done", remaining: [] });
+            assert.deepEqual([await setup.limitsOf(each), await setup.stopsOf(each)], known);
+          }
+          return answers[0]!;
+        },
     },
     withheld: {
       "in a stop: nothing is recorded, and the same one is taken after the next start": async (
@@ -353,6 +385,8 @@ type StoppedRun = {
 export type StopActsControls = {
   isStopping: boolean;
   readonly runs: Map<string, StoppedRun>;
+  /** The runs that are over. */
+  readonly finals: Map<string, Final>;
   stopRun: (run: string, causes: readonly StopCode[]) => string;
   save: (run: string) => void;
 };
@@ -402,24 +436,32 @@ export function stopActsStandIn(): StopActs & StopActsControls {
     const asked = { name, ...input };
     const kept = answers.get(act);
     if (kept) return isDeepStrictEqual(kept.asked, asked) ? kept.answer : { kind: "conflict" };
-    const causes = standIn.runs.get(id)?.stops.get(stop);
-    if (!causes && resolved.get(stop) !== id) throw new Error(`${id} never had the stop ${stop}`);
-    if (standIn.isStopping && !isTakenInStop(name, causes ?? [])) return { kind: "withheld" };
-    const given = causes ? take(name, causes, () => decide(runOf(id), causes)) : alreadyResolved;
+    const causes = causesOf(id, stop);
+    const final = standIn.finals.get(id);
+    if (!final && standIn.isStopping && !isTakenInStop(name, causes)) return { kind: "withheld" };
+    const given = final ?? take(name, causes, () => decide(runOf(id), causes));
     answers.set(act, { asked, answer: given as ActAnswer });
     return given;
   }
-  const alreadyResolved = { kind: "already-resolved" } as const;
-  const take = <Answer>(name: Name, causes: readonly StopCode[], decide: () => Answer) =>
-    causes.some(isFor(name)) || isAtRisk(name, causes)
+  /** None: it is over. */
+  function causesOf(id: string, stop: string): readonly StopCode[] {
+    const causes = standIn.runs.get(id)?.stops.get(stop);
+    if (!causes && resolved.get(stop) !== id) throw new Error(`${id} never had the stop ${stop}`);
+    return causes ?? [];
+  }
+  function take<Answer>(name: Name, causes: readonly StopCode[], decide: () => Answer) {
+    if (causes.length === 0) return { kind: "already-resolved" } as const;
+    return causes.some(isFor(name)) || isAtRisk(name, causes)
       ? decide()
       : ({ kind: "not-applicable" } as const);
+  }
   /** Takes out the causes that the act is for. */
   const resolving = (name: Name, request: ActOn) => resolve(request.run, request.stop, isFor(name));
 
   const standIn: StopActs & StopActsControls = {
     isStopping: false,
     runs: new Map(),
+    finals: new Map(),
     stopRun(id, causes) {
       const stop = `p${++stops}`;
       runOf(id).stops.set(stop, causes);

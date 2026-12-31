@@ -4,6 +4,7 @@ import type { RunReserve } from "../api/run-reserve.ts";
 import type { RunUnits } from "../api/run-units.ts";
 import { requireEndByOrder } from "../domain/cessation.ts";
 import { requireEndAtLimits } from "../domain/limits.ts";
+import { finalOf as finalAnswer } from "../domain/finishing.ts";
 import {
   isNewerLevel,
   isNewerReserve,
@@ -63,14 +64,19 @@ export function createRunOrders({
     wake();
   }
 
+  const finalOf = (run: string) => {
+    const found = runs.find(run);
+    return found ? finalAnswer(found) : null;
+  };
+
   // Each order reads again after the question: another order, or the start, may have come in the meantime.
   return {
     runControl: {
       async setLevel({ run, version, level }) {
-        const isNewer = () => isNewerLevel(version, levelOf(run));
+        const isNewer = () => !finalOf(run) && isNewerLevel(version, levelOf(run));
         if (isNewer() && !isStricter(level, levelOf(run)) && (await isWithheld()))
           return { kind: "withheld" };
-        if (!isNewer()) return { kind: "not-newer" };
+        if (!isNewer()) return finalOf(run) ?? { kind: "not-newer" };
         keepLevel(run, { version, level });
         return { kind: "set" };
       },
@@ -79,9 +85,9 @@ export function createRunOrders({
       async set({ run, version, minutes, costMicroUsd }) {
         const reason = reserveProblem({ minutes, costMicroUsd });
         if (reason !== undefined) return { kind: "invalid", reason };
-        const isNewer = () => isNewerReserve(version, reserveOf(run));
+        const isNewer = () => !finalOf(run) && isNewerReserve(version, reserveOf(run));
         if (isNewer() && (await isWithheld())) return { kind: "withheld" };
-        if (!isNewer()) return { kind: "not-newer" };
+        if (!isNewer()) return finalOf(run) ?? { kind: "not-newer" };
         keepReserve(run, { version, minutes, costMicroUsd });
         return { kind: "set" };
       },

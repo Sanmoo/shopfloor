@@ -1,6 +1,7 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { RunControl } from "../api/run-control.ts";
 import { endWait, quotaWaits } from "../domain/cessation.ts";
+import { finalOf } from "../domain/finishing.ts";
 import type { RunRepository } from "./ports.ts";
 import type { Quotas } from "./quotas.ts";
 
@@ -16,12 +17,15 @@ export function createRetryQuota({
   /** The loop has something new to do. */
   readonly wake: () => void;
 }): RunControl["retryQuota"] {
-  function waitsOf(run: string) {
+  function read(run: string) {
     const found = runs.find(run);
     if (!found) throw new Error(`the run ${run} never started`);
-    return quotaWaits(found);
+    return found;
   }
+  const waitsOf = (run: string) => quotaWaits(read(run));
   return async ({ run }) => {
+    const final = finalOf(read(run));
+    if (final) return final;
     if (waitsOf(run).length === 0) return { kind: "not-waiting" };
     const condition = await operatingCondition.check({ act: "accept" });
 

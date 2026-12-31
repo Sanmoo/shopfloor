@@ -1,7 +1,10 @@
 import { assert, describe } from "vitest";
+import type { Final } from "../../src/api/types.ts";
+import { finalOf } from "../../src/domain/finishing.ts";
 import { runControlContractTests, runControlStandIn } from "../../api-test/run-control.ts";
 import { profile, working } from "../invocation.ts";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
+import { finished } from "../finished.ts";
 import { requestOf } from "../request.ts";
 import { executionFor, startedExecutionFor } from "./execution.ts";
 
@@ -28,6 +31,11 @@ runControlContractTests("stand-in", async () => {
       control.waits.add(run);
     },
     goOn: async (run) => assert.isFalse(control.waits.has(run)),
+    finish: async (run, outcome) => {
+      const spent = { seconds: 60, costMicroUsd: 10_000, unknownMessages: 0 };
+      control.finals.set(run, { kind: "final", outcome, spent });
+      return spent;
+    },
   };
 });
 
@@ -70,6 +78,12 @@ function environment({
       begin();
       await advanceUntil(() => waitingOf(run)?.kind === "quota");
     },
+    finish: async (run: string, outcome: Final["outcome"]) => {
+      definitionContent.keep(sampleDefinition());
+      await module().workRuns.implement(requestOf(run, run.replace("r", "u")));
+      runs.update(run, (current) => finished(current, outcome));
+      return finalOf(runs.find(run)!)!.spent;
+    },
     goOn: async (run: string) => {
       begin();
       await advanceUntil(() => waitingOf(run) === null);
@@ -79,12 +93,12 @@ function environment({
 
 runControlContractTests("real", async (t) => {
   const execution = await executionFor(t);
-  const { records, stop, restart } = execution;
+  const { records, runs, stop, restart } = execution;
   return {
     ...environment(execution),
     open: async () => (await restart()).runControl,
     stop,
-    levelOf: async (run) => records.earlyLevel(run),
+    levelOf: async (run) => runs.find(run)?.level ?? records.earlyLevel(run),
     agents: null,
   };
 });

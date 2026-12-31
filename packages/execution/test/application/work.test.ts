@@ -68,7 +68,7 @@ describe("without everything that comes before the environment, none is asked fo
     expect(await look()).toBe(60);
     expect(place.calls).toEqual(calls);
     expect(place.occurrence()).toMatchObject({ attempt: 0, delay: delayed(...delay) });
-    expect(place.run()).toMatchObject({ need: null, environmentEvents: [], stops: [] });
+    expect(place.run()).toMatchObject({ need: null, owed: [], stops: [] });
     expect(mark()).toBe(before);
 
     // The same reason is not recorded again, and the instant stays.
@@ -120,9 +120,14 @@ test("the bound copy is damaged in the middle: the run stops, and what it did st
   place.definitionContent.damage(definition.version);
   const { look } = place.controller();
   expect(await look()).toBeUndefined();
-  expect(place.run()).toEqual({
+  const { stops, ...after } = place.run();
+  const [stop] = stops;
+  const told = { number: 1, at: start, owedTo: ["steering"], kind: "stop-opened", stop };
+  expect({ ...after, stops }).toEqual({
     ...before,
     occurrences: [occurrence()],
+    lastEvent: 1,
+    owed: [told],
     stops: [
       {
         stop: "id-1",
@@ -221,7 +226,7 @@ describe("the environment", () => {
     expect(await look()).toBe(60);
     expect(place.run()).toMatchObject({
       need: "id-1",
-      environmentEvents: [{ kind: "environment-needed", at: start, need: "id-1" }],
+      owed: [{ kind: "environment-needed", at: start, need: "id-1" }],
       sandbox: null,
     });
     expect(place.occurrence()).toMatchObject({
@@ -679,8 +684,8 @@ describe("another request in the same attempt", () => {
       expect(await look()).toBe(1);
       expect(place.run()).toMatchObject({ allocation: null, sandbox: null, need: null });
       expect(await look()).toBe(60);
-      const { need, environmentEvents } = place.run();
-      expect(environmentEvents).toEqual([
+      const { need, owed } = place.run();
+      expect(owed).toMatchObject([
         { kind: "environment-released", at: start, allocation: "a1" },
         { kind: "environment-needed", at: start, need },
       ]);

@@ -1,7 +1,7 @@
 import { textOf } from "@factory/shared/clock";
 import { sampleOutcomes } from "../../api-test/publish-activity.ts";
 import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
-import type { StopCause, StopCode, Value } from "../../src/api/types.ts";
+import type { Stop, StopCause, StopCode, Value } from "../../src/api/types.ts";
 import { queuesObject } from "../../src/application/compare-queues.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Occurrence, Result, Run } from "../../src/domain/run.ts";
@@ -46,7 +46,9 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       accusations.push("an agent does not hear why its result came back");
     return script(turn);
   });
-  const { clock, machine, kept, commands, grants, situation, operation, engineering } = place;
+  const { clock, machine, files, kept, commands, grants, situation, operation, engineering } =
+    place;
+  const { steering, ofEngineering } = place;
   const accusations: string[] = [];
   /** The orders that were answered, and nobody took back. */
   const orders = new Set<string>();
@@ -107,8 +109,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   type Facts = readonly (readonly [boolean, string])[];
   /** The slots that somebody hears of between the two: that they are free, or that they stay with the work that is at risk. */
   function saidBetween(before: Run, next: Run): readonly string[] {
-    const released = next.environmentEvents
-      .slice(before.environmentEvents.length)
+    const released = next.owed
+      .filter(({ number }) => number > before.lastEvent)
       .flatMap((event) => (event.kind === "environment-released" ? [event.allocation] : []));
     const { retained } = next;
     return retained && !before.retained ? [...released, retained.allocation] : released;
@@ -173,6 +175,24 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   const factsOfEnd = (): Facts => [
     [place.publishing.answers.at(-1)?.kind !== "done", "it ends as published, and it was not"],
   ];
+  function noteFinish(before: Run, next: Run): void {
+    if (next.outcome === before.outcome) return;
+    const facts: Facts = [
+      [before.outcome !== null, "it is over twice"],
+      [isAnyAlive(), "it is over with an agent alive"],
+      [grants.granted.size > 0, "it is over with an access open"],
+      [
+        next.retained === null && [...engineering.sandboxes.keys()].some(isOnlyThere),
+        "it is over with work that nobody saved, and nobody hears of it",
+      ],
+      [
+        next.outcome !==
+          (orders.has("ended") || next.level.level === "ended" ? "ended" : "concluded"),
+        "it is over as something else",
+      ],
+    ];
+    accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+  }
   const keep = kept.runs.set.bind(kept.runs);
   kept.runs.set = (id, next) => {
     const before = kept.runs.get(id);
@@ -181,6 +201,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     if (before) {
       noteEnvironment(before, next);
       noteAttempt(before, next);
+      noteFinish(before, next);
     }
     for (const { position, result, publication } of next.occurrences) {
       const known = before?.occurrences.find((each) => each.position === position);
@@ -202,6 +223,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   place.witness.creates = ({ invocation: id }, supervisors) => {
     const known = place.run().invocations.find((each) => each.id === id);
     const resource = place.run().sandbox!.resource!;
+    // What the agents of a run share outlives each one of them.
+    files.write("records/harness/r1/pi/state", id);
     const facts: Facts = [
       [isAnyAlive(), "two agents are alive"],
       ...[...orders].map((order) => [true, `an agent is born after: ${order}`] as const),
@@ -262,8 +285,10 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   /** Until when each operation waits, by object. */
   let waits = new Map<string, number>();
   const failures: unknown[] = [];
-  /** The slot that the requester gives for each need, and until when it does not ask again about the last one. */
+  /** The slot that the requester gives for each need, the ones that the run took, and until when it does not ask again about the last need. */
   const slots = new Map<string, string>();
+  const taken = new Set(["a1"]);
+  const settled = new Set<string>();
   let asking = { need: "", until: 0 };
   /** What the last Controller had given up, and this one tries once. */
   let tried = new Set<string>();
@@ -299,15 +324,23 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     }
   }
 
-  /** The requester gives a slot to whoever needs one. */
+  /** The requester gives a slot for each need that it hears of. */
   function provide(): void {
-    const { need } = place.run();
-    if (need === null || (asking.need === need && clock.elapsed() < asking.until)) return;
+    const { need } = steering.events.known("r1");
+    if (need === null || settled.has(need)) return;
+    if (asking.need === need && clock.elapsed() < asking.until) return;
     const allocation = slots.get(need) ?? `slot-${slots.size + 2}`;
     slots.set(need, allocation);
     asking = { need, until: clock.elapsed() + 1000 };
     // Who asked asks again, if the Controller fell or could not record it.
-    controller.provideEnvironment({ run: "r1", need, allocation }).catch(() => undefined);
+    controller.provideEnvironment({ run: "r1", need, allocation }).then(
+      ({ kind }) => {
+        if (kind === "withheld") return;
+        settled.add(need);
+        if (kind === "taken") taken.add(allocation);
+      },
+      () => undefined,
+    );
   }
 
   /** Begins everything that is due, as the loop does. */
@@ -315,15 +348,17 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     tell();
     if (hasFallen()) return;
     provide();
-    const { cease, accept, publish, compare, leave, ...work } = controller;
+    const { cease, accept, publish, compare, leave, deliver, ...work } = controller;
     const comparing = {
       objects: compare.objects,
       plan: (object: string) => (object === queuesObject ? compare.plan(clock.now()) : { due: [] }),
     };
-    const parts = [cease, accept, work, publish, comparing, leave];
+    const parts = [cease, accept, work, publish, comparing, leave, deliver];
     const mine = running;
     const dueIn = (object: string) => parts.flatMap(({ plan }) => plan(object).due);
     for (const object of new Set(parts.flatMap(({ objects }) => objects()))) {
+      // To finish is one write, made at once.
+      if (hasFallen()) return;
       if (mine.has(object)) continue;
       const operation = dueIn(object).find(({ name, stopsWhenExhausted }) => {
         const key = `${object} ${name}`;
@@ -392,7 +427,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       // Nothing else happens while it waits for quota.
       await clock.advance((place.occurrence().waiting && isLeft() ? 15 : every) * 1000);
     }
-    throw new Error(`it is not so after ${most} s: ${JSON.stringify(place.run())}`);
+    const found = [failures.map(String), place.run()];
+    throw new Error(`it is not so after ${most} s: ${JSON.stringify(found)}`);
   }
   const pass = (seconds: number) => {
     const end = clock.elapsed() + seconds * 1000;
@@ -506,10 +542,55 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   const isOver = () => place.run().invocations.every(({ endedAt }) => endedAt !== null);
   const isLeft = () => place.run().allocation === null && place.run().sandbox === null;
 
+  /** Who publishes is at it, and the environment stays until it says something. */
+  const isPublishing = () =>
+    place.run().occurrences.at(-1)!.publication?.answer?.kind === "under-way";
+  /** No agent has anything else to do. */
+  const isAccepted = () => place.occurrence().result !== null || (orders.has("ended") && isOver());
+  const shared = () => [...files.texts.keys()].filter((path) => !path.startsWith("contents/"));
+
+  /** What is wrong with what each consumer heard until the end. */
+  function misheard(): readonly (readonly [unknown, unknown, string])[] {
+    const { outcome, retained, occurrences, stops } = place.run();
+    if (outcome === null) return [];
+    const known = steering.events.known("r1");
+    const [end] = steering.endings.received;
+    // How many times a defect repeated is no news.
+    const said = (each: readonly Stop[]) =>
+      JSON.stringify(each, (key, value: unknown) => (key === "times" ? undefined : value));
+    const spent = occurrences.reduce(
+      (total, each) => total + each.spent.costMicroUsd / 10_000 + each.spent.unknownMessages,
+      0,
+    );
+    return [
+      [ofEngineering.received, steering.endings.received, "the end, for Engineering"],
+      [end?.kind, outcome, "the end, for the requester"],
+      [end?.number, steering.events.received.length + 1, "the number of the end"],
+      [end?.kind === "ended" ? end.retained : null, retained, "the work that stays"],
+      [
+        end && end.spent.costMicroUsd / 10_000 + end.spent.unknownMessages,
+        spent,
+        "what it spent, for the requester",
+      ],
+      [said(known.stops), said(stops), "the stops, for the requester"],
+      [
+        [...known.released, ...(retained ? [retained.allocation] : [])].toSorted(),
+        [...taken].toSorted(),
+        "the slots that come back",
+      ],
+      [[...kept.failed.keys()], [], "the failures of a run that is over"],
+      [shared(), [], "the files of the agents"],
+    ];
+  }
+
   return {
     ...place,
-    /** Nothing more happens alone. */
-    isDone: () => place.occurrence().result !== null || (orders.has("ended") && isOver()),
+    /** It is over, everybody knows it, and nothing is left. */
+    isDone: () =>
+      place.run().outcome !== null && place.run().owed.length === 0 && shared().length === 0,
+    isAccepted,
+    /** Only who publishes makes something else happen. */
+    isWaitingForPublisher: () => isPublishing() && isAccepted(),
     accusations,
     orders,
     failures,
@@ -618,8 +699,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     isOver,
     /** Nothing is in use any more. */
     isLeft,
-    /** Who publishes is at it, and the environment stays until it says something. */
-    isPublishing: () => place.run().occurrences.at(-1)!.publication?.answer?.kind === "under-way",
+    isPublishing,
     /** Who publishes got to the end. */
     publish: async () => {
       const { unit, run: id, position, attempt } = place.publishing.requests.at(-1)!;
@@ -651,6 +731,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         ],
         [[...controller.supervisors.keys()], working.map(({ id }) => id), "who attends them"],
         [verify(definition.processes["standard"]!, run), [], "the record"],
+        ...misheard(),
       ];
       return [
         ...accusations,

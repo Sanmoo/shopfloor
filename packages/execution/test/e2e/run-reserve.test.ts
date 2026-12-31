@@ -6,9 +6,11 @@ import {
   runReserveStandIn,
 } from "../../api-test/run-reserve.ts";
 import type { AgentHost } from "../../src/application/agent-port.ts";
+import { finalOf } from "../../src/domain/finishing.ts";
 import { orderOf } from "../application/ceasing.ts";
 import { type AgentMachine, agentMachine, diskFiles } from "../doubles/agent-machine.ts";
 import { working } from "../invocation.ts";
+import { finished } from "../finished.ts";
 import { requestOf } from "../request.ts";
 import { executionFor, startedExecutionFor } from "./execution.ts";
 
@@ -21,6 +23,11 @@ runReserveContractTests("stand-in", async () => {
     },
     stop: async () => void (reserve.isStopping = true),
     reserveOf: async (run) => reserve.reserves.get(run),
+    finish: async (run, outcome) => {
+      const spent = { seconds: 60, costMicroUsd: 10_000, unknownMessages: 0 };
+      reserve.finals.set(run, { kind: "final", outcome, spent });
+      return spent;
+    },
     work: async (spent) => {
       const run = `working-${reserve.working.size + reserve.reserves.size}`;
       reserve.working.set(run, spent);
@@ -69,14 +76,28 @@ function agentsAtWork() {
   return { agentsIn, workIn };
 }
 
+const finishIn =
+  ({
+    runs,
+    module,
+    definitionContent,
+  }: Awaited<ReturnType<typeof executionFor>>): RunReserveSetup["finish"] =>
+  async (run, outcome) => {
+    definitionContent.keep(sampleDefinition());
+    await module().workRuns.implement(requestOf(run, run.replace("r", "u")));
+    runs.update(run, (current) => finished(current, outcome));
+    return finalOf(runs.find(run)!)!.spent;
+  };
+
 runReserveContractTests("real", async (t) => {
   const { agentsIn, workIn } = agentsAtWork();
   const execution = await executionFor(t, agentsIn);
-  const { records, stop, restart } = execution;
+  const { records, runs, stop, restart } = execution;
   return {
     open: async () => (await restart()).runReserve,
     stop,
-    reserveOf: async (run) => records.earlyReserve(run),
+    reserveOf: async (run) => runs.find(run)?.reserve ?? records.earlyReserve(run),
+    finish: finishIn(execution),
     work: workIn(execution),
   };
 });
@@ -93,6 +114,7 @@ describe("over runs that already started", () => {
         assert.isUndefined(records.earlyReserve(run));
         return runs.find(run)!.reserve;
       },
+      finish: finishIn(execution),
       work: workIn(execution),
     };
   });
