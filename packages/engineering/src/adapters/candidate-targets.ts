@@ -1,0 +1,163 @@
+import { mkdir, mkdtempDisposable } from "node:fs/promises";
+import { join } from "node:path";
+import type { runGit } from "@factory/shared/command";
+import { type Answered, type GitHub, type NotDone, retries } from "@factory/shared/github";
+import type { Log } from "@factory/shared/log";
+import { z } from "zod";
+import type { CandidateTargets, NotRead } from "../application/ports.ts";
+import { quoted } from "../domain/fact.ts";
+import { createCommittedFiles } from "./committed-files.ts";
+import { createGit, type Ran } from "./git.ts";
+import { addressOf, folderIn } from "./repositories.ts";
+import { repositoryName } from "./repository-query.ts";
+
+type Asked = Parameters<CandidateTargets["look"]>[0][number];
+type Looked = Awaited<ReturnType<CandidateTargets["look"]>>["repositories"][number];
+
+const silent: NotRead = { kind: "silent" };
+
+/** Between quotes, GraphQL reads the same escapes that JSON writes. */
+const queryOf = (asked: readonly Asked[]) => `
+  query {
+    rateLimit { cost }
+    ${asked
+      .map(({ repository, branch }, index) => {
+        const [owner, name] = repository.split("/").map((part) => JSON.stringify(part));
+        const ref = `ref(qualifiedName: ${JSON.stringify(`refs/heads/${branch}`)}) { id }`;
+        return `r${index}: repository(owner: ${owner}, name: ${name}) { nameWithOwner isArchived ${ref} }`;
+      })
+      .join("\n")}
+  }`;
+
+const text = z.string().optional().catch(undefined);
+const problem = z.object({
+  type: text,
+  message: text,
+  path: z.array(z.union([z.string(), z.number()])).min(1),
+});
+/** Without a path, nobody knows what a problem is about, and nothing of the answer counts. */
+const answer = z.object({
+  data: z.record(z.string(), z.unknown()),
+  errors: z.array(problem).default([]),
+});
+const shape = z.object({
+  nameWithOwner: repositoryName,
+  isArchived: z.boolean(),
+  ref: z.object({ id: z.string() }).nullable(),
+});
+const denial = z.object({ status: z.literal(403), body: z.object({ message: z.string() }) });
+
+/** Who is asking corrects what the text says: nothing tries again alone. */
+function notReadBy(reply: NotDone): NotRead {
+  if (reply.reason === "limited") return { kind: "limited", retryAt: reply.retryAt };
+  if (reply.reason === "aborted") return silent;
+  return { kind: "refused", reason: reply.detail.replace(retries, ".") };
+}
+const deniedBy = (message: string): NotRead => ({
+  kind: "refused",
+  reason: `O GitHub respondeu: ${quoted(message)}.`,
+});
+const notReadIn = (ran: Exclude<Ran, { kind: "done" }>): NotRead =>
+  ran.kind === "refused"
+    ? { kind: "refused", reason: `O \`git\` respondeu: ${quoted(ran.reason)}.` }
+    : silent;
+
+/** undefined: the signal came first. */
+async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  signal.addEventListener("abort", () => resolve(undefined));
+  if (signal.aborted) resolve(undefined);
+  return await Promise.race([promise, work]);
+}
+
+/** `incoming`: where a repository is while it is read. */
+export function createCandidateTargets(deps: {
+  incoming: string;
+  github: Pick<GitHub, "git" | "graphql" | "permissions">;
+  log: Log;
+  runGit: typeof runGit;
+}): CandidateTargets {
+  const { incoming, github, log } = deps;
+  const run = createGit(deps);
+
+  /** The whole answer has another form. A refusal says why. */
+  function unexpected({ status, body }: Answered, about: Record<string, unknown>): NotRead {
+    log({ code: "unexpected-answer", status, ...about });
+    const { data: denied } = denial.safeParse({ status, body });
+    return denied ? deniedBy(denied.body.message) : silent;
+  }
+
+  function readRepository(
+    { data, errors }: z.infer<typeof answer>,
+    alias: string,
+    repository: string,
+  ): Looked {
+    const found = data[alias];
+    const problems = errors.filter(({ path }) => path[0] === alias);
+    // With another error, a null does not mean that it does not exist.
+    if (found === null && problems.every(({ type }) => type === "NOT_FOUND"))
+      return { kind: "missing" };
+    const { data: read, error } = shape.safeParse(found);
+    if (error || problems.length > 0) {
+      log({ code: "unexpected-answer", repository, problems, error });
+      // It exists, and something keeps the App out: the list of addresses of the organization, for one.
+      const denied = problems.find(({ type }) => type === "FORBIDDEN");
+      return denied?.message === undefined ? silent : deniedBy(denied.message);
+    }
+    const { nameWithOwner: name, isArchived, ref } = read;
+    return { kind: "found", name, isArchived, hasBranch: ref !== null };
+  }
+
+  return {
+    async look(asked, signal) {
+      // Before the query: with an older token, GitHub hides a repository that the team has just given.
+      const allowed = await unlessAborted(github.permissions(), signal);
+      if (allowed?.kind !== "known") {
+        const why = allowed ? notReadBy(allowed) : silent;
+        return { permissions: null, repositories: asked.map(() => why) };
+      }
+      const { permissions } = allowed;
+      const none = (why: NotRead) => ({ permissions, repositories: asked.map(() => why) });
+      const reply = await github.graphql({ purpose: "on-demand", query: queryOf(asked), signal });
+      if (reply.kind !== "answered")
+        return none(reply.kind === "not-done" ? notReadBy(reply) : silent);
+      const { data: whole, error } = answer.safeParse(reply.body);
+      if (error) return none(unexpected(reply, { problems: Object(reply.body).errors, error }));
+      return {
+        permissions,
+        repositories: asked.map(({ repository }, index) =>
+          readRepository(whole, `r${index}`, repository),
+        ),
+      };
+    },
+
+    async readFolder({ name, branch, folder, signal }) {
+      const access = await unlessAborted(github.git(), signal);
+      if (access?.kind !== "ready") return access ? notReadBy(access) : silent;
+
+      // Without the Controller, nobody has made it yet.
+      await mkdir(incoming, { recursive: true, mode: 0o700 });
+      // What a fall leaves there, `recover` deletes.
+      await using temporary = await mkdtempDisposable(join(incoming, "candidate-"));
+      // Inside, it is as the folder of the module, with one repository: the same code reads both.
+      const directory = temporary.path;
+      const cwd = folderIn(directory, 0);
+      await mkdir(cwd, { recursive: true });
+      const created = await run(cwd, ["init", "--quiet", "--bare"], { signal });
+      if (created.kind !== "done") return notReadIn(created);
+      // Only the files of the tip, and nothing of the history.
+      const fetch = ["fetch", "--quiet", "--depth=1", "--no-tags"];
+      const commit = "refs/heads/candidate";
+      const args = [...fetch, addressOf(name), `+refs/heads/${branch}:${commit}`];
+      const brought = await run(cwd, args, { env: access.env, signal });
+      if (brought.kind !== "done") return notReadIn(brought);
+
+      const files = createCommittedFiles({ ...deps, directory, stopping: signal });
+      const found = await files.readFolder({ number: 0, commit, folder });
+      if (found.kind === "read") return found;
+      const { kind } = found;
+      // It has just come: only this machine could have lost it, and the `log` has the reason.
+      return kind === "damaged" || kind === "failed" ? silent : { kind };
+    },
+  };
+}

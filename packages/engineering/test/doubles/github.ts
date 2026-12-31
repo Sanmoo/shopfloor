@@ -26,6 +26,7 @@ type RepositoryState = {
   name: string;
   /** The tip of each one. */
   branches: Record<string, string>;
+  isArchived?: boolean;
   readonly pullRequests: PullRequestState[];
 };
 /**
@@ -233,6 +234,7 @@ export function worldOf(state: GitHubState): World {
       databaseId: found.number,
       id: found.node,
       nameWithOwner: found.name,
+      isArchived: found.isArchived ?? false,
       ref: ({ qualifiedName }: { qualifiedName: string }) =>
         refIn(found, qualifiedName.replace("refs/heads/", "")),
       refs: ({ refPrefix, first }: { refPrefix: string; first: number }) => ({
