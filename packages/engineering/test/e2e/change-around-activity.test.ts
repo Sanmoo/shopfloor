@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import type { DefinitionVersion } from "@factory/definition/api/types";
-import { expect, test, type TestContext, vi } from "vitest";
+import { expect, test, type TestContext } from "vitest";
 import { commitOnly, type InGit } from "../git.ts";
 import { engineeringFor, programOf, w1, w2 } from "./engineering.ts";
 
@@ -197,6 +197,6 @@ test("only a commit of the unit is copied", async (t) => {
   expect(await copy(commit, await folder())).toEqual({ kind: "inconclusive" });
   place.logged.length = 0;
   await place.expectSound();
-  await vi.waitFor(() => module().stop());
+  await module().stop();
   expect(await copy(commit, await folder())).toEqual({ kind: "inconclusive" });
 });

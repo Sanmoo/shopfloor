@@ -4,8 +4,9 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { runGit } from "@factory/shared/command";
-import { assert, expect, test, type TestContext, vi } from "vitest";
+import { assert, expect, test, type TestContext } from "vitest";
 import { createCodeHost } from "../../src/adapters/code-host.ts";
 import { isOwn } from "../../src/domain/pull-request.ts";
 import { addPullRequest, factory } from "../doubles/github.ts";
@@ -243,7 +244,7 @@ test("one pull request, although the first answer is lost", async (t) => {
 
   provider.trouble({ kind: "late", ms: 16_000 }, { bucket: "core", times: 1 });
   const lost = open(`${marker}\n\nText`);
-  await vi.waitUntil(() => pullRequests.length > 0);
+  while (pullRequests.length === 0) await setImmediate();
   await clock.advance(15_000);
   expect(await lost).toEqual({ kind: "uncertain" });
   expect(await open(marker)).toEqual({ kind: "already-exists" });

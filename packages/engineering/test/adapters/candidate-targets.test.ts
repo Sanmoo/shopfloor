@@ -1,5 +1,6 @@
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { type Outcome, runGit } from "@factory/shared/command";
 import type { GitHub, NotDone, Reply } from "@factory/shared/github";
 import { expect, test, type TestContext, vi } from "vitest";
@@ -242,7 +243,7 @@ test.each(["permissions", "graphql", "rest", "git"] as const)(
     const from = { name: "acme/shop", branch: "main", folder: ".factory", signal: over.signal };
     const answer: Promise<Seen> =
       what === "git" ? targets.readFolder(from) : targets.look(asked, over.signal);
-    await vi.waitFor(() => expect(hang).toHaveBeenCalledOnce());
+    while (hang.mock.calls.length === 0) await setImmediate();
     over.abort();
     const seen = await answer;
     const first = "repositories" in seen ? seen.repositories[0] : seen;
