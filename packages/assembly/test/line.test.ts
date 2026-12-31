@@ -138,18 +138,18 @@ test.for([
   expect(await ended()).toMatchObject({ code });
 });
 
-test.for(["factory stop", "factory status"])(
-  "with a Controller that is stuck, `%s` sends nothing",
-  async (line, t) => {
-    const { run } = await installedFor(t);
-    const controller = run("factory run");
-    await controller.hasSaid("controller-started");
-    controller.send("SIGSTOP");
+test("with a Controller that is stuck, a line sends nothing", async (t) => {
+  const { run } = await installedFor(t);
+  const controller = run("factory run");
+  await controller.hasSaid("controller-started");
+  controller.send("SIGSTOP");
 
-    expect(await run(line, { before: fasterBy(100) }).ended()).toMatchObject({
+  const lines = ["factory stop", "factory status"];
+  const ended = lines.map((line) => run(line, { before: fasterBy(100) }).ended());
+  for (const said of await Promise.all(ended))
+    expect(said).toMatchObject({
       code: 3,
       out: "",
       err: `O Controlador está com a Instalação (processo ${controller.pid}), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.\n`,
     });
-  },
-);
+});
