@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { stat } from "node:fs/promises";
 import { connect } from "node:net";
 import { text } from "node:stream/consumers";
+import { setImmediate } from "node:timers/promises";
 import type { NoAnswer } from "@factory/cli/module";
 import { describe, expect, test, vi, type TestContext } from "vitest";
 import { callController } from "../src/client.ts";
@@ -46,11 +47,13 @@ test("a function of a module answers through the socket, which is only of its ow
   const installation = await attending(t, {
     give: async (argument) => ({ ...answer, argument }),
   });
-  const { socket, call } = installation;
+  const { socket, call, logged } = installation;
 
   const argument = { command: { id: "1-1", author: "ops" } };
   expect(await call("test-acts.give", argument)).toEqual({ ...answer, argument });
   expect(await call("test-acts.give")).toEqual({ ...answer, argument: null });
+  // It attends a moment before the permission changes. The Controller only says that it started after that.
+  while (!logged().some(({ code }) => code === "controller-started")) await setImmediate();
   expect((await stat(socket)).mode & 0o777).toBe(0o600);
   await stopped(installation);
 });
