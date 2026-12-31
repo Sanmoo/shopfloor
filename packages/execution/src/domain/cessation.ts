@@ -443,9 +443,13 @@ export function failAttempt(
     : stopForAttempts(failed, occurrence, fact, moment, details);
 }
 
-/** In a sandbox proved lost, the open attempts that used it fail. The one of an invocation that did not end waits for its end. */
+/**
+ * In a sandbox proved lost, the open attempts that used it fail. The one of an invocation that did not end waits for its end. When the team gave up
+ * what was in it, nothing else is lost.
+ */
 function failLost(run: Run, resource: string, moment: Moment): Run {
-  if (run.sandbox?.resource !== resource || !run.sandbox.isLost) return run;
+  const { sandbox } = run;
+  if (sandbox?.resource !== resource || !sandbox.isLost || sandbox.isDiscarded) return run;
   const isServed = (position: Position) =>
     run.invocations.some((each) => each.position === position && each.endedAt === null);
   return run.occurrences
