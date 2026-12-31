@@ -16,10 +16,6 @@ export function listed(items: readonly string[]): string {
   return rest > 0 ? `${shown} e mais ${rest}; veja na CLI` : shown;
 }
 
-/** A command of the team, whole and ready to be copied. `ticket`: its reference. `form`: `a1 resume`. */
-export const commandLine = (ticket: string, form: string): string =>
-  `factory ticket ${ticket} ${form}`;
-
 /** What a program or a service of others wrote. Nothing in it is read as Markdown. */
 export function thirdParty(text: string): string {
   const characters = charactersOf(text.replace(/[^\P{Cc}\n\t]/gu, ""));

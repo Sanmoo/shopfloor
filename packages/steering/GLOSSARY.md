@@ -27,3 +27,9 @@ _Avoid_: autorização, que é o efeito dela
 _Avoid_: spec, que é do método do processo
 
 **Captura**: A leitura completa do Ticket que vira uma versão do Pedido, R1.
+
+**Comando** (`command`): Pedido estruturado de uma pessoa sobre um Trabalho. Nunca é inferido de texto livre. Não é o Comando de um processo, que é de Definição.
+
+**Ato**: O que o comando pede. Cada ato tem uma palavra.
+
+**Referência**: `aN` ou `wN`, como o comando cita um Aviso ou um Trabalho daquele Ticket.
