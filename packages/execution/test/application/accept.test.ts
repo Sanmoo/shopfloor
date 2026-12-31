@@ -221,6 +221,31 @@ describe("while Engineering answers", () => {
     expect(place.wrongs()).toEqual([]);
   });
 
+  test("the team interrupts, and lets it go on right after the answer did not count: it is asked again, and nothing failed", async () => {
+    const place = await delivering([[deliver]]);
+    const answer = Promise.withResolvers<void>();
+    let isAsked = false;
+    place.whileJudged(async () => {
+      isAsked = true;
+      await answer.promise;
+    });
+    await place.until(() => isAsked);
+    await place.interrupt();
+    await place.until(() => place.run().invocations[0]!.commands === "stopped");
+    const { kept, orders } = place;
+    const keep = kept.runs.set.bind(kept.runs);
+    // Before the loop looks at what became of the question.
+    kept.runs.set = (id, run) => {
+      kept.runs.set = keep;
+      orders.delete("interrupted");
+      return keep(id, { ...run, level: { version: 2, level: "free" } });
+    };
+    answer.resolve();
+    await place.toResult();
+    expect(place.inspected).toHaveLength(2);
+    expect(place.wrongs()).toEqual([]);
+  });
+
   test("the team suspends it: the result is accepted, and also a correction goes on", async () => {
     const place = await delivering([[wrong], [deliver]]);
     place.whileJudged(place.suspend);

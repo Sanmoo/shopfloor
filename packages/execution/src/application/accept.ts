@@ -12,7 +12,7 @@ import { agentStepAt, type Run } from "../domain/run.ts";
 import { isFailureOf, type Moment, resolveAt, stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
 import { changeAndHalt } from "./halt.ts";
-import { endingWith, unlessStopped } from "./pass.ts";
+import { endingWith, type Over, unlessStopped } from "./pass.ts";
 import type { InUse } from "./in-use.ts";
 import type { RunRepository, Supervisors } from "./ports.ts";
 import { openOccurrences } from "./work.ts";
@@ -91,20 +91,26 @@ export function createAccept({
 
   /**
    * Only if the delivery still waits for it. Otherwise nothing of what came counts, and it is asked again when it may be. A defect that kept it
-   * from being recorded is over.
+   * from being recorded is over. Answers when to ask, if nothing was recorded: it may be due again already.
    */
-  function record({ id, asked, delivery }: Due, change: (run: Run, moment: Moment) => Run): void {
+  function record(
+    { id, asked, delivery }: Due,
+    change: (run: Run, moment: Moment) => Run,
+  ): Over["again"] {
+    let again: Over["again"] = { waitSeconds: 1 };
     changeAndHalt({ runs, supervisors }, id, (current, restriction) => {
       const last = occurrenceAt(current, asked.position).delivery;
       const isSame =
         last?.number === delivery.number && last.judgement?.kind === delivery.judgement?.kind;
       if (!isSame || !mayJudge(current, restriction, asked)) return current;
+      again = undefined;
       return change(resolveAt(current, asked.position, isFailureOf("accept-result")), moment());
     });
     wake();
+    return again;
   }
 
-  async function run(found: Due, signal: AbortSignal): Promise<void> {
+  async function run(found: Due, signal: AbortSignal): Promise<Over["again"]> {
     const { request } = found.run;
     const { position } = found.asked;
     const version = request.definition as DefinitionVersion;
