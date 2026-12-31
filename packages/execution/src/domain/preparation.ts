@@ -2,7 +2,7 @@ import type { Fact, Position } from "../api/types.ts";
 import { changeOccurrence, failAttempt, isHeld, occurrenceAt } from "./cessation.ts";
 import type { ImagePreparation, PlacedInputs, PreparedCode, Provided } from "./environment.ts";
 import type { Occurrence, Run } from "./run.ts";
-import { type Moment, stopForFailure } from "./stops.ts";
+import { isFailureOf, type Moment, stopForFailure } from "./stops.ts";
 
 /** Whether nothing else can begin in the sandbox: it only waits to be left. */
 const isSandboxOver = ({ sandbox, invocations }: Run): boolean =>
@@ -11,8 +11,13 @@ const isSandboxOver = ({ sandbox, invocations }: Run): boolean =>
     sandbox.hasRefused ||
     invocations.some((each) => each.sandbox === sandbox.resource && each.commands === "abandoned"));
 
+/** A defect of the work itself does not count: only the loop knows when it is time to try again, and then nothing else may keep it from going on. */
 const isStopped = ({ stops }: Run, position: Position) =>
-  stops.some((stop) => stop.position === null || stop.position === position);
+  stops.some(
+    (stop) =>
+      (stop.position === null || stop.position === position) &&
+      !stop.causes.every(isFailureOf("run-activity")),
+  );
 
 /** Whether the next thing of the run is that an agent takes this activity forward, now or when what delays it goes away. */
 export const isWaitingForAgent = (

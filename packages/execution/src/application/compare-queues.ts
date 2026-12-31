@@ -1,0 +1,105 @@
+import type { DefinitionContent } from "@factory/definition/api/definition-content";
+import type { ModelQueue } from "@factory/definition/api/model-queue";
+import type { DefinitionVersion } from "@factory/definition/api/types";
+import { internalFailure } from "@factory/shared/retry";
+import type { StopCause } from "../api/types.ts";
+import { occurrenceAt } from "../domain/cessation.ts";
+import { agentStepAt } from "../domain/run.ts";
+import { missingAgent, resolveCauses } from "../domain/stops.ts";
+import type { Operation } from "./cease.ts";
+import { endingWith, unlessStopped } from "./pass.ts";
+import type { RunRepository } from "./ports.ts";
+
+export const queuesObject = "queues";
+const msBetweenLooks = 60_000;
+
+/** The team applies another Definition, or makes the agent come back to it: whoever stopped for lack of that goes on without an act. */
+export function createCompareQueues({
+  runs,
+  modelQueue,
+  definitionContent,
+  elapsed,
+  wake,
+}: {
+  readonly runs: RunRepository;
+  readonly modelQueue: ModelQueue;
+  readonly definitionContent: DefinitionContent;
+  readonly elapsed: () => number;
+  /** The loop has something new to do. */
+  readonly wake: () => void;
+}): {
+  readonly objects: () => readonly string[];
+  readonly plan: (now: Temporal.Instant) => {
+    readonly due: readonly Operation[];
+    readonly next?: Temporal.Instant;
+  };
+} {
+  /** By `elapsed`, of the last look that got to its end in this start. */
+  let lookedAt = Number.NEGATIVE_INFINITY;
+
+  const isOfQueue = ({ code }: StopCause) =>
+    code === "queue-exhausted" || code === "access-blocked";
+  const stopped = () =>
+    runs
+      .open()
+      // A damaged record holds only its own run.
+      .flatMap((found) => ("run" in found ? [found] : []))
+      .flatMap(({ id, run }) =>
+        run.stops
+          .filter(({ causes }) => causes.some(isOfQueue))
+          .map(({ stop, position }) => ({
+            id,
+            run,
+            stop,
+            occurrence: occurrenceAt(run, position!),
+          })),
+      );
+
+  async function compare(
+    { id, run, occurrence, stop }: ReturnType<typeof stopped>[number],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const version = run.request.definition as DefinitionVersion;
+    const content = await unlessStopped(signal, () => definitionContent.read({ version }));
+    // Who works on the activity says that it cannot be read.
+    if (content.kind === "unreadable") return;
+    const { processes, agents } = content.definition;
+    const { agent } = agentStepAt(processes[run.request.process]!, run, occurrence.position);
+    const missing = new Set<string>();
+    let hasChanged = false;
+    for (const name of [agent, ...agents[agent]!.delegates]) {
+      const queue = await unlessStopped(signal, () => modelQueue.current({ agent: name }));
+      if (queue.kind === "nothing-applied") return;
+      if (queue.kind === "agent-missing") missing.add(missingAgent(name).text);
+      else if (name === agent) hasChanged = queue.id !== occurrence.queue?.id;
+    }
+    const isResolved = (cause: StopCause) =>
+      isOfQueue(cause) &&
+      (cause.fact.code === "agent-missing" ? !missing.has(cause.fact.text) : hasChanged);
+    if (!run.stops.some((each) => each.stop === stop && each.causes.some(isResolved))) return;
+    runs.update(id, (current) => resolveCauses(current, stop, isResolved));
+    wake();
+  }
+
+  return {
+    objects: () => (stopped().length > 0 ? [queuesObject] : []),
+    plan(now) {
+      const left = lookedAt + msBetweenLooks - elapsed();
+      if (left > 0) return { due: [], next: now.add({ milliseconds: Math.ceil(left) }) };
+      return {
+        due: [
+          {
+            name: "compare",
+            mark: String(lookedAt),
+            series: internalFailure,
+            run: (signal) =>
+              endingWith(signal, async () => {
+                for (const each of stopped()) await compare(each, signal);
+                lookedAt = elapsed();
+              }),
+          },
+        ],
+      };
+    },
+  };
+}

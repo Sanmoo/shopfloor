@@ -27,6 +27,8 @@ export type Kept = {
     string,
     { readonly asked: string; readonly answer: { readonly kind: string } }
   >;
+  /** Of the loop: how many times in a row each operation failed, by object and name, and whether the module knows of the last one. */
+  readonly failed: Map<string, { readonly times: number; readonly isTold: boolean }>;
   restriction: Restriction;
 };
 
@@ -40,6 +42,7 @@ export const nothing = (): Kept => ({
   quotas: new Map(),
   damaged: new Set(),
   acts: new Map(),
+  failed: new Map(),
   restriction: { start: false, finish: false },
 });
 
@@ -79,6 +82,10 @@ export function recordsInMemory(
 
   function apply(record: RunRecord): void {
     if (record.kind === "forget") return;
+    if (record.kind === "renew") {
+      kept.failed.delete(`${record.object} ${record.operation}`);
+      return;
+    }
     if (record.kind === "message-counted") {
       if (kept.counted.has(keyOf(record))) throw new Error(`${keyOf(record)} was counted`);
       kept.counted.add(keyOf(record));
@@ -140,13 +147,14 @@ export function recordsInMemory(
     act<Answer extends { readonly kind: string }>(
       run: string,
       act: ReceivedAct,
-      decide: (current: Run) => { run: Run; answer: Answer },
+      decide: (current: Run) => { run: Run; answer: Answer; records?: readonly RunRecord[] },
     ) {
       reach(writes);
       const known = answered(act);
       if (known) return known as Answer;
-      const { run: next, answer } = decide(find(run)!);
+      const { run: next, answer, records = [] } = decide(find(run)!);
       write(() => {
+        for (const record of records) apply(record);
         kept.runs.set(run, next);
         kept.acts.set(act.id, { asked: written(act), answer });
       });

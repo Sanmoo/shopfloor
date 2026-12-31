@@ -75,13 +75,16 @@ function stopWith(before: Run, position: Position | null, cause: StopCause, mome
   return { ...run, stops: [...run.stops, stop] };
 }
 
-/** Takes these causes out of an open stop. Without any other one, it is over. */
+/**
+ * Takes these causes out of a stop. Without any other one, it is over. One that is not open any more stays so, whatever opened in its place.
+ */
 export function resolveCauses(
   run: Run,
   stop: string,
   isResolved: (cause: StopCause) => boolean,
 ): Run {
-  const open = run.stops.find((each) => each.stop === stop)!;
+  const open = run.stops.find((each) => each.stop === stop);
+  if (!open) return run;
   const causes = open.causes.filter((cause) => !isResolved(cause));
   if (causes.length === 0)
     return {
@@ -115,6 +118,49 @@ export const showLimits = (run: Run): Run => ({
     };
   }),
 });
+
+/** An operation of the loop that a defect may stop, by what the team knows it for. */
+export type FailedOperation = Extract<StopDetails, { readonly kind: "operation" }>["operation"];
+export const isFailureOf =
+  (operation: FailedOperation) =>
+  ({ details }: StopCause): boolean =>
+    details?.kind === "operation" && details.operation === operation;
+
+/** A defect that no answer foresees, again and again. The same stop when it fails once more. The attempt goes on. */
+export const stopForDefect = (
+  run: Run,
+  position: Position,
+  failed: { readonly operation: FailedOperation; readonly times: number },
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf(
+      "internal-failure",
+      { code: "operation-failed", text: "Um defeito da Factory impediu esta etapa." },
+      ["checkAgain"],
+      { details: { kind: "operation", ...failed } },
+    ),
+    moment,
+  );
+
+/** The operation got to its end, and its defect stops nothing. What stopped the activity in the meantime is something else, and another stop. */
+export function outliveDefect(
+  run: Run,
+  position: Position,
+  operation: FailedOperation,
+  moment: Moment,
+): Run {
+  const isDefect = isFailureOf(operation);
+  const stop = run.stops.find((each) => each.position === position && each.causes.some(isDefect));
+  if (!stop) return run;
+  const causes = stop.causes.filter((cause) => !isDefect(cause));
+  const outlived = resolveCauses(run, stop.stop, () => true);
+  if (causes.length === 0) return outlived;
+  const other = { ...stop, stop: moment.newId(), openedAt: moment.now, causes };
+  return { ...outlived, stops: [...outlived.stops, other] };
+}
 
 /** No attempt is left. `last`: why the last one failed. */
 export const stopForAttempts = (
@@ -257,6 +303,11 @@ export const stopForPreparation = (
     moment,
   );
 
+export const missingAgent = (agent: string): Fact => ({
+  code: "agent-missing",
+  text: `A Definição aplicada não tem o agente ${agent}.`,
+});
+
 /** The applied Definition does not have the agent. No profile was tried. */
 export const stopForMissingAgent = (
   run: Run,
@@ -267,12 +318,7 @@ export const stopForMissingAgent = (
   stopWith(
     run,
     position,
-    causeOf(
-      "queue-exhausted",
-      { code: "agent-missing", text: `A Definição aplicada não tem o agente ${agent}.` },
-      ["restartQueue"],
-      {},
-    ),
+    causeOf("queue-exhausted", missingAgent(agent), ["restartQueue"], {}),
     moment,
   );
 

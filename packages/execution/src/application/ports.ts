@@ -24,7 +24,11 @@ export type RunRepository = {
   act<Answer extends { readonly kind: string }>(
     run: string,
     act: ReceivedAct,
-    decide: (current: Run) => { readonly run: Run; readonly answer: Answer },
+    decide: (current: Run) => {
+      readonly run: Run;
+      readonly answer: Answer;
+      readonly records?: readonly RunRecord[];
+    },
   ): Answer | Conflict;
   /** What it answered, or `conflict`. undefined: nobody asked for it yet. */
   answered(act: ReceivedAct): { readonly kind: string } | undefined;
@@ -82,7 +86,9 @@ export type RunRecord =
   /** Takes the place of the last one of that model. */
   | ({ readonly kind: "quota" } & ModelOfAccount & Quota)
   /** The object owes nothing more, and its failures are erased. */
-  | { readonly kind: "forget"; readonly object: string };
+  | { readonly kind: "forget"; readonly object: string }
+  /** What stopped after failing again and again is tried again, from the start of its series. */
+  | { readonly kind: "renew"; readonly object: string; readonly operation: string };
 
 /**
  * What attends an invocation that this Controller began, while its end is not recorded. It is in memory before the invocation is recorded:

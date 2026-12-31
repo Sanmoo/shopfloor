@@ -36,7 +36,7 @@ const run = "r1";
 const applies = {
   grantAttempt: { causes: ["attempts-exhausted", "failed", "output-invalid"], stays: false },
   checkAgain: {
-    causes: ["preparation-blocked", "process-unreadable", "access-blocked"],
+    causes: ["preparation-blocked", "process-unreadable", "access-blocked", "internal-failure"],
     stays: false,
   },
   proceed: { causes: ["time-exhausted", "cost-exhausted", "reserve-exhausted"], stays: false },

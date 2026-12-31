@@ -5,7 +5,13 @@ import { type Limit, usedUp } from "./limits.ts";
 import type { Process } from "./process.ts";
 import { isWholeAboveZero } from "./request.ts";
 import { firstProgress, type Delivery, type Run } from "./run.ts";
-import { type Moment, resolveCauses, showLimits, stopForUnreadableProcess } from "./stops.ts";
+import {
+  type FailedOperation,
+  type Moment,
+  resolveCauses,
+  showLimits,
+  stopForUnreadableProcess,
+} from "./stops.ts";
 
 /** Without `conflict`, which only who keeps the acts knows. */
 type Answer = Exclude<ActAnswer, { readonly kind: "conflict" }>;
@@ -87,10 +93,19 @@ const isUnsettled = (delivery: Delivery | null): delivery is Delivery =>
   delivery !== null && (delivery.judgement === null || delivery.judgement.kind === "not-preserved");
 
 /**
- * What the team fixed is asked about again, by who asked before. `process`: as it can be read now. null: it still cannot.
+ * What the team fixed is asked about again, by who asked before. `process`: as it can be read now. null: it still cannot. `failed`: the operations
+ * that begin another series.
  */
-export function checkAgain(run: Run, open: Stop, process: Process | null, moment: Moment): Decided {
+export function checkAgain(
+  run: Run,
+  open: Stop,
+  process: Process | null,
+  moment: Moment,
+): Decided & { readonly failed: readonly FailedOperation[] } {
   const { stop, position, causes } = open;
+  const failed = causes.flatMap(({ details }) =>
+    details?.kind === "operation" ? [details.operation] : [],
+  );
   const isUnread = causes.some(({ code }) => code === "process-unreadable");
   const delivery = position === null ? null : occurrenceAt(run, position).delivery;
   // The work that could not be brought stays at risk until somebody can. The new number makes the question another one.
@@ -107,7 +122,7 @@ export function checkAgain(run: Run, open: Stop, process: Process | null, moment
     ({ code, acts }) => acts.includes("checkAgain") && !(isAsked && code === "not-preserved"),
   );
   const read = isUnread ? readAgain(resolved, process, moment) : resolved;
-  return done(read, open);
+  return { ...done(read, open), failed };
 }
 
 /** A run whose process nobody could read, not even at its start, only now has its first activity. */

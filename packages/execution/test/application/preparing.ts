@@ -26,6 +26,8 @@ import { createAccept } from "../../src/application/accept.ts";
 import { createAuthorize } from "../../src/application/authorize.ts";
 import { createCease } from "../../src/application/cease.ts";
 import { createChooseProfile } from "../../src/application/choose-profile.ts";
+import { createCompareQueues } from "../../src/application/compare-queues.ts";
+import { createDefects } from "../../src/application/defects.ts";
 import { createParticipation } from "../../src/application/participation.ts";
 import type { SetAlarm, Supervisors } from "../../src/application/ports.ts";
 import { createProvideEnvironment } from "../../src/application/provide-environment.ts";
@@ -115,10 +117,12 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
   async function answerTo<Answer>(name: string, call: () => Promise<Answer>): Promise<Answer> {
     const point = points.push(name);
     await course.reached(point, "asked");
-    await during.get(name)?.();
-    const answer = await call();
-    await course.reached(point, "answered");
-    return answer;
+    try {
+      await during.get(name)?.();
+      return await call();
+    } finally {
+      await course.reached(point, "answered");
+    }
   }
   const logged: object[] = [];
   /** Each access that was asked for. */
@@ -372,6 +376,14 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       ...work,
       ...createRunOrders(orders),
       stopActs: createStopActs({ ...orders, definitionContent, moment }),
+      compare: createCompareQueues({
+        ...deps,
+        modelQueue,
+        definitionContent,
+        elapsed: () => clock.elapsed(),
+      }),
+      /** Told by the loop of what it gives up. */
+      giveUp: createDefects({ ...orders, moment }),
       ...createParticipation(orders),
       runs,
       records,

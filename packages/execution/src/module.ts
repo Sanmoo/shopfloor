@@ -52,6 +52,8 @@ import { createAuthorize } from "./application/authorize.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createCease } from "./application/cease.ts";
 import { createChooseProfile } from "./application/choose-profile.ts";
+import { createCompareQueues, queuesObject } from "./application/compare-queues.ts";
+import { createDefects } from "./application/defects.ts";
 import type { Supervisors } from "./application/ports.ts";
 import { createParticipation } from "./application/participation.ts";
 import { createProvideEnvironment } from "./application/provide-environment.ts";
@@ -212,6 +214,7 @@ export async function createExecution(
   });
   const bytesOf = (text: string) => Buffer.byteLength(text);
   const accept = createAccept({ ...deps, runs, supervisors, bytesOf, newId, now, wake });
+  const compare = createCompareQueues({ ...deps, runs, elapsed: () => clock.elapsed(), wake });
   const moment = () => ({ now: now(), newId });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
@@ -245,8 +248,12 @@ export async function createExecution(
     recover: () => recover({ runs, sessions, folders }),
     start() {
       loop = startWorkLoop({
-        objects: () => [cease, accept, work].flatMap(({ objects }) => objects()),
-        plan: (object) => ({ due: [cease, accept, work].flatMap(({ plan }) => plan(object).due) }),
+        objects: () => [cease, accept, work, compare].flatMap(({ objects }) => objects()),
+        plan: (object, now) =>
+          object === queuesObject
+            ? compare.plan(now)
+            : { due: [cease, accept, work].flatMap(({ plan }) => plan(object).due) },
+        exhausted: createDefects({ runs, supervisors, moment, wake }),
         database,
         clock,
         log,

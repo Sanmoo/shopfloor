@@ -43,6 +43,19 @@ export async function unlessStopped<Answer>(
   }
 }
 
+/** The operation, or nothing as soon as the loop stops: nobody waits for what it asked. */
+export async function endingWith<Answer>(
+  signal: AbortSignal,
+  operation: () => Promise<Answer>,
+): Promise<Answer | undefined> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (signal.aborted && error === signal.reason) return undefined;
+    throw error;
+  }
+}
+
 export type Change = (run: Run, moment: Moment) => Run;
 /** One look of the work loop at one activity: what every step of it uses. */
 export type Pass = {

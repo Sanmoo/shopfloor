@@ -9,10 +9,10 @@ import { outputProblems } from "../domain/output.ts";
 import type { Process } from "../domain/process.ts";
 import { type Asked, mayCheckAgain, mayFinish, type Restriction } from "../domain/recording.ts";
 import { agentStepAt, type Run } from "../domain/run.ts";
-import { type Moment, stopForUnreadableProcess } from "../domain/stops.ts";
+import { isFailureOf, type Moment, resolveAt, stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
 import { changeAndHalt } from "./halt.ts";
-import { unlessStopped } from "./pass.ts";
+import { endingWith, unlessStopped } from "./pass.ts";
 import type { RunRepository, Supervisors } from "./ports.ts";
 import { openOccurrences } from "./work.ts";
 
@@ -88,13 +88,17 @@ export function createAccept({
     };
   }
 
-  /** Only if the delivery still waits for it. Otherwise nothing of what came counts, and it is asked again when it may be. */
+  /**
+   * Only if the delivery still waits for it. Otherwise nothing of what came counts, and it is asked again when it may be. A defect that kept it
+   * from being recorded is over.
+   */
   function record({ id, asked, delivery }: Due, change: (run: Run, moment: Moment) => Run): void {
     changeAndHalt({ runs, supervisors }, id, (current, restriction) => {
       const last = occurrenceAt(current, asked.position).delivery;
       const isSame =
         last?.number === delivery.number && last.judgement?.kind === delivery.judgement?.kind;
-      return isSame && may(current, restriction, asked) ? change(current, moment()) : current;
+      if (!isSame || !may(current, restriction, asked)) return current;
+      return change(resolveAt(current, asked.position, isFailureOf("accept-result")), moment());
     });
     wake();
   }
@@ -126,15 +130,8 @@ export function createAccept({
             name: "accept",
             mark: [found.asked.attempt, delivery.number, phase].join("/"),
             series: internalFailure,
-            async run(signal) {
-              try {
-                return await run(found, signal);
-              } catch (error) {
-                // The loop stops, and nothing waits for what was asked.
-                if (signal.aborted && error === signal.reason) return undefined;
-                throw error;
-              }
-            },
+            stopsWhenExhausted: true,
+            run: (signal) => endingWith(signal, () => run(found, signal)),
           },
         ],
       };
