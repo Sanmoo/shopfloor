@@ -6,6 +6,7 @@ import {
   failAttempt,
   isSandboxFree,
   noteSituation,
+  type OfferedQueue,
   proveCommands,
   proveGone,
   requireEnd,
@@ -15,16 +16,21 @@ import {
   spendTimeUntil,
   spendUnseenTime,
 } from "../../src/domain/cessation.ts";
-import { type Invocation, isCeasing, type RequiredEnd } from "../../src/domain/invocation.ts";
+import {
+  type FailureCategory,
+  type Invocation,
+  isCeasing,
+  type RequiredEnd,
+} from "../../src/domain/invocation.ts";
 import { firstLevel } from "../../src/domain/orders.ts";
 import { newRun, type Occurrence, type Run } from "../../src/domain/run.ts";
-import { invocation, occurrence, sandbox, working } from "../invocation.ts";
+import { delegation, invocation, occurrence, sandbox, working } from "../invocation.ts";
 import { requestOf } from "../request.ts";
 
 const at = "2026-12-30T10:05:00.000Z";
 const now = "2026-12-30T10:06:00.000Z";
 const moment = { now, newId: () => "s1" };
-const left = { sessions: [], messages: [], calls: [] };
+const left = { sessions: [], messages: [], calls: [], queue: null };
 
 const runWith = (
   change: Partial<Occurrence> = {},
@@ -71,38 +77,41 @@ const cost = reached("cost-exhausted", "O custo da atividade chegou ao limite.")
 const reserve = reached("reserve-exhausted", "O limite total desta execução acabou.", true);
 
 /** In the last attempt: whether it goes on, and what stops. `position` null: the whole run. */
-const causes: Record<EndCause, { isOpen: boolean; position: string | null; cause: object | null }> =
-  {
-    level: { isOpen: true, position: null, cause: null },
-    installation: { isOpen: true, position: null, cause: null },
-    "controller-gone": { isOpen: true, position: null, cause: null },
-    "internal-failure": { isOpen: true, position: null, cause: null },
-    "sandbox-silent": { isOpen: true, position: null, cause: null },
-    "sandbox-lost": {
-      isOpen: false,
-      position: "0",
-      cause: exhausted("sandbox-vanished", "O ambiente sumiu."),
-    },
-    "agent-ended": {
-      isOpen: false,
-      position: "0",
-      cause: exhausted("agent-ended", "O agente parou sem entregar o resultado."),
-    },
-    "not-started": {
-      isOpen: false,
-      position: "0",
-      cause: exhausted("agent-not-started", "O agente não chegou a começar."),
-    },
-    "occurrence-time": { isOpen: true, position: "0", cause: time },
-    "occurrence-cost": { isOpen: true, position: "0", cause: cost },
-    "reserve-time": { isOpen: true, position: null, cause: reserve },
-    "reserve-cost": { isOpen: true, position: null, cause: reserve },
-  };
+const causes: Record<
+  Exclude<EndCause, "provider-failed">,
+  { isOpen: boolean; position: string | null; cause: object | null }
+> = {
+  level: { isOpen: true, position: null, cause: null },
+  installation: { isOpen: true, position: null, cause: null },
+  "controller-gone": { isOpen: true, position: null, cause: null },
+  "internal-failure": { isOpen: true, position: null, cause: null },
+  "sandbox-silent": { isOpen: true, position: null, cause: null },
+  "delegate-quota": { isOpen: true, position: null, cause: null },
+  "sandbox-lost": {
+    isOpen: false,
+    position: "0",
+    cause: exhausted("sandbox-vanished", "O ambiente sumiu."),
+  },
+  "agent-ended": {
+    isOpen: false,
+    position: "0",
+    cause: exhausted("agent-ended", "O agente parou sem entregar o resultado."),
+  },
+  "not-started": {
+    isOpen: false,
+    position: "0",
+    cause: exhausted("agent-not-started", "O agente não chegou a começar."),
+  },
+  "occurrence-time": { isOpen: true, position: "0", cause: time },
+  "occurrence-cost": { isOpen: true, position: "0", cause: cost },
+  "reserve-time": { isOpen: true, position: null, cause: reserve },
+  "reserve-cost": { isOpen: true, position: null, cause: reserve },
+};
 
-describe.each(Object.entries(causes) as [EndCause, (typeof causes)[EndCause]][])(
+describe.each(Object.entries(causes))(
   "the end by `%s`",
   (cause, { isOpen, position, cause: stopped }) => {
-    const end = { at, cause, failsAttempt: true } as RequiredEnd;
+    const end = { at, cause, failsAttempt: true, agent: "reviewer" } as RequiredEnd;
     const finish = (change: Partial<Occurrence>, run: Partial<Run> = {}) =>
       endInvocation({ ...runWith({ spent, ...change }, [gone(end)]), ...run }, "i1", left, moment);
 
@@ -133,6 +142,107 @@ describe.each(Object.entries(causes) as [EndCause, (typeof causes)[EndCause]][])
     );
   },
 );
+
+describe("the end by `provider-failed`", () => {
+  const model = "claude-opus-5-5";
+  const reasons = {
+    credits: "sem crédito",
+    transient: "sobrecarregado ou sem resposta",
+    unknown: "falhou por um motivo que a Factory não reconhece: confira o login e o nome do modelo",
+  };
+  const tried = (code: keyof typeof reasons) => ({ model, reason: { code, text: reasons[code] } });
+  const finish = (
+    category: FailureCategory,
+    now: OfferedQueue | null,
+    change: Partial<Occurrence> = {},
+    run: Partial<Run> = {},
+  ) => {
+    const end = { at, cause: "provider-failed", agent: "builder", category } as const;
+    const { occurrences, stops } = endInvocation(
+      { ...runWith(change, [gone(end)]), ...run },
+      "i1",
+      { ...left, queue: now },
+      moment,
+    );
+    const { isAttemptOpen, queue } = occurrences[0]!;
+    return { isAttemptOpen, queue, stops };
+  };
+  const same = (length: number) => ({ id: "q1", length });
+  const queueStop = (profiles: readonly unknown[]) => ({
+    code: "queue-exhausted",
+    fact: { code: "no-model-answered", text: "Nenhum modelo da fila respondeu." },
+    acts: ["restartQueue"],
+    attempts: null,
+    spent: null,
+    limits: null,
+    profiles,
+    details: null,
+  });
+
+  describe.each(["credits", "transient", "unknown"] as const)("%s", (category) => {
+    test("the attempt fails, and the next profile takes the place", () =>
+      expect(finish(category, same(2))).toEqual({
+        isAttemptOpen: false,
+        queue: { id: "q1", index: 1, tried: [tried(category)] },
+        stops: [],
+      }));
+    test("without another profile: the stop, with every one that was tried", () => {
+      const queue = { id: "q1", index: 1, tried: [tried("credits")] };
+      const all = [tried("credits"), tried(category)];
+      const { stops, ...occurrence } = finish(category, same(2), { queue });
+      expect(occurrence).toEqual({ isAttemptOpen: false, queue: { ...queue, tried: all } });
+      expect(stops).toEqual([
+        { stop: "s1", openedAt: now, position: "0", step: "build", causes: [queueStop(all)] },
+      ]);
+    });
+    test("in the last attempt too: one stop, with the two causes", () =>
+      expect(finish(category, same(1), { attempt: 3 }).stops).toMatchObject([
+        {
+          causes: [exhausted("provider-failed", "O modelo falhou."), queueStop([tried(category)])],
+        },
+      ]));
+    test("with another queue, or without one: from its first profile, without a stop", () => {
+      const again = { isAttemptOpen: false, queue: null, stops: [] };
+      expect(finish(category, { id: "q2", length: 1 })).toEqual(again);
+      expect(finish(category, null)).toEqual(again);
+    });
+    test("with the end of the run asked for, no stop", () =>
+      expect(finish(category, same(1), {}, ended("ended")).stops).toEqual([]));
+  });
+
+  const queue = { id: "q1", index: 0, tried: [] };
+  test.each([same(1), { id: "q2", length: 1 }])("quota: the attempt goes on (%o)", (now) =>
+    expect(finish("quota", now, { attempt: 3 })).toEqual({
+      isAttemptOpen: true,
+      queue,
+      stops: [],
+    }),
+  );
+  test.each([same(2), { id: "q2", length: 1 }])(
+    "request: no other profile is tried, and the attempt fails for good (%o)",
+    (now) => {
+      const { stops, ...occurrence } = finish("request", now, { attempt: 1 });
+      expect(occurrence).toEqual({ isAttemptOpen: false, queue });
+      expect(stops).toMatchObject([
+        {
+          position: "0",
+          causes: [
+            {
+              code: "failed",
+              fact: { code: "request-refused", text: "O pedido ao modelo foi recusado." },
+              acts: ["grantAttempt"],
+              attempts: { used: 1, limit: 3 },
+            },
+          ],
+        },
+      ]);
+      expect(finish("request", now, {}, ended("ended"))).toMatchObject({
+        isAttemptOpen: false,
+        stops: [],
+      });
+    },
+  );
+});
 
 test("the Factory gave up starting it: the attempt goes on", () => {
   const end = { at, cause: "not-started", failsAttempt: false } as const;
@@ -183,7 +293,9 @@ describe("an invocation ends once, and only when proved", () => {
 });
 
 test("what it left: the conversations, the calls and the cost of what nobody had counted", () => {
-  const run = runWith({ spent }, [gone({ at, cause: "level" })]);
+  const ended = { to: now, outcome: "failed", profile: null } as const;
+  const delegations = [delegation(), delegation({ id: "d2", ...ended })];
+  const run = runWith({ spent }, [{ ...gone({ at, cause: "level" }), delegations }]);
   const after = endInvocation(
     run,
     "i1",
@@ -194,12 +306,17 @@ test("what it left: the conversations, the calls and the cost of what nobody had
       ],
       messages: [{ costMicroUsd: 10 }, { costMicroUsd: null }],
       calls: [{ tool: "bash" }, { tool: "read" }, { tool: "bash" }],
+      queue: null,
     },
     moment,
   );
   expect(after.invocations[0]).toMatchObject({
     session: "a",
-    delegationSessions: [{ delegation: "d1", session: "b", digest: "bb" }],
+    delegations: [
+      // Nobody ended it: it stopped with the process.
+      delegation({ to: at, outcome: "interrupted", session: { session: "b", digest: "bb" } }),
+      delegation({ id: "d2", ...ended }),
+    ],
     calls: [
       { tool: "bash", count: 2 },
       { tool: "read", count: 1 },

@@ -1,4 +1,4 @@
-import type { Invocation } from "../src/domain/invocation.ts";
+import type { Delegation, Invocation } from "../src/domain/invocation.ts";
 import type { Profile } from "../src/domain/process.ts";
 import type { Occurrence, Run, Sandbox } from "../src/domain/run.ts";
 
@@ -15,8 +15,9 @@ export const occurrence = (change: Partial<Occurrence> = {}): Occurrence => ({
   inputs: null,
   limits: { attempts: 3, minutes: 90, costMicroUsd: 12_500_000 },
   spent: { seconds: 0, costMicroUsd: 0, unknownMessages: 0 },
-  queue: { id: "q1", index: 0 },
+  queue: { id: "q1", index: 0, tried: [] },
   session: null,
+  delivery: null,
   result: null,
   ...change,
 });
@@ -62,8 +63,20 @@ export const invocation = (change: Partial<Invocation> = {}): Invocation => ({
   endedAt: null,
   commands: "unproven",
   session: null,
-  delegationSessions: [],
+  delegations: [],
   calls: [],
+  ...change,
+});
+
+/** One that goes on since 10:01. */
+export const delegation = (change: Partial<Delegation> = {}): Delegation => ({
+  id: "d1",
+  agent: "reviewer",
+  profile,
+  from: "2026-12-30T10:01:00.000Z",
+  to: null,
+  outcome: null,
+  session: null,
   ...change,
 });
 

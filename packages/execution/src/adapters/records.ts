@@ -9,6 +9,7 @@ import type {
   RunRepository,
   TechnicalRecords,
 } from "../application/ports.ts";
+import type { ModelOfAccount, Quota } from "../domain/quota.ts";
 import { firstLevel, type LevelOrder, type ReserveOrder } from "../domain/orders.ts";
 import type { Run } from "../domain/run.ts";
 
@@ -38,6 +39,14 @@ export const steps: readonly Step[] = [
      id TEXT NOT NULL,
      PRIMARY KEY (session, id)
    ) STRICT;
+   CREATE TABLE model_quotas (
+     provider TEXT NOT NULL,
+     credential TEXT NOT NULL,
+     model TEXT NOT NULL,
+     failed_at TEXT NOT NULL,
+     until TEXT NOT NULL,
+     PRIMARY KEY (provider, credential, model)
+   ) STRICT;
    CREATE TABLE restriction (
      id INTEGER PRIMARY KEY CHECK (id = 1),
      start INTEGER NOT NULL CHECK (start IN (0, 1)),
@@ -62,6 +71,14 @@ export const steps: readonly Step[] = [
 
 const answer = { kind: "kept" };
 
+function keepQuota(
+  db: Connection,
+  { provider, credential, model, failedAt, until }: ModelOfAccount & Quota,
+): void {
+  const row = [provider, credential, model, failedAt, until];
+  db.run("INSERT OR REPLACE INTO model_quotas VALUES (?, ?, ?, ?, ?)", ...row);
+}
+
 function apply(db: Connection, record: Exclude<RunRecord, { kind: "forget" }>): void {
   switch (record.kind) {
     case "call-started": {
@@ -78,6 +95,9 @@ function apply(db: Connection, record: Exclude<RunRecord, { kind: "forget" }>): 
         record.invocation,
         record.number,
       );
+      break;
+    case "quota":
+      keepQuota(db, record);
       break;
     case "message-counted":
       db.run("INSERT INTO counted_messages VALUES (?, ?)", record.session, record.id);
@@ -165,6 +185,13 @@ export function recordsIn(database: Database): TechnicalRecords {
         const row = [start ? 1 : 0, finish ? 1 : 0];
         db.run("INSERT OR REPLACE INTO restriction VALUES (1, ?, ?)", ...row);
       }),
+    quota({ provider, credential, model }) {
+      const sql = `SELECT failed_at AS failedAt, until FROM model_quotas
+                    WHERE provider = ? AND credential = ? AND model = ?`;
+      return read.one(sql, provider, credential, model) as Quota | undefined;
+    },
+    keepQuota: (model, quota) =>
+      database.transaction((db) => keepQuota(db, { ...model, ...quota })),
     endUnit: (unit, endedAt) =>
       database.transaction((db) => {
         db.run("INSERT INTO units VALUES (?, ?) ON CONFLICT (unit) DO NOTHING", unit, endedAt);

@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { requireEndOf } from "../../src/domain/cessation.ts";
 import type { Move } from "../doubles/agent-script.ts";
 import { sessionsInMemory } from "../doubles/kept-sessions.ts";
 import { endless } from "../doubles/writes.ts";
-import { sandbox } from "../invocation.ts";
+import { profile, sandbox } from "../invocation.ts";
 import { factory, flush, secret, start } from "./ceasing.ts";
 
 const bash: Move = { calls: [{ tool: "bash", input: { command: "npm test" } }] };
@@ -284,6 +285,41 @@ describe("a Controller that finds an invocation of another one", () => {
   });
 });
 
+test.each([
+  ["the same queue: no profile is left", "q1", ["queue-exhausted"]],
+  ["another one, which begins again", "q2", []],
+])("the model failed before the fall, with %s", async (_name, id, stops) => {
+  const place = factory([hangs]);
+  const first = place.controller();
+  await first.begin();
+  const failed = { cause: "provider-failed", agent: "builder", category: "credits" } as const;
+  first.runs.update("r1", (run) => requireEndOf(run, "i1", { at: start, ...failed }));
+  vi.spyOn(place.modelQueue, "current").mockResolvedValue({
+    kind: "offered",
+    id,
+    profiles: [profile],
+  });
+  await place.controller().work();
+  expect(place.occurrence().isAttemptOpen).toBe(false);
+  expect(
+    place
+      .run()
+      .stops.flatMap(({ causes }) => causes)
+      .map(({ code }) => code),
+  ).toEqual(stops);
+});
+
+test("the model failed, and the Definition has no such agent any more", async () => {
+  const place = factory([hangs]);
+  const { begin, runs, work } = place.controller();
+  await begin();
+  const failed = { cause: "provider-failed", agent: "builder", category: "credits" } as const;
+  runs.update("r1", (run) => requireEndOf(run, "i1", { at: start, ...failed }));
+  place.modelQueue.queues = {};
+  await work();
+  expect(place.occurrence()).toMatchObject({ isAttemptOpen: false, queue: null });
+});
+
 test("an invocation that never had a process ends too, and keeps the session before it", async () => {
   const place = factory([]);
   const session = { session: "s", digest: "d" };
@@ -340,10 +376,12 @@ test("the conversations of the delegations are kept, and one copied into another
   for (const path of paths.values()) place.files.write(path, `${place.files.read(path)}\n${lost}`);
   require();
   await work();
-  const [delegated] = place.invocation().delegationSessions;
-  expect(delegated).toMatchObject({ delegation: "to-reviewer", session: "session-2" });
+  const [delegated] = place.invocation().delegations;
+  expect(delegated).toMatchObject({ id: "to-reviewer", session: { session: "session-2" } });
   expect(place.contents().toSorted()).toEqual(
-    [place.occurrence().session!, delegated!].map(({ digest }) => `contents/${digest}`).toSorted(),
+    [place.occurrence().session!, delegated!.session!]
+      .map(({ digest }) => `contents/${digest}`)
+      .toSorted(),
   );
   expect(place.occurrence().spent.costMicroUsd).toBe(20_005);
 });

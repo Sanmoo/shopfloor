@@ -1,5 +1,5 @@
 import type { Fact, Position } from "../api/types.ts";
-import { at, changeOccurrence, failAttempt } from "./cessation.ts";
+import { changeOccurrence, failAttempt, occurrenceAt } from "./cessation.ts";
 import type { ImagePreparation, PlacedInputs, PreparedCode, Provided } from "./environment.ts";
 import type { Occurrence, Run } from "./run.ts";
 import { type Moment, stopForFailure } from "./stops.ts";
@@ -31,14 +31,14 @@ export const servingAttempt = ({ attempt, isAttemptOpen }: Occurrence): number =
 
 /** For the same reason, the same run: the instant stays. */
 export function delayFor(run: Run, position: Position, reason: Fact, now: string): Run {
-  const known = at(run, position).delay?.reason;
+  const known = occurrenceAt(run, position).delay?.reason;
   if (known?.code === reason.code && known.text === reason.text) return run;
   return changeOccurrence(run, position, (each) => ({ ...each, delay: { reason, since: now } }));
 }
 
 /** The applied Definition has another queue for the agent: the first profile is the one in use. */
 export const followQueue = (run: Run, position: Position, id: string): Run =>
-  changeOccurrence(run, position, (each) => ({ ...each, queue: { id, index: 0 } }));
+  changeOccurrence(run, position, (each) => ({ ...each, queue: { id, index: 0, tried: [] } }));
 
 /** Only when no need is open. */
 export function needEnvironment(run: Run, { now, newId }: Moment): Run {
@@ -120,7 +120,7 @@ export const receiveSandbox = (run: Run, position: Position, resource: string): 
 /** The attempt failed for good: it ends, and no other one begins alone. */
 export function failForGood(run: Run, position: Position, fact: Fact, moment: Moment): Run {
   const failed = changeOccurrence(run, position, (each) => ({ ...each, isAttemptOpen: false }));
-  return stopForFailure(failed, at(run, position), fact, moment);
+  return stopForFailure(failed, occurrenceAt(run, position), fact, moment);
 }
 
 /** No sandbox came out of the request, and the attempt ends with it. */

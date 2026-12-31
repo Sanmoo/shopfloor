@@ -1,8 +1,8 @@
 import type { Fact, Value } from "../api/types.ts";
-import type { ProcessIdentity } from "../domain/invocation.ts";
+import type { FailureCategory, ProcessIdentity } from "../domain/invocation.ts";
 import type { Field, Profile } from "../domain/process.ts";
 
-export type { ProcessIdentity };
+export type { FailureCategory, ProcessIdentity };
 
 export type AgentProcesses = {
   /** Creates the process of an invocation already recorded. Synchronous until the process exists: nothing may run between the caller's last check and it. */
@@ -26,7 +26,6 @@ export type AgentProcess = {
 export type TurnMessage =
   | { readonly kind: "begin"; readonly prompt: string; readonly context: InvocationContext }
   | { readonly kind: "correct"; readonly text: string };
-export type FailureCategory = "transient" | "quota" | "credits" | "request" | "unknown";
 /** `resetsAt`: only in `quota`, when the provider says it. */
 export type ProviderFailure = {
   readonly category: FailureCategory;

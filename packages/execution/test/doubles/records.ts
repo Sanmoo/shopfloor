@@ -6,6 +6,7 @@ import type {
   TechnicalRecords,
 } from "../../src/application/ports.ts";
 import { firstLevel, type LevelOrder, type ReserveOrder } from "../../src/domain/orders.ts";
+import type { ModelOfAccount, Quota } from "../../src/domain/quota.ts";
 import type { Restriction } from "../../src/domain/recording.ts";
 import type { Run } from "../../src/domain/run.ts";
 import { reach, type Writes } from "./writes.ts";
@@ -18,6 +19,7 @@ export type Kept = {
   readonly units: Map<string, string>;
   readonly calls: Map<string, readonly Call[]>;
   readonly counted: Set<string>;
+  readonly quotas: Map<string, Quota>;
   readonly damaged: Set<string>;
   restriction: Restriction;
 };
@@ -29,12 +31,16 @@ export const nothing = (): Kept => ({
   units: new Map(),
   calls: new Map(),
   counted: new Set(),
+  quotas: new Map(),
   damaged: new Set(),
   restriction: { start: false, finish: false },
 });
 
 const keyOf = ({ session, id }: { readonly session: string; readonly id: string }) =>
   `${session}/${id}`;
+
+export const modelKey = ({ provider, credential, model }: ModelOfAccount) =>
+  `${provider}/${credential}/${model}`;
 
 export function recordsInMemory(
   kept: Kept,
@@ -64,6 +70,11 @@ export function recordsInMemory(
     if (record.kind === "message-counted") {
       if (kept.counted.has(keyOf(record))) throw new Error(`${keyOf(record)} was counted`);
       kept.counted.add(keyOf(record));
+      return;
+    }
+    if (record.kind === "quota") {
+      const { failedAt, until } = record;
+      kept.quotas.set(modelKey(record), { failedAt, until });
       return;
     }
     const { kind, invocation, number, at } = record;
@@ -140,6 +151,8 @@ export function recordsInMemory(
     },
     keepEarlyReserve: (run, order) => write(() => kept.reserves.set(run, order)),
     restrict: (restriction) => write(() => (kept.restriction = restriction)),
+    quota: (model) => read(() => kept.quotas.get(modelKey(model))),
+    keepQuota: (model, quota) => write(() => kept.quotas.set(modelKey(model), quota)),
     endUnit: (unit, endedAt) =>
       write(() => {
         if (!kept.units.has(unit)) kept.units.set(unit, endedAt);

@@ -94,7 +94,19 @@ export function supervisorOf(
           news.map(({ session, id }) => ({ kind: "message-counted", session, id })),
         );
       },
-      beginDelegation: async ({ agent: name }) => ({ kind: "begun", delegation: `to-${name}` }),
+      async beginDelegation({ agent: name }) {
+        const id = `to-${name}`;
+        const begun = { id, agent: name, profile: null, from: at() };
+        const delegation = { ...begun, to: null, outcome: null, session: null };
+        runs.update(run, (current) => ({
+          ...current,
+          invocations: current.invocations.map((each) => ({
+            ...each,
+            delegations: [...each.delegations, delegation],
+          })),
+        }));
+        return { kind: "begun", delegation: id };
+      },
       nextProfile: async ({ failure }) =>
         failure ? { kind: "over", text: "no profile is left" } : { kind: "use", index: 0 },
       endDelegation: async () => undefined,

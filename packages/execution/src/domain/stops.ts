@@ -36,7 +36,7 @@ const causeOf = (
   code: StopCode,
   fact: Fact,
   acts: readonly StopAct[],
-  known: Partial<Pick<StopCause, "attempts" | "spent" | "limits" | "details">>,
+  known: Partial<Pick<StopCause, "attempts" | "spent" | "limits" | "details" | "profiles">>,
 ): StopCause => ({
   code,
   fact,
@@ -45,8 +45,8 @@ const causeOf = (
   spent: null,
   limits: null,
   details: null,
-  ...known,
   profiles: [],
+  ...known,
 });
 
 /**
@@ -87,6 +87,25 @@ export const stopForAttempts = (
     causeOf("attempts-exhausted", last, ["grantAttempt"], {
       attempts: { used: attempt, limit: limits.attempts },
     }),
+    moment,
+  );
+
+/** No profile of the queue is left. */
+export const stopForQueue = (
+  run: Run,
+  position: Position,
+  profiles: StopCause["profiles"],
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf(
+      "queue-exhausted",
+      { code: "no-model-answered", text: "Nenhum modelo da fila respondeu." },
+      ["restartQueue"],
+      { profiles },
+    ),
     moment,
   );
 

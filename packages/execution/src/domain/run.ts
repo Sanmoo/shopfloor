@@ -1,4 +1,4 @@
-import type { Position, Spent, Stop, StopCause } from "../api/types.ts";
+import type { Position, Spent, Stop, StopCause, Value } from "../api/types.ts";
 import type { StartRequest } from "../api/work-runs.ts";
 import { advance } from "./advance.ts";
 import type {
@@ -38,10 +38,19 @@ export type Occurrence = {
     readonly costMicroUsd: number | null;
   };
   readonly spent: Spent;
-  /** The profile in use, by its index in the queue of models with that identity. null: no queue was read yet. */
-  readonly queue: { readonly id: string; readonly index: number } | null;
+  /**
+   * The profile in use, by its index in the queue of models with that identity, and the ones of it that failed. null: the next beginning reads the
+   * queue, and takes the first one.
+   */
+  readonly queue: {
+    readonly id: string;
+    readonly index: number;
+    readonly tried: StopCause["profiles"];
+  } | null;
   /** The conversation that the next invocation continues. */
   readonly session: KeptSession | null;
+  /** The last one. `number` grows with each one. Without `output`, the agent stopped without a result. */
+  readonly delivery: { readonly number: number; readonly output?: Value } | null;
   readonly result: AcceptedResult | null;
 };
 
@@ -109,6 +118,7 @@ const newOccurrence = (position: Position, step: Activity): Occurrence => ({
   spent: nothingSpent,
   queue: null,
   session: null,
+  delivery: null,
   result: null,
 });
 
