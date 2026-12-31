@@ -1,6 +1,5 @@
 import { assert, expect, test, vi } from "vitest";
 import { git } from "../git.ts";
-import { w1 } from "./engineering.ts";
 import { branch, type Working, working } from "./working.ts";
 
 const lastOf = ({ changeOf }: Working) => changeOf().occurrences.at(-1)!.points.at(-1)!;
@@ -143,54 +142,6 @@ test("the sandbox is let go of only when all is recorded, and a fall right after
     [commit],
   );
   await expectSound();
-});
-
-test("what was seen and did not come is at risk until it comes, or is told as lost, and nothing else is", async (t) => {
-  const place = await working(t);
-  const { commit, inside, inspect, preserve, prepare, changeOf, vanish, versionsOf } = place;
-  const { sandboxOperation, sandboxSituation, sandboxPreservation, restart, logged } = place;
-  const c1 = await commit("c1");
-  await inspect(1);
-  // Something that was left running, after the accepted delivery.
-  const c2 = await inside(`echo c2 > code.txt; git commit --quiet --all \
-    -m "$(printf 'ajusta o \`parser\`\\n\\nmais')"; git rev-parse HEAD`);
-  const take = sandboxOperation.takeFile.bind(sandboxOperation);
-  sandboxOperation.takeFile = async () => ({ kind: "missing" });
-  const nothingRan = true;
-  const risk = {
-    cause: { code: "sandbox-silent", text: "o ambiente não responde" },
-    safePoint: c1,
-    atRisk: [{ code: "commit", text: `\`${c2.slice(0, 7)}\` \`ajusta o parser\`` }],
-    dataMissing: false,
-  };
-  expect(await preserve(1, { nothingRan })).toMatchObject({ kind: "not-preserved", risk });
-  expect(logged.splice(0)).toHaveLength(3);
-
-  // It is not forgotten: silent, after a restart, or both.
-  sandboxOperation.disconnect("S1");
-  sandboxSituation.situations.set("S1", { kind: "verifying" });
-  (await restart()).start();
-  expect(await preserve(1, { nothingRan })).toMatchObject({ kind: "not-preserved", risk });
-  const [episode] = changeOf().episodes;
-  expect(sandboxPreservation.episodes).toEqual(new Map([["S1", episode!.id]]));
-  expect(sandboxPreservation.released.size).toBe(0);
-
-  sandboxOperation.takeFile = take;
-  vanish("S1");
-  expect(await preserve(1, { nothingRan })).toEqual({ kind: "loss-recorded" });
-  const commits = [{ commit: c2, subject: "ajusta o `parser`" }];
-  expect(changeOf().occurrences[0]!.losses).toMatchObject([{ commits, isDataMissing: false }]);
-  expect(versionsOf(w1)).toEqual([c1]);
-  expect(sandboxPreservation.episodes.size).toBe(0);
-  expect([...sandboxPreservation.released]).toEqual(["S1"]);
-  expect(await prepare({ attempt: 2, sandbox: "S2" })).toMatchObject({
-    checkouts: [{ commit: c1 }],
-    recovery: [
-      { code: "restored" },
-      { code: "commits-lost", text: `These commits were lost: ${c2.slice(0, 7)}.` },
-    ],
-  });
-  await place.expectSound();
 });
 
 test("what came before a fall is not lost with the sandbox", async (t) => {

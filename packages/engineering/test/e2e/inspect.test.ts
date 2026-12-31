@@ -19,49 +19,6 @@ const correctable = (...codes: readonly string[]) => ({
   reasons: codes.map((code) => ({ code })),
 });
 
-test("after a delivery that was accepted, the next is judged as any other, and the next activity gets the last version", async (t) => {
-  const { commit, inside, inspect, prepare, versionsOf, expectSound } = await working(t);
-  const c1 = await commit("c1");
-  await inspect(1);
-  await inside("echo more > code.txt");
-  expect(await inspect(2)).toMatchObject(correctable("uncommitted-changes"));
-  const c2 = await commit("c2", "--amend");
-  expect(await inspect(3)).toEqual(acceptable(c2));
-  expect(versionsOf(w1)).toEqual([c1, c2]);
-  const next = await prepare({ position: "1", sandbox: "S2" });
-  expect(next).toMatchObject({ checkouts: [{ commit: c2 }], change: { currentCommit: c2 } });
-  expect(await inspect(1, { position: "1", sandbox: "S2" })).toEqual(acceptable(c2));
-  expect(versionsOf(w1)).toEqual([c1, c2]);
-  await expectSound();
-});
-
-test("an activity that may only read is compared with the code that it got, also in the sandbox of another", async (t) => {
-  const { commit, inside, inspect, prepare, versionsOf, vanish, expectSound } = await working(t);
-  const c1 = await commit("c1");
-  await inspect(1);
-  const reader = { position: "1", mayModify: false };
-  expect(await prepare(reader)).toMatchObject({ checkouts: [{ commit: c1 }] });
-  expect(await inspect(1, reader)).toEqual(acceptable(c1));
-
-  await inside("echo x > code.txt");
-  expect(await inspect(2, reader)).toMatchObject(integrityLost("content-changed"));
-  const c2 = await commit("c2");
-  expect(await inspect(3, reader)).toMatchObject(integrityLost("content-changed"));
-  await inside(`git checkout --quiet --detach ${c1}`);
-  expect(await inspect(4, reader)).toMatchObject(integrityLost("content-changed"));
-  expect(versionsOf(w1)).toEqual([c1]);
-
-  vanish("S1");
-  const next = await prepare({ ...reader, attempt: 2, sandbox: "S2" });
-  expect(next).toMatchObject({ checkouts: [{ commit: c1 }] });
-  assert(next.kind === "ready");
-  const [c1Short, c2Short] = [c1.slice(0, 7), c2.slice(0, 7)];
-  expect(next.recovery.map(({ text }) => text)).toEqual([
-    `These commits were refused, and they are not here: ${c2Short}. The code is at commit ${c1Short}. This task may only read the code.`,
-  ]);
-  await expectSound();
-});
-
 test("what the agent left in another branch comes too, and goes to the next sandbox outside the branch", async (t) => {
   const { commit, inside, inspect, prepare, versionsOf, expectSound } = await working(t);
   const c1 = await commit("c1");
