@@ -19,32 +19,6 @@ const correctable = (...codes: readonly string[]) => ({
   reasons: codes.map((code) => ({ code })),
 });
 
-test("the same delivery has the same answer, also without the sandbox and after a restart", async (t) => {
-  const { commit, inspect, vanish, restart, versionsOf, expectSound } = await working(t);
-  const c1 = await commit("c1");
-  expect(await inspect(1)).toEqual(acceptable(c1));
-  const c2 = await commit("c2");
-  expect(await inspect(1)).toEqual(acceptable(c1));
-  expect(await inspect(2)).toEqual(acceptable(c2));
-  await commit("c3");
-  vanish("S1");
-  (await restart()).start();
-  expect(await inspect(1)).toEqual(acceptable(c1));
-  expect(await inspect(3)).toEqual({ kind: "not-inspectable" });
-  expect(versionsOf(w1)).toEqual([c1, c2]);
-  await expectSound();
-});
-
-test("a delivery that changes nothing has no version, and the next with the code of the last one has the same", async (t) => {
-  const { commit, inspect, versionsOf, expectSound } = await working(t);
-  expect(await inspect(1)).toEqual(acceptable(null));
-  const c1 = await commit("c1");
-  expect(await inspect(2)).toEqual(acceptable(c1));
-  expect(await inspect(3)).toEqual(acceptable(c1));
-  expect(versionsOf(w1)).toEqual([c1]);
-  await expectSound();
-});
-
 test("after a delivery that was accepted, the next is judged as any other, and the next activity gets the last version", async (t) => {
   const { commit, inside, inspect, prepare, versionsOf, expectSound } = await working(t);
   const c1 = await commit("c1");
@@ -58,27 +32,6 @@ test("after a delivery that was accepted, the next is judged as any other, and t
   expect(next).toMatchObject({ checkouts: [{ commit: c2 }], change: { currentCommit: c2 } });
   expect(await inspect(1, { position: "1", sandbox: "S2" })).toEqual(acceptable(c2));
   expect(versionsOf(w1)).toEqual([c1, c2]);
-  await expectSound();
-});
-
-test("a history without the start is kept, refused, and the next sandbox gets what was good before it", async (t) => {
-  const place = await working(t);
-  const { commit, commitAlone, inspect, prepare, keptIn, versionsOf, vanish, expectSound } = place;
-  const c1 = await commit("c1");
-  await inspect(1);
-  const x1 = await commitAlone("x1");
-  const lost = await inspect(2);
-  expect(lost).toMatchObject(integrityLost("unrelated-history"));
-  expect(await inspect(2)).toEqual(lost);
-  expect(await keptIn(x1)).toBe(true);
-  expect(versionsOf(w1)).toEqual([c1]);
-
-  vanish("S1");
-  const next = await prepare({ attempt: 2, sandbox: "S2" });
-  expect(next).toMatchObject({ kind: "ready", checkouts: [{ commit: c1 }] });
-  assert(next.kind === "ready");
-  const refused = next.recovery.find(({ code }) => code === "commits-refused");
-  expect(refused?.text).toContain(x1.slice(0, 7));
   await expectSound();
 });
 

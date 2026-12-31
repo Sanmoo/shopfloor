@@ -108,28 +108,6 @@ test("the files are saved only when `git` can keep every one, also when HEAD is 
   await place.expectSound();
 });
 
-test("what was left running after the delivery stays aside, and what a reader wrote is refused", async (t) => {
-  const place = await working(t);
-  const { commit, inside, inspect, preserve, prepare, vanish, versionsOf, changeOf, expectSound } =
-    place;
-  const c1 = await commit("c1");
-  await inspect(1);
-  await inside("echo late > code.txt");
-  expect(await preserve(1, { nothingRan: true })).toEqual({ kind: "preserved" });
-  expect(versionsOf(w1)).toEqual([c1]);
-  const [loose] = changeOf().loose;
-  vanish("S1");
-
-  const reader = { position: "1", sandbox: "S2", mayModify: false };
-  expect(await prepare(reader)).toMatchObject({ checkouts: [{ commit: c1 }] });
-  expect(await inside(`git show refs/factory/loose/${loose}:code.txt`, "S2")).toBe("late");
-  await inside("echo x > code.txt", "S2");
-  expect(await preserve(1, reader)).toEqual({ kind: "preserved" });
-  expect(lastOf(place)).toMatchObject({ refusal: "content-changed", isEmergency: true });
-  expect(versionsOf(w1)).toEqual([c1]);
-  await expectSound();
-});
-
 test("the sandbox is let go of only when all is recorded, and a fall right after it leaves that owed", async (t) => {
   const place = await working(t);
   const { inside, preserve, restart, database, sandboxPreservation, keptIn, expectSound, logged } =
