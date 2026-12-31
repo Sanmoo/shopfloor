@@ -27,9 +27,8 @@ export const start = "2026-12-30T10:00:00.000Z";
 export const definition = sampleDefinition();
 
 /** `r1` at 10:00, with an allocation, everything that it needs from outside, and what outlives a Controller. */
-export function preparing(change: Partial<Run> = {}) {
+export function preparing(change: Partial<Run> = {}, kept = nothing()) {
   const clock = controlledClock(start);
-  const kept = nothing();
   kept.runs.set("r1", { ...started, allocation: "a1", ...change });
   const authorization = advanceAuthorizationStandIn();
   authorization.units.set("u1", { run: "r1", answer: { kind: "yes" } });

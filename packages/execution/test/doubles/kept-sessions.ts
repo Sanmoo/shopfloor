@@ -16,9 +16,8 @@ export function sessionsInMemory(
     writes.done += 1;
   }
   const discard = (invocation: string) => {
-    const { sessions = new Map() } = processes.get(invocation) ?? {};
-    for (const path of sessions.values()) files.texts.delete(path);
-    sessions.clear();
+    const { sessions = [] } = processes.get(invocation) ?? {};
+    for (const { path } of sessions.splice(0)) files.texts.delete(path);
   };
   return {
     sessions: {

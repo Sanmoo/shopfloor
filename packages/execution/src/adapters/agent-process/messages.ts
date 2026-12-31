@@ -95,7 +95,7 @@ export const hostCalls: {
       z.object({
         session: text,
         id: text,
-        costMicroUsd: amount.nullable(),
+        costMicroUsd: amount.nonnegative().nullable(),
         delivers: z.boolean(),
         delegation: optionalText,
       }),

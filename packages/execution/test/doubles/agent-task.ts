@@ -1,4 +1,5 @@
 import { agentProgram } from "../../src/adapters/agent-process/space.ts";
+import type { Value } from "../../src/api/types.ts";
 
 /** What the program does in a turn. It is the text of the turn, in JSON. */
 export type Task =
@@ -13,7 +14,7 @@ export type Task =
   | { readonly do: "write-and-wait"; readonly bytes: number }
   /** Asks for a file many times, says that it asked for all, and never reads an answer. */
   | { readonly do: "ask-and-freeze"; readonly times: number }
-  | { readonly do: "say-nonsense" }
+  | { readonly do: "say"; readonly message: Value }
   | { readonly do: "complain-and-die"; readonly bytes: number }
   | { readonly do: "wait" };
 

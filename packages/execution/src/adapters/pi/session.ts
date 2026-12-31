@@ -4,7 +4,7 @@ import type { AgentSessions, CountedMessage } from "../../application/agent-port
 import { modelOf } from "./catalog.ts";
 
 const text = z.string();
-const amount = z.number();
+const amount = z.number().nonnegative();
 const usage = z.object({
   input: amount,
   output: amount,

@@ -86,6 +86,9 @@ export type Supervisor = {
 /** By the identity of the invocation. Who begins one puts it here, and its end takes it out. */
 export type Supervisors = Map<string, Supervisor>;
 
+/** `rung`: after the time, or as soon as somebody calls `ring`. */
+export type SetAlarm = (ms: number) => { readonly rung: Promise<void>; ring(): void };
+
 /** The sessions that the Factory keeps, by the SHA-256 of the content. */
 export type SessionStore = {
   /** Answers when the copy is on disk. */

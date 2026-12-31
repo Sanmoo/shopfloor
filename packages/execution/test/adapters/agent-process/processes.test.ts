@@ -391,7 +391,7 @@ test("a message that nobody understands ends the process, and goes to the log", 
   const agent = agents().create(order(), nobody);
   const identity = await identityOf(agent);
 
-  expect(await perform(agent, { do: "say-nonsense" })).toEqual({
+  expect(await perform(agent, { do: "say", message: { kind: "nonsense" } })).toEqual({
     kind: "lost",
     text: expect.stringMatching(
       /^A Factory encerrou o processo de agente: .*discriminator.*\nO processo de agente terminou com SIGKILL\.$/,
@@ -403,6 +403,18 @@ test("a message that nobody understands ends the process, and goes to the log", 
     error: expect.any(ZodError),
   });
   await expect.poll(() => agents().read("i1", identity)).toBe("gone");
+});
+
+test("a message with a negative cost ends the process, and is not counted", async () => {
+  const counted = vi.fn<AgentHost["counted"]>(async () => undefined);
+  const agent = agents().create(order(), { ...nobody, counted });
+  const refund = { session: "s", id: "m1", costMicroUsd: -1, delivers: false, delegation: null };
+  const message = { kind: "ask", id: 1, what: "counted", with: [refund] };
+  expect(await perform(agent, { do: "say", message })).toMatchObject({
+    kind: "lost",
+    text: expect.stringContaining("costMicroUsd"),
+  });
+  expect(counted).not.toHaveBeenCalled();
 });
 
 test("a failure of the host ends the process, and goes whole to the log", async () => {
