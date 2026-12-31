@@ -68,6 +68,7 @@ test("the records in a file open again, and each column is what the document say
     openPullRequestAs: "draft",
     environment: { from: "target" },
     identity: null,
+    startCommit: null,
     endedAt: null,
   };
   expect(documents.map(({ document }) => JSON.parse(String(document)) as unknown)).toEqual([

@@ -1,106 +1,15 @@
-import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
-import { textOf } from "@factory/shared/clock";
-import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, test } from "vitest";
-import { createWaiting } from "../../src/adapters/waiting.ts";
-import { createBringTarget } from "../../src/application/bring-target.ts";
-import { createCopies } from "../../src/application/copies.ts";
-import type { Change } from "../../src/domain/change.ts";
-import type { Repository } from "../../src/domain/repository.ts";
-import { type GitHubState, targetsIn } from "../doubles/github.ts";
-import { changesInMemory, repositoriesInMemory } from "../doubles/records.ts";
-import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
-import { endless } from "../doubles/writes.ts";
+import { installation, minute, w1, w2 } from "./installation.ts";
 
-const graph: Graph = new Map([
-  ["a1", { parents: [] }],
-  ["a2", { parents: ["a1"] }],
-]);
-const w1 = "9f3a1c2e-1";
-const w2 = "0b1c2d3e-2";
 const kept = (commit: string) => ({ kind: "kept", commit });
 const inconclusive = { kind: "inconclusive" };
 const copyFailed = {
   kind: "blocked",
-  cause: {
+  fact: {
     code: "copy-failed",
     text: "não foi possível copiar o repositório para a Instalação",
   },
 };
-const minute = 60_000;
-
-/** W1 and W2 start from `main`, of `acme/app`, whose tip is `a1`. The Installation does not have the repository. */
-function installation() {
-  const clock = controlledClock("2026-12-26T10:00:00.000Z");
-  const writes = endless();
-  const github: GitHubState = {
-    repositories: [{ number: 777, node: "R_777", name: "acme/app", branches: { main: "a1" } }],
-    isDown: false,
-  };
-  const change: Change = {
-    asked: { definition: "acme/factory-definition@1", target: "app", ticketSlug: "42", footer: "" },
-    repository: "acme/app",
-    base: "main",
-    branch: "factory/42-9f3a1c2e",
-    openPullRequestAs: "draft",
-    environment: { from: "target" },
-    identity: null,
-    endedAt: null,
-  };
-  const changes = new Map([
-    [w1, change],
-    [w2, { ...change, branch: "factory/43-0b1c2d3e" }],
-  ]);
-  const records = new Map<number, Repository>();
-  const local: LocalState = {
-    repositories: new Map(),
-    troubles: [],
-    wait: async () => {},
-    copies: 0,
-  };
-  const operatingCondition = operatingConditionStandIn();
-
-  /** Another process, over the same records. */
-  function create() {
-    const stopping = new AbortController();
-    const doubles = {
-      changes: changesInMemory(changes, writes),
-      records: repositoriesInMemory(records, writes),
-      repositories: localRepositoriesInMemory(graph, github, local, writes),
-    };
-    const copies = createCopies({
-      ...doubles,
-      operatingCondition,
-      now: () => textOf(clock.now()),
-      endsWithin: createWaiting(clock, stopping.signal),
-      wake: () => {},
-    });
-    const bringTarget = createBringTarget({
-      ...doubles,
-      targets: targetsIn(github),
-      copies,
-      stopping: stopping.signal,
-    });
-    /** What the loop does in one look. */
-    async function work() {
-      const plans = copies.objects().map((object) => copies.plan(object, clock.now()));
-      const due = plans.flatMap((plan) => plan.due);
-      return await Promise.all(due.map(({ run }) => run(stopping.signal)));
-    }
-    return {
-      bringTarget,
-      work,
-      /** The next try of the copy, which is not before this. */
-      next: () => copies.objects().map((object) => copies.plan(object, clock.now()).next),
-      /** Asks, lets the loop look once, and answers. */
-      ask: async (unit: string) => {
-        const [answer] = await Promise.all([bringTarget(unit), clock.advance(0).then(work)]);
-        return answer;
-      },
-    };
-  }
-  return { clock, writes, github, changes, records, local, operatingCondition, create };
-}
 
 test("two Works that ask at the same time share one copy", async () => {
   const { local, create } = installation();
@@ -253,13 +162,13 @@ test("each line of what GitHub says of the target has its answer", async () => {
   changes.set(w1, { ...changes.get(w1)!, base: `feito\`s${"x".repeat(300)}` });
   expect(await bringTarget(w1)).toEqual({
     kind: "blocked",
-    cause: { code: "target-missing", text: `a branch \`feitos${"x".repeat(194)}\` não existe` },
+    fact: { code: "target-missing", text: `a branch \`feitos${"x".repeat(194)}\` não existe` },
   });
 
   github.repositories = [];
   expect(await bringTarget(w1)).toEqual({
     kind: "blocked",
-    cause: { code: "no-access", text: "a Factory não tem acesso ao repositório" },
+    fact: { code: "no-access", text: "a Factory não tem acesso ao repositório" },
   });
   github.repositories = [target];
   expect(records.size).toBe(0);

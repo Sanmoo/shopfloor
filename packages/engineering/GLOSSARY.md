@@ -5,6 +5,8 @@ _Avoid_: Proposta
 
 **Partida**: O commit do destino de que a Unidade começa. É fixado na primeira preparação.
 
+**Partida candidata**: A ponta do destino lida num pedido de Declaração efetiva, enquanto a Unidade ainda não tem partida.
+
 **Branch do Trabalho** (`branch`): A branch do repositório do alvo que recebe a versão publicada de um Trabalho. O nome é fixado no registro da Unidade e nunca muda.
 
 **Estratégia de abertura** (`openPullRequestAs`): Como o PR próprio nasce num alvo: em rascunho, que é o padrão, ou fora dele.

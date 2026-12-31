@@ -11,12 +11,12 @@ const patience = { timeout: 9_000 };
 
 test("the first copy brings the tip of `main`, and the unit keeps it", async (t) => {
   const place = await engineeringFor(t);
-  const { publish, register, module, folderOf, database, run } = place;
+  const { bring, publish, register, module, folderOf, database, run } = place;
   const { a1 } = await publish("acme/shop", 777);
   await register(w1);
   module().start();
 
-  expect(await module().bringTarget(w1)).toEqual({ kind: "kept", commit: a1 });
+  expect(await bring(w1)).toEqual({ commit: a1 });
 
   expect(await refsOf(folderOf(777))).toEqual([`${main} ${a1}`, `refs/units/${w1}/${a1} ${a1}`]);
   const identity = { number: 777, node: "R_777" };
@@ -34,14 +34,13 @@ test("the first copy brings the tip of `main`, and the unit keeps it", async (t)
 
 test("two Works share one copy, and a renamed repository is the same one", async (t) => {
   const place = await engineeringFor(t);
-  const { publish, register, module, folderOf, state, provider, run } = place;
+  const { bring, publish, register, module, folderOf, state, provider, run } = place;
   const { path, a1 } = await publish("acme/shop", 777);
   await register(w1);
   await register(w2, "43");
   module().start();
-  const bring = (unit: string) => module().bringTarget(unit);
 
-  const kept = { kind: "kept", commit: a1 };
+  const kept = { commit: a1 };
   expect(await Promise.all([bring(w1), bring(w2)])).toEqual([kept, kept]);
   const programs = () => run.mock.calls.map(([command]) => programOf(command));
   expect(programs().filter((program) => program === "init")).toHaveLength(1);
@@ -56,7 +55,7 @@ test("two Works share one copy, and a renamed repository is the same one", async
   const a2 = await commitTo(path, "refs/heads/main", "a2");
   expect(other.a1).not.toBe(a2);
 
-  expect(await bring(w1)).toEqual({ kind: "kept", commit: a2 });
+  expect(await bring(w1)).toEqual({ commit: a2 });
   expect(await refsOf(folderOf(777))).toEqual([
     `${main} ${a2}`,
     `refs/units/${w2}/${a1} ${a1}`,
@@ -69,7 +68,7 @@ test("two Works share one copy, and a renamed repository is the same one", async
 
 test("the access that the team has just given holds in the next request", async (t) => {
   const place = await engineeringFor(t);
-  const { publish, register, module, state, provider, clock } = place;
+  const { bring, publish, register, module, state, provider, clock } = place;
   const { a1 } = await publish("acme/shop", 777);
   const [shop] = state.repositories.splice(0);
   await register(w1);
@@ -77,46 +76,46 @@ test("the access that the team has just given holds in the next request", async 
   const tokens = () =>
     provider.calls.filter(({ request }) => request.endsWith("/access_tokens")).length;
 
-  const cause = { code: "no-access", text: "a Factory não tem acesso ao repositório" };
-  expect(await module().bringTarget(w1)).toEqual({ kind: "blocked", cause });
+  const fact = { code: "no-access", text: "a Factory não tem acesso ao repositório" };
+  expect(await bring(w1)).toEqual({ kind: "blocked", fact });
   expect(tokens()).toBe(1);
 
   state.repositories.push({ ...shop!, branches: {} });
   await clock.advance(2 * 60_000);
   const missing = { code: "target-missing", text: "a branch `main` não existe" };
-  expect(await module().bringTarget(w1)).toEqual({ kind: "blocked", cause: missing });
+  expect(await bring(w1)).toEqual({ kind: "blocked", fact: missing });
   expect(tokens()).toBe(2);
 
   state.repositories = [shop!];
   provider.trouble({ kind: "dropped" }, { bucket: "graphql", times: 1 });
-  expect(await module().bringTarget(w1)).toEqual({ kind: "inconclusive" });
+  expect(await bring(w1)).toEqual({ kind: "inconclusive" });
   await clock.advance(2 * 60_000);
-  expect(await module().bringTarget(w1)).toEqual({ kind: "kept", commit: a1 });
+  expect(await bring(w1)).toEqual({ commit: a1 });
   expect(tokens()).toBe(2);
   await place.expectSound();
 });
 
 test("a change in the Installation wakes a copy that was held", async (t) => {
   const place = await engineeringFor(t);
-  const { publish, register, module, operatingCondition } = place;
+  const { bring, publish, register, module, operatingCondition } = place;
   const { a1 } = await publish("acme/shop", 777);
   await register(w1);
   const check = vi.spyOn(operatingCondition, "check");
   operatingCondition.isStopping = true;
   module().start();
-  const answer = module().bringTarget(w1);
+  const answer = bring(w1);
   await vi.waitFor(() => expect(check).toHaveBeenCalledOnce(), patience);
 
   operatingCondition.isStopping = false;
   expect(await module().installationChanges.changed()).toEqual({ kind: "noted" });
 
-  expect(await answer).toEqual({ kind: "kept", commit: a1 });
+  expect(await answer).toEqual({ commit: a1 });
   await place.expectSound();
 });
 
 test("a stop cuts the copy without waiting for it, and the next start does it again", async (t) => {
   const place = await engineeringFor(t);
-  const { publish, register, module, restart, run, logged, database, folderOf } = place;
+  const { bring, publish, register, module, restart, run, logged, database, folderOf } = place;
   const { a1 } = await publish("acme/shop", 777);
   await register(w1);
   module().start();
@@ -126,7 +125,7 @@ test("a stop cuts the copy without waiting for it, and the next start does it ag
     return await runGit(command);
   });
 
-  expect(await module().bringTarget(w1)).toEqual({ kind: "inconclusive" });
+  expect(await bring(w1)).toEqual({ kind: "inconclusive" });
   await stopped;
   const pendingCopies = () => database.read.all("SELECT pending FROM repositories");
   expect(JSON.parse(String(pendingCopies()[0]!["pending"]))).toMatchObject({ failures: 0 });

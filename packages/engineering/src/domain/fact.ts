@@ -2,7 +2,11 @@
 export type Fact = { readonly code: string; readonly text: string };
 
 /** A name that comes from outside, inside a sentence: one line, and it does not end the code around it. */
-const quoted = (name: string) => `\`${name.replaceAll("`", "").slice(0, 200)}\``;
+const quoted = (name: string) =>
+  `\`${name
+    .replaceAll("`", "")
+    .replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")
+    .slice(0, 200)}\``;
 
 export const targetMissing = (branch: string): Fact => ({
   code: "target-missing",
@@ -16,3 +20,32 @@ export const copyFailed: Fact = {
   code: "copy-failed",
   text: "não foi possível copiar o repositório para a Instalação",
 };
+export const unitEnded: Fact = { code: "unit-ended", text: "o Trabalho terminou" };
+export const definitionUnreadable: Fact = {
+  code: "definition-unreadable",
+  text: "a cópia guardada da Definição deste Trabalho está estragada",
+};
+export const versionDamaged: Fact = {
+  code: "version-damaged",
+  text: "a versão guardada não está íntegra",
+};
+export const declarationMissing = (path: string): Fact => ({
+  code: "declaration-missing",
+  text: `a Declaração de ambiente não existe em ${quoted(path)}`,
+});
+
+const longestList = 10;
+/** `text`: a sentence, which may have the path as code. */
+export function declarationInvalid(
+  problems: readonly { readonly path: string; readonly text: string }[],
+): Fact {
+  const told = problems
+    .slice(0, longestList)
+    .map(({ path, text }) => text.replaceAll(`\`${path}\``, () => quoted(path)));
+  const others = problems.length - told.length;
+  if (others > 0) told.push(`E mais ${others}.`);
+  return {
+    code: "declaration-invalid",
+    text: `a Declaração de ambiente é inválida: ${told.join(" ")}`,
+  };
+}

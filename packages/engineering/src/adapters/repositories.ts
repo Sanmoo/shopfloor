@@ -77,6 +77,10 @@ export function createLocalRepositories(deps: {
   const updateRefs = (cwd: string, updates: readonly string[]) =>
     run(cwd, ["update-ref", "--stdin"], { input: updates.map((line) => `${line}\n`).join("") });
 
+  /** Whether nothing can come to it, whatever GitHub answers. */
+  const isDamaged = async (cwd: string) =>
+    (await run(cwd, ["rev-list", "--quiet", "--max-count=1", "--all"])).kind === "refused";
+
   const has = (number: number) => existsSync(folderOf(number));
 
   return {
@@ -101,7 +105,7 @@ export function createLocalRepositories(deps: {
       const cwd = folderOf(number);
       const provisional = `refs/incoming/${randomUUID()}`;
       const brought = await transfer(cwd, () => bring(cwd, from, provisional, { signal }));
-      if (brought.kind !== "brought") return brought;
+      if (brought.kind !== "brought") return (await isDamaged(cwd)) ? { kind: "damaged" } : brought;
       const read = await run(cwd, ["rev-parse", "--verify", provisional], { signal });
       if (read.kind !== "done") return { kind: "failed" };
       const commit = lineIn(read.output);

@@ -1,5 +1,5 @@
 import { type Change, identified } from "../domain/change.ts";
-import { copyFailed, type Fact, noAccess, targetMissing } from "../domain/fact.ts";
+import { copyFailed, type Fact, noAccess, targetMissing, versionDamaged } from "../domain/fact.ts";
 import type { Repository } from "../domain/repository.ts";
 import type { Copies } from "./copies.ts";
 import type { ChangeRepository, LocalRepositories, RepositoryRecords, Targets } from "./ports.ts";
@@ -9,7 +9,7 @@ export type BringTarget = (
   unit: string,
 ) => Promise<
   | { readonly kind: "kept"; readonly commit: string }
-  | { readonly kind: "blocked"; readonly cause: Fact }
+  | { readonly kind: "blocked"; readonly fact: Fact }
   | { readonly kind: "inconclusive" }
 >;
 
@@ -24,13 +24,18 @@ export function createBringTarget(deps: {
 }): BringTarget {
   const { changes, records, targets, repositories, copies, stopping } = deps;
   const inconclusive = { kind: "inconclusive" } as const;
-  const blocked = (cause: Fact) => ({ kind: "blocked", cause }) as const;
+  const blocked = (fact: Fact) => ({ kind: "blocked", fact }) as const;
 
   /** Records which repository the unit is of, and the name it has now. */
   function note(unit: string, { identity }: Change, found: Omit<Repository, "pending">) {
     const { number, node } = found;
     if (identity === null) changes.update(unit, (current) => identified(current, { number, node }));
     records.save({ ...found, pending: records.find(number)?.pending ?? null });
+  }
+
+  function answerTo(fetched: Awaited<ReturnType<LocalRepositories["fetch"]>>) {
+    if (fetched.kind === "damaged") return blocked(versionDamaged);
+    return fetched.kind === "kept" ? fetched : inconclusive;
   }
 
   return async (unit) => {
@@ -47,6 +52,6 @@ export function createBringTarget(deps: {
     const copy = repositories.has(number) ? "copied" : await copies.ask(number, branch);
     if (copy !== "copied") return copy === "failing" ? blocked(copyFailed) : inconclusive;
     const fetched = await repositories.fetch({ number, name, branch, unit, signal: stopping });
-    return fetched.kind === "kept" ? fetched : inconclusive;
+    return answerTo(fetched);
   };
 }

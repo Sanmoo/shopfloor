@@ -1,3 +1,4 @@
+import type { ActivityRef } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change } from "../domain/change.ts";
 import type { Repository } from "../domain/repository.ts";
@@ -14,6 +15,16 @@ export type ChangeRepository = {
   update(unit: string, decide: (current: Change) => Change): void;
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
+};
+
+/** One request for the Declaration of an attempt. */
+export type DeclarationRequest = ActivityRef & { readonly request: number };
+/** What was answered for good, by the request. */
+export type AnswerRecords = {
+  /** The commit whose Declaration was the answer. */
+  declaredIn(request: DeclarationRequest): string | undefined;
+  /** Throws if the request already has one. */
+  keepDeclared(request: DeclarationRequest, commit: string): void;
 };
 
 /** The local repositories that somebody asked for, by the number. */
@@ -60,10 +71,12 @@ export type LocalRepositories = {
   has(number: number): boolean;
   /** The first copy, whole or nothing. Throws, and changes nothing, if the repository is already there. */
   copy(from: Remote): Promise<{ readonly kind: "copied" } | NotBrought>;
-  /** Brings the tip of the branch, and keeps it for the unit. */
+  /** Brings the tip of the branch, and keeps it for the unit. `damaged`: another try will not work either. */
   fetch(
     from: Remote & { readonly unit: string },
-  ): Promise<{ readonly kind: "kept"; readonly commit: string } | NotBrought>;
+  ): Promise<
+    { readonly kind: "kept"; readonly commit: string } | { readonly kind: "damaged" } | NotBrought
+  >;
   /** Keeps for the unit a commit that is already there. */
   keep(kept: Kept): Promise<{ readonly kind: "kept" | "failed" }>;
   /** Whether the unit keeps the commit, with all that it has and `startCommit` does not. `failed`: nobody knows. */
@@ -91,4 +104,15 @@ export type CommittedFiles = {
     readonly commit: string;
     readonly into: string;
   }): Promise<{ readonly kind: "written" | "damaged" | "failed" }>;
+};
+
+/** The files of a folder of a version of the Definition. */
+export type DefinitionFiles = {
+  read(from: {
+    readonly version: string;
+    readonly folder: string;
+  }): Promise<
+    | { readonly kind: "read"; readonly files: readonly DeclarationFile[] }
+    | { readonly kind: "unreadable" }
+  >;
 };

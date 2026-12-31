@@ -20,12 +20,14 @@ export type Registration = {
   readonly footer: string;
 };
 
-/** Only the last two change, once each. */
+/** Only the last three change, once each. */
 export type Change = Omit<Target, "branchPrefix"> & {
   readonly asked: Registration;
   readonly branch: string;
   /** null: nobody read the repository on GitHub yet. */
   readonly identity: RepositoryIdentity | null;
+  /** Of the target, where the unit starts. null: its code was not in a sandbox yet. */
+  readonly startCommit: string | null;
   /** null: the unit did not end. */
   readonly endedAt: string | null;
 };
@@ -68,6 +70,7 @@ export function newChange(
       openPullRequestAs,
       environment,
       identity: null,
+      startCommit: null,
       endedAt: null,
     },
   };

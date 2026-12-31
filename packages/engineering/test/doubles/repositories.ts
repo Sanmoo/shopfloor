@@ -3,7 +3,14 @@ import { byName, type GitHubState } from "./github.ts";
 import { reach, type Writes } from "./writes.ts";
 
 /** The commits of a test, by the hash: GitHub and the Installation have the same ones. */
-export type Graph = ReadonlyMap<string, { readonly parents: readonly string[] }>;
+export type Graph = ReadonlyMap<
+  string,
+  {
+    readonly parents: readonly string[];
+    /** The text, by the path. null: a link. */
+    readonly files: Readonly<Record<string, string | null>>;
+  }
+>;
 
 /** What the test writes. */
 export type LocalState = {
@@ -15,6 +22,8 @@ export type LocalState = {
   wait(): Promise<void>;
   /** How many first copies were done. */
   copies: number;
+  /** What every reading of the files of a commit answers. null: it works. */
+  reading: "failed" | "too-large" | null;
 };
 
 export function localRepositoriesInMemory(
@@ -22,7 +31,7 @@ export function localRepositoriesInMemory(
   provider: GitHubState,
   state: LocalState,
   writes: Writes,
-): Pick<LocalRepositories, "has" | "copy" | "fetch"> {
+): Pick<LocalRepositories, "has" | "copy" | "fetch" | "keep"> {
   const refOf = ({ unit, commit }: { unit: string; commit: string }) =>
     `refs/units/${unit}/${commit}`;
   const at = (number: number) => {
@@ -71,6 +80,14 @@ export function localRepositoriesInMemory(
       refs.set(`refs/targets/${from.branch}`, commit);
       writes.done += 1;
       return { kind: "kept", commit };
+    },
+    async keep({ number, unit, commit }) {
+      reach(writes);
+      const { objects, refs } = at(number);
+      if (!objects.has(commit)) return { kind: "failed" };
+      refs.set(refOf({ unit, commit }), commit);
+      writes.done += 1;
+      return { kind: "kept" };
     },
   };
 }

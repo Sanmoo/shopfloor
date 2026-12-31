@@ -6,6 +6,7 @@ import {
   definitionContentStandIn,
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
+import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
 import { runGit } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createGitHub } from "@factory/shared/github";
@@ -17,7 +18,7 @@ import { steps } from "../../src/adapters/records.ts";
 import { createEngineering, type Lifecycle, type Module } from "../../src/module.ts";
 import { type GitHubState, worldOf } from "../doubles/github.ts";
 import { temporaryFolder } from "../folder.ts";
-import { commitTo, git, refsOf } from "../git.ts";
+import { commitOnly, git, refsOf } from "../git.ts";
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const pem = key.export({ type: "pkcs8", format: "pem" });
@@ -59,6 +60,7 @@ export async function engineeringFor(t: TestContext) {
     github,
     administration: { operatingCondition },
     definition: { definitionContent },
+    resources: { declarationCheck: declarationCheckStandIn() },
   };
   const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
   let module: Module & Lifecycle = await create();
@@ -73,6 +75,7 @@ export async function engineeringFor(t: TestContext) {
     memory.discard();
   });
 
+  let requests = 0;
   const folderOf = (number: number) => join(directory, "repositories", `${number}.git`);
   return {
     deps,
@@ -96,11 +99,23 @@ export async function engineeringFor(t: TestContext) {
       return module;
     },
     folderOf,
+    /** One more request for the environment of the unit, which reads the target again. Answers the commit where it was. */
+    bring: async (unit: string) => {
+      const request = { unit, run: "r1", position: "0", attempt: 1, request: (requests += 1) };
+      const answer = await module.changeAroundActivity.effectiveDeclaration(request);
+      if (answer.kind !== "identified") return answer;
+      const row = database.read.one(
+        "SELECT answer FROM answers WHERE unit = ? ORDER BY CAST(request AS INTEGER) DESC",
+        unit,
+      );
+      return JSON.parse(String(row!["answer"])) as { commit: string };
+    },
     /** A repository on GitHub, with one commit in `main`. Gives back where it is, and that commit. */
     publish: async (name: string, number: number) => {
       const path = await provider.repository(name);
       t.onTestFinished(() => rm(path, { recursive: true }));
-      const a1 = await commitTo(path, "refs/heads/main", "a1");
+      const files = { "code.txt": "a1", ".factory/Dockerfile": "FROM debian:13\n" };
+      const a1 = await commitOnly(path, "refs/heads/main", files);
       // Nobody asks for it.
       await git(path, ["update-ref", "refs/tags/v1", a1]);
       state.repositories.push({ number, node: `R_${number}`, name, branches: { main: a1 } });
@@ -137,7 +152,7 @@ export async function engineeringFor(t: TestContext) {
       const header = access.env["GIT_CONFIG_VALUE_0"]!.replace("Authorization: Basic ", "");
       const token = Buffer.from(header, "base64").toString().replace("x-access-token:", "");
       const commands = run.mock.calls.map(([command]) => command);
-      const tables = ["changes", "repositories", "failures"];
+      const tables = ["changes", "repositories", "answers", "failures"];
       const rows = tables.map((table) => database.read.all(`SELECT * FROM ${table}`));
       const seen = JSON.stringify([rows, logged, commands.map(({ args }) => args)]);
       expect(seen).not.toContain(token);
