@@ -13,6 +13,7 @@ import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
 import { createPreserve } from "../../src/application/preserve.ts";
 import { createReceiving } from "../../src/application/receiving.ts";
+import { createRequestPreservation } from "../../src/application/request-preservation.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
@@ -182,6 +183,11 @@ export function installation() {
       now,
       stopping: stopping.signal,
     };
+    const requestPreservation = createRequestPreservation({
+      ...around,
+      elapsed: () => clock.elapsed(),
+      endsWithin,
+    });
     const inspect = createInspect(around);
     const preserve = createPreserve(around);
     const prepare = createPrepare({
@@ -205,6 +211,7 @@ export function installation() {
       prepare,
       inspect,
       preserve,
+      requestPreservation,
       /** What the loop does in one look, for what Resources has to be told. */
       settle: async () => {
         const due = debts.objects().flatMap((object) => debts.plan(object).due);
