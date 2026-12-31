@@ -55,11 +55,6 @@ export async function working(
       await inside(
         `echo ${text} > code.txt; git add -A 2> ../out; git commit --quiet ${options} -m ${text}; git rev-parse HEAD`,
       ),
-    /** A branch of the Work with only one commit, without anything before it. */
-    commitAlone: async (text: string) =>
-      await inside(`git checkout --quiet --orphan alone; git branch --quiet -D ${branch}
-        git branch -m ${branch}; echo ${text} > code.txt; git add -A
-        git commit --quiet -m ${text}; git rev-parse HEAD`),
     keptIn: async (commit: string) =>
       (await refsOf(place.folderOf(777))).includes(`refs/units/${w1}/${commit} ${commit}`),
     changeOf: () =>
