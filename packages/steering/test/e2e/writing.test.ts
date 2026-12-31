@@ -123,6 +123,8 @@ test("a limit takes no step, and what was owed leaves when it ends", async (t) =
   expect(writes()).toEqual([]);
   expect(ticketOf(issue)!.effects).toMatchObject([{ steps: 0, sending: null }]);
   await clock.advance(5_000);
+  // The operation does real I/O: if a minute went by while it ended, its wait counts from that minute.
+  await module().installationChanges.changed();
   await settled();
   expect(writes()).toEqual([`10:20:05 POST ${issuePath}/comments`]);
   expectSound();
