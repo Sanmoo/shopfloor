@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { callGithub } from "../../github-api.ts";
 import { owner } from "../../github-cli.ts";
-import { type Ran, run } from "../../program.ts";
+import { patience, type Ran, run } from "../../program.ts";
 import { nobody } from "../../samples.ts";
 import { createToken } from "../github-app.ts";
 import { clean, protect, protectTokensOf } from "./samples.ts";
@@ -86,6 +86,7 @@ export async function createRepository(folder: string) {
   const runGit = (args: readonly string[], credential?: string): Promise<Ran> =>
     run("git", args, {
       cwd: folder,
+      timeout: patience,
       env: {
         PATH: process.env["PATH"],
         HOME: "/dev/null",

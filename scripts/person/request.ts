@@ -1,3 +1,5 @@
+import { patience } from "./program.ts";
+
 export interface Answer {
   readonly status: number;
   readonly headers: Headers;
@@ -9,7 +11,7 @@ export async function request(url: string, init: RequestInit): Promise<Answer> {
   let response: Response;
   let text: string;
   try {
-    response = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
+    response = await fetch(url, { ...init, signal: AbortSignal.timeout(patience) });
     text = await response.text();
   } catch {
     // The cause can carry the headers of the request, and the credential with them.
