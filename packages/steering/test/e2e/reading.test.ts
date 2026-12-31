@@ -276,8 +276,9 @@ test("a damaged ticket stops neither the reading nor the others, and a change of
   await cycles(1);
   expect(ticketOf(sound!)?.page.title).toBe("Another title");
   expect(row()).toEqual(before);
-  // To follow it is what breaks, and only that.
-  expect(failures(database).map(({ object }) => object)).toEqual([`ticket/${id}`]);
+  // To follow it is what breaks, and to make its Work begin, and only that.
+  const broken = failures(database).map(({ object }) => object);
+  expect(broken).toEqual([`ticket/${id}`, `ticket-debts/${id}`]);
 });
 
 test("the ticket of a source that left goes on being read after its record was damaged for a while", async (t) => {

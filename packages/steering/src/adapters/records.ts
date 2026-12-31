@@ -4,6 +4,7 @@ import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database, Row, Step } from "@factory/shared/sqlite";
 import { failuresTable } from "@factory/shared/work-loop";
+import { ofTicket } from "../application/objects.ts";
 import type { CycleRecords, TicketRepository } from "../application/ports.ts";
 import { type Cycle, noCycle } from "../domain/cycle.ts";
 import type { Source } from "../domain/source.ts";
@@ -18,6 +19,7 @@ import { readDigests } from "./readings.ts";
  * `definition`: the version that `open_unit` is bound to. `cycle`: its number, 1 of `w1`.
  * `observation`: the number of the last one that was recorded.
  * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
+ * `works.id`: the unit. `works.owes`: another module still has to know something of it.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
  * `tracker_readings.id`: the unit. `tracker_calls.outcome`: in JSON.
@@ -50,6 +52,15 @@ export const steps: readonly Step[] = [
      item INTEGER,
      outcome TEXT NOT NULL,
      PRIMARY KEY (unit, call)
+   ) STRICT;
+   CREATE TABLE works (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     ticket TEXT NOT NULL,
+     cycle INTEGER NOT NULL,
+     status TEXT NOT NULL,
+     owes INTEGER NOT NULL,
+     UNIQUE (ticket, cycle)
    ) STRICT;
    CREATE TABLE identities (
      type TEXT NOT NULL,
@@ -160,7 +171,10 @@ export function ticketsIn(
     update: (id, decide) =>
       void tickets.update(id, (current) => {
         const { records, marker } = lottery();
-        return { aggregate: decide(current, marker), answer, records };
+        const aggregate = decide(current, marker);
+        // Without an open unit nobody follows it any more: what failed before is over too.
+        const forget = { kind: "forget", object: `${ofTicket}${id}` } as const;
+        return { aggregate, answer, records: aggregate.open ? records : [...records, forget] };
       }),
     admit: (id, decide) =>
       void tickets.update(id, (current) => {
@@ -289,5 +303,10 @@ export function cycleIn(database: Database): CycleRecords {
       });
     },
     sources: () => database.read.all("SELECT * FROM sources ORDER BY position").map(sourceIn),
+    source(repository) {
+      const sql = "SELECT * FROM sources WHERE number = ? ORDER BY position";
+      const row = database.read.one(sql, repository);
+      return row && sourceIn(row);
+    },
   };
 }

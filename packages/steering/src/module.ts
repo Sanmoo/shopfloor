@@ -25,8 +25,11 @@ import { deadlineOf } from "./adapters/deadline.ts";
 import { readingRepository } from "./adapters/readings.ts";
 import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
 import { createTracker } from "./adapters/tracker.ts";
+import { worksIn } from "./adapters/works.ts";
 import { createAuthorization } from "./application/authorization.ts";
+import { createBirth } from "./application/birth.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createControl } from "./application/control.ts";
 import { createEnter } from "./application/enter.ts";
 import { createLiveBindings } from "./application/live-bindings.ts";
 import { createObserve } from "./application/observe.ts";
@@ -93,6 +96,7 @@ export async function createSteering(
   const database = open(databaseIn(directory), steps);
   const tickets = ticketsIn(database, clock);
   const records = cycleIn(database);
+  const works = worksIn(database, clock);
   const tracker = createTracker({ github, log });
   const now = () => textOf(clock.now());
   const { operatingCondition } = administration;
@@ -124,7 +128,16 @@ export async function createSteering(
     operatingCondition,
     within: deadlineOf(clock, stopping.signal),
   });
-  const work = createWork({ tickets, records, observe, enter, send });
+  const work = createWork({
+    tickets,
+    records,
+    works,
+    observe,
+    enter,
+    send,
+    giveBirth: createBirth({ tickets, works }),
+    control: createControl({ tickets, records, works, now }),
+  });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
     installationChanges: {

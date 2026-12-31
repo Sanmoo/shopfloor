@@ -1,0 +1,33 @@
+import { readingOf } from "../domain/cycle.ts";
+import type { Authorization } from "../domain/ticket/observation.ts";
+import { authorizationFor, type OpenUnit, type Ticket } from "../domain/ticket/ticket.ts";
+import type { Standing, Work } from "../domain/work/work.ts";
+import type { CycleRecords, TicketRepository } from "./ports.ts";
+
+/** Whether the ticket authorizes the unit that it has open, with what is recorded now. */
+export function authorizationIn(
+  records: CycleRecords,
+  id: string,
+  ticket: Ticket,
+  open: OpenUnit,
+): Authorization {
+  if (open.withdrawal !== null) return { state: "withdrawn", fact: open.withdrawal };
+  const reading = readingOf(id, ticket, records.cycle(), records.source(ticket.source));
+  return authorizationFor(open, reading);
+}
+
+/** What the ticket says now of a Work that did not end. null: nobody can read it, or it lost the unit. */
+export function standingOf(
+  { tickets, records }: { readonly tickets: TicketRepository; readonly records: CycleRecords },
+  unit: string,
+  { ticket: id }: Work,
+): Standing | null {
+  const ticket = tickets.find(id);
+  if (ticket === undefined || ticket === "damaged" || ticket.open?.unit !== unit) return null;
+  const { state, fact } = authorizationIn(records, id, ticket, ticket.open);
+  return {
+    withdrawal: state === "withdrawn" ? fact : null,
+    isDeliveredElsewhere: ticket.delivered !== null,
+    isKnown: state !== "inconclusive",
+  };
+}

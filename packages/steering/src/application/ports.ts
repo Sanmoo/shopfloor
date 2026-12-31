@@ -7,6 +7,7 @@ import type { Drawn } from "../domain/ticket/entry.ts";
 import type { Outcome, Readings } from "../domain/readings.ts";
 import type { Binding, Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
+import type { Work } from "../domain/work/work.ts";
 
 /** A unit that did not end. `use`: how the team knows it, as `acme/app#41 (w1)`. Only `binding` needs the document. */
 export type LiveUnit = {
@@ -66,6 +67,19 @@ export type ReadingRepository = {
   answered(call: ReadingCall, outcome: Outcome): void;
 };
 
+/** By the unit. */
+export type WorkRepository = {
+  find(unit: string): Work | "damaged" | undefined;
+  /** Throws if the unit has one, or if its cycle of the ticket has. */
+  create(unit: string, work: Work): void;
+  /** Throws if there is none, or if its record is damaged. */
+  update(unit: string, decide: (current: Work) => Work): void;
+  /** The ones that did not end. Also the damaged ones. */
+  going(): readonly string[];
+  /** The open units that have no Work yet. That one is missing is all that the ticket owes to it: nothing else has to be recorded. */
+  toBeBorn(): readonly { readonly ticket: string; readonly unit: string }[];
+};
+
 /** The files with the text of the requests and of the readings. */
 export type Contents = {
   /** Answers its digest, only when it is on disk. */
@@ -82,6 +96,8 @@ export type CycleRecords = {
   /** `sources`: take the place of all of them. Without it, they stay. */
   saveCycle(cycle: Cycle, sources?: readonly Source[]): void;
   sources(): readonly Source[];
+  /** The one of a repository, by its number. Every Work asks for it in each look of the work loop. */
+  source(repository: number): Source | undefined;
 };
 
 /** `node`: null to look for the name. `label`: null to read only the repository, and not its issues. */
