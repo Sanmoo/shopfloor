@@ -16,6 +16,8 @@ import type { AgentHost } from "../../application/agent-port.ts";
 
 const maxSeconds = 86_400;
 const maxWrittenBytes = 1_048_576;
+/** Linux runs no program with a longer argument. */
+const maxCommandBytes = 131_071;
 
 type Place = {
   readonly host: AgentHost;
@@ -100,6 +102,12 @@ function hostFiles(host: AgentHost, home: string, call: string) {
 function hostBash(host: AgentHost, workingDirectory: string, call: string) {
   let notice = "";
   const exec: BashOperations["exec"] = async (command, _, { onData, signal, timeout }) => {
+    const bytes = Buffer.byteLength(command);
+    if (bytes > maxCommandBytes) {
+      throw new Error(
+        `The command has ${bytes} bytes, and the limit is ${maxCommandBytes}. Put the content in a file, in parts, and use the file.`,
+      );
+    }
     const cancel = () => host.cancelCall(call);
     signal?.addEventListener("abort", cancel);
     try {
