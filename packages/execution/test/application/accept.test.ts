@@ -156,6 +156,23 @@ test("an agent that never delivers: nobody inspects what it left, and the third 
   expect(wrongs()).toEqual([]);
 });
 
+test("the code was refused: the next agent starts from what was good, and hears why its work is not there", async () => {
+  const place = await delivering([
+    ({ engineering }) => [
+      { act: async () => void engineering.commitIn("sb1", { "a.ts": "of the agent" }, true) },
+      deliver,
+    ],
+    [deliver],
+  ]);
+  await place.toStop();
+  await place.leaveSandbox();
+  place.resolve();
+  await place.toResult();
+  expect(place.heard[1]).toMatchObject({
+    context: { code: [{ commit: "c1" }], recovery: [{ code: "commits-refused" }] },
+  });
+});
+
 test("a read-only activity: Engineering knows it, and refuses what changed", async () => {
   const { standard } = definition.processes;
   const [build, ...rest] = standard!.entries.implement;

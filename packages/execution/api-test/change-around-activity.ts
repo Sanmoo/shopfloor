@@ -408,6 +408,29 @@ export const changeAroundActivityContractTests = contractTests<
         assert.deepInclude(answer, { version: commit });
         return answer;
       },
+      "it was accepted, and the same code is delivered again: only the form of the result was wrong":
+        async (setup) => {
+          const { inspect, commitIn } = await prepared(setup);
+          await commitIn({ "a.ts": "of the agent" });
+          const first = await inspect(1);
+          const answer = await inspect(2);
+          assert.deepEqual(answer, first);
+          return answer;
+        },
+      "the next activity only reads, in the same sandbox, and changes nothing": async (setup) => {
+        const { change, inspect, commitIn, request } = await prepared(setup);
+        const commit = await commitIn({ "a.ts": "of the agent" });
+        await inspect(1);
+        const next = { ...request, position: "1", mayModify: false };
+        isReady(await change.prepare(next));
+        const answer = await change.inspect({ ...next, delivery: 1 });
+        assert.deepEqual(answer, {
+          kind: "acceptable",
+          version: commit,
+          change: { produced: true, exists: true, hasPullRequest: false },
+        });
+        return answer;
+      },
     },
     correctable: {
       "what the agent did is not in a commit, and the same delivery says so also after a restart":
@@ -450,7 +473,9 @@ export const changeAroundActivityContractTests = contractTests<
         const change = await setup.open();
         const again = await change.inspect({ ...request, delivery: 1 });
         assert.deepEqual(again, answer);
-        assert.equal((await preparedAgain(setup, change, false)).checkout.commit, commit);
+        const next = await preparedAgain(setup, change, false);
+        assert.equal(next.checkout.commit, commit);
+        assert.isNotEmpty(next.answer.recovery);
         return again;
       },
       "the same, without a commit": async (setup) => {
@@ -468,6 +493,20 @@ export const changeAroundActivityContractTests = contractTests<
           const next = await preparedAgain(setup, change, true);
           assert.equal(next.checkout.commit, point);
           assert.equal(await setup.readIn(next.sandbox, next.file), "a good point");
+          return answer;
+        },
+      "after an accepted delivery, the history is another one: the next attempt gets the accepted version":
+        async (setup) => {
+          const { change, inspect, commitIn, commitAloneIn, request } = await prepared(setup);
+          const commit = await commitIn({ "a.ts": "of the agent" });
+          await inspect(1);
+          await commitAloneIn({ "a.ts": "of the agent, alone" });
+          const answer = saysWhy(await inspect(2));
+          await setup.vanish(request.sandbox);
+          const next = await preparedAgain(setup, change, true);
+          assert.equal(next.checkout.commit, commit);
+          // The agent has to know why what it did is not there.
+          assert.isNotEmpty(next.answer.recovery);
           return answer;
         },
     },
@@ -531,9 +570,11 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
   /** The last commit in each sandbox where an agent made one. */
   const heads = new Map<string, { readonly commit: string; readonly isAlone: boolean }>();
   const judged = new Map<string, Judged>();
+  /** By activity: the commits that are not good. */
+  const refused = new Map<string, string[]>();
   const attemptOf = ({ unit, run, position, attempt }: ActivityRef) =>
     JSON.stringify([unit, run, position, attempt]);
-  const placeOf = ({ unit, run, position }: ActivityRef, sandbox: string) =>
+  const placeOf = ({ unit, run, position }: ActivityRef, sandbox = "") =>
     JSON.stringify([unit, run, position, sandbox]);
 
   const filesIn = (commit: string) =>
@@ -544,18 +585,35 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
       ]),
     );
 
-  function deliver(unit: string, sandbox: string, startCommit: string): Kept<"ready", Prepared> {
+  function deliver(
+    activity: ActivityRef,
+    sandbox: string,
+    startCommit: string,
+  ): Kept<"ready", Prepared> {
+    const { unit } = activity;
     const point = standIn.points.get(unit);
     const currentCommit = standIn.versions.get(unit) ?? null;
     const commit = point ?? currentCommit ?? startCommit;
     if (!standIn.sandboxes.has(sandbox)) standIn.sandboxes.set(sandbox, filesIn(commit));
-    const text = `Your earlier work on this task is back, at commit ${commit}.`;
+    const restored = `Your earlier work on this task is back, at commit ${commit}.`;
+    const bad = refused.get(placeOf(activity)) ?? [];
+    const without = `These commits were refused, and they are not here: ${bad.join(", ")}. The code is at commit ${commit}.`;
     return {
       kind: "ready",
       checkouts: [{ repository: "acme/shop", path: checkoutPath, commit }],
       change: { startCommit, base: "main", currentCommit, hasPullRequest: false },
-      recovery: point === undefined ? [] : [{ code: "restored", text }],
+      recovery: [
+        ...(point === undefined ? [] : [{ code: "restored", text: restored }]),
+        ...(bad.length === 0 ? [] : [{ code: "commits-refused", text: without }]),
+      ],
     };
+  }
+
+  /** What the agent committed there, if it did, is not good. */
+  function refuse(activity: ActivityRef, sandbox: string, given: string): void {
+    const commit = heads.get(sandbox)?.commit ?? given;
+    const place = placeOf(activity);
+    if (commit !== given) refused.set(place, [...(refused.get(place) ?? []), commit]);
   }
 
   /** What is in a sandbox that answers, for an agent that got the commit `given` there. */
@@ -653,7 +711,7 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
         return { kind: "sandbox-unusable", fact: { code: "work-refused", text } };
       }
       const place = placeOf(activity, sandbox);
-      const answer = delivered.get(place) ?? deliver(unit, sandbox, start);
+      const answer = delivered.get(place) ?? deliver(activity, sandbox, start);
       delivered.set(place, answer);
       ready.set(`${attempt}/${sandbox}`, answer);
       return answer;
@@ -685,8 +743,10 @@ export function changeAroundActivityStandIn(): ChangeAroundActivity & ChangeArou
       }
       const code = delivered.get(placeOf(activity, sandbox));
       assert(code !== undefined, `the activity got no code in ${sandbox}`);
-      const answer = judge(activity.unit, sandbox, code.checkouts[0]!.commit, mayModify);
+      const given = code.checkouts[0]!.commit;
+      const answer = judge(activity.unit, sandbox, given, mayModify);
       judged.set(identity, answer);
+      if (answer.kind === "integrity-lost") refuse(activity, sandbox, given);
       return answer;
     },
   };
