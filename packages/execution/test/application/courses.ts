@@ -25,17 +25,14 @@ export async function beginning(
   return engine;
 }
 
-const isDone = ({ occurrence: now, orders, isOver }: Conducted) =>
-  now().result !== null || (orders.has("ended") && isOver());
-
-/** Until the result, with what the team does about each stop; and with what nobody does yet: a sandbox that is over is left. */
+/** Until its end, with what the team does about each stop; and with what nobody does yet: a sandbox that is over is left. */
 export async function follow(engine: Conducted): Promise<Conducted> {
-  const { until, run, isOver, leaveSandbox, resolveStops } = engine;
+  const { until, run, isDone, isOver, leaveSandbox, resolveStops } = engine;
   const isStopped = () =>
     isOver() && (run().stops.length > 0 || run().sandbox?.isLost || run().sandbox?.hasRefused);
-  while (!isDone(engine)) {
-    await until(() => isDone(engine) || isStopped() === true);
-    if (isDone(engine)) break;
+  while (!isDone()) {
+    await until(() => isDone() || isStopped() === true);
+    if (isDone()) break;
     await leaveSandbox();
     await resolveStops();
   }

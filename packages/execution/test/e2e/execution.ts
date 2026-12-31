@@ -22,6 +22,7 @@ import type { Log } from "@factory/shared/log";
 import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
+import { publishActivityStandIn } from "../../api-test/publish-activity.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import { recordsIn, runsIn, steps } from "../../src/adapters/records.ts";
 import {
@@ -92,6 +93,7 @@ export async function executionFor(
   change.commits.set("c1", { "a.ts": "one" });
   change.declarations.set("c1", { Dockerfile: "FROM debian:13" });
   change.target = "c1";
+  const publishing = publishActivityStandIn();
   /** While it is there, whoever slept does not go on: the loop does nothing. */
   let pause: PromiseWithResolvers<void> | undefined;
   const deps = {
@@ -116,6 +118,7 @@ export async function executionFor(
     changeAroundActivity: { engineering: change },
     harnessSettings,
     changeTools: { engineering: changeToolsStandIn() },
+    publishActivity: { engineering: publishing },
     ticketReading: { steering: ticketReadingStandIn() },
   };
   /** Who waits for a record looks for it after each one. */
@@ -152,6 +155,7 @@ export async function executionFor(
   });
   return {
     clock,
+    publishing,
     /** What is recorded, without the module. */
     database,
     records: recordsIn(database),

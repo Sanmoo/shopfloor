@@ -1,5 +1,6 @@
 import type {
   Fact,
+  NativeDetails,
   Position,
   Risk,
   Spent,
@@ -168,12 +169,14 @@ export const stopForAttempts = (
   { position, attempt, limits }: Occurrence,
   last: Fact,
   moment: Moment,
+  details: StopDetails | null = null,
 ): Run =>
   stopWith(
     run,
     position,
     causeOf("attempts-exhausted", last, ["grantAttempt"], {
       attempts: { used: attempt, limit: limits.attempts },
+      details,
     }),
     moment,
   );
@@ -257,6 +260,44 @@ export const stopForRisk = (run: Run, position: Position, risk: Risk, moment: Mo
       risk.episode === null ? ["checkAgain"] : ["checkAgain", "continueFromSafePoint"],
       { details: { kind: "risk", risk } },
     ),
+    moment,
+  );
+
+/** What takes each one away. Only another answer of who publishes tells whether something was done. */
+const publicationActs = {
+  "native-held": ["checkAgain"],
+  "native-refused": ["grantAttempt"],
+  "native-unresolved": [],
+} as const satisfies Partial<Readonly<Record<StopCode, readonly StopAct[]>>>;
+
+export const publicationDetails = (details: NativeDetails | null): StopDetails => ({
+  kind: "native",
+  operation: "publish",
+  details,
+});
+
+/** What was sent, or could not be, goes on only after somebody does something. */
+export const stopForPublication = (
+  run: Run,
+  { position, attempt, limits }: Occurrence,
+  {
+    code,
+    fact,
+    details,
+  }: {
+    readonly code: keyof typeof publicationActs;
+    readonly fact: Fact;
+    readonly details: NativeDetails | null;
+  },
+  moment: Moment,
+): Run =>
+  stopWith(
+    run,
+    position,
+    causeOf(code, fact, publicationActs[code], {
+      attempts: code === "native-refused" ? { used: attempt, limit: limits.attempts } : null,
+      details: publicationDetails(details),
+    }),
     moment,
   );
 

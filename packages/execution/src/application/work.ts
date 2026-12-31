@@ -21,11 +21,11 @@ import type { StartAgent } from "./start-agent.ts";
 import {
   type BoundActivity,
   endingWith,
-  Held,
   isOver,
   type Over,
   type Pass,
   passOf,
+  untilHeld,
 } from "./pass.ts";
 import type { RunRepository, Supervisors } from "./ports.ts";
 
@@ -122,15 +122,6 @@ export function createWork(
     return await deps.startAgent(pass, activity, equipped);
   }
 
-  async function goOn(pass: Pass): Promise<Over["again"]> {
-    try {
-      return (await work(pass)).again;
-    } catch (error) {
-      if (error instanceof Held) return error.over.again;
-      throw error;
-    }
-  }
-
   /** It got to an end, and a defect of before does not stop the activity any more. */
   function outlive(id: string, position: Position): void {
     const change = (run: Run) => outliveDefect(run, position, "run-activity", moment());
@@ -182,7 +173,7 @@ export function createWork(
               const again = await endingWith(signal, () =>
                 correction
                   ? correction.correct(signal)
-                  : goOn(passOf({ id, position }, signal, { runs, moment })),
+                  : untilHeld(() => work(passOf({ id, position }, signal, { runs, moment }))),
               );
               if (!again && !signal.aborted) outlive(id, position);
               return again;

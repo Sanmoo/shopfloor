@@ -15,6 +15,7 @@ import { expect, test } from "vitest";
 import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
+import { publishActivityStandIn } from "../../api-test/publish-activity.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import {
   createExecution,
@@ -49,6 +50,7 @@ test("the records in a file open again, with what was set before", async (t) => 
       changeAroundActivity: { engineering: changeAroundActivityStandIn() },
       harnessSettings: harnessSettingsStandIn(),
       changeTools: { engineering: changeToolsStandIn() },
+      publishActivity: { engineering: publishActivityStandIn() },
       ticketReading: { steering: ticketReadingStandIn() },
     });
     await module.recover();

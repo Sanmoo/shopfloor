@@ -3,7 +3,7 @@ import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
 import type { StopCause, StopCode, Value } from "../../src/api/types.ts";
 import { queuesObject } from "../../src/application/compare-queues.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
-import type { Run } from "../../src/domain/run.ts";
+import type { Occurrence, Result, Run } from "../../src/domain/run.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
 import { modelKey, nothing } from "../doubles/records.ts";
 import { endless } from "../doubles/writes.ts";
@@ -29,6 +29,7 @@ const heldByTheTeam: readonly StopCode[] = [
   "time-exhausted",
   "cost-exhausted",
   "reserve-exhausted",
+  "native-refused",
 ];
 /** After the first failure, and five more. */
 const isGivenUp = (failed?: { readonly times: number }) => failed !== undefined && failed.times > 5;
@@ -96,25 +97,32 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       if (!open.has(stop) && !named.has(stop) && causes.some(isOnlyOfTheTeam))
         accusations.push("a stop is over, and nobody resolved it");
   }
+  type Facts = readonly (readonly [boolean, string])[];
+  const factsOfDelivery = ({ output }: Result, known?: Occurrence): Facts => [
+    [isAnyAlive(), "a result is accepted with an agent alive"],
+    [
+      last?.answer.kind !== "acceptable" || last.number !== known?.delivery?.number,
+      "a result is accepted, and what it left was not",
+    ],
+    [!isRight(output), "a result with a wrong form is accepted"],
+  ];
+  const factsOfEnd = (): Facts => [
+    [place.publishing.answers.at(-1)?.kind !== "done", "it ends as published, and it was not"],
+  ];
   const keep = kept.runs.set.bind(kept.runs);
   kept.runs.set = (id, next) => {
     const before = kept.runs.get(id);
     noteDelivery(before, next);
     noteStops(before, next);
-    for (const { position, result } of next.occurrences) {
+    for (const { position, result, publication } of next.occurrences) {
       const known = before?.occurrences.find((each) => each.position === position);
       if (result === null || known?.result) continue;
-      const facts: readonly (readonly [boolean, string])[] = [
-        [isAnyAlive(), "a result is accepted with an agent alive"],
+      const facts: Facts = [
         [accepted.has(position), "a result is accepted twice"],
         ...[...orders].map(
           (order) => [forbidding.includes(order), `a result is accepted after: ${order}`] as const,
         ),
-        [
-          last?.answer.kind !== "acceptable" || last.number !== known?.delivery?.number,
-          "a result is accepted, and what it left was not",
-        ],
-        [!isRight(result.output), "a result with a wrong form is accepted"],
+        ...(publication ? factsOfEnd() : factsOfDelivery(result, known)),
       ];
       accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
       accepted.add(position);
@@ -126,7 +134,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   place.witness.creates = ({ invocation: id }, supervisors) => {
     const known = place.run().invocations.find((each) => each.id === id);
     const resource = place.run().sandbox!.resource!;
-    const facts: readonly (readonly [boolean, string])[] = [
+    const facts: Facts = [
       [isAnyAlive(), "two agents are alive"],
       ...[...orders].map((order) => [true, `an agent is born after: ${order}`] as const),
       [gone.has(resource), "an agent is born in a sandbox that is gone"],
@@ -151,6 +159,15 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         !known?.grants.length || known.grants.some((grant) => !grants.granted.has(grant)),
         "an agent without its access",
       ],
+    ];
+    accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+  };
+  place.witness.publishes = ({ version }) => {
+    const { answer } = place.authorization.units.get("u1")!;
+    const facts: Facts = [
+      ...[...orders].map((order) => [true, `it is published after: ${order}`] as const),
+      [answer.kind !== "yes", "it is published, and nobody authorizes it"],
+      [version !== place.occurrence().result!.version, "a version that nobody accepted"],
     ];
     accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
   };
@@ -211,12 +228,12 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   function look(): void {
     tell();
     if (hasFallen()) return;
-    const { cease, accept, compare, ...work } = controller;
+    const { cease, accept, publish, compare, ...work } = controller;
     const comparing = {
       objects: compare.objects,
       plan: (object: string) => (object === queuesObject ? compare.plan(clock.now()) : { due: [] }),
     };
-    const parts = [cease, accept, work, comparing];
+    const parts = [cease, accept, work, publish, comparing];
     const mine = running;
     const dueIn = (object: string) => parts.flatMap(({ plan }) => plan(object).due);
     for (const object of new Set(parts.flatMap(({ objects }) => objects()))) {
@@ -376,6 +393,10 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       "process-unreadable": check,
       "access-blocked": check,
       "not-preserved": check,
+      "native-held": check,
+      "native-refused": grant,
+      // Only who publishes finds out.
+      "native-unresolved": () => pass(15),
       "internal-failure": check,
       "condition-without-value": async () => undefined,
     };
@@ -388,6 +409,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
 
   return {
     ...place,
+    /** Nothing more happens alone. */
+    isDone: () => place.occurrence().result !== null || (orders.has("ended") && isOver()),
     accusations,
     orders,
     failures,

@@ -13,6 +13,8 @@
 **Tentativa** (`attempt`): Um esforço de realizar uma Ocorrência. A primeira conta.
 _Avoid_: retry
 
+**Atividade nativa** (`native`): Atividade cujo efeito externo só a Factory realiza. Na 0.1, publicar.
+
 **Conferência** (`inspect`): A verificação, pelo dono da Mudança, do estado que uma atividade deixou, antes de aceitar o resultado dela.
 
 **Resultado aceito**: A saída de uma Tentativa que passou pela Conferência e pelo contrato da atividade. É imutável.

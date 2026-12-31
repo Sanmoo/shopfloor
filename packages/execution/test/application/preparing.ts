@@ -18,6 +18,7 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
 import { changeToolsStandIn } from "../../api-test/change-tools.ts";
+import { type PublishRequest, publishActivityStandIn } from "../../api-test/publish-activity.ts";
 import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import type { ChangeAroundActivity } from "../../src/api/change-around-activity.ts";
 import { alarmsOf } from "../../src/adapters/alarm.ts";
@@ -28,9 +29,11 @@ import { createCease } from "../../src/application/cease.ts";
 import { createChooseProfile } from "../../src/application/choose-profile.ts";
 import { createCompareQueues } from "../../src/application/compare-queues.ts";
 import { createDefects } from "../../src/application/defects.ts";
+import { createNativeAnswers } from "../../src/application/native-answers.ts";
 import { createParticipation } from "../../src/application/participation.ts";
 import type { SetAlarm, Supervisors } from "../../src/application/ports.ts";
 import { createProvideEnvironment } from "../../src/application/provide-environment.ts";
+import { createPublish } from "../../src/application/publish.ts";
 import { createQuotas } from "../../src/application/quotas.ts";
 import { recover } from "../../src/application/recover.ts";
 import { createRetryQuota } from "../../src/application/retry-quota.ts";
@@ -80,6 +83,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
   engineering.commits.set("c1", { "a.ts": "one" });
   engineering.declarations.set("c1", { Dockerfile: "FROM debian:13" });
   engineering.target = "c1";
+  const publishing = publishActivityStandIn();
   const images = imagesStandIn();
   const sandboxes = sandboxesStandIn();
   /** The commands that run now. Each one goes on until somebody interrupts it. */
@@ -105,6 +109,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     ends(_grant: string): void {},
     /** And of how each turn ended, and of each answer about a delivery, as soon as there is one. */
     turns(_end: TurnEnd): void {},
+    publishes(_request: PublishRequest): void {},
     inspects(_request: InspectRequest, _answer: Inspection): void {},
   };
   /** What was asked of who prepares something outside, with the identity of each request. */
@@ -373,8 +378,27 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       materials: preparations,
       log,
     });
+    const publish = createPublish({
+      ...deps,
+      authorize,
+      definitionContent: content,
+      publishActivity: {
+        engineering: {
+          request(request) {
+            witness.publishes(request);
+            return asked(`request ${request.attempt}/${request.request}`, () =>
+              publishing.request(request),
+            );
+          },
+          state: (request) => asked(`state ${request.attempt}`, () => publishing.state(request)),
+        },
+      },
+      moment,
+    });
     return {
       ...work,
+      publish,
+      nativeAnswers: createNativeAnswers(deps),
       ...createRunOrders(orders),
       stopActs: createStopActs({ ...orders, definitionContent, moment }),
       compare: createCompareQueues({
@@ -415,6 +439,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     definitionContent,
     modelQueue,
     engineering,
+    publishing,
     images,
     sandboxes,
     operation,

@@ -39,6 +39,8 @@ import { openSessionStore } from "./adapters/session-store.ts";
 import type { AdvanceAuthorization } from "./api/advance-authorization.ts";
 import type { ChangeAroundActivity } from "./api/change-around-activity.ts";
 import type { ChangeTools } from "./api/change-tools.ts";
+import type { NativeAnswers } from "./api/native-answers.ts";
+import type { PublishActivity } from "./api/publish-activity.ts";
 import type { RunControl } from "./api/run-control.ts";
 import type { RunReserve } from "./api/run-reserve.ts";
 import type { RunUnits } from "./api/run-units.ts";
@@ -55,8 +57,10 @@ import { createChooseProfile } from "./application/choose-profile.ts";
 import { createCompareQueues, queuesObject } from "./application/compare-queues.ts";
 import { createDefects } from "./application/defects.ts";
 import type { Supervisors } from "./application/ports.ts";
+import { createNativeAnswers } from "./application/native-answers.ts";
 import { createParticipation } from "./application/participation.ts";
 import { createProvideEnvironment } from "./application/provide-environment.ts";
+import { createPublish } from "./application/publish.ts";
 import { createQuotas } from "./application/quotas.ts";
 import { recover } from "./application/recover.ts";
 import { createRetryQuota } from "./application/retry-quota.ts";
@@ -110,6 +114,7 @@ export type Deps = {
   ticketReading: { steering: TicketReading };
   changeAroundActivity: { engineering: ChangeAroundActivity };
   changeTools: { engineering: ChangeTools };
+  publishActivity: { engineering: PublishActivity };
 };
 
 export type Adapters = {
@@ -125,6 +130,7 @@ export type Execution = {
   runReserve: RunReserve;
   runUnits: RunUnits;
   stopActs: StopActs;
+  nativeAnswers: NativeAnswers;
   candidateValidation: CandidateValidation;
   /** What the applied Definition needs and is not here: one text for each. The start is refused with them. None: it may go on. */
   appliedDefinitionChecks: () => Promise<readonly string[]>;
@@ -218,6 +224,7 @@ export async function createExecution(
   const moment = () => ({ now: now(), newId });
   const elapsed = () => clock.elapsed();
   const compare = createCompareQueues({ ...deps, runs, quotas, elapsed, moment, wake });
+  const publish = createPublish({ ...deps, runs, authorize, moment });
   const orders = createRunOrders({ ...deps, runs, records, supervisors, now, wake });
   return {
     ...orders,
@@ -228,6 +235,7 @@ export async function createExecution(
     },
     ...createParticipation({ ...deps, runs, records, supervisors, newId, now, wake }),
     stopActs: createStopActs({ ...deps, runs, moment, wake }),
+    nativeAnswers: createNativeAnswers({ runs, wake }),
     workRuns: createWorkRuns({
       ...deps,
       runs,
@@ -251,11 +259,11 @@ export async function createExecution(
     recover: () => recover({ runs, sessions, folders }),
     start() {
       loop = startWorkLoop({
-        objects: () => [cease, accept, work, compare].flatMap(({ objects }) => objects()),
+        objects: () => [cease, accept, work, publish, compare].flatMap(({ objects }) => objects()),
         plan: (object, now) =>
           object === queuesObject
             ? compare.plan(now)
-            : { due: [cease, accept, work].flatMap(({ plan }) => plan(object).due) },
+            : { due: [cease, accept, work, publish].flatMap(({ plan }) => plan(object).due) },
         exhausted: createDefects({ runs, supervisors, moment, wake }),
         database,
         clock,

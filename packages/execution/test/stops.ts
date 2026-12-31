@@ -10,6 +10,11 @@ const risk: Risk = {
   atRisk: [],
   dataMissing: true,
 };
+const publishing = (
+  run: Run,
+  code: Parameters<typeof stops.stopForPublication>[2]["code"],
+  now: stops.Moment,
+) => stops.stopForPublication(run, run.occurrences[0]!, { code, fact, details: null }, now);
 /** How each cause opens. `position`: null when it is of the whole run. */
 const openings: Readonly<Record<StopCode, (run: Run, moment: stops.Moment) => Run>> = {
   "attempts-exhausted": (run, now) => stops.stopForAttempts(run, run.occurrences[0]!, fact, now),
@@ -32,6 +37,9 @@ const openings: Readonly<Record<StopCode, (run: Run, moment: stops.Moment) => Ru
   "reserve-exhausted": (run, now) =>
     stops.stopForLimit(run, run.occurrences[0]!, "reserve-exhausted", now),
   "not-preserved": (run, now) => stops.stopForRisk(run, "0", risk, now),
+  "native-held": (run, now) => publishing(run, "native-held", now),
+  "native-refused": (run, now) => publishing(run, "native-refused", now),
+  "native-unresolved": (run, now) => publishing(run, "native-unresolved", now),
   "internal-failure": (run, now) =>
     stops.stopForDefect(run, "0", { operation: "accept-result", times: 6 }, now),
   "condition-without-value": (run, now) => stops.stopForCondition(run, "0", now),

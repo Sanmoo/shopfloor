@@ -8,6 +8,7 @@ import { openOccurrences } from "./work.ts";
 export const operationNames = {
   "run-activity": "work",
   "accept-result": "accept",
+  "native-activity": "ask",
 } as const satisfies Readonly<Record<FailedOperation, string>>;
 
 /** Told by the loop when it gives up an operation, and again each time that a start tries it once and it fails. */
