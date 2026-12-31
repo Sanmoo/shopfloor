@@ -20,6 +20,7 @@ const change = {
   looks: [],
   episodes: [],
   debts: [],
+  overRuns: [],
   endedAt: null,
 } as const;
 

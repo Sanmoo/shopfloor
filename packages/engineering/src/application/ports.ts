@@ -18,6 +18,8 @@ export type ChangeRepository = {
   update(unit: string, decide: (current: Change) => Change, answered?: Answered): void;
   /** The ones where another module still has to be told something. Without the ones whose record cannot be read. */
   owing(): readonly { readonly unit: string; readonly change: Change }[];
+  /** The ones where something was seen in a sandbox, and is not all here. The same. */
+  looking(): ReturnType<ChangeRepository["owing"]>;
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
 };

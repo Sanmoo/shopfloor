@@ -361,7 +361,9 @@ test("a delivery that has to be corrected opens no episode, and an open one says
   expect(await inspect(2)).toMatchObject({ risk: { cause: silent, atRisk: [commit("c1")] } });
   const { openedAt } = changeOf().episodes[0]!;
   expect(await inspect(2)).toEqual(correctable("uncommitted-changes"));
-  expect(changeOf().episodes).toMatchObject([{ openedAt, isOpen: true, cause: damaged }]);
+  expect(changeOf().episodes).toMatchObject([
+    { openedAt, isOpen: true, cause: damaged, isActive: true },
+  ]);
   expect(changeOf().episodes[0]!.lastTriedAt > openedAt).toBe(true);
 
   local.receiving = null;
@@ -379,7 +381,8 @@ test("a delivery that has to be corrected does not wait for the repository, and 
   local.repositories.clear();
   github.isDown = true;
   expect(await inspect(1)).toEqual(correctable("uncommitted-changes"));
-  expect(changeOf().episodes).toEqual(episodes);
+  // The agent has work to do there again.
+  expect(changeOf().episodes).toEqual([{ ...episodes[0], isActive: true }]);
 });
 
 test("a sandbox that ended before anyone looked is not judged, and that is not kept", async () => {

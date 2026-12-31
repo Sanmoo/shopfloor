@@ -229,6 +229,10 @@ test("the episode of another sandbox is not of this one", async () => {
     cause: { code: "sandbox-silent", text: "x" },
     atRisk: [],
     isDataMissing: true,
+    hasStash: false,
+    nested: files(),
+    isActive: false,
+    discardedBy: null,
   };
   change({ episodes: [other] });
   leave("c1");

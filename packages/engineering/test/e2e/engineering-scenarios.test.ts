@@ -77,6 +77,7 @@ test("the records in a file open again, and each column is what the document say
     looks: [],
     episodes: [],
     debts: [],
+    overRuns: [],
     endedAt: null,
   };
   expect(documents.map(({ document }) => JSON.parse(String(document)) as unknown)).toEqual([

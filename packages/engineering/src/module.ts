@@ -7,7 +7,9 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { ChangeTools } from "@factory/execution/api/change-tools";
+import type { RunEndings } from "@factory/execution/api/run-endings";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
+import type { ResourceChanges } from "@factory/resources/api/resource-changes";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxPreservation } from "@factory/resources/api/sandbox-preservation";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
@@ -32,6 +34,7 @@ import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
+import type { PreservationRisk } from "./api/preservation-risk.ts";
 import type { WorkUnits } from "./api/work-units.ts";
 import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
 import { createBringTarget } from "./application/bring-target.ts";
@@ -41,12 +44,16 @@ import { createCopyCode } from "./application/copy-code.ts";
 import { createDebts } from "./application/debts.ts";
 import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
 import { createEpisodes } from "./application/episodes.ts";
+import { createFindWhatCame } from "./application/find-what-came.ts";
 import { createInTurn } from "./application/in-turn.ts";
 import { createInspect } from "./application/inspect.ts";
 import { createPrepare } from "./application/prepare.ts";
+import { createPreservationRisk } from "./application/preservation-risk.ts";
 import { createPreserve } from "./application/preserve.ts";
 import { createReceiving } from "./application/receiving.ts";
 import { createRequestPreservation } from "./application/request-preservation.ts";
+import { createResourceChanges } from "./application/resource-changes.ts";
+import { createRunEndings } from "./application/run-endings.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
@@ -101,10 +108,13 @@ export type Adapters = {
 export type Module = {
   workUnits: WorkUnits;
   engineeringFailures: EngineeringFailures;
+  preservationRisk: PreservationRisk;
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
   changeAroundActivity: ChangeAroundActivity;
   changeTools: ChangeTools;
+  runEndings: RunEndings;
+  resourceChanges: ResourceChanges;
 };
 
 export async function createEngineering(
@@ -158,6 +168,13 @@ export async function createEngineering(
     now,
     stopping: stopping.signal,
   });
+  const received = { bringTarget, repositories, workspace, stopping: stopping.signal };
+  // The start does not wait for a second try.
+  const findWhatCame = createFindWhatCame({
+    changes,
+    receiving: createReceiving({ ...received, threeSteps: (step) => step() }),
+    onFailure: (about, error) => log({ code: "work-not-looked-for", ...about, error }),
+  });
   const around = {
     ...resources,
     changes,
@@ -167,13 +184,8 @@ export async function createEngineering(
     threeSteps,
     debts,
     episodes,
-    receiving: createReceiving({
-      bringTarget,
-      repositories,
-      workspace,
-      threeSteps,
-      stopping: stopping.signal,
-    }),
+    receiving: createReceiving({ ...received, threeSteps }),
+    newId: randomUUID,
     now,
     stopping: stopping.signal,
   };
@@ -215,7 +227,6 @@ export async function createEngineering(
         records,
         bringTarget,
         repositories,
-        newId: randomUUID,
       }),
       inspect: createInspect(around),
       preserve: createPreserve(around),
@@ -228,7 +239,13 @@ export async function createEngineering(
         endsWithin,
       }),
     },
-    recover: () => repositories.recover(),
+    preservationRisk: createPreservationRisk(around),
+    runEndings: createRunEndings(around),
+    resourceChanges: createResourceChanges(around),
+    async recover() {
+      await repositories.recover();
+      await findWhatCame();
+    },
     start() {
       loop = startWorkLoop({
         objects: () => [...copies.objects(), ...debts.objects()],

@@ -39,7 +39,13 @@ export function changesInMemory(
   kept: Map<string, Change>,
   { ready, inspected, preserved, told }: AnswerState,
   writes: Writes,
-): Pick<ChangeRepository, "find" | "update" | "owing"> {
+): Pick<ChangeRepository, "find" | "update" | "owing" | "looking"> {
+  const those = (isAsked: (change: Change) => boolean) => {
+    reach(writes);
+    return [...kept]
+      .filter(([, change]) => isAsked(change))
+      .map(([unit, change]) => ({ unit, change }));
+  };
   return {
     find(unit) {
       reach(writes);
@@ -62,12 +68,8 @@ export function changesInMemory(
       kept.set(unit, next);
       writes.done += 1;
     },
-    owing() {
-      reach(writes);
-      return [...kept]
-        .filter(([, change]) => isOwing(change))
-        .map(([unit, change]) => ({ unit, change }));
-    },
+    owing: () => those(isOwing),
+    looking: () => those(({ looks }) => looks.length > 0),
   };
 }
 

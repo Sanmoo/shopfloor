@@ -40,8 +40,12 @@ export type Unsaved = {
   /** The folders of the Git repositories that were inside the code. */
   readonly nested: Listed;
 };
-/** What a sandbox took with it. `at`: when it was recorded. */
-export type Loss = Unsaved & { readonly sandbox: string; readonly at: string };
+/** What a sandbox took with it, or what the team gave up. `at`: when it was recorded. */
+export type Loss = Unsaved & {
+  readonly sandbox: string;
+  readonly at: string;
+  readonly isDiscarded: boolean;
+};
 
 /** What the last look at a sandbox showed, while something of it is only there. */
 export type Look = {
@@ -64,7 +68,7 @@ export type Look = {
   readonly isLast: boolean;
 };
 /** A failure to save the work of a sandbox, until the work is saved or lost. At most one is open in each sandbox. */
-export type Episode = {
+export type Episode = Omit<Unsaved, "commits"> & {
   readonly id: string;
   readonly sandbox: string;
   readonly isOpen: boolean;
@@ -73,8 +77,10 @@ export type Episode = {
   readonly lastTriedAt: string;
   readonly cause: Fact;
   readonly atRisk: readonly Commit[];
-  /** There may be more than `atRisk` shows. */
-  readonly isDataMissing: boolean;
+  /** The agent goes on there: nobody may give up what it is still doing. */
+  readonly isActive: boolean;
+  /** The act of the team that gave the work up. */
+  readonly discardedBy: string | null;
 };
 /** What Resources still has to be told about a sandbox. After `release`, the sandbox may end. */
 export type Debt = { readonly sandbox: string } & (
@@ -98,13 +104,23 @@ export type Delivery = { readonly commit: string; readonly recovery: readonly Fa
 /** `filling`: `command` puts the code there, and may still be running. Nobody works in it yet. */
 export type SandboxCode = { readonly sandbox: string } & (
   | { readonly kind: "filling"; readonly command: string }
-  | ({ readonly kind: "prepared" } & OccurrenceId & Delivery)
+  | ({
+      readonly kind: "prepared";
+      /** The last delivery that was checked there was accepted. The agent may have gone back to work, and only Execution knows. */
+      readonly isAccepted: boolean;
+    } & OccurrenceId &
+      Delivery)
 );
 
 /** What became of the work of a sandbox. In the third one, there is a loss with what is known of it. */
 export type Outcome = "preserved" | "nothing-to-preserve" | "loss-recorded";
 /** A sandbox where nothing else runs, and whose work has an outcome. */
-export type Left = { readonly sandbox: string; readonly outcome: Outcome };
+export type Left = {
+  readonly sandbox: string;
+  readonly outcome: Outcome;
+  /** false: it is what is known here. Execution, which knows whether an agent worked there, did not ask yet. */
+  readonly isFinal: boolean;
+};
 
 /** What is above `identity` never changes. */
 export type Change = Omit<Target, "branchPrefix"> & {
@@ -127,6 +143,8 @@ export type Change = Omit<Target, "branchPrefix"> & {
   readonly episodes: readonly Episode[];
   /** In the order that they are paid. */
   readonly debts: readonly Debt[];
+  /** The runs that are over. */
+  readonly overRuns: readonly string[];
   /** null: the unit did not end. */
   readonly endedAt: string | null;
 };
@@ -178,6 +196,7 @@ export function newChange(
       looks: [],
       episodes: [],
       debts: [],
+      overRuns: [],
       endedAt: null,
     },
   };

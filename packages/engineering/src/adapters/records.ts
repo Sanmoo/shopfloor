@@ -117,6 +117,12 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       else keepAnswer(db, toolKey(answered.request), answered.told);
     },
   });
+  const readable = (condition: string) =>
+    changes
+      .where(condition)
+      .flatMap((found) =>
+        "damaged" in found ? [] : [{ unit: found.id, change: found.aggregate }],
+      );
   return {
     find: (unit) => changes.find(unit),
     isNameTaken: ({ repository, branch }) =>
@@ -128,12 +134,8 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
         answer,
         records: answered ? [{ ...answered, kind: "answered" }] : [],
       })),
-    owing: () =>
-      changes
-        .where("is_owing = 1")
-        .flatMap((found) =>
-          "damaged" in found ? [] : [{ unit: found.id, change: found.aggregate }],
-        ),
+    owing: () => readable("is_owing = 1"),
+    looking: () => readable("TRUE").filter(({ change }) => change.looks.length > 0),
     damaged: () =>
       changes
         .where("TRUE")

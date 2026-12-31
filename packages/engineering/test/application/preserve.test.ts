@@ -20,6 +20,7 @@ const loss = (other: object) => ({
   isDataMissing: false,
   hasStash: false,
   nested: none,
+  isDiscarded: false,
   ...other,
 });
 const vanished = loss({ isDataMissing: true });
@@ -344,7 +345,7 @@ test.for<Row>([
     expect(refs()).toEqual(expect.arrayContaining(kept.map((each) => `refs/units/${w1}/${each}`)));
     const { sandbox = "S1", final = true } = asked;
     expect(preservation.told).toEqual(final ? [`release ${sandbox}`] : []);
-    expect(change.left).toEqual(final ? [{ sandbox, outcome: expected }] : []);
+    expect(change.left).toEqual(final ? [{ sandbox, outcome: expected, isFinal: true }] : []);
 
     // The same question, and it does not look at the sandbox again.
     s1.isBroken = true;
