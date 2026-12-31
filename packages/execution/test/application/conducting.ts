@@ -1,4 +1,5 @@
 import { textOf } from "@factory/shared/clock";
+import { sampleOutcomes } from "../../api-test/publish-activity.ts";
 import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
 import type { StopCause, StopCode, Value } from "../../src/api/types.ts";
 import { queuesObject } from "../../src/application/compare-queues.ts";
@@ -51,6 +52,12 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   const orders = new Set<string>();
   /** The sandboxes that Resources already said to be gone. */
   const gone = new Set<string>();
+  /** The ones that were asked to be left, and the ones whose work the team gave up. */
+  const left = new Set<string>();
+  const discarded = new Set<string>();
+  /** What an agent did there is nowhere else, and it may still be saved. */
+  const isOnlyThere = (resource: string) =>
+    engineering.isAtRisk(resource) && !gone.has(resource) && !discarded.has(resource);
 
   /** What the last agent that finished delivered. */
   let delivered: Value | undefined;
@@ -98,6 +105,63 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         accusations.push("a stop is over, and nobody resolved it");
   }
   type Facts = readonly (readonly [boolean, string])[];
+  /** The slots that somebody hears of between the two: that they are free, or that they stay with the work that is at risk. */
+  function saidBetween(before: Run, next: Run): readonly string[] {
+    const released = next.environmentEvents
+      .slice(before.environmentEvents.length)
+      .flatMap((event) => (event.kind === "environment-released" ? [event.allocation] : []));
+    const { retained } = next;
+    return retained && !before.retained ? [...released, retained.allocation] : released;
+  }
+  const resourceOf = ({ sandbox }: Run) => sandbox?.resource ?? "";
+  function noteEnvironment(before: Run, next: Run): void {
+    const { allocation } = before;
+    if (allocation === next.allocation && before.sandbox === next.sandbox) return;
+    const resource = resourceOf(before);
+    const isInUse = resource !== "" && !place.sandboxes.released.has(resource);
+    const gone = allocation === null || allocation === next.allocation ? [] : [allocation];
+    const facts: Facts = [
+      [isInUse && resourceOf(next) !== resource, "a sandbox is forgotten, and it is still in use"],
+      [
+        JSON.stringify(saidBetween(before, next)) !== JSON.stringify(gone),
+        "a slot is let go of, and nobody hears of it, or hears of another one",
+      ],
+      [
+        gone.length > 0 && next.retained === null && isOnlyThere(resource),
+        "a slot is let go of with work that nobody saved",
+      ],
+    ];
+    accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+  }
+  function noteAttempt(before: Run, next: Run): void {
+    const isOpen = ({ occurrences }: Run) => occurrences[0]?.isAttemptOpen === true;
+    const isFailed = isOpen(before) && !isOpen(next) && !next.occurrences[0]!.result;
+    if (isFailed && left.has(resourceOf(before)))
+      accusations.push("an attempt fails because of a sandbox where nobody works any more");
+  }
+  place.witness.preserves = ({ sandbox, final, nothingRan }) => {
+    const isGivenUpOn = place.run().invocations.some((each) => each.commands === "abandoned");
+    const isBusy = [...commands].some(({ resource }) => resource === sandbox);
+    const facts: Facts = [
+      [
+        isAnyAlive() || (isBusy && !isGivenUpOn),
+        "work is saved while something may still change it",
+      ],
+      [nothingRan && isOnlyThere(sandbox), "nobody says that an agent worked there"],
+    ];
+    accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+    if (final) left.add(sandbox);
+  };
+  place.witness.releases = (resource) => {
+    const facts: Facts = [
+      [isAnyAlive(), "a sandbox is let go of with an agent alive"],
+      [
+        isOnlyThere(resource) && place.run().level.level !== "ended",
+        "a sandbox is let go of with work that nobody saved",
+      ],
+    ];
+    accusations.push(...facts.flatMap(([isWrong, text]) => (isWrong ? [text] : [])));
+  };
   const factsOfDelivery = ({ output }: Result, known?: Occurrence): Facts => [
     [isAnyAlive(), "a result is accepted with an agent alive"],
     [
@@ -114,6 +178,10 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     const before = kept.runs.get(id);
     noteDelivery(before, next);
     noteStops(before, next);
+    if (before) {
+      noteEnvironment(before, next);
+      noteAttempt(before, next);
+    }
     for (const { position, result, publication } of next.occurrences) {
       const known = before?.occurrences.find((each) => each.position === position);
       if (result === null || known?.result) continue;
@@ -138,6 +206,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       [isAnyAlive(), "two agents are alive"],
       ...[...orders].map((order) => [true, `an agent is born after: ${order}`] as const),
       [gone.has(resource), "an agent is born in a sandbox that is gone"],
+      [left.has(resource), "an agent is born in a sandbox that is being left"],
       [refused.has(resource), "an agent is born in a sandbox whose code was refused"],
       [isUnjudged(), "an agent is born over a delivery that waits"],
       [known!.attempt > attempts, "an agent is born in an attempt that nobody gave"],
@@ -181,6 +250,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   function isUnjudged(): boolean {
     const { delivery } = place.occurrence();
     if (delivery?.output === undefined || gone.has(deliveredIn)) return false;
+    // Its work was saved, or given up, and nobody will ever look at it.
+    if (last?.fate === "waits" && left.has(deliveredIn)) return false;
     return last?.number !== delivery.number || ["is right", "waits"].includes(last.fate);
   }
 
@@ -191,6 +262,9 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   /** Until when each operation waits, by object. */
   let waits = new Map<string, number>();
   const failures: unknown[] = [];
+  /** The slot that the requester gives for each need, and until when it does not ask again about the last one. */
+  const slots = new Map<string, string>();
+  let asking = { need: "", until: 0 };
   /** What the last Controller had given up, and this one tries once. */
   let tried = new Set<string>();
   const hasFallen = () => writes.done >= writes.last;
@@ -207,6 +281,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     controller = place.controller(writes);
     running = new Map();
     waits = new Map();
+    asking = { need: "", until: 0 };
     tried = new Set([...kept.failed].flatMap(([key, failed]) => (isGivenUp(failed) ? [key] : [])));
     accusations.push(...verify(definition.processes["standard"]!, place.run()));
     await controller.recover();
@@ -224,16 +299,28 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     }
   }
 
+  /** The requester gives a slot to whoever needs one. */
+  function provide(): void {
+    const { need } = place.run();
+    if (need === null || (asking.need === need && clock.elapsed() < asking.until)) return;
+    const allocation = slots.get(need) ?? `slot-${slots.size + 2}`;
+    slots.set(need, allocation);
+    asking = { need, until: clock.elapsed() + 1000 };
+    // Who asked asks again, if the Controller fell or could not record it.
+    controller.provideEnvironment({ run: "r1", need, allocation }).catch(() => undefined);
+  }
+
   /** Begins everything that is due, as the loop does. */
   function look(): void {
     tell();
     if (hasFallen()) return;
-    const { cease, accept, publish, compare, ...work } = controller;
+    provide();
+    const { cease, accept, publish, compare, leave, ...work } = controller;
     const comparing = {
       objects: compare.objects,
       plan: (object: string) => (object === queuesObject ? compare.plan(clock.now()) : { due: [] }),
     };
-    const parts = [cease, accept, work, publish, comparing];
+    const parts = [cease, accept, work, publish, comparing, leave];
     const mine = running;
     const dueIn = (object: string) => parts.flatMap(({ plan }) => plan(object).due);
     for (const object of new Set(parts.flatMap(({ objects }) => objects()))) {
@@ -285,7 +372,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     if (hasFallen()) await restart();
     const before = place.points.length;
     look();
-    await flush();
+    do await flush();
+    while (place.disk.reads > 0);
     if (isHeld() && happens) {
       const act = happens;
       happens = undefined;
@@ -302,7 +390,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         if (isSo()) return;
       }
       // Nothing else happens while it waits for quota.
-      await clock.advance((place.occurrence().waiting ? 15 : every) * 1000);
+      await clock.advance((place.occurrence().waiting && isLeft() ? 15 : every) * 1000);
     }
     throw new Error(`it is not so after ${most} s: ${JSON.stringify(place.run())}`);
   }
@@ -324,6 +412,16 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   let version = 0;
   const setLevel = (level: Run["level"]["level"]) =>
     order(() => controller.runControl.setLevel({ run: "r1", version: ++version, level }));
+  /** The Installation did not take it, and the requester asks again after the next start. */
+  let isFreeOwed = false;
+  async function free(): Promise<void> {
+    if (orders.has("ended")) return;
+    isFreeOwed = place.condition.isStopping;
+    if (isFreeOwed) return;
+    orders.delete("interrupted");
+    orders.delete("suspended");
+    await setLevel("free");
+  }
   const tellInstallation = () => order(() => controller.installationChanges.changed());
   const setMinutes = (minutes: number) =>
     order(() =>
@@ -406,6 +504,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   }
 
   const isOver = () => place.run().invocations.every(({ endedAt }) => endedAt !== null);
+  const isLeft = () => place.run().allocation === null && place.run().sandbox === null;
 
   return {
     ...place,
@@ -454,21 +553,21 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       await setLevel("suspended");
       orders.add("suspended");
     },
-    free: async () => {
-      if (orders.has("ended")) return;
-      orders.delete("interrupted");
-      orders.delete("suspended");
-      await setLevel("free");
-    },
+    free,
     stopInstallation: async () => {
       place.condition.isStopping = true;
       await tellInstallation();
       orders.add("the Installation stops");
     },
     startInstallation: async () => {
+      // The stop is over only when nothing is in use, or the team knows what holds it.
+      const isAtRisk = () =>
+        place.run().stops.some(({ causes }) => causes.some(({ code }) => code === "not-preserved"));
+      await until(() => isLeft() || isAtRisk());
       orders.delete("the Installation stops");
       place.condition.isStopping = false;
       await tellInstallation();
+      if (isFreeOwed) await free();
     },
     endTime: async () => {
       await setMinutes(0);
@@ -503,15 +602,31 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       engineering.silent.clear();
       await resolveStops();
     },
-    /** As who leaves it is going to do. */
-    leaveSandbox: async () => {
-      const { sandbox } = place.run();
-      if (!sandbox?.isLost && !sandbox?.hasRefused) return;
-      await until(isOver);
-      place.set({ sandbox: null });
-      wake();
+    /** The team gives up the work that is at risk, and Engineering knows it. */
+    discard: async () => {
+      const { stops, sandbox } = place.run();
+      const [atRisk] = stops.filter(({ causes }) =>
+        causes.some(({ code }) => code === "not-preserved"),
+      );
+      if (!atRisk) return;
+      if (sandbox?.resource) {
+        discarded.add(sandbox.resource);
+        left.add(sandbox.resource);
+      }
+      await act(atRisk.stop, (acts, on) => acts.continueFromSafePoint(on));
     },
     isOver,
+    /** Nothing is in use any more. */
+    isLeft,
+    /** Who publishes is at it, and the environment stays until it says something. */
+    isPublishing: () => place.run().occurrences.at(-1)!.publication?.answer?.kind === "under-way",
+    /** Who publishes got to the end. */
+    publish: async () => {
+      const { unit, run: id, position, attempt } = place.publishing.requests.at(-1)!;
+      const activity = { unit, run: id, position, attempt };
+      const answer = place.publishing.change(activity, sampleOutcomes.done);
+      await order(() => controller.nativeAnswers.published({ ...activity, answer }));
+    },
     /** What is wrong with what is left, also in the record. */
     problems(): readonly string[] {
       const run = place.run();
@@ -527,6 +642,13 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
         ],
         // Each message of the scripts costs the same.
         [costMicroUsd / 10_000 + unknownMessages, kept.counted.size, "the messages that count"],
+        [
+          [...engineering.sandboxes.keys()].filter(
+            (each) => each !== "sb0" && !gone.has(each) && !place.sandboxes.released.has(each),
+          ),
+          run.sandbox?.resource ? [run.sandbox.resource] : [],
+          "the sandboxes that are in use",
+        ],
         [[...controller.supervisors.keys()], working.map(({ id }) => id), "who attends them"],
         [verify(definition.processes["standard"]!, run), [], "the record"],
       ];

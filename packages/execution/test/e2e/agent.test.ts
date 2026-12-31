@@ -26,6 +26,7 @@ async function begin(t: TestContext) {
     );
     return machines[0].agents();
   });
+  place.giveSlots();
   place.definitionContent.keep(sampleDefinition());
   place.definitionContent.apply(sampleDefinition().version);
   const e1 = () => place.runs.find("r1")!;

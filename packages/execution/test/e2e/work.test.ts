@@ -162,8 +162,6 @@ test("the bound copy is damaged while the code is prepared: the run stops, and t
   await begin("r1", "u1");
   await recorded(() => expect(runs.find("r1")!.stops).toHaveLength(1));
   expect(runs.find("r1")).toMatchObject({
-    allocation: "of-r1",
-    sandbox: { resource: expect.any(String) as string },
     occurrences: [{ attempt: 1, isAttemptOpen: true, code: { attempt: 1 }, inputs: null }],
     stops: [{ position: null, causes: [{ code: "process-unreadable" }] }],
   });

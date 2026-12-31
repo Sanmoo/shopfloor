@@ -160,7 +160,6 @@ test("the code was refused: the next agent starts from what was good, and hears 
     [deliver],
   ]);
   await place.toStop();
-  await place.leaveSandbox();
   await place.resolveStops();
   await place.toResult();
   expect(place.heard[1]).toMatchObject({
@@ -242,7 +241,6 @@ describe("while Engineering answers", () => {
       isAttemptOpen: false,
       delivery: { judgement: { kind: "discarded" } },
     });
-    await place.leaveSandbox();
     await place.toResult();
     expect(place.occurrence()).toMatchObject({ attempt: 2 });
     expect(place.wrongs()).toEqual([]);
@@ -416,7 +414,6 @@ test("the sandbox was gone before: only the delivery is lost, and the same attem
     occurrences: [{ attempt: 1, isAttemptOpen: true, result: null }],
     stops: [],
   });
-  await place.leaveSandbox();
   await place.toResult();
   expect(place.occurrence()).toMatchObject({ attempt: 1 });
   expect(place.heard[1]).toMatchObject({ context: { returned: again } });
@@ -441,7 +438,6 @@ test.each<{ name: string; first: Move[]; isKept: boolean; returned: string | nul
   place.during.clear();
   await place.loseSandbox();
   if (!isKept) place.files.texts.clear();
-  await place.leaveSandbox();
   await place.free();
   await place.until(() => place.commands.size > 0);
   await place.interrupt();
@@ -606,8 +602,10 @@ test.each(["judged", "accepted"])(
     await place.until(() => place.run().stops.length > 0);
     const before = place.occurrence();
     await place.pass(300);
+    // Who judges it still has to look at the sandbox.
+    const preservations = when === "judged" ? 0 : 1;
     expect(place.run()).toMatchObject({
-      occurrences: [{ ...before, isAttemptOpen: true, result: null }],
+      occurrences: [{ ...before, isAttemptOpen: true, result: null, preservations }],
       stops: [{ position: null, causes: [{ code: "process-unreadable" }] }],
     });
     place.definitionContent.repair(definition.version);

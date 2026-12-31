@@ -2,38 +2,34 @@ import type { Fact, Position } from "../api/types.ts";
 import { changeOccurrence, failAttempt, isHeld, occurrenceAt } from "./cessation.ts";
 import type { ImagePreparation, PlacedInputs, PreparedCode, Provided } from "./environment.ts";
 import type { Occurrence, Run } from "./run.ts";
+import { isSandboxOver, mustSave } from "./saving.ts";
 import { type FailedOperation, isFailureOf, type Moment, stopForFailure } from "./stops.ts";
 
-/** Whether nothing else can begin in the sandbox: it only waits to be left. */
-const isSandboxOver = ({ sandbox, invocations }: Run): boolean =>
-  sandbox !== null &&
-  (sandbox.isLost ||
-    sandbox.hasRefused ||
-    invocations.some((each) => each.sandbox === sandbox.resource && each.commands === "abandoned"));
-
-/** A defect of the operation itself does not count: only the loop knows when it is time to try again, and then nothing else may keep it from going on. */
-export const isStopped = ({ stops }: Run, position: Position, operation: FailedOperation) =>
+/** A defect of the operation itself does not count: only the loop knows when it is time to try again, and then nothing else may keep it from going on. null: every one counts. */
+export const isStopped = ({ stops }: Run, position: Position, operation: FailedOperation | null) =>
   stops.some(
     (stop) =>
       (stop.position === null || stop.position === position) &&
-      !stop.causes.every(isFailureOf(operation)),
+      !(operation && stop.causes.every(isFailureOf(operation))),
   );
 
-/** Whether the next thing of the run is that an agent takes this activity forward, now or when what delays it goes away. */
-export const isWaitingForAgent = (
-  run: Run,
-  { position, limits, result, delivery, waiting }: Occurrence,
-): boolean =>
+/** Whether an agent has something to do in this activity, whatever keeps one from beginning. */
+export const needsAgent = (run: Run, { limits, result, delivery, waiting }: Occurrence): boolean =>
   run.outcome === null &&
   run.level.level !== "ended" &&
   result === null &&
   waiting === null &&
   !isHeld(delivery) &&
   // No agent publishes.
-  limits.minutes !== null &&
-  !isStopped(run, position, "run-activity") &&
+  limits.minutes !== null;
+
+/** Whether the next thing of the run is that an agent takes this activity forward, now or when what delays it goes away. */
+export const isWaitingForAgent = (run: Run, occurrence: Occurrence): boolean =>
+  needsAgent(run, occurrence) &&
+  !isStopped(run, occurrence.position, "run-activity") &&
   run.invocations.every(({ endedAt }) => endedAt !== null) &&
-  !isSandboxOver(run);
+  !isSandboxOver(run) &&
+  !mustSave(run);
 
 /** The number of the attempt that serves it: the open one, or the one to open. */
 export const servingAttempt = ({ attempt, isAttemptOpen }: Occurrence): number =>
@@ -76,23 +72,13 @@ export const provide = (run: Run, { need, allocation }: Provided): Run => ({
 /** The requester ends the allocation that it had for the need. If the run comes to need one again, it says so again. */
 export const withdrawNeed = (run: Run): Run => ({ ...run, need: null });
 
-/** The allocation will never give a sandbox, and none was given under it. */
-export function dismissAllocation(run: Run, now: string): Run {
-  const event = {
-    kind: "environment-released",
-    at: now,
-    allocation: run.allocation as string,
-  } as const;
-  return {
-    ...run,
-    allocation: null,
-    sandbox: null,
-    environmentEvents: [...run.environmentEvents, event],
-  };
-}
-
 /** Opens the attempt, if none is open, and gives an identity to the sandbox to ask for, if there is none. */
-export function beginPreparation(run: Run, position: Position, { newId }: Moment): Run {
+export function beginPreparation(
+  run: Run,
+  position: Position,
+  mayModify: boolean,
+  { newId }: Moment,
+): Run {
   const opened = changeOccurrence(run, position, (each) => ({
     ...each,
     attempt: servingAttempt(each),
@@ -108,8 +94,19 @@ export function beginPreparation(run: Run, position: Position, { newId }: Moment
     isLost: false,
     hasRefused: false,
     isSilent: false,
+    isDiscarded: false,
+    user: { position, attempt: occurrenceAt(opened, position).attempt, mayModify },
+    inspectedTurns: 0,
+    savedTurns: 0,
+    preservation: null,
   };
   return { ...opened, sandbox: run.sandbox ?? asked };
+}
+
+/** Before its open attempt asks for the code in the sandbox: from then on, what is there is of it. */
+export function takeSandbox(run: Run, position: Position, mayModify: boolean): Run {
+  const { attempt } = occurrenceAt(run, position);
+  return { ...run, sandbox: { ...run.sandbox!, user: { position, attempt, mayModify } } };
 }
 
 /** Nothing is asked for under that identity any more. */

@@ -41,7 +41,7 @@ const notCurrent: Case<typeof asked>[] = [
 ];
 
 describe("an attempt, an invocation or a native activity begins", () => {
-  const start = { ...asked, hasBalance: true, mustLeaveSandbox: false };
+  const start = { ...asked, hasBalance: true };
   test("with everything it needs", () => expect(mayStart(run, none, start)).toBe(true));
   test.each<Case<typeof start>>([
     ...notCurrent,
@@ -52,7 +52,6 @@ describe("an attempt, an invocation or a native activity begins", () => {
     ["the Installation withholds `finish`", { restriction: { start: false, finish: true } }],
     ["an invocation did not end", { run: { invocations: [invocation()] } }],
     ["it has no balance", { asked: { hasBalance: false } }],
-    ["the Sandbox has to be left", { asked: { mustLeaveSandbox: true } }],
   ])("not when %s", (_name, change) => {
     const now = { ...run, ...change.run };
     expect(mayStart(now, change.restriction ?? none, { ...start, ...change.asked })).toBe(false);
@@ -162,7 +161,7 @@ test.each<{
     turnGoesOn: !mustCease(now, none),
     deliveryIsAccepted: mayFinish(now, none, asked),
     answerHolds: mayAnswer(now, { ...asked, number: 1, last: 0 }),
-    nextBegins: mayStart(now, none, { ...asked, hasBalance: true, mustLeaveSandbox: false }),
+    nextBegins: mayStart(now, none, { ...asked, hasBalance: true }),
   }).toEqual(expected);
 });
 

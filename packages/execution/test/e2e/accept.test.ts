@@ -141,10 +141,12 @@ scenarios(import.meta.filename, begin, {
     );
     expect(world.e1().occurrences[0]!.result).toBeNull();
   },
-  "ninguém volta àquela Sandbox": async ({ clock, e1 }) => {
-    await clock.advance(120_000);
-    expect(e1()).toMatchObject({ sandbox: { hasRefused: true }, invocations: [{}] });
-    expect(e1().invocations).toHaveLength(1);
+  "ninguém volta àquela Sandbox": async (world) => {
+    await inTime(world, () => expect(world.e1().sandbox).toBeNull());
+    await world.clock.advance(120_000);
+    const { invocations } = world.e1();
+    expect(invocations).toHaveLength(1);
+    expect(world.sandboxes.released).toEqual(new Set([invocations[0]!.sandbox]));
   },
   "o Controlador cai e parte de novo": async ({ restart, engineering }) => {
     const next = await restart();

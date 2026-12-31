@@ -32,6 +32,8 @@ import { createDefects } from "../../src/application/defects.ts";
 import { createNativeAnswers } from "../../src/application/native-answers.ts";
 import { createParticipation } from "../../src/application/participation.ts";
 import type { SetAlarm, Supervisors } from "../../src/application/ports.ts";
+import { environmentsInUse } from "../../src/application/in-use.ts";
+import { createLeave } from "../../src/application/leave.ts";
 import { createProvideEnvironment } from "../../src/application/provide-environment.ts";
 import { createPublish } from "../../src/application/publish.ts";
 import { createQuotas } from "../../src/application/quotas.ts";
@@ -55,6 +57,7 @@ import { profile } from "../invocation.ts";
 import { started } from "../started.ts";
 
 type InspectRequest = Parameters<ChangeAroundActivity["inspect"]>[0];
+type PreserveRequest = Parameters<ChangeAroundActivity["preserve"]>[0];
 
 export const start = "2026-12-30T10:00:00.000Z";
 export const definition = sampleDefinition();
@@ -111,6 +114,9 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     turns(_end: TurnEnd): void {},
     publishes(_request: PublishRequest): void {},
     inspects(_request: InspectRequest, _answer: Inspection): void {},
+    /** And of each time that the work of a sandbox is asked to be saved, and of each sandbox that nobody uses any more. */
+    preserves(_request: PreserveRequest): void {},
+    releases(_resource: string): void {},
   };
   /** What was asked of who prepares something outside, with the identity of each request. */
   const calls: string[] = [];
@@ -137,6 +143,8 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
   const alarms = { waiting: 0 };
   /** The loop has something new to do. */
   const bell = { wake: (_object?: string): void => undefined };
+  /** How many folders are being copied: they are real, and take any time. */
+  const disk = { reads: 0 };
   let ids = 0;
 
   /** The sandbox runs, and answers. */
@@ -145,7 +153,17 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     operation.open(resource);
     situation.situations.set(resource, { kind: "alive" });
   }
-  if (change.sandbox?.resource) offer(change.sandbox.resource);
+  if (change.sandbox?.resource) {
+    const { request: id, resource } = change.sandbox;
+    offer(resource);
+    // Resources gave it to the run before.
+    sandboxes.answers.set(id, { kind: "ready", resource });
+    const [owner, image] = [
+      { type: "work", unit: "u1" },
+      { image: "image-1", preparation: 1 },
+    ] as const;
+    sandboxes.request({ id, owner, slot: "a1", image }).catch(() => undefined);
+  }
 
   /** The first attempt got the code, in a sandbox that is not there any more. */
   async function startUnit() {
@@ -177,6 +195,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       wake: (object?: string) => bell.wake(object),
     };
     const supervisors: Supervisors = new Map();
+    const inUse = environmentsInUse();
     const orders = {
       ...deps,
       records,
@@ -337,10 +356,18 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
           witness.inspects(request, answer);
           return answer;
         }),
+      preserve(request) {
+        witness.preserves(request);
+        const { final, cessation } = request;
+        return asked(`preserve ${cessation}${final ? " final" : ""}`, () =>
+          engineering.preserve(request),
+        );
+      },
     };
     const accept = createAccept({
       ...deps,
       supervisors,
+      inUse,
       definitionContent: content,
       changeAroundActivity: { engineering: around },
       bytesOf: (text) => Buffer.byteLength(text),
@@ -348,6 +375,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     const work = createWork({
       ...deps,
       supervisors,
+      inUse,
       authorize,
       chooseProfile,
       startAgent: script ? startAgent : equippedOnly,
@@ -369,7 +397,10 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       sandboxOperation: {
         ...operation,
         putContent: (request) =>
-          asked(`put ${request.name} ${request.identity}`, () => operation.putContent(request)),
+          asked(`put ${request.name} ${request.identity}`, async () => {
+            disk.reads += 1;
+            return await operation.putContent(request).finally(() => (disk.reads -= 1));
+          }),
       },
       sandboxSituation: {
         read: (request) => answerTo("situation", () => situation.read(request)),
@@ -378,6 +409,20 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
       materials: preparations,
       log,
     });
+    const leave = createLeave({
+      ...deps,
+      inUse,
+      changeAroundActivity: { engineering: around },
+      sandboxes: {
+        ...sandboxes,
+        releaseUse(request) {
+          witness.releases(request.resource);
+          return asked("release", () => sandboxes.releaseUse(request));
+        },
+      },
+      moment,
+    });
+    const defects = createDefects({ ...orders, moment });
     const publish = createPublish({
       ...deps,
       authorize,
@@ -398,6 +443,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     return {
       ...work,
       publish,
+      leave,
       nativeAnswers: createNativeAnswers(deps),
       ...createRunOrders(orders),
       stopActs: createStopActs({ ...orders, definitionContent, moment }),
@@ -410,7 +456,10 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
         elapsed: () => clock.elapsed(),
       }),
       /** Told by the loop of what it gives up. */
-      giveUp: createDefects({ ...orders, moment }),
+      giveUp: async (failure: Parameters<typeof defects>[0]) => {
+        await defects(failure);
+        leave.giveUp(failure);
+      },
       ...createParticipation(orders),
       runs,
       records,
@@ -461,6 +510,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: 
     course,
     bell,
     alarms,
+    disk,
     controller,
     run,
     occurrence: () => run().occurrences[0]!,

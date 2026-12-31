@@ -77,6 +77,7 @@ test("the first activity is due in the same record, and nothing began", async (t
     provided: [],
     environmentEvents: [],
     sandbox: null,
+    retained: null,
     invocations: [],
     resolvedStops: [],
     occurrences: [
@@ -97,6 +98,7 @@ test("the first activity is due in the same record, and nothing began", async (t
         session: null,
         delivery: null,
         resends: 0,
+        preservations: 0,
         publication: null,
         result: null,
       },

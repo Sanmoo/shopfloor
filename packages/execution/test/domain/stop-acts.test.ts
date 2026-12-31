@@ -1,18 +1,21 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { describe, expect, test } from "vitest";
 import type { Position, StopAct, StopCode } from "../../src/api/types.ts";
+import { noteSituation } from "../../src/domain/cessation.ts";
 import { requireEndAtLimits } from "../../src/domain/limits.ts";
 import { isWaitingForAgent } from "../../src/domain/preparation.ts";
 import type { Judgement, Occurrence, Run } from "../../src/domain/run.ts";
 import {
   actOn,
   checkAgain,
+  continueFromSafePoint,
   type Decided,
   grantAttempt,
   proceed,
   restartQueue,
   setLimit,
 } from "../../src/domain/stop-acts.ts";
+import { beginSaving, giveUpSaving } from "../../src/domain/saving.ts";
 import * as stops from "../../src/domain/stops.ts";
 import { occurrence, sandbox } from "../invocation.ts";
 import { started } from "../started.ts";
@@ -39,43 +42,48 @@ const delivered = (judgement: Judgement | null) => ({
 const openWith = (run: Run, codes: readonly StopCode[], id = "p1") =>
   stopFor(run, codes, momentOf(id));
 
-type Act = Exclude<StopAct, "continueFromSafePoint">;
 type Known = Parameters<typeof checkAgain>[2];
-const acts: Readonly<Record<Act, (run: Run, stop: string, known?: Known) => Decided<object>>> = {
-  grantAttempt: (run, stop) => actOn(run, stop, "grantAttempt", (open) => grantAttempt(run, open)),
-  checkAgain: (run, stop, known = process) =>
-    actOn(run, stop, "checkAgain", (open) => checkAgain(run, open, known, momentOf("p2"))),
-  proceed: (run, stop) => actOn<object>(run, stop, "proceed", (open) => proceed(run, open)),
-  setLimit: (run, stop) =>
-    actOn<object>(run, stop, "setLimit", (open) =>
-      setLimit(run, open, { limit: "minutes", value: 120 }),
-    ),
-  restartQueue: (run, stop) => actOn(run, stop, "restartQueue", (open) => restartQueue(run, open)),
-};
-const names = Object.keys(acts) as Act[];
+const acts: Readonly<Record<StopAct, (run: Run, stop: string, known?: Known) => Decided<object>>> =
+  {
+    grantAttempt: (run, stop) =>
+      actOn(run, stop, "grantAttempt", (open) => grantAttempt(run, open)),
+    checkAgain: (run, stop, known = process) =>
+      actOn(run, stop, "checkAgain", (open) => checkAgain(run, open, known, momentOf("p2"))),
+    proceed: (run, stop) => actOn<object>(run, stop, "proceed", (open) => proceed(run, open)),
+    setLimit: (run, stop) =>
+      actOn<object>(run, stop, "setLimit", (open) =>
+        setLimit(run, open, { limit: "minutes", value: 120 }),
+      ),
+    restartQueue: (run, stop) =>
+      actOn(run, stop, "restartQueue", (open) => restartQueue(run, open)),
+    continueFromSafePoint: (run, stop) =>
+      actOn(run, stop, "continueFromSafePoint", (open) => continueFromSafePoint(run, open)),
+  };
+const names = Object.keys(acts) as StopAct[];
 const done = (...remaining: StopCode[]) => ({ kind: "done", remaining });
 const causesOf = (run: Run) => run.stops.map(({ causes }) => causes.map(({ code }) => code));
 
 /** What each one of the acts does to a stop with only that cause. The ones that are not there do not apply. */
-const table: Readonly<Record<StopCode, Partial<Readonly<Record<Act, "resolves" | "stays">>>>> = {
-  "attempts-exhausted": { grantAttempt: "resolves" },
-  failed: { grantAttempt: "resolves" },
-  "output-invalid": { grantAttempt: "resolves" },
-  "preparation-blocked": { checkAgain: "resolves" },
-  "process-unreadable": { checkAgain: "resolves" },
-  "queue-exhausted": { restartQueue: "resolves" },
-  "access-blocked": { checkAgain: "resolves" },
-  "time-exhausted": { setLimit: "stays", proceed: "resolves" },
-  "cost-exhausted": { setLimit: "stays", proceed: "resolves" },
-  "reserve-exhausted": { proceed: "resolves" },
-  "not-preserved": { checkAgain: "stays" },
-  "native-held": { checkAgain: "resolves" },
-  "native-refused": { grantAttempt: "resolves" },
-  // Who publishes looks again, and its answer resolves it.
-  "native-unresolved": {},
-  "internal-failure": { checkAgain: "resolves" },
-  "condition-without-value": {},
-};
+const table: Readonly<Record<StopCode, Partial<Readonly<Record<StopAct, "resolves" | "stays">>>>> =
+  {
+    "attempts-exhausted": { grantAttempt: "resolves" },
+    failed: { grantAttempt: "resolves" },
+    "output-invalid": { grantAttempt: "resolves" },
+    "preparation-blocked": { checkAgain: "resolves" },
+    "process-unreadable": { checkAgain: "resolves" },
+    "queue-exhausted": { restartQueue: "resolves" },
+    "access-blocked": { checkAgain: "resolves" },
+    "time-exhausted": { setLimit: "stays", proceed: "resolves" },
+    "cost-exhausted": { setLimit: "stays", proceed: "resolves" },
+    "reserve-exhausted": { proceed: "resolves" },
+    "not-preserved": { checkAgain: "stays", continueFromSafePoint: "resolves" },
+    "native-held": { checkAgain: "resolves" },
+    "native-refused": { grantAttempt: "resolves" },
+    // Who publishes looks again, and its answer resolves it.
+    "native-unresolved": {},
+    "internal-failure": { checkAgain: "resolves" },
+    "condition-without-value": {},
+  };
 
 describe.each(Object.entries(table) as [StopCode, (typeof table)[StopCode]][])(
   "%s",
@@ -102,7 +110,10 @@ describe.each(Object.entries(table) as [StopCode, (typeof table)[StopCode]][])(
   },
 );
 
-test.each<{ codes: readonly StopCode[]; steps: readonly (readonly [Act, readonly StopCode[]])[] }>([
+test.each<{
+  codes: readonly StopCode[];
+  steps: readonly (readonly [StopAct, readonly StopCode[]])[];
+}>([
   {
     codes: ["attempts-exhausted", "queue-exhausted"],
     steps: [
@@ -339,6 +350,43 @@ describe("checkAgain", () => {
   test("a process that could be read at the start: what was done stays", () => {
     const run = openWith(runWith(), ["process-unreadable"]);
     expect(acts.checkAgain(run, "p1").run.occurrences).toEqual(run.occurrences);
+  });
+});
+
+describe("the work of a sandbox could not be saved", () => {
+  const moment = momentOf("p1");
+  const run = runWith({ ...delivered(null), attempt: 2 });
+  const noted = (current: Run, isFinal: boolean) =>
+    giveUpSaving(beginSaving(current, isFinal), moment);
+
+  test.each([true, false])("asked again: with another number. Left for good: %s", (isFinal) => {
+    const { run: after, answer } = acts.checkAgain(noted(run, isFinal), "p1");
+    expect(answer).toEqual(done("not-preserved"));
+    expect(after).toMatchObject({
+      // Nobody asks about the delivery: who saves the work comes first.
+      occurrences: [{ preservations: 2, delivery: { number: 4 } }],
+      sandbox: { preservation: { isFinal, answer: null } },
+      stops: [{ stop: "p1" }],
+    });
+    // Somebody else asks while nobody answered yet: it is the same question.
+    expect(acts.checkAgain(after, "p1")).toEqual({ run: after, answer, failed: [] });
+  });
+
+  test("the sandbox is gone: Engineering is already asked again", () => {
+    const lost = noteSituation(noted(run, true), "sb1", "ceased", moment);
+    expect(acts.checkAgain(lost, "p1")).toMatchObject({ answer: done("not-preserved"), run: lost });
+  });
+
+  test("the team gives it up, also when the stop does not offer it: nothing else is asked", () => {
+    const stopped = noted(run, true);
+    expect(stopped.stops[0]!.causes[0]!.acts).toEqual(["checkAgain"]);
+    const { run: after, answer } = acts.continueFromSafePoint(stopped, "p1");
+    expect(answer).toEqual(done());
+    expect(after).toMatchObject({
+      occurrences: [{ preservations: 1, delivery: { judgement: { kind: "discarded" } } }],
+      sandbox: { isDiscarded: true, preservation: { isFinal: true, answer: "safe" } },
+      stops: [],
+    });
   });
 });
 

@@ -7,12 +7,13 @@ import { occurrenceAt } from "../domain/cessation.ts";
 import { accept, type Inspection, judge, nextOf } from "../domain/judgement.ts";
 import { outputProblems } from "../domain/output.ts";
 import type { Process } from "../domain/process.ts";
-import { type Asked, mayCheckAgain, mayFinish, type Restriction } from "../domain/recording.ts";
+import { mayJudge } from "../domain/recording.ts";
 import { agentStepAt, type Run } from "../domain/run.ts";
 import { isFailureOf, type Moment, resolveAt, stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
 import { changeAndHalt } from "./halt.ts";
 import { endingWith, unlessStopped } from "./pass.ts";
+import type { InUse } from "./in-use.ts";
 import type { RunRepository, Supervisors } from "./ports.ts";
 import { openOccurrences } from "./work.ts";
 
@@ -23,6 +24,7 @@ const nothingToInspect: Inspection = { kind: "acceptable", version: null, change
 export function createAccept({
   runs,
   supervisors,
+  inUse,
   definitionContent,
   changeAroundActivity,
   bytesOf,
@@ -32,6 +34,7 @@ export function createAccept({
 }: {
   readonly runs: RunRepository;
   readonly supervisors: Supervisors;
+  readonly inUse: InUse;
   readonly definitionContent: DefinitionContent;
   readonly changeAroundActivity: { readonly engineering: ChangeAroundActivity };
   /** The size of a text in UTF-8. */
@@ -45,15 +48,13 @@ export function createAccept({
   readonly plan: (object: string) => { readonly due: readonly Operation[] };
 } {
   const moment = () => ({ now: now(), newId });
-  const may = (run: Run, restriction: Restriction, asked: Asked) =>
-    mayFinish(run, restriction, asked) || mayCheckAgain(run, asked);
 
   const due = () =>
     openOccurrences(runs).flatMap(({ object, id, run, occurrence }) => {
       const { position, attempt, delivery } = occurrence;
       const phase = nextOf(run, position, (agent) => supervisors.get(agent)?.isHalted() === false);
       const asked = { position, attempt };
-      if (phase === null || !may(run, runs.restriction(), asked)) return [];
+      if (phase === null || !mayJudge(run, runs.restriction(), asked)) return [];
       return [{ object, id, run, asked, phase, delivery: delivery! }];
     });
   type Due = ReturnType<typeof due>[number];
@@ -97,7 +98,7 @@ export function createAccept({
       const last = occurrenceAt(current, asked.position).delivery;
       const isSame =
         last?.number === delivery.number && last.judgement?.kind === delivery.judgement?.kind;
-      if (!isSame || !may(current, restriction, asked)) return current;
+      if (!isSame || !mayJudge(current, restriction, asked)) return current;
       return change(resolveAt(current, asked.position, isFailureOf("accept-result")), moment());
     });
     wake();
@@ -131,7 +132,8 @@ export function createAccept({
             mark: [found.asked.attempt, delivery.number, phase].join("/"),
             series: internalFailure,
             stopsWhenExhausted: true,
-            run: (signal) => endingWith(signal, () => run(found, signal)),
+            run: (signal) =>
+              inUse.during(found.id, () => endingWith(signal, () => run(found, signal))),
           },
         ],
       };

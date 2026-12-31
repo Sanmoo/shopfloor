@@ -5,7 +5,13 @@ import type { Fact } from "../api/types.ts";
 import { isSilentForLong, noteSituation } from "../domain/cessation.ts";
 import { delays } from "../domain/delays.ts";
 import type { PlacedInputs, PreparedCode } from "../domain/environment.ts";
-import { folderOf, receiveCode, receiveInputs, refuseWork } from "../domain/preparation.ts";
+import {
+  folderOf,
+  receiveCode,
+  receiveInputs,
+  refuseWork,
+  takeSandbox,
+} from "../domain/preparation.ts";
 import { stopForPreparation, stopForUnreadableProcess } from "../domain/stops.ts";
 import { type BoundActivity, isOver, type Over, type Pass } from "./pass.ts";
 import type { AgentMaterials } from "./ports.ts";
@@ -81,6 +87,10 @@ export function createEquipment({
     if (known?.attempt === attempt && known.sandbox === sandbox) return known;
     const { unit } = pass.run().request;
     const mayModify = step.modifiesChange;
+    const { user } = pass.run().sandbox!;
+    // When it may not begin any more, neither does the question after it.
+    if (user.position !== position || user.attempt !== attempt)
+      pass.begin((current) => takeSandbox(current, position, mayModify));
     const answer = await pass.ask(() =>
       changeAroundActivity.engineering.prepare({
         unit,

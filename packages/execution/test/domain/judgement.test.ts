@@ -130,6 +130,8 @@ test.each<{
     isOpen: false,
     causes: [{ code: "output-invalid", acts: ["grantAttempt"], attempts }],
     judgement: "returned",
+    // What it left is right.
+    place: { inspectedTurns: 1, savedTurns: 1 },
   },
   {
     name: "the third one without a result",
@@ -309,7 +311,10 @@ test.each<[string, Judgement | null, boolean]>([
   ["it came back", { kind: "returned", text: "x" }, true],
   ["it does not count", { kind: "discarded" }, true],
 ])("another agent takes the place of a delivery: %s", (_name, judgement, isSo) => {
-  const run = runWith(over, { delivery: delivery(judgement) });
+  const run = {
+    ...runWith(over, { delivery: delivery(judgement) }),
+    sandbox: sandbox({ savedTurns: 1 }),
+  };
   expect(isWaitingForAgent(run, run.occurrences[0]!)).toBe(isSo);
 });
 

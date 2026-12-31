@@ -2,6 +2,7 @@ import { assert, vi } from "vitest";
 import { stopActsContractTests, stopActsStandIn } from "../../api-test/stop-acts.ts";
 import { occurrenceAt } from "../../src/domain/cessation.ts";
 import type { Run } from "../../src/domain/run.ts";
+import { beginSaving, giveUpSaving } from "../../src/domain/saving.ts";
 import { invocation, occurrence, sandbox } from "../invocation.ts";
 import { stopFor } from "../stops.ts";
 import { startedExecutionFor } from "./execution.ts";
@@ -23,16 +24,26 @@ stopActsContractTests("stand-in", async () => {
         causes.length > 0 ? [{ stop, causes }] : [],
       ),
     save: async (run) => acts.save(run),
+    stopWithoutEpisode: async (run) => acts.stopRun(run, ["not-preserved"]),
+    leave: async () => undefined,
   };
 });
 
 stopActsContractTests("real", async (t) => {
-  const { runs, module, restart, stop, clock, change: engineering } = await startedExecutionFor(t);
+  const {
+    runs,
+    module,
+    restart,
+    stop,
+    change: engineering,
+    ...place
+  } = await startedExecutionFor(t);
   const at = "2026-12-30T10:00:00.000Z";
   // The last agent of `r1` delivered, and nobody could look at what it left.
   const first = { unit: "u1", run: "r1", position: "0", attempt: 3 };
   await engineering.effectiveDeclaration({ ...first, request: 1 });
   await engineering.prepare({ ...first, sandbox: "sb1", mayModify: true });
+  await place.sandboxes.offer("sb1");
   const over = invocation({
     turns: [{ from: at, to: at, markedAt: at }],
     end: { at, cause: "level" },
@@ -44,7 +55,8 @@ stopActsContractTests("real", async (t) => {
   for (const id of ["r1", "r2"])
     change(id, (run) => ({
       ...run,
-      sandbox: sandbox(),
+      allocation: "a1",
+      sandbox: sandbox({ user: { position: "0", attempt: 3, mayModify: true } }),
       invocations: [over],
       occurrences: [
         occurrence({
@@ -82,13 +94,22 @@ stopActsContractTests("real", async (t) => {
     async save(id) {
       // With the loop, and the Installation still stopping.
       module().start();
-      await vi.waitFor(
-        async () => {
-          await clock.advance(250);
-          assert.isEmpty(read(id).stops);
-        },
-        { timeout: 8000, interval: 5 },
+      await place.advanceUntil(() => read(id).stops.length === 0);
+    },
+    async stopWithoutEpisode(id) {
+      change(id, (run) =>
+        giveUpSaving(beginSaving(run, true), { now: at, newId: () => "p-defect" }),
       );
+      return "p-defect";
+    },
+    async leave(id) {
+      const preserve = vi.spyOn(engineering, "preserve");
+      const { unit } = read(id).request;
+      module().start();
+      await place.advanceUntil(() => read(id).sandbox === null);
+      assert.isFalse(preserve.mock.calls.some(([request]) => request.unit === unit));
+      assert.isNull(read(id).allocation);
+      assert.isNull(read(id).retained);
     },
   };
 });

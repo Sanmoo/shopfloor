@@ -56,6 +56,8 @@ import { createCease } from "./application/cease.ts";
 import { createChooseProfile } from "./application/choose-profile.ts";
 import { createCompareQueues, queuesObject } from "./application/compare-queues.ts";
 import { createDefects } from "./application/defects.ts";
+import { environmentsInUse } from "./application/in-use.ts";
+import { createLeave } from "./application/leave.ts";
 import type { Supervisors } from "./application/ports.ts";
 import { createNativeAnswers } from "./application/native-answers.ts";
 import { createParticipation } from "./application/participation.ts";
@@ -157,6 +159,7 @@ export async function createExecution(
   const records = recordsIn(database);
   const folders = agentFolders(directory);
   const supervisors: Supervisors = new Map();
+  const inUse = environmentsInUse();
   const newId = () => randomUUID();
   const now = () => textOf(clock.now());
   let loop: ReturnType<typeof startWorkLoop> | undefined;
@@ -213,6 +216,7 @@ export async function createExecution(
     materials,
     runs,
     supervisors,
+    inUse,
     authorize,
     chooseProfile,
     startAgent,
@@ -220,8 +224,10 @@ export async function createExecution(
     now,
   });
   const bytesOf = (text: string) => Buffer.byteLength(text);
-  const accept = createAccept({ ...deps, runs, supervisors, bytesOf, newId, now, wake });
+  const accept = createAccept({ ...deps, runs, supervisors, inUse, bytesOf, newId, now, wake });
   const moment = () => ({ now: now(), newId });
+  const leave = createLeave({ ...deps, runs, inUse, moment, wake });
+  const defects = createDefects({ runs, supervisors, moment, wake });
   const elapsed = () => clock.elapsed();
   const compare = createCompareQueues({ ...deps, runs, quotas, elapsed, moment, wake });
   const publish = createPublish({ ...deps, runs, authorize, moment });
@@ -259,12 +265,18 @@ export async function createExecution(
     recover: () => recover({ runs, sessions, folders }),
     start() {
       loop = startWorkLoop({
-        objects: () => [cease, accept, work, publish, compare].flatMap(({ objects }) => objects()),
+        objects: () =>
+          [cease, accept, work, publish, compare, leave].flatMap(({ objects }) => objects()),
         plan: (object, now) =>
           object === queuesObject
             ? compare.plan(now)
-            : { due: [cease, accept, work, publish].flatMap(({ plan }) => plan(object).due) },
-        exhausted: createDefects({ runs, supervisors, moment, wake }),
+            : {
+                due: [cease, accept, work, publish, leave].flatMap(({ plan }) => plan(object).due),
+              },
+        async exhausted(failure) {
+          await defects(failure);
+          leave.giveUp(failure);
+        },
         database,
         clock,
         log,

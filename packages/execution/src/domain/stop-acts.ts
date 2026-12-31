@@ -1,11 +1,12 @@
 import type { ActAnswer } from "../api/stop-acts.ts";
-import type { Stop, StopAct } from "../api/types.ts";
-import { changeOccurrence, occurrenceAt } from "./cessation.ts";
+import type { Stop, StopAct, StopCause } from "../api/types.ts";
+import { changeOccurrence, occurrenceAt, riskIn, saveAgain } from "./cessation.ts";
 import { type Limit, usedUp } from "./limits.ts";
 import type { Process } from "./process.ts";
 import { isWholeAboveZero } from "./request.ts";
 import { firstProgress, type Delivery, type Run } from "./run.ts";
 import { askAgain } from "./publication.ts";
+import { discardWork } from "./saving.ts";
 import {
   type FailedOperation,
   type Moment,
@@ -28,6 +29,10 @@ const done = (run: Run, { stop }: Stop): Decided => ({
   },
 });
 
+/** The team may give up the work at risk also when nobody could open an episode about it, and the stop does not offer that. */
+const isFor = ({ code, acts }: StopCause, act: StopAct) =>
+  acts.includes(act) || (act === "continueFromSafePoint" && code === "not-preserved");
+
 /** Only on a stop that is still open, and that has a cause for the act. Throws for one that the run never had. */
 export function actOn<Extra = never>(
   run: Run,
@@ -37,7 +42,7 @@ export function actOn<Extra = never>(
 ): Decided<Extra> {
   const open = run.stops.find((each) => each.stop === stop);
   if (open)
-    return open.causes.some(({ acts }) => acts.includes(act))
+    return open.causes.some((cause) => isFor(cause, act))
       ? decide(open)
       : { run, answer: { kind: "not-applicable" } };
   if (!run.resolvedStops.includes(stop)) throw new Error(`the run never had the stop ${stop}`);
@@ -45,7 +50,7 @@ export function actOn<Extra = never>(
 }
 
 const resolveWith = (run: Run, { stop }: Stop, act: StopAct): Run =>
-  resolveCauses(run, stop, ({ acts }) => acts.includes(act));
+  resolveCauses(run, stop, (cause) => isFor(cause, act));
 
 /** The limit only grows when it was reached: an attempt that failed for good may have left others. */
 export function grantAttempt(run: Run, open: Stop): Decided {
@@ -89,6 +94,10 @@ export function setLimit(
   return done(showLimits(changed), open);
 }
 
+/** What was not saved is lost, and the activity begins again from the last safe point. */
+export const continueFromSafePoint = (run: Run, open: Stop): Decided =>
+  done(resolveWith(discardWork(run, open.position!), open, "continueFromSafePoint"), open);
+
 /** Whether somebody may still look at what the delivery left. */
 const isUnsettled = (delivery: Delivery | null): delivery is Delivery =>
   delivery !== null && (delivery.judgement === null || delivery.judgement.kind === "not-preserved");
@@ -111,16 +120,23 @@ export function checkAgain(
   const isHeld = causes.some(({ code }) => code === "native-held");
   const isUnread = causes.some(({ code }) => code === "process-unreadable");
   const delivery = position === null ? null : occurrenceAt(run, position).delivery;
-  // The work that could not be brought stays at risk until somebody can. The new number makes the question another one.
-  const isAsked = causes.some(({ code }) => code === "not-preserved") && isUnsettled(delivery);
-  const asked = isAsked
-    ? changeOccurrence(run, position!, (each) => ({
+  // The work that could not be brought stays at risk until somebody can: who saves it, once the sandbox is asked about, or else who judges what was
+  // delivered. The new number makes the question another one.
+  const isAtRisk = causes.some(({ code }) => code === "not-preserved");
+  const isSaving = isAtRisk && !!run.sandbox?.preservation;
+  const isJudging = isAtRisk && !isSaving && isUnsettled(delivery);
+  const isAsked = isSaving || isJudging;
+  function askWho(): Run {
+    // Somebody else may have asked just before.
+    if (isSaving) return riskIn(run.sandbox!) ? saveAgain(run) : run;
+    if (isJudging)
+      return changeOccurrence(run, position!, (each) => ({
         ...each,
         delivery: { ...delivery, number: delivery.number + 1, judgement: null },
-      }))
-    : isHeld
-      ? askAgain(run, position!)
-      : run;
+      }));
+    return isHeld ? askAgain(run, position!) : run;
+  }
+  const asked = askWho();
   const resolved = resolveCauses(
     asked,
     stop,

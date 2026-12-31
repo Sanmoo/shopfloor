@@ -1,4 +1,4 @@
-import type { EndCause, Fact, Position, StopDetails } from "../api/types.ts";
+import type { EndCause, Fact, Position, Risk, StopDetails } from "../api/types.ts";
 import type {
   FailureCategory,
   Invocation,
@@ -7,7 +7,7 @@ import type {
   RequiredEnd,
 } from "./invocation.ts";
 import { mustCease, type Restriction } from "./recording.ts";
-import type { Delivery, Occurrence, QuotaWait, Run } from "./run.ts";
+import type { Delivery, Occurrence, QuotaWait, Run, Sandbox } from "./run.ts";
 import {
   stopForAccess,
   stopForAttempts,
@@ -462,8 +462,32 @@ export function noteSituation(
   const { sandbox } = run;
   if (sandbox?.resource !== resource || sandbox.isLost) return run;
   const isLost = situation === "ceased";
-  const noted = { ...sandbox, isLost, isSilent: situation === "verifying" };
-  return failLost({ ...run, sandbox: noted }, resource, moment);
+  const noted = { ...run, sandbox: { ...sandbox, isLost, isSilent: situation === "verifying" } };
+  if (!isBeingLeft(run)) return failLost(noted, resource, moment);
+  // No attempt uses it any more. Engineering knows what to say of what was in it, and an answer that still comes may be from before.
+  return isLost && sandbox.preservation?.answer !== "safe" ? saveAgain(noted) : noted;
+}
+
+/** Nothing begins in its sandbox any more, whatever orders come, and it goes on until nobody uses it. */
+export const isBeingLeft = ({ sandbox }: Run): boolean => sandbox?.preservation?.isFinal === true;
+
+/** Engineering is asked again: the new number makes it another question, and an answer to the one before does not count. */
+export function saveAgain(run: Run): Run {
+  const sandbox = run.sandbox!;
+  const { position } = sandbox.user;
+  return {
+    ...changeOccurrence(run, position, (each) => ({
+      ...each,
+      preservations: each.preservations + 1,
+    })),
+    sandbox: { ...sandbox, preservation: { ...sandbox.preservation!, answer: null } },
+  };
+}
+
+/** What may be lost with it, by the last answer of Engineering. */
+export function riskIn({ preservation }: Sandbox): Risk | null {
+  const answer = preservation?.answer ?? null;
+  return answer === "safe" ? null : answer;
 }
 
 /** Nothing of it runs in the sandbox any more. */

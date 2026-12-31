@@ -8,13 +8,13 @@ import { delayOf, delays } from "../domain/delays.ts";
 import type { ImagePreparation } from "../domain/environment.ts";
 import {
   chooseImage,
-  dismissAllocation,
   failForGood,
   failWithoutSandbox,
   forgetSandbox,
   receiveSandbox,
   refuseImage,
 } from "../domain/preparation.ts";
+import { leaveEnvironment } from "../domain/saving.ts";
 import { stopForPreparation } from "../domain/stops.ts";
 import { type Change, isOver, type Over, type Pass } from "./pass.ts";
 
@@ -75,7 +75,7 @@ export function createSandboxRequests({
 
   /** The allocation ends, and the next look asks for another one. */
   function dismiss(pass: Pass): Over {
-    pass.settle((run, { now }) => dismissAllocation(run, now));
+    pass.settle((run, { now }) => leaveEnvironment(run, now));
     return pass.wait(delays.allocation, 1);
   }
 

@@ -322,6 +322,11 @@ test("the attempt opens, and each request goes with the identity that was record
     isLost: false,
     hasRefused: false,
     isSilent: false,
+    isDiscarded: false,
+    user: { position: "0", attempt: 1, mayModify: true },
+    inspectedTurns: 0,
+    savedTurns: 0,
+    preservation: null,
   });
   expect(place.occurrence()).toMatchObject({
     attempt: 1,

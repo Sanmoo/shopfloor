@@ -9,7 +9,7 @@ export type Restriction = { readonly start: boolean; readonly finish: boolean };
 export type Asked = { readonly position: Position; readonly attempt: number };
 
 /** The stricter of what the requester and the Installation let. */
-function levelNow({ level }: Run, { start, finish }: Restriction): Level {
+export function levelNow({ level }: Run, { start, finish }: Restriction): Level {
   const ofInstallation = finish ? "interrupted" : start ? "suspended" : "free";
   return isStricter(ofInstallation, level) ? ofInstallation : level.level;
 }
@@ -28,13 +28,12 @@ export const mustCease = (run: Run, restriction: Restriction): boolean =>
 export const mayStart = (
   run: Run,
   restriction: Restriction,
-  asked: Asked & { readonly hasBalance: boolean; readonly mustLeaveSandbox: boolean },
+  asked: Asked & { readonly hasBalance: boolean },
 ): boolean =>
   isCurrent(run, asked) &&
   levelNow(run, restriction) === "free" &&
   run.invocations.every(({ endedAt }) => endedAt !== null) &&
-  asked.hasBalance &&
-  !asked.mustLeaveSandbox;
+  asked.hasBalance;
 
 /** Whether a delivery may be accepted, sent back or ended by a native activity. */
 export const mayFinish = (run: Run, restriction: Restriction, asked: Asked): boolean =>
@@ -54,6 +53,10 @@ export const mayCheckAgain = (run: Run, asked: Asked): boolean =>
     ({ position, causes }) =>
       position === asked.position && causes.some(({ code }) => code === "not-preserved"),
   );
+
+/** Whether what a delivery left may be judged now. */
+export const mayJudge = (run: Run, restriction: Restriction, asked: Asked): boolean =>
+  mayFinish(run, restriction, asked) || mayCheckAgain(run, asked);
 
 /** Whether an answer about a native activity holds, at any level. `last`: the number of the one before it. */
 export const mayAnswer = (

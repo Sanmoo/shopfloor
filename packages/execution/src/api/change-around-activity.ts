@@ -59,10 +59,27 @@ export type ChangeAroundActivity = {
     | { readonly kind: "correctable"; readonly reasons: readonly Fact[] }
     /** Not kept: the same delivery is judged again. */
     | { readonly kind: "not-preserved"; readonly risk: Risk }
-    /** Never accepted nor handed out again. `fact`: the cause of the stop. */
+    /** Never accepted nor handed out again; `preserve` keeps it. `fact`: the cause of the stop. */
     | { readonly kind: "integrity-lost"; readonly fact: Fact }
-    /** Never judged, and the sandbox is gone. */
+    /** Never judged, and the sandbox is gone, or a final `preserve` let go of it. */
     | { readonly kind: "not-inspectable" }
+  >;
+  /**
+   * Saves what is only in the sandbox. Asked with no agent alive in it, at any level and also while the Installation stops. Identity: the attempt and
+   * `cessation`; `not-preserved` is not kept by it. `final`: nothing else will run in that sandbox. The attempt may never have got the code there:
+   * what another one left is saved too, and maybe nobody asked for `prepare`. The implementer lets go of the sandbox before any answer but
+   * `not-preserved`. `nothingRan`: no turn happened in it since the last acceptable delivery, or ever: what is recorded gives the answer when the
+   * sandbox does not.
+   */
+  preserve(
+    request: Around & {
+      readonly cessation: number;
+      readonly final: boolean;
+      readonly nothingRan: boolean;
+    },
+  ): Promise<
+    | { readonly kind: "preserved" | "nothing-to-preserve" | "loss-recorded" }
+    | { readonly kind: "not-preserved"; readonly risk: Risk }
   >;
 };
 /** What the agent reads about the change of its unit. `currentCommit` null: there is no version yet. */
