@@ -14,8 +14,8 @@
     "duplication": "jscpd --threshold 3 src"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.11.0",
-    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "@factory/administration": "*",
     "@factory/definition": "*",
     "@factory/resources": "*",
