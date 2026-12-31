@@ -7,6 +7,7 @@ import {
   declarationMissing,
   definitionUnreadable,
   type Fact,
+  tooManyFiles,
   unitEnded,
   versionDamaged,
 } from "../domain/fact.ts";
@@ -26,7 +27,8 @@ type Read =
   | Exclude<Answer, { readonly kind: "identified" }>;
 type Whole = DeclarationFile & { readonly content: Uint8Array };
 
-const folder = ".factory";
+/** Where the target keeps its Declaration. */
+export const folder = ".factory";
 const inconclusive = { kind: "inconclusive" } as const;
 const blocked = (fact: Fact) => ({ kind: "blocked", fact }) as const;
 
@@ -63,7 +65,7 @@ export function createEffectiveDeclaration(deps: {
       case "missing":
         return blocked(declarationMissing(`${folder}/`));
       case "too-large":
-        return blocked(declarationInvalid([{ path: "", text: "A pasta tem arquivos demais." }]));
+        return blocked(declarationInvalid([tooManyFiles]));
       case "damaged":
         return blocked(versionDamaged);
       case "failed":

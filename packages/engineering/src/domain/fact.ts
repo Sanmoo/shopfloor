@@ -54,16 +54,17 @@ export const declarationMissing = (path: string): Fact => ({
 
 const longestList = 10;
 /** `text`: a sentence, which may have the path as code. */
-export function declarationInvalid(
-  problems: readonly { readonly path: string; readonly text: string }[],
-): Fact {
+type Problem = { readonly path: string; readonly text: string };
+export const tooManyFiles: Problem = { path: "", text: "A pasta tem arquivos demais." };
+/** One sentence for each, up to a limit. */
+export function toldOf(problems: readonly Problem[]): readonly string[] {
   const told = problems
     .slice(0, longestList)
     .map(({ path, text }) => text.replaceAll(`\`${path}\``, () => quoted(path)));
   const others = problems.length - told.length;
-  if (others > 0) told.push(`E mais ${others}.`);
-  return {
-    code: "declaration-invalid",
-    text: `a Declaração de ambiente é inválida: ${told.join(" ")}`,
-  };
+  return others > 0 ? [...told, `E mais ${others}.`] : told;
 }
+export const declarationInvalid = (problems: readonly Problem[]): Fact => ({
+  code: "declaration-invalid",
+  text: `a Declaração de ambiente é inválida: ${toldOf(problems).join(" ")}`,
+});

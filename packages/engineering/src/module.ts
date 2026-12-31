@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
@@ -21,6 +22,7 @@ import {
   type Step,
 } from "@factory/shared/sqlite";
 import { failures, startWorkLoop } from "@factory/shared/work-loop";
+import { createCandidateTargets } from "./adapters/candidate-targets.ts";
 import { createCommittedFiles } from "./adapters/committed-files.ts";
 import { createDefinitionFiles } from "./adapters/definition-files.ts";
 import { answersIn, changesIn, repositoriesIn, steps } from "./adapters/records.ts";
@@ -29,8 +31,9 @@ import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { WorkUnits } from "./api/work-units.ts";
-import { createWaiting } from "./adapters/waiting.ts";
+import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
 import { createBringTarget } from "./application/bring-target.ts";
+import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
 import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
@@ -90,6 +93,7 @@ export type Module = {
   workUnits: WorkUnits;
   engineeringFailures: EngineeringFailures;
   installationChanges: InstallationChanges;
+  candidateValidation: CandidateValidation;
   /** The part of it that exists. */
   changeAroundActivity: Pick<ChangeAroundActivity, "effectiveDeclaration" | "prepare" | "copyCode">;
 };
@@ -121,6 +125,8 @@ export async function createEngineering(
     wake: (object) => loop?.wake(object),
   });
   const answers = answersIn(database);
+  const incoming = join(directory, "incoming");
+  const definitionFiles = createDefinitionFiles({ ...definition, incoming });
   const bringTarget = createBringTarget({
     changes,
     records,
@@ -145,6 +151,13 @@ export async function createEngineering(
         return { kind: "noted" };
       },
     },
+    candidateValidation: createCandidateValidation({
+      ...definition,
+      ...resources,
+      withDeadline: createWithDeadline(clock, stopping.signal),
+      targets: createCandidateTargets({ incoming, github, log, runGit: run }),
+      definitionFiles,
+    }),
     changeAroundActivity: {
       effectiveDeclaration: createEffectiveDeclaration({
         ...resources,
@@ -153,10 +166,7 @@ export async function createEngineering(
         bringTarget,
         repositories,
         committedFiles,
-        definitionFiles: createDefinitionFiles({
-          ...definition,
-          incoming: join(directory, "incoming"),
-        }),
+        definitionFiles,
       }),
       prepare: createPrepare({
         ...resources,

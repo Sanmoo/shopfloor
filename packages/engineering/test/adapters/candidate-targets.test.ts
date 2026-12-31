@@ -1,0 +1,254 @@
+import { mkdir, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { type Outcome, runGit } from "@factory/shared/command";
+import type { GitHub, NotDone, Reply } from "@factory/shared/github";
+import { expect, test, type TestContext, vi } from "vitest";
+import { createCandidateTargets } from "../../src/adapters/candidate-targets.ts";
+import type { CandidateTargets } from "../../src/application/ports.ts";
+import { programOf } from "../e2e/engineering.ts";
+import { temporaryFolder } from "../folder.ts";
+import { commitOnly, git } from "../git.ts";
+
+const known = { kind: "known", permissions: { contents: "write" } } as const;
+const answered = (body: unknown, status = 200): Reply => ({
+  kind: "answered",
+  sentAt: "",
+  status,
+  body,
+  next: null,
+  quota: null,
+});
+const dropped: Reply = {
+  kind: "inconclusive",
+  sentAt: "",
+  reason: "network",
+  status: null,
+  retryAt: null,
+};
+const never = AbortSignal.any([]);
+
+function targetsWith({
+  permissions = known,
+  reply = answered(null),
+  incoming = "",
+  run = runGit,
+}: {
+  permissions?: Awaited<ReturnType<GitHub["permissions"]>>;
+  reply?: Reply;
+  incoming?: string;
+  run?: typeof runGit;
+}) {
+  const logged: Record<string, unknown>[] = [];
+  const github = {
+    permissions: async () => permissions,
+    graphql: vi.fn<GitHub["graphql"]>(async () => reply),
+    git: async () =>
+      permissions.kind === "known" ? { kind: "ready" as const, env: {} } : permissions,
+  };
+  const log = (entry: Record<string, unknown>) => void logged.push(entry);
+  const targets = createCandidateTargets({ incoming, github, log, runGit: run });
+  return { github, logged, targets };
+}
+
+const asked = [
+  { repository: "acme/shop", branch: "main" },
+  { repository: "acme/api", branch: "main" },
+];
+const shop = { nameWithOwner: "acme/shop", isArchived: false, ref: { id: "R" } };
+const api = { nameWithOwner: "acme/renamed", isArchived: true, ref: null };
+const foundShop = { kind: "found", name: "acme/shop", isArchived: false, hasBranch: true };
+const foundApi = { kind: "found", name: "acme/renamed", isArchived: true, hasBranch: false };
+const missing = { kind: "missing" };
+const silent = { kind: "silent" };
+/** What GitHub says when the organization only takes some addresses. */
+const message =
+  "Although you appear to have the correct authorization credentials, the `acme` organization has an IP allow list enabled, and your IP address is not permitted to access this resource.";
+const denied = {
+  kind: "refused",
+  reason: `O GitHub respondeu: \`${message.replaceAll("`", "")}\`.`,
+};
+const errorAt = (path: unknown, type?: unknown) => ({ message, path, type });
+
+test.each<[string, unknown, unknown[], number, number?]>([
+  ["both", { data: { r0: shop, r1: api } }, [foundShop, foundApi], 0],
+  [
+    "one that GitHub does not find",
+    { data: { r0: null, r1: api }, errors: [errorAt(["r0"], "NOT_FOUND")] },
+    [missing, foundApi],
+    0,
+  ],
+  ["one that is only empty", { data: { r0: null, r1: api } }, [missing, foundApi], 0],
+  [
+    "one that is there, and that GitHub does not open to this machine",
+    { data: { r0: null, r1: api }, errors: [errorAt(["r0"], "FORBIDDEN")] },
+    [denied, foundApi],
+    1,
+  ],
+  [
+    "one that GitHub denies without a word",
+    { data: { r0: null, r1: api }, errors: [{ path: ["r0"], type: "FORBIDDEN" }] },
+    [silent, foundApi],
+    1,
+  ],
+  [
+    "one that GitHub could not read",
+    { data: { r0: null, r1: api }, errors: [errorAt(["r0"], 7)] },
+    [silent, foundApi],
+    1,
+  ],
+  [
+    "a branch that the App may not see",
+    { data: { r0: shop, r1: api }, errors: [errorAt(["r0", "ref"], "FORBIDDEN")] },
+    [denied, foundApi],
+    1,
+  ],
+  ["one in another form", { data: { r0: { ...shop, ref: 1 }, r1: api } }, [silent, foundApi], 1],
+  ["one that did not come", { data: { r1: api } }, [silent, foundApi], 1],
+  [
+    "a name that would lead to another address",
+    { data: { r0: { ...shop, nameWithOwner: "acme/shop/../x" }, r1: api } },
+    [silent, foundApi],
+    1,
+  ],
+  [
+    "an error of nobody knows what",
+    { data: { r0: null, r1: null }, errors: [{ message: "x", type: "NOT_FOUND" }] },
+    [silent, silent],
+    1,
+  ],
+  ["a refusal of the whole query", { message }, [denied, denied], 1, 403],
+  ["a refusal without a word", null, [silent, silent], 1, 403],
+  ["a failure of GitHub", { message }, [silent, silent], 1, 502],
+])(
+  "what GitHub says of each repository: %s",
+  async (_, body, repositories, lines, status = 200) => {
+    const { targets, logged } = targetsWith({ reply: answered(body, status) });
+    expect(await targets.look(asked, never)).toEqual({
+      permissions: known.permissions,
+      repositories,
+    });
+    expect(logged.map(({ code }) => code)).toEqual(Array(lines).fill("unexpected-answer"));
+  },
+);
+
+const retryAt = "2026-12-26T10:07:00.000Z";
+const notDone = (reason: "token-unavailable" | "aborted", detail: string): NotDone => ({
+  kind: "not-done",
+  reason,
+  detail,
+});
+test.each<[string, NotDone, unknown]>([
+  ["limited", { kind: "not-done", reason: "limited", retryAt }, { kind: "limited", retryAt }],
+  [
+    "without a token",
+    notDone("token-unavailable", "O GitHub não emitiu o token. A Factory tenta de novo."),
+    { kind: "refused", reason: "O GitHub não emitiu o token." },
+  ],
+  ["aborted", notDone("aborted", "x"), silent],
+])("GitHub does not get to answer: %s", async (_, reply, why) => {
+  const query = await targetsWith({ reply }).targets.look(asked, never);
+  expect(query).toEqual({ permissions: known.permissions, repositories: [why, why] });
+
+  const { github, targets } = targetsWith({ permissions: reply });
+  expect(await targets.look(asked, never)).toEqual({ permissions: null, repositories: [why, why] });
+  expect(github.graphql).not.toHaveBeenCalled();
+  const from = { name: "acme/shop", branch: "main", folder: ".factory", signal: never };
+  expect(await targets.readFolder(from)).toEqual(why);
+});
+
+test("a connection that drops in the query, and a signal that came before everything", async () => {
+  const { targets } = targetsWith({ reply: dropped });
+  const repositories = [silent, silent];
+  expect(await targets.look(asked, never)).toEqual({
+    permissions: known.permissions,
+    repositories,
+  });
+  const signal = AbortSignal.abort();
+  expect(await targets.look(asked, signal)).toEqual({ permissions: null, repositories });
+  const from = { name: "acme/shop", branch: "main", folder: ".factory", signal };
+  expect(await targets.readFolder(from)).toEqual(silent);
+});
+
+type Seen = Awaited<ReturnType<CandidateTargets["look"] | CandidateTargets["readFolder"]>>;
+test.each(["permissions", "graphql", "git"] as const)(
+  "an answer of `%s` that does not come ends with the signal",
+  async (what) => {
+    const over = new AbortController();
+    const reply = answered({ data: { r0: shop, r1: api } });
+    const { github, targets } = targetsWith({ reply });
+    // Only the query takes a signal, and then it ends by it.
+    const hang = vi.fn<(request?: { signal?: AbortSignal }) => Promise<Reply>>(async (request) => {
+      const { promise, resolve } = Promise.withResolvers<Reply>();
+      request?.signal?.addEventListener("abort", () => resolve(dropped));
+      return await promise;
+    });
+    Object.assign(github, { [what]: hang });
+    const from = { name: "acme/shop", branch: "main", folder: ".factory", signal: over.signal };
+    const answer: Promise<Seen> =
+      what === "git" ? targets.readFolder(from) : targets.look(asked, over.signal);
+    await vi.waitFor(() => expect(hang).toHaveBeenCalledOnce());
+    over.abort();
+    const seen = await answer;
+    expect("repositories" in seen ? seen.repositories[0] : seen).toEqual(silent);
+  },
+);
+
+/** Every address leads to a repository with two branches. */
+async function transferFor(
+  t: TestContext,
+  { branch = "main", instead = {} }: { branch?: string; instead?: Record<string, Outcome> },
+) {
+  const folder = await temporaryFolder(t);
+  const [remote, incoming] = [join(folder, "remote"), join(folder, "incoming")];
+  await Promise.all([remote, incoming].map((path) => mkdir(path)));
+  await git(remote, ["init", "--quiet", "--bare"]);
+  await commitOnly(remote, "refs/heads/main", { "old.txt": "x" });
+  const tip = await commitOnly(remote, "refs/heads/main", { ".factory/Dockerfile": "FROM x\n" });
+  await git(remote, ["update-ref", "refs/tags/v1", tip]);
+  await commitOnly(remote, "refs/heads/a/b", { "code.txt": "x" });
+  const came: string[] = [];
+  const run = vi.fn<typeof runGit>(async (command) => {
+    const program = String(programOf(command));
+    if (program === "ls-tree") came.push(await git(command.cwd, ["log", "--all", "--format=%D"]));
+    const address = (arg: string) => (arg.startsWith("https://") ? `file://${remote}` : arg);
+    return instead[program] ?? (await runGit({ ...command, args: command.args.map(address) }));
+  });
+  const { targets, logged } = targetsWith({ incoming, run });
+  const from = { name: "acme/shop", branch, folder: ".factory", signal: never };
+  const read = await targets.readFolder(from);
+  expect(await readdir(incoming)).toEqual([]);
+  return { read, run, logged, came };
+}
+
+test("the files of a branch come in one transfer of nothing but its tip", async (t) => {
+  const { read, run, came } = await transferFor(t, {});
+  const dockerfile = { path: "Dockerfile", content: Buffer.from("FROM x\n"), executable: false };
+  expect(read).toEqual({ kind: "read", files: [dockerfile] });
+  expect(run.mock.calls.filter(([command]) => programOf(command) === "fetch")).toHaveLength(1);
+  expect(came).toEqual(["grafted, candidate"]);
+  // Every command ends with the deadline.
+  expect(run.mock.calls.every(([{ signal }]) => signal === never)).toBe(true);
+});
+
+test("a branch without the folder", async (t) => {
+  expect((await transferFor(t, { branch: "a/b" })).read).toEqual(missing);
+});
+
+const noSpace: Outcome = {
+  kind: "exited",
+  code: 128,
+  stdout: Buffer.of(),
+  stderr: "fatal: No space left on device\nhint: x\n",
+};
+const full = { kind: "refused", reason: "O `git` respondeu: `fatal: No space left on device`." };
+test.for<[string, Record<string, Outcome>, unknown]>([
+  ["the disk is full before the transfer", { init: noSpace }, full],
+  ["the disk is full in the transfer", { fetch: noSpace }, full],
+  ["it takes too long", { fetch: { kind: "timed-out" } }, silent],
+  ["what came is damaged", { "ls-tree": noSpace }, silent],
+  ["the reading does not end", { "ls-tree": { kind: "timed-out" } }, silent],
+])("no file is known, and nothing stays: %s", async ([, instead, why], t) => {
+  const { read, logged } = await transferFor(t, { instead });
+  expect(read).toEqual(why);
+  expect(logged[0]).toMatchObject({ code: "git-failed" });
+});

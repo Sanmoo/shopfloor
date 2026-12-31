@@ -246,3 +246,49 @@ export type SandboxWorkspace = {
   /** Whether the code is there, and the disk takes a file. Touches nothing of the agent. */
   check(where: { readonly sandbox: string }): Promise<InSandbox>;
 };
+
+/**
+ * What nobody knows now, and why. It says nothing about the repository. `silent`: GitHub did not answer, or not in time. `limited`: it
+ * answers again at `retryAt`. `refused`: `reason`, a sentence for the team, says what stopped it.
+ */
+export type NotRead =
+  | { readonly kind: "silent" }
+  | { readonly kind: "limited"; readonly retryAt: string }
+  | { readonly kind: "refused"; readonly reason: string };
+/** `signal`: aborts at `deadlineAt`, at the stop of the module, and when the work ends or throws. */
+export type WithDeadline = <T>(
+  deadlineAt: string,
+  work: (signal: AbortSignal) => Promise<T>,
+) => Promise<T>;
+export type FolderRead =
+  | { readonly kind: "read"; readonly files: readonly DeclarationFile[] }
+  | { readonly kind: "missing" | "too-large" }
+  | NotRead;
+/** What a Definition names on GitHub, before anybody uses it. Keeps nothing. An abort is silence. */
+export type CandidateTargets = {
+  /** One query for all of them, and what the App may do in each one. The answers come in the same order. `permissions`: null when nobody knows. */
+  look(
+    asked: readonly { readonly repository: string; readonly branch: string }[],
+    signal: AbortSignal,
+  ): Promise<{
+    readonly permissions: Readonly<Record<string, string>> | null;
+    readonly repositories: readonly (
+      | {
+          readonly kind: "found";
+          /** `owner/name`, as it is now. */
+          readonly name: string;
+          readonly isArchived: boolean;
+          readonly hasBranch: boolean;
+        }
+      | { readonly kind: "missing" }
+      | NotRead
+    )[];
+  }>;
+  /** The files of a folder in the tip of a branch, which exists. */
+  readFolder(from: {
+    readonly name: string;
+    readonly branch: string;
+    readonly folder: string;
+    readonly signal: AbortSignal;
+  }): Promise<FolderRead>;
+};

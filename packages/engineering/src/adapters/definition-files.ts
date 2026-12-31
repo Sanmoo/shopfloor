@@ -1,4 +1,4 @@
-import { mkdtempDisposable, readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { DefinitionVersion } from "@factory/definition/api/types";
@@ -15,6 +15,8 @@ export function createDefinitionFiles({
 }): DefinitionFiles {
   return {
     async read({ version, folder }) {
+      // Without the Controller, nobody has made it yet.
+      await mkdir(incoming, { recursive: true, mode: 0o700 });
       await using copy = await mkdtempDisposable(join(incoming, "declaration-"));
       const into = copy.path;
       const asked = { version: version as DefinitionVersion, folder, into };
