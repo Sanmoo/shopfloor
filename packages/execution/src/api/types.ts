@@ -97,3 +97,15 @@ export type EndCause =
   | "not-started"
   | "internal-failure"
   | "controller-gone";
+
+export type ActivityRef = {
+  readonly unit: string;
+  readonly run: string;
+  readonly position: Position;
+  readonly attempt: number;
+};
+export type ToolCall = ActivityRef & { readonly call: string };
+/** Answer in at most 5 minutes. The same `call` again gives the same answer. `text` goes to the agent as it is, in English; an error is a tool error, never a failed attempt. */
+export type ToolAnswer =
+  | { readonly kind: "answered"; readonly text: string }
+  | { readonly kind: "tool-error"; readonly text: string };
