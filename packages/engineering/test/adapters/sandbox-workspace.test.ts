@@ -1,10 +1,16 @@
-import { mkdir, readdir, symlink, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SandboxOperation } from "@factory/resources/api/sandbox-operation";
 import type { SandboxWorkspace } from "../../src/application/ports.ts";
-import { describe, expect, test, type TestContext } from "vitest";
+import { assert, describe, expect, test, type TestContext } from "vitest";
 import { createSandboxWorkspace } from "../../src/adapters/sandbox-workspace.ts";
-import { checkProgram, fillProgram } from "../../src/adapters/sandbox-programs.ts";
+import {
+  bundleProgram,
+  checkProgram,
+  fillProgram,
+  readProgram,
+} from "../../src/adapters/sandbox-programs.ts";
 import { runHere } from "../sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
 import { commitTo, git } from "../git.ts";
@@ -21,7 +27,7 @@ const to = {
   startCommit: commit,
   loose: [],
 };
-type Operation = Pick<SandboxOperation, "run" | "putFile" | "interrupt">;
+type Operation = Pick<SandboxOperation, "run" | "putFile" | "takeFile" | "interrupt">;
 const output = (stdout: string, stderr = "") => ({
   stdout: Buffer.from(stdout),
   stderr: Buffer.from(stderr),
@@ -33,10 +39,31 @@ const finished = (exitCode: number, stdout: string, stderr = "") =>
 const neverRuns = async () => {
   throw new Error("nobody runs it");
 };
+const stateLines = [
+  `head ${commit}`,
+  "branch -",
+  "at refs/heads/other/place",
+  "stash yes",
+  "operation no",
+  "uncommitted 21",
+  ...Array.from({ length: 20 }, (_, index) => `- ${index}.ts`),
+  "untracked 0",
+  "nested 1",
+  "- web/",
+  "end",
+  "",
+];
+const written: Readonly<Record<string, string>> = {
+  [fillProgram]: `${commit}\n`,
+  [checkProgram]: "there\n",
+  [readProgram]: stateLines.join("\n"),
+  [bundleProgram]: "bundled\n",
+};
 const works: Operation = {
   putFile: async () => ({ kind: "put" }),
+  takeFile: async () => ({ kind: "taken", bytes: 9 }),
   interrupt: async () => ({ kind: "stopped" }),
-  run: async ({ argv }) => finished(0, argv[2] === checkProgram ? "there\n" : `${commit}\n`),
+  run: async ({ argv }) => finished(0, written[argv[2]!]!),
 };
 
 function workspaceOver(operation: Partial<Operation>) {
@@ -48,7 +75,19 @@ function workspaceOver(operation: Partial<Operation>) {
   };
 }
 
-const acts: Record<"fill" | "check", (workspace: SandboxWorkspace) => Promise<unknown>> = {
+const where = { sandbox: "S1", branch: to.branch, accepted: commit };
+const delivery = {
+  sandbox: "S1",
+  commits: [commit, "2".repeat(40)],
+  known: ["3".repeat(40)],
+  into: "/incoming/delivery.bundle",
+};
+const acts: Record<
+  "fill" | "check" | "read" | "bundle",
+  (workspace: SandboxWorkspace) => Promise<unknown>
+> = {
+  read: (workspace) => workspace.read(where),
+  bundle: (workspace) => workspace.take(delivery),
   fill: (workspace) => workspace.fill(to),
   check: (workspace) => workspace.check({ sandbox: "S1" }),
 };
@@ -107,7 +146,7 @@ const ends: { end: string; run: Operation["run"]; logged: object }[] = [
     logged: { error: expect.objectContaining({ message: "the answer has 9 bytes" }) },
   },
 ];
-describe.for(["fill", "check"] as const)("%s", (act) => {
+describe.for(["fill", "check", "read", "bundle"] as const)("%s", (act) => {
   test.for(ends)("whose program ends with $end", async ({ run, logged: expected }) => {
     const { workspace, logged } = workspaceOver({ run });
     expect(await acts[act](workspace)).toEqual({ kind: "refused" });
@@ -116,7 +155,7 @@ describe.for(["fill", "check"] as const)("%s", (act) => {
 
   test("whose program does what it should, or does not answer", async () => {
     const { workspace, logged } = workspaceOver({});
-    expect(await acts[act](workspace)).toEqual({ kind: "done" });
+    expect(await acts[act](workspace)).toMatchObject({ kind: act === "read" ? "read" : "done" });
     const silent = workspaceOver({ run: async () => ({ kind: "unreachable" }) });
     expect(await acts[act](silent.workspace)).toEqual({ kind: "silent" });
     expect([...logged, ...silent.logged]).toEqual([]);
@@ -130,6 +169,10 @@ test("a transfer has 30 minutes and a program 5, and nothing that it started goe
       asked.push(file);
       return await works.putFile(file);
     },
+    takeFile: async (file) => {
+      asked.push(file);
+      return await works.takeFile(file);
+    },
     run: async (command) => {
       asked.push(command);
       return await works.run(command);
@@ -137,8 +180,63 @@ test("a transfer has 30 minutes and a program 5, and nothing that it started goe
   });
   await workspace.fill(to);
   await workspace.check({ sandbox: "S1" });
+  await workspace.read(where);
+  await workspace.take(delivery);
   const program = { invocation: null, cwd: "/workspace", seconds: 300 };
-  expect(asked).toMatchObject([{ seconds: 1800 }, { ...program, id: "k1" }, program]);
+  const programs = [{ ...program, id: "k1" }, program, program, program];
+  const taken = { seconds: 300, maxBytes: 1024 ** 3, into: delivery.into };
+  expect(asked).toMatchObject([{ seconds: 1800 }, ...programs, taken]);
+});
+
+test("the state is read whole, or it is refused", async () => {
+  const stateOf = async (lines: readonly string[]) =>
+    await acts.read(workspaceOver({ run: async () => finished(0, lines.join("\n")) }).workspace);
+  const names = Array.from({ length: 20 }, (_, index) => `${index}.ts`);
+  const state = {
+    head: commit,
+    branch: null,
+    isOnBranch: false,
+    hasStash: true,
+    isOperationPending: false,
+    uncommitted: { total: 21, names },
+    untracked: { total: 0, names: [] },
+    nested: { total: 1, names: ["web/"] },
+  };
+  expect(await stateOf(stateLines)).toEqual({ kind: "read", state });
+  const inBranch = stateLines.with(1, `branch ${commit}`).with(2, `at refs/heads/${to.branch}`);
+  expect(await stateOf(inBranch)).toEqual({
+    kind: "read",
+    state: { ...state, branch: commit, isOnBranch: true },
+  });
+  // It says two things that cannot be true together.
+  const other = inBranch.with(1, `branch ${"2".repeat(40)}`);
+  expect(await stateOf(other)).toMatchObject({ state: { isOnBranch: false } });
+  const nowhere = inBranch.with(0, "head -").with(1, "branch -");
+  expect(await stateOf(nowhere)).toMatchObject({ state: { isOnBranch: false } });
+
+  for (const wrong of [
+    stateLines.with(0, "head HEAD"),
+    stateLines.with(1, `branch --all`),
+    stateLines.with(3, "stash maybe"),
+    stateLines.toSpliced(6, 0, "- one more"),
+    stateLines.toSpliced(-2, 1),
+    ["x", ...stateLines],
+    [...stateLines, "x"],
+  ])
+    expect(await stateOf(wrong)).toEqual({ kind: "refused" });
+});
+
+test.for<{ answer: Awaited<ReturnType<Operation["takeFile"]>>; kind: string }>([
+  { answer: { kind: "taken", bytes: 9 }, kind: "done" },
+  { answer: { kind: "unreachable" }, kind: "silent" },
+  { answer: { kind: "too-large", bytes: 2 ** 31 }, kind: "too-large" },
+  { answer: { kind: "missing" }, kind: "refused" },
+  { answer: { kind: "not-a-file" }, kind: "refused" },
+  { answer: { kind: "denied", detail: "no" }, kind: "refused" },
+  { answer: { kind: "refused", reason }, kind: "refused" },
+])("a delivery that is $answer.kind", async ({ answer, kind }) => {
+  const { workspace } = workspaceOver({ takeFile: async () => answer });
+  expect(await workspace.take(delivery)).toEqual({ kind });
 });
 
 test("a bundle that does not arrive runs nothing", async () => {
@@ -219,9 +317,10 @@ test("the code fails with a bundle that arrived by halves", async (t) => {
   expect(ran).toMatchObject({ stdout: Buffer.alloc(0) });
 });
 
-test("the code arrives with only the tools that an image has to have, however its `git` is set", async (t) => {
+test("the code goes and comes with only the tools that an image has to have, however its `git` is set", async (t) => {
   const image = await temporaryFolder(t);
-  for (const tool of ["rm", "sed", "sh"]) await symlink(`/bin/${tool}`, join(image, tool));
+  for (const tool of ["cat", "cp", "grep", "head", "mkdir", "mv", "rm", "sed", "sh", "sort", "wc"])
+    await symlink(`/bin/${tool}`, join(image, tool));
   await writeFile(join(image, "gitconfig"), "[broken");
   const script = `#!/bin/sh
 export GIT_CONFIG_SYSTEM='${image}/gitconfig' GIT_DEFAULT_HASH=sha256
@@ -238,4 +337,70 @@ PATH='${process.env["PATH"]}' exec git "$@"
   const args = ["/workspace/checkout", "/workspace/bundle", "main", "refs/a:refs/heads/main"];
   const filled = { exitCode: 0, stdout: Buffer.from(`${made}\n`) };
   expect(await run(fillProgram, ...args)).toMatchObject(filled);
+
+  const checkout = ["/workspace/checkout", "/workspace/control"] as const;
+  const names = Array.from({ length: 21 }, (_, index) => `new${index + 10}${"x".repeat(240)}y.txt`);
+  for (const name of names) await writeFile(local(`/workspace/checkout/${name}`), "");
+  await writeFile(local("/workspace/checkout/code.txt"), "changed");
+  const read = await run(readProgram, ...checkout, "main", made);
+  assert("stdout" in read);
+  expect(Buffer.from(read.stdout).toString().split("\n")).toEqual([
+    `head ${made}`,
+    `branch ${made}`,
+    "at refs/heads/main",
+    "stash no",
+    "operation no",
+    "uncommitted 1",
+    "- code.txt",
+    "untracked 21",
+    ...names.slice(0, 20).map((name) => `- ${name.slice(0, 255)}`),
+    "nested 0",
+    "end",
+    "",
+  ]);
+  const out = "/workspace/transfer/out";
+  // What the agent threw away is not a reason to fail.
+  expect(await run(bundleProgram, ...checkout, out, made, commit)).toMatchObject({
+    exitCode: 0,
+    stdout: Buffer.from("bundled\n"),
+  });
+  const heads = await git(source, ["bundle", "list-heads", local(out)]);
+  expect(heads).toBe(`${made} refs/factory/${made}`);
+  expect(await run(bundleProgram, ...checkout, out, made, made)).not.toMatchObject({ exitCode: 0 });
+});
+
+test("a state that cannot be read to the end does not look like one", async (t) => {
+  const { local, run } = await sandboxFor(t);
+  const read = () => run(readProgram, "/workspace/checkout", "/workspace/control", "main", commit);
+  expect(await read()).not.toMatchObject({ exitCode: 0 });
+  const repository = local("/workspace/checkout/.git");
+  await mkdir(repository, { recursive: true });
+  await git(repository, ["init", "--quiet", "--bare"]);
+  await commitTo(repository, "refs/heads/main", "a1");
+  await git(repository, ["symbolic-ref", "HEAD", "refs/heads/main"]);
+  expect(await read()).toMatchObject({ exitCode: 0 });
+  const tree = await git(repository, ["rev-parse", "main^{tree}"]);
+  await rm(join(repository, "objects", tree.slice(0, 2), tree.slice(2)));
+  expect(await read()).not.toMatchObject({ exitCode: 0 });
+});
+
+test("large files go as they are, because to look for what they have in common takes longer than the deadline", async (t) => {
+  const size = 2_000_000;
+  const { local, run } = await sandboxFor(t);
+  const source = local("/workspace/checkout");
+  await mkdir(source);
+  await git(source, ["init", "--quiet", "--bare"]);
+  const bytes = randomBytes(size);
+  let entries = "";
+  for (const name of ["one", "two"]) {
+    const write = ["hash-object", "-w", "--stdin"];
+    const blob = await git(source, write, Buffer.concat([bytes, Buffer.from(name)]));
+    entries += `100644 blob ${blob}\t${name}\n`;
+  }
+  const tree = await git(source, ["mktree"], entries);
+  const identity = ["-c", "user.name=x", "-c", "user.email=x@example.invalid"];
+  const made = await git(source, [...identity, "commit-tree", "-m", "x", tree]);
+  const args = ["/workspace/checkout", "/workspace/control", "/workspace/transfer/out", made];
+  expect(await run(bundleProgram, ...args)).toMatchObject({ exitCode: 0 });
+  expect((await stat(local("/workspace/transfer/out"))).size).toBeGreaterThan(2 * size);
 });

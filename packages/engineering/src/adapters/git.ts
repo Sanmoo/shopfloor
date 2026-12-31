@@ -3,7 +3,7 @@ import type { Log } from "@factory/shared/log";
 
 export type Command = {
   readonly env?: Record<string, string>;
-  readonly input?: string;
+  readonly input?: string | Uint8Array;
   readonly timeoutSeconds?: number;
   readonly maxOutputBytes?: number;
   readonly signal?: AbortSignal;

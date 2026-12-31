@@ -1,5 +1,6 @@
-import type { InSandbox, SandboxWorkspace } from "../../src/application/ports.ts";
-import type { Graph, LocalState } from "./repositories.ts";
+import type { NotDone, SandboxWorkspace } from "../../src/application/ports.ts";
+import type { CheckoutState } from "../../src/domain/inspection.ts";
+import { type Graph, historyIn, type LocalState } from "./repositories.ts";
 import { reach, type Writes } from "./writes.ts";
 
 type Fill = Parameters<SandboxWorkspace["fill"]>[0];
@@ -11,6 +12,8 @@ export type Checkout = {
   origin: Record<string, string>;
   loose: readonly string[];
   files: Record<string, string | null>;
+  /** What else the agent left. */
+  left: Partial<CheckoutState>;
 };
 /** What a sandbox has. The test writes the first two. */
 export type SandboxState = {
@@ -18,9 +21,15 @@ export type SandboxState = {
   troubles: ("silent" | "refused" | "late")[];
   /** Its disk takes nothing any more. */
   isBroken: boolean;
+  /** What it delivers is over the limit. */
+  isTooLarge: boolean;
   checkout: Checkout | null;
   /** The commands that never run any more. */
   ended: Set<string>;
+  /** What happens after it answers a check. */
+  onCheck: () => void;
+  /** What happens while it gives its commits. */
+  onTake: () => void;
   /** The commands that were late arrive. */
   arrive: () => void;
 };
@@ -28,15 +37,18 @@ export type SandboxState = {
 export const emptySandbox = (): SandboxState => ({
   troubles: [],
   isBroken: false,
+  isTooLarge: false,
   checkout: null,
   ended: new Set(),
+  onCheck: () => {},
+  onTake: () => {},
   arrive: () => {},
 });
 
 /** The code of the bundle comes from the graph, which is the one of the whole test. */
 export function workspaceInMemory(
   graph: Graph,
-  { bundles }: LocalState,
+  { bundles, deliveries }: LocalState,
   sandboxes: Map<string, SandboxState>,
   writes: Writes,
 ): SandboxWorkspace {
@@ -50,13 +62,14 @@ export function workspaceInMemory(
       origin: { [to.base]: to.startCommit },
       loose: to.loose,
       files: { ...graph.get(to.commit)!.files },
+      left: {},
     };
   }
 
   async function act(
     sandbox: string,
     work: (state: SandboxState, isLate: boolean) => boolean | void,
-  ): Promise<InSandbox> {
+  ): Promise<{ readonly kind: "done" } | NotDone> {
     reach(writes);
     const state = sandboxes.get(sandbox)!;
     const trouble = state.troubles.shift() ?? (state.isBroken ? "refused" : null);
@@ -76,6 +89,41 @@ export function workspaceInMemory(
         writes.done += 1;
       }),
     end: ({ sandbox, command }) => act(sandbox, ({ ended }) => void ended.add(command)),
-    check: ({ sandbox }) => act(sandbox, ({ checkout }) => checkout !== null),
+    check: ({ sandbox }) =>
+      act(sandbox, ({ checkout, onCheck }) => {
+        onCheck();
+        return checkout !== null;
+      }),
+    async read({ sandbox }) {
+      const { checkout } = sandboxes.get(sandbox)!;
+      const end = await act(sandbox, () => checkout !== null);
+      if (end.kind !== "done") return end;
+      const { commit, left } = checkout!;
+      const nothing = { total: 0, names: [] };
+      const state: CheckoutState = {
+        head: commit,
+        branch: commit,
+        isOnBranch: true,
+        hasStash: false,
+        isOperationPending: false,
+        uncommitted: nothing,
+        untracked: nothing,
+        nested: nothing,
+        ...left,
+      };
+      return { kind: "read", state };
+    },
+    async take({ sandbox, commits, known, into }) {
+      sandboxes.get(sandbox)!.onTake();
+      // As in a bundle, a commit that comes before a known one is not there.
+      const left = new Set(known.flatMap(historyIn(graph)));
+      const end = await act(
+        sandbox,
+        () => void deliveries.set(into, new Set(commits.filter((each) => !left.has(each)))),
+      );
+      return end.kind === "done" && sandboxes.get(sandbox)!.isTooLarge
+        ? { kind: "too-large" }
+        : end;
+    },
   };
 }

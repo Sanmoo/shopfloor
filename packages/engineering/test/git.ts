@@ -19,6 +19,10 @@ export async function git(
   return Buffer.from(outcome.stdout).toString().trim();
 }
 
+/** As one that makes repositories of another format, unless it is told not to. */
+export const newerGit: typeof runGit = (command) =>
+  runGit({ ...command, env: { ...command.env, GIT_DEFAULT_HASH: "sha256" } });
+
 /** Each reference, with its commit. */
 export const refsOf = async (cwd: string) =>
   (await git(cwd, ["for-each-ref", "--format=%(refname) %(objectname)"])).split("\n");

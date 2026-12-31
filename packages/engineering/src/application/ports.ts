@@ -2,6 +2,7 @@ import type { Around, ChangeAroundActivity } from "@factory/execution/api/change
 import type { ActivityRef } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change } from "../domain/change.ts";
+import type { CheckoutState, Faults } from "../domain/inspection.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
 
@@ -149,6 +150,7 @@ type Remote = {
 };
 /** A commit that a unit keeps. */
 type Kept = { readonly number: number; readonly unit: string; readonly commit: string };
+type Range = { readonly number: number; readonly commit: string; readonly without: string };
 /** `limited`: nothing was tried, and GitHub answers again at `retryAt`. */
 export type NotBrought =
   | { readonly kind: "failed" }
@@ -183,6 +185,32 @@ export type LocalRepositories = {
     | { readonly kind: "used"; readonly answer: Answer }
     | { readonly kind: "damaged" | "full" | "path-refused" | "failed" }
   >;
+  /** Keeps for the unit a commit that came from a sandbox, if it is already there, whole. `damaged`: it has more files than any sandbox could get. */
+  keepWhole(
+    kept: Kept & { readonly startCommit: string },
+  ): Promise<{ readonly kind: "kept" | "missing" | "damaged" | "full" | "failed" }>;
+  /**
+   * Lends a path for a file of Git, and brings these commits from it. Nothing of what comes enters the repository before it is checked, and
+   * it leaves nothing behind. `damaged`: the file does not have them, whole and well formed, or one has more files than any sandbox could get. `full`: this machine has no room.
+   */
+  receive<NotTaken extends { readonly kind: string }>(
+    what: Omit<Kept, "commit"> & {
+      readonly commits: readonly string[];
+      readonly signal: AbortSignal;
+    },
+    take: (into: string) => Promise<{ readonly kind: "done" } | NotTaken>,
+  ): Promise<{ readonly kind: "kept" | "damaged" | "full" | "failed" } | NotTaken>;
+  /** The commits that `commit` has and none of `without` does. `isRelated`: they have one in common. */
+  commitsIn(
+    range: Omit<Range, "without"> & { readonly without: readonly string[] },
+  ): Promise<
+    | { readonly kind: "read"; readonly commits: readonly string[]; readonly isRelated: boolean }
+    | { readonly kind: "failed" }
+  >;
+  /** What GitHub or the Factory refuses in those commits, also what a later one of them took away. */
+  faultsIn(
+    range: Range,
+  ): Promise<({ readonly kind: "read" } & Faults) | { readonly kind: "failed" }>;
   /** Ends what a fall left running, and deletes what it left by halves. Once, before anything else. */
   recover(): Promise<void>;
 };
@@ -218,10 +246,8 @@ export type DefinitionFiles = {
 };
 
 /** `silent`: it did not answer, and may have done it. `refused`: it answered, and did not do it. */
-export type InSandbox =
-  | { readonly kind: "done" }
-  | { readonly kind: "silent" }
-  | { readonly kind: "refused" };
+export type NotDone = { readonly kind: "silent" } | { readonly kind: "refused" };
+export type InSandbox = { readonly kind: "done" } | NotDone;
 /** Where the agent works. All that is inside belongs to the agent, and so does what it answers. */
 export type SandboxWorkspace = {
   /** Where the code is, inside. */
@@ -245,6 +271,20 @@ export type SandboxWorkspace = {
   end(what: { readonly sandbox: string; readonly command: string }): Promise<InSandbox>;
   /** Whether the code is there, and the disk takes a file. Touches nothing of the agent. */
   check(where: { readonly sandbox: string }): Promise<InSandbox>;
+  /** What is in the checkout, whatever the agent did to hide it. */
+  read(where: {
+    readonly sandbox: string;
+    readonly branch: string;
+    /** The current version or, without one, where the unit starts. */
+    readonly accepted: string;
+  }): Promise<{ readonly kind: "read"; readonly state: CheckoutState } | NotDone>;
+  /** Writes in `into` a file of Git with these commits, without what the Installation already has: the `known` ones, and what comes before them. */
+  take(what: {
+    readonly sandbox: string;
+    readonly commits: readonly string[];
+    readonly known: readonly string[];
+    readonly into: string;
+  }): Promise<InSandbox | { readonly kind: "too-large" }>;
 };
 
 /**
