@@ -169,13 +169,14 @@ test.for(["the deadline", "the stop"])(
   "%s ends a transfer that does not end, and nothing of it stays",
   async (what, t) => {
     const place = await begin(t);
-    const { clock, module, run, validate, incoming, count, expectNothingLeft } = place;
+    const { clock, module, run, keep, validate, incoming, count, expectNothingLeft } = place;
     run.mockImplementation(async (command) =>
       programOf(command) === "fetch"
         ? await runCommand({ ...command, file: "sleep", args: ["60"] })
         : await runGit(command),
     );
-    const answer = validate();
+    // Another target, with its environment in the Definition, would have a folder of its own there.
+    const answer = validate(keep({ targets: { shop } }));
     await vi.waitFor(() => expect(count("fetch")).toBe(1), patience);
     expect(await incoming()).toHaveLength(1);
 
@@ -191,12 +192,12 @@ test.for(["the deadline", "the stop"])(
 );
 
 test("what a fall leaves in the middle goes away when the Controller starts again", async (t) => {
-  const { run, validate, incoming, count, restart, expectNothingLeft } = await begin(t);
+  const { run, keep, validate, incoming, count, restart, expectNothingLeft } = await begin(t);
   const { promise, resolve } = Promise.withResolvers<Outcome>();
   run.mockImplementation(async (command) =>
     programOf(command) === "fetch" ? await promise : await runGit(command),
   );
-  const cut = validate();
+  const cut = validate(keep({ targets: { shop } }));
   await vi.waitFor(() => expect(count("fetch")).toBe(1), patience);
   expect(await incoming()).toHaveLength(1);
   await restart();
