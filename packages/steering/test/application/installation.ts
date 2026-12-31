@@ -14,6 +14,7 @@ import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createRecover } from "../../src/application/recover.ts";
+import { createRunAuthorization } from "../../src/application/run-authorization.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
 import { createTicketReading } from "../../src/application/ticket-reading.ts";
 import { deadlineOf } from "../../src/adapters/deadline.ts";
@@ -162,6 +163,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       giveBirth,
       controlNow: control.run,
       authorization: createAuthorization({ tickets, records }),
+      ...createRunAuthorization({ tickets, records, works }),
       /** When the next cycle starts, if it is not now. */
       next: () => planOf("github-cycle").next?.toString({ fractionalSecondDigits: 3 }),
       /** Who the loop may evaluate now. */
