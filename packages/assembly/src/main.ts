@@ -18,6 +18,7 @@ export async function main(installed: { root: string; release: string }): Promis
     ...installed,
     args: process.argv.slice(2),
     author: userInfo().username,
+    folder: () => process.cwd(),
     preparation: installation.preparation,
     open: (request) => openForCli(deps, request),
     out: (text) => process.stdout.write(`${text}\n`),

@@ -5,6 +5,7 @@ import type {
 import type { InstallationControl } from "@factory/administration/api/installation-control";
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Change, NotApplied, Problem, Waiting } from "@factory/administration/api/types";
+import type { RunSessions } from "@factory/execution/api/run-sessions";
 import type { Block, Listed } from "@factory/queries/api/types";
 import type { ResourceActs } from "@factory/resources/api/resource-acts";
 import { argumentsOf } from "./ready-line.ts";
@@ -305,3 +306,28 @@ export function replyToVerify(
       return answer;
   }
 }
+
+/** `into`: the whole path. */
+export function replyToCopy(answer: Answer<RunSessions["copy"]>, into: string): Reply {
+  switch (answer.kind) {
+    case "copied":
+      return reply(0, `Sessão gravada em ${into}, em JSONL.`);
+    case "file-exists":
+      return reply(2, `${into} já existe, e a Factory não o substitui.`);
+    case "not-a-folder":
+      return reply(2, `A pasta de ${into} não existe.`);
+    case "not-written":
+      return reply(1, `Não deu para gravar em ${into}: ${answer.reason}. Nada foi gravado.`);
+    case "unavailable":
+      return reply(2, unavailableSessions[answer.code]);
+  }
+}
+
+const unavailableSessions: Record<
+  Extract<Answer<RunSessions["copy"]>, { kind: "unavailable" }>["code"],
+  string
+> = {
+  "session-missing": "Não há essa Sessão.",
+  "session-altered": "A Sessão guardada foi alterada, e a Factory não a entrega.",
+  "session-unreadable": "A Sessão guardada não pode ser lida.",
+};

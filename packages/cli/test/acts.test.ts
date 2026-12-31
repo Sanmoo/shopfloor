@@ -316,6 +316,63 @@ describe("`factory setup`", () => {
   });
 });
 
+describe("factory session", () => {
+  const conversation = "one line of a conversation\n";
+  const begin = () => {
+    const place = installation();
+    const { kept, files, folders, closed } = place.runSessions;
+    kept.set("5b0c", { content: conversation });
+    kept.set("altered", { code: "session-altered" });
+    kept.set("unreadable", { code: "session-unreadable" });
+    folders.add("/home/ops").add("/srv/kept");
+    files.set("/home/ops/old.jsonl", "of somebody else");
+    folders.add("/home/closed");
+    closed.add("/home/closed");
+    return place;
+  };
+
+  test.for([
+    { line: "factory session 5b0c export a.jsonl", into: "/home/ops/a.jsonl" },
+    { line: "factory session 5b0c export ../../srv/kept/a.jsonl", into: "/srv/kept/a.jsonl" },
+    { line: "factory session 5b0c export /srv/kept/a.jsonl", into: "/srv/kept/a.jsonl" },
+    { line: "factory session 5b0c export -- -a.jsonl", into: "/home/ops/-a.jsonl" },
+  ])("`$line` writes in $into", async ({ line, into }) => {
+    const { runSessions, run } = begin();
+    const out = `Sessão gravada em ${into}, em JSONL.\n`;
+    expect(await run(line)).toEqual({ kind: "done", code: 0, out, err: "" });
+    expect(runSessions.files.get(into)).toBe(conversation);
+  });
+
+  test.for([
+    {
+      line: "factory session 5b0c export old.jsonl",
+      said: "/home/ops/old.jsonl já existe, e a Factory não o substitui.",
+    },
+    {
+      line: "factory session 5b0c export none/a.jsonl",
+      said: "A pasta de /home/ops/none/a.jsonl não existe.",
+    },
+    { line: "factory session 9d2a export a.jsonl", said: "Não há essa Sessão." },
+    {
+      line: "factory session altered export a.jsonl",
+      said: "A Sessão guardada foi alterada, e a Factory não a entrega.",
+    },
+    {
+      line: "factory session unreadable export a.jsonl",
+      said: "A Sessão guardada não pode ser lida.",
+    },
+    {
+      line: "factory session 5b0c export ../closed/a.jsonl",
+      code: 1,
+      said: "Não deu para gravar em /home/closed/a.jsonl: EACCES: permission denied. Nada foi gravado.",
+    },
+  ])("`$line` writes nothing", async ({ line, code = 2, said }) => {
+    const { runSessions, run } = begin();
+    expect(await run(line)).toEqual({ kind: "done", code, out: `${said}\n`, err: "" });
+    expect([...runSessions.files]).toEqual([["/home/ops/old.jsonl", "of somebody else"]]);
+  });
+});
+
 test.for<{
   name: string;
   opened: Extract<Opened, { kind: "declared" }>;

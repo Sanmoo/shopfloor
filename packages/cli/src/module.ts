@@ -86,9 +86,11 @@ async function answered(
   if (opened.kind !== "open") return say(deps, "err", notOpened(opened, root, line.noun));
   const { contracts } = opened;
   try {
-    if (line.kind !== "with-identity") {
-      const whenUnknown = line.kind === "reading" ? readingFailed : unknownResult();
-      return await told(() => line.ask(contracts, typed), whenUnknown);
+    if (line.kind === "reading") {
+      return await told(() => line.ask(contracts, typed, deps.folder), readingFailed);
+    }
+    if (line.kind === "without-identity") {
+      return await told(() => line.ask(contracts, typed), unknownResult());
     }
 
     let { id } = typed;

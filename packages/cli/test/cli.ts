@@ -3,6 +3,7 @@ import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { installationControlStandIn } from "@factory/administration/api-test/installation-control";
 import { installationPreparationStandIn } from "@factory/administration/api-test/installation-preparation";
 import { definitionApplicationStandIn } from "@factory/definition/api-test/definition-application";
+import { runSessionsStandIn } from "@factory/execution/api-test/run-sessions";
 import { viewsStandIn } from "@factory/queries/api-test/views";
 import { resourceActsStandIn } from "@factory/resources/api-test/resource-acts";
 import { runCli, type CliDeps, type Contracts, type Opened } from "../src/module.ts";
@@ -13,6 +14,7 @@ export function installation() {
   const installationControl = installationControlStandIn();
   const definitionApplication = definitionApplicationStandIn();
   const resourceActs = resourceActsStandIn();
+  const runSessions = runSessionsStandIn();
   const views = viewsStandIn();
   const contracts: Contracts = {
     epoch: epochStandIn(),
@@ -21,6 +23,7 @@ export function installation() {
     definitionApplication,
     installationControl,
     resourceActs,
+    runSessions,
   };
   /** What `open` was asked, and how many of them are still open. */
   const asked: Parameters<CliDeps["open"]>[0][] = [];
@@ -41,6 +44,7 @@ export function installation() {
       root: "/srv/factory",
       release: "0.1.0",
       author: "ops",
+      folder: () => "/home/ops",
       preparation: installationPreparationStandIn(107),
       async open(request) {
         asked.push(request);
@@ -60,6 +64,7 @@ export function installation() {
     definitionApplication,
     installationControl,
     resourceActs,
+    runSessions,
     views,
     asked,
     state,
