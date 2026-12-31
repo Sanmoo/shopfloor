@@ -28,9 +28,21 @@ fragment Ticket on Issue {
   }
 }`;
 
+// shortcut: GitHub only keeps the 99 newest edits, and the first text. One of a stranger before 99 of the team is not seen: if that happens, refuse a full list that begins after the label.
 const content = `
 fragment Content on Issue {
   body
+  author { __typename login }
+  authorAssociation
+  createdAt
+  userContentEdits(first: 100) { nodes { editedAt editor { __typename login } } }
+  timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
+    nodes {
+      __typename
+      ... on LabeledEvent { createdAt label { name } }
+      ... on RenamedTitleEvent { createdAt actor { __typename login } }
+    }
+  }
   comments(last: 1) { totalCount nodes { fullDatabaseId } }
 }`;
 

@@ -1,0 +1,134 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/graphql",
+    "body": {
+      "query": "query Issue($tickets: [ID!]!) {\n  rateLimit { cost }\n  tickets: nodes(ids: $tickets) { ...Ticket ...Content }\n}\nfragment Ticket on Issue {\n  id fullDatabaseId number title url state lastEditedAt\n  repository { databaseId nameWithOwner }\n  labels(first: 100) { nodes { name } }\n  subIssuesSummary { total }\n  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {\n    nodes {\n      state\n      url\n      author { __typename login }\n      repository { databaseId nameWithOwner }\n    }\n  }\n}\nfragment Content on Issue {\n  body\n  author { __typename login }\n  authorAssociation\n  createdAt\n  userContentEdits(first: 100) { nodes { editedAt editor { __typename login } } }\n  timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {\n    nodes {\n      __typename\n      ... on LabeledEvent { createdAt label { name } }\n      ... on RenamedTitleEvent { createdAt actor { __typename login } }\n    }\n  }\n  comments(last: 1) { totalCount nodes { fullDatabaseId } }\n}",
+      "variables": {
+        "tickets": ["I_kwDOWitwU88AAAABs_tZEw"]
+      }
+    }
+  },
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4935",
+    "x-ratelimit-reset": "1798695181",
+    "x-ratelimit-resource": "graphql",
+    "x-ratelimit-used": "65"
+  },
+  "body": {
+    "data": {
+      "rateLimit": {
+        "cost": 1
+      },
+      "tickets": [
+        {
+          "id": "I_kwDOWitwU88AAAABs_tZEw",
+          "fullDatabaseId": "7314561299",
+          "number": 28,
+          "title": "Mecanismos de `shared`: laço de trabalho e mutex, com duas ADRs",
+          "url": "https://github.com/Sanmoo/shopfloor/issues/28",
+          "state": "CLOSED",
+          "lastEditedAt": "2026-12-27T19:47:29Z",
+          "repository": {
+            "databaseId": 1512796243,
+            "nameWithOwner": "Sanmoo/shopfloor"
+          },
+          "labels": {
+            "nodes": [
+              {
+                "name": "ready-for-agent"
+              }
+            ]
+          },
+          "subIssuesSummary": {
+            "total": 0
+          },
+          "closedByPullRequestsReferences": {
+            "nodes": [
+              {
+                "state": "MERGED",
+                "url": "https://github.com/Sanmoo/shopfloor/pull/31",
+                "author": {
+                  "__typename": "User",
+                  "login": "Sanmoo"
+                },
+                "repository": {
+                  "databaseId": 1512796243,
+                  "nameWithOwner": "Sanmoo/shopfloor"
+                }
+              }
+            ]
+          },
+          "body": "**Spec:** #1. No corpo: em «Os mecanismos de `shared/`», os blocos de `work-loop",
+          "author": {
+            "__typename": "User",
+            "login": "Sanmoo"
+          },
+          "authorAssociation": "OWNER",
+          "createdAt": "2026-12-27T18:00:17Z",
+          "userContentEdits": {
+            "nodes": [
+              {
+                "editedAt": "2026-12-27T19:47:29Z",
+                "editor": {
+                  "__typename": "User",
+                  "login": "Sanmoo"
+                }
+              },
+              {
+                "editedAt": "2026-12-27T18:00:17Z",
+                "editor": {
+                  "__typename": "User",
+                  "login": "Sanmoo"
+                }
+              }
+            ]
+          },
+          "timelineItems": {
+            "nodes": [
+              {
+                "__typename": "LabeledEvent",
+                "createdAt": "2026-12-27T18:00:17Z",
+                "label": {
+                  "name": "enhancement"
+                }
+              },
+              {
+                "__typename": "LabeledEvent",
+                "createdAt": "2026-12-27T18:00:17Z",
+                "label": {
+                  "name": "needs-triage"
+                }
+              },
+              {
+                "__typename": "LabeledEvent",
+                "createdAt": "2026-12-27T18:01:47Z",
+                "label": {
+                  "name": "ready-for-agent"
+                }
+              },
+              {
+                "__typename": "RenamedTitleEvent",
+                "createdAt": "2026-12-27T19:47:29Z",
+                "actor": {
+                  "__typename": "User",
+                  "login": "Sanmoo"
+                }
+              }
+            ]
+          },
+          "comments": {
+            "totalCount": 2,
+            "nodes": [
+              {
+                "fullDatabaseId": "8128562838"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

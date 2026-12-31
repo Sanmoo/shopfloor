@@ -8,10 +8,12 @@ import {
   isOfOtherHistory,
   nothingToEvaluate,
   obstacleIn,
+  outdated,
   type Outcome,
   refusalIn,
   unread,
 } from "../../src/domain/ticket/entry.ts";
+import { changedAfter } from "../../src/domain/ticket/authorship.ts";
 import { newTicket, type Ticket } from "../../src/domain/ticket/ticket.ts";
 
 const at = (time: string) => `2026-12-26T${time}.000Z`;
@@ -142,6 +144,39 @@ test.for<[string, Partial<Parameters<typeof refusalIn>[0]>, readonly Code[]]>([
     trouble: null,
     isOfCycle: false,
   });
+});
+
+test.for([
+  ["eve", "`eve`, que não é do time, mudou este Ticket depois da label."],
+  [null, "O GitHub não diz quando a label foi posta, e quem abriu este Ticket não é do time."],
+] as const)("what is said of a label that is not of the text, with %s", ([account, why]) => {
+  const reason = {
+    code: "changed-after-label",
+    text: `${why} Leia o texto de agora. Se ele serve, retire a label \`go\` e ponha-a de novo.`,
+    howToRetry: "Retire a label e ponha-a de novo.",
+  };
+  // To put the label again changes nothing that a cycle sees.
+  const expected = { refusals: [reason], waits: null, trouble: null, isOfCycle: true };
+  expect(outdated(account, "go")).toEqual(expected);
+});
+
+const eve = { author: "eve", isPerson: true, association: "NONE" };
+const second = (time: string) => `2026-12-26T${time}Z`;
+const put = (time: string, label = "go") => ({ label, at: second(time) });
+test.for<[string, labelings: ReturnType<typeof put>[], changes: string[], count: number | null]>([
+  ["nothing changed", [put("09:00:00")], [], 0],
+  ["it changed before the label", [put("09:00:01")], ["09:00:00"], 0],
+  ["it changed after the label", [put("09:00:00")], ["09:00:01"], 1],
+  ["nobody knows which came first", [put("09:00:00")], ["09:00:00"], 1],
+  ["it changed twice after the label", [put("09:00:00")], ["09:00:01", "09:00:02"], 2],
+  ["the label was put again", [put("09:00:00"), put("09:00:02")], ["09:00:01"], 0],
+  ["GitHub gives the labels in another order", [put("09:00:02"), put("09:00:00")], ["09:00:01"], 0],
+  ["another label was put later", [put("09:00:00"), put("09:00:02", "bug")], ["09:00:01"], 1],
+  ["the label has another case", [put("09:00:00", "Go")], ["09:00:01"], 1],
+  ["the label does not come", [put("09:00:00", "bug")], ["09:00:01"], null],
+])("who changed the text after the label, when %s", ([, labelings, times, count]) => {
+  const changes = times.map((time) => ({ ...eve, at: second(time) }));
+  expect(changedAfter({ changes, labelings }, "go")?.length ?? null).toBe(count);
 });
 
 test("a whole ticket without any of them may enter", () => {

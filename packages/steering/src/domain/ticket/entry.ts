@@ -27,11 +27,11 @@ export const nothingToEvaluate: Outcome = {
 };
 /** The last cycle does not say what the source has. */
 export const unknownSource: Outcome = { ...nothingToEvaluate, refusals: null };
-const refused = (all: readonly Reason[]): Outcome => ({
+const refused = (all: readonly Reason[], isOfCycle = false): Outcome => ({
   refusals: all,
   waits: null,
   trouble: null,
-  isOfCycle: false,
+  isOfCycle,
 });
 
 function waitIn({ effects }: Ticket, hasDefinition: boolean): Fact | null {
@@ -102,6 +102,11 @@ export function refusalIn(whole: {
   if (!body.startsWith(markerStart)) return null;
   return refused([refusals.reservedMarker(body.split(/\r?\n/, 1)[0]!)]);
 }
+
+/** The label is not of the text that is there. Only without the others: they ask not to touch it. `account`: who changed the text, or null when nobody knows since when the label is there. */
+export const outdated = (account: string | null, label: string): Outcome =>
+  // Who takes the label away and puts it back in seconds changes nothing that a cycle sees.
+  refused([refusals.changedAfterLabel(account, label)], true);
 
 /** What was there when an evaluation began. */
 export type Basis = {

@@ -1,11 +1,12 @@
 import { type Clock, textOf } from "@factory/shared/clock";
 import type { World } from "@factory/shared/github-fake";
 import type { Batch, ReadItem, Sent, Tracker, Write } from "../../src/application/ports.ts";
+import type { Authorship } from "../../src/domain/ticket/authorship.ts";
 import type { Refusal } from "../../src/domain/trouble.ts";
 import { reach, type Writes } from "./writes.ts";
 
 /** `association`: what GitHub says that it is to the repository. Without it, nothing. `permission`: without it, only to read. */
-type Author = {
+export type Author = {
   readonly __typename: string;
   readonly login: string;
   readonly association?: string;
@@ -47,6 +48,13 @@ export type Issue = {
   stateReason: "COMPLETED" | "NOT_PLANNED" | "REOPENED" | null;
   labels: string[];
   editedAt: string | null;
+  /** The changes of the body, the oldest first. */
+  readonly edits: { readonly at: string; readonly by: Author | null }[];
+  /** The labels that were put and the changes of the title, the oldest first. */
+  readonly events: (
+    | { readonly at: string; readonly label: string }
+    | { readonly at: string; readonly by: Author | null }
+  )[];
   subIssues: number;
   pullRequests: { state: "OPEN" | "CLOSED" | "MERGED"; author: Author | null; number?: number }[];
   fate: "here" | "transferred" | "deleted";
@@ -61,6 +69,7 @@ export const factory: Author = { __typename: "Bot", login: "factory" };
 const appId = 1;
 const pageSize = 100;
 const nobodyKnows = { kind: "failed", notBefore: null } as const;
+const toSecond = (instant: string) => `${instant.slice(0, 19)}Z`;
 const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
 /** What GitHub has. A test acts on it as who acts there. */
@@ -93,12 +102,13 @@ export function newWorld() {
     /** Somebody opens an issue, with these labels. */
     open(repository: Repository, number: number, ...labels: string[]): Issue {
       const id = String(7_370_000_000 + issues.length);
+      const createdAt = new Date(Date.UTC(2026, 11, 1) + number * 60_000).toISOString();
       const issue: Issue = {
         id,
         node: `I_${id}`,
         number,
         repository,
-        createdAt: new Date(Date.UTC(2026, 11, 1) + number * 60_000).toISOString(),
+        createdAt,
         title: `Ticket ${number}`,
         body: `Text of ${number}`,
         author: owner,
@@ -106,6 +116,8 @@ export function newWorld() {
         stateReason: null,
         labels,
         editedAt: null,
+        edits: [],
+        events: labels.map((label) => ({ at: toSecond(createdAt), label })),
         subIssues: 0,
         pullRequests: [],
         fate: "here",
@@ -115,9 +127,26 @@ export function newWorld() {
       issues.push(issue);
       return issue;
     },
+    /** Somebody puts a label. */
+    label(issue: Issue, label: string, at: string) {
+      issue.labels.push(label);
+      issue.events.push({ at: toSecond(at), label });
+    },
+    /** Somebody changes the title, or else the body. */
+    edit(
+      issue: Issue,
+      by: Author | null,
+      change: { title: string } | { body: string },
+      at: string,
+    ) {
+      Object.assign(issue, change);
+      if ("body" in change) issue.editedAt = toSecond(at);
+      const changes = "body" in change ? issue.edits : issue.events;
+      changes.push({ at: toSecond(at), by });
+    },
     /** Somebody writes a comment. */
     comment(issue: Issue, author: Author | null, body: string, at: string, hiddenFor = 0): Written {
-      const createdAt = `${at.slice(0, 19)}Z`;
+      const createdAt = toSecond(at);
       const id = 8_200_000_000 + (comments += 1);
       const written = { id, createdAt, updatedAt: createdAt, author, body, hiddenFor };
       issue.comments.push(written);
@@ -162,8 +191,35 @@ function shownComments({ comments }: Issue, since: string | null): readonly Writ
 /** Of who wrote something. */
 const permissionOf = ({ issues }: Tracked, login: string) =>
   issues
-    .flatMap((issue) => [issue, ...issue.comments])
-    .find(({ author }) => author?.login === login)!.author!.permission ?? "read";
+    .flatMap(({ author, edits, events, comments }) => [
+      author,
+      ...edits.map(({ by }) => by),
+      ...events.map((event) => ("by" in event ? event.by : null)),
+      ...comments.map((comment) => comment.author),
+    ])
+    .find((one) => one?.login === login)!.permission ?? "read";
+
+const personOf = (author: Author | null, association = "NONE") => ({
+  author: author?.login ?? "ghost",
+  isPerson: author?.__typename === "User",
+  association,
+});
+
+/** The newest first. It keeps so many, and the first text. */
+const keptEdits = ({ edits }: Issue) => edits.slice(1 - pageSize).toReversed();
+
+function authorshipOf(issue: Issue): Authorship {
+  const { author, events } = issue;
+  const shown = events.slice(-pageSize);
+  const changes = [...keptEdits(issue), ...shown].flatMap((event) =>
+    "by" in event ? [{ ...personOf(event.by), at: event.at }] : [],
+  );
+  return {
+    openedBy: personOf(author, author?.association),
+    changes,
+    labelings: shown.filter((event) => "label" in event),
+  };
+}
 
 /** Up to 100, from the newest one back. `before`: the identity of a comment. */
 function pageBefore({ comments }: Issue, before: string | null, last = pageSize) {
@@ -219,12 +275,6 @@ type Asked = {
   beforeWriting: () => void;
 };
 
-const personOf = (author: Author | null) => ({
-  author: author?.login ?? "ghost",
-  isPerson: author?.__typename === "User",
-  association: author?.association ?? "NONE",
-});
-
 /** One page of an issue, as an agent sees it. */
 function contentOf(issue: Issue, before: string | null) {
   const { title, body, number, repository, isOpen, stateReason, author, comments } = issue;
@@ -238,9 +288,9 @@ function contentOf(issue: Issue, before: string | null) {
     state: isOpen ? "open" : `closed${stateReason ? reason[stateReason] : ""}`,
     url: `https://github.com/${repository.name}/issues/${number}`,
     body,
-    opener: personOf(author),
+    opener: personOf(author, author?.association),
     comments: page.map(({ id, createdAt, body: said, author: by }) => {
-      return { id, createdAt, body: said, ...personOf(by) };
+      return { id, createdAt, body: said, ...personOf(by, by?.association) };
     }),
     total: comments.length,
     before: start,
@@ -345,9 +395,11 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
       tracker.asked.push({ at: sentAt, what: `whole ${node}` });
       const refusal = tracker.refuse([node]);
       const item = itemOf(node, sentAt);
-      const { body, comments } = world.issues.find((one) => one.node === node)!;
+      const issue = world.issues.find((one) => one.node === node)!;
+      const { body, comments } = issue;
       const lastComment = comments.at(-1)?.id ?? 0;
-      const content = { body, comments: comments.length, lastComment };
+      const authorship = authorshipOf(issue);
+      const content = { body, authorship, comments: comments.length, lastComment };
       await tracker.wait();
       if (refusal) return refusal;
       return item.kind === "found"
@@ -408,8 +460,8 @@ export function trackerIn(world: Tracked, clock: Clock, writes: Writes): Tracker
           createdAt,
           updatedAt,
           body,
+          ...personOf(author, author?.association),
           isOwn: author === factory,
-          ...personOf(author),
         }));
       return { kind: "read", comments, hasMore: shown.length > pageSize };
     },
@@ -494,6 +546,7 @@ export function worldOf(world: Tracked, clock: Clock): World {
   const ticketOf = (issue: Issue) => {
     const { node, id, number, title, body, isOpen, labels, editedAt, subIssues, repository } =
       issue;
+    const createdAt = toSecond(issue.createdAt);
     return {
       __typename: "Issue",
       id: node,
@@ -503,7 +556,22 @@ export function worldOf(world: Tracked, clock: Clock): World {
       body,
       url: `https://github.com/${repository.name}/issues/${number}`,
       state: isOpen ? "OPEN" : "CLOSED",
+      createdAt,
+      userContentEdits: {
+        nodes: [...keptEdits(issue), { at: createdAt, by: issue.author }]
+          .map(({ at, by }) => ({ editedAt: at, editor: by }))
+          // One that nobody changed has no history.
+          .slice(0, issue.edits.length > 0 ? pageSize : 0),
+      },
       lastEditedAt: editedAt,
+      timelineItems: ({ last }: { last: number }) => ({
+        nodes: issue.events.slice(-last).map((event) => ({
+          createdAt: event.at,
+          ...("by" in event
+            ? { __typename: "RenamedTitleEvent", actor: event.by }
+            : { __typename: "LabeledEvent", label: { name: event.label } }),
+        })),
+      }),
       repository: repositoryOf(repository),
       labels: { nodes: labels.map((name) => ({ name })) },
       subIssuesSummary: { total: subIssues },

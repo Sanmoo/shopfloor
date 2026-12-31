@@ -467,7 +467,39 @@ test("when GitHub does not let the Factory ask for the access, the log says why"
   ]);
 });
 
-const content = { body: "Text", comments: { totalCount: 1, nodes: [{ fullDatabaseId: "82" }] } };
+test("real: an issue whose title and body were changed after its label", async (t) => {
+  const { request, ...answer } = sample("issue-renamed");
+  const { tracker, asked, logged } = await trackerFor(t, [answer]);
+  const [node] = (request.body!.variables as { tickets: string[] }).tickets;
+  const sanmoo = { author: "Sanmoo", isPerson: true };
+  const changed = { ...sanmoo, association: "NONE", at: "2026-12-27T19:47:29Z" };
+  expect(await tracker.readIssue({ node: node!, signal })).toMatchObject({
+    kind: "read",
+    authorship: {
+      openedBy: { ...sanmoo, association: "OWNER" },
+      changes: [changed, changed],
+      labelings: [
+        { label: "enhancement", at: "2026-12-27T18:00:17Z" },
+        { label: "needs-triage", at: "2026-12-27T18:00:17Z" },
+        { label: "ready-for-agent", at: "2026-12-27T18:01:47Z" },
+      ],
+    },
+  });
+  // What is asked for is what the sample answers to.
+  expect(asked).toMatchObject([{ body: request.body }]);
+  expect(logged).toEqual([]);
+});
+
+const content = {
+  body: "Text",
+  author: { __typename: "User", login: "eve" },
+  authorAssociation: "NONE",
+  createdAt: "2026-12-26T08:00:00Z",
+  userContentEdits: { nodes: [] },
+  timelineItems: { nodes: [] },
+  comments: { totalCount: 1, nodes: [{ fullDatabaseId: "82" }] },
+};
+const labeled = { __typename: "LabeledEvent", createdAt: "2026-12-26T09:00:00Z" };
 test("an issue is read whole, in one request", async (t) => {
   const pullRequest = (number: number, state = "OPEN") => ({
     state,
@@ -517,9 +549,50 @@ test.for<[string, unknown]>([
     "the newest comment does not come",
     { ...issue, ...content, comments: { totalCount: 1, nodes: [] } },
   ],
+  ["the changes of the body do not come", { ...issue, ...content, userContentEdits: null }],
+  [
+    "the newest change of the body does not come",
+    { ...issue, ...content, lastEditedAt: "2026-12-26T09:00:00Z" },
+  ],
+  ["the labels that were put do not come", { ...issue, ...content, timelineItems: null }],
+  [
+    "one of them comes without its name",
+    { ...issue, ...content, timelineItems: { nodes: [{ ...labeled, label: null }] } },
+  ],
+  [
+    "an instant comes in a form that does not compare with the others",
+    { ...issue, ...content, createdAt: "2026-12-26T09:00:00.500Z" },
+  ],
 ])("nobody knows what an issue says when %s", async ([, row], t) => {
   const { tracker } = await trackerFor(t, [{ body: { data: { tickets: [row] } } }]);
   expect(await tracker.readIssue({ node: "I_1", signal })).toEqual(nobodyKnows);
+});
+
+test("who deleted the account, or is a program, is told apart from a person", async (t) => {
+  const editor = { __typename: "Bot", login: "robot" };
+  const createdAt = "2026-12-26T09:00:00Z";
+  const nodes = [{ __typename: "RenamedTitleEvent", createdAt, actor: null }];
+  const userContentEdits = { nodes: [{ editedAt: createdAt, editor }] };
+  const row = {
+    ...issue,
+    ...content,
+    author: null,
+    lastEditedAt: createdAt,
+    userContentEdits,
+  };
+  const { tracker } = await trackerFor(t, [
+    { body: { data: { tickets: [{ ...row, timelineItems: { nodes } }] } } },
+  ]);
+  const ghost = { author: "ghost", isPerson: false, association: "NONE" };
+  expect(await tracker.readIssue({ node: "I_1", signal })).toMatchObject({
+    authorship: {
+      openedBy: ghost,
+      changes: [
+        { ...ghost, author: "robot", at: createdAt },
+        { ...ghost, at: createdAt },
+      ],
+    },
+  });
 });
 
 test("nobody knows what an issue says without the account of the Factory, or without an answer", async (t) => {
