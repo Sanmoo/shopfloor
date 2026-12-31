@@ -83,19 +83,14 @@ export const preservationRiskContractTests = contractTests<PreservationRisk, Pre
           await setup.saveAll();
           return await (await setup.open()).read({ unit, episode });
         },
-        "it was given up, also after a restart": async (setup) => {
-          const { unit } = setup;
-          const { episode } = await setup.fail();
-          await (await setup.open()).discarded({ unit, episode, act: "act-1" });
-          return await (await setup.open()).read({ unit, episode });
-        },
       },
       "unknown-episode": {
-        "nobody ever opened it": async (setup) =>
-          await (await setup.open()).read({ unit: setup.unit, episode: "none" }),
-        "it is of another unit": async (setup) => {
+        "nobody ever opened it, or it is of another unit": async (setup) => {
+          const { unit } = setup;
           const { episode } = await setup.fail();
-          return await (await setup.open()).read({ unit: "another-unit", episode });
+          const risk = await setup.open();
+          assert.equal((await risk.read({ unit, episode: "none" })).kind, "unknown-episode");
+          return await risk.read({ unit: "another-unit", episode });
         },
       },
     },
@@ -112,6 +107,16 @@ export const preservationRiskContractTests = contractTests<PreservationRisk, Pre
           assert.deepEqual(await setup.losses(), [{ lost, dataMissing }]);
           return answer;
         },
+        "not while the agent still works there, and the same act once it stops": async (setup) => {
+          const { unit } = setup;
+          const act = { unit, episode: await setup.failWhileActive(), act: "act-1" };
+          const risk = await setup.open();
+          const refused = await risk.discarded(act).catch(() => "refused");
+          assert.equal(refused, "refused");
+          assert.isEmpty(await setup.losses());
+          await setup.failAgain();
+          return await (await setup.open()).discarded(act);
+        },
         "the same act again, also after a restart, loses nothing more": async (setup) => {
           const { unit } = setup;
           const episode = await setup.failInSilence();
@@ -120,25 +125,30 @@ export const preservationRiskContractTests = contractTests<PreservationRisk, Pre
           await risk.discarded(act);
           const losses = await setup.losses();
           await risk.discarded(act);
-          const answer = await (await setup.open()).discarded(act);
+          const again = await setup.open();
+          const answer = await again.discarded(act);
+          assert.equal((await again.read({ unit, episode })).kind, "closed");
           assert.lengthOf(losses, 1);
           assert.deepEqual(await setup.losses(), losses);
           return answer;
         },
       },
       "already-closed": {
-        "the work was saved, and it is not lost; the same act again says the same": async (
-          setup,
-        ) => {
-          const { unit } = setup;
-          const { episode } = await setup.fail();
-          await setup.saveAll();
-          const act = { unit, episode, act: "act-1" };
-          const answer = await (await setup.open()).discarded(act);
-          assert.deepEqual(await (await setup.open()).discarded(act), answer);
-          assert.isEmpty(await setup.losses());
-          return answer;
-        },
+        "the work was saved, and it is not lost; the same act again says the same, and what failed after it stays open":
+          async (setup) => {
+            const { unit } = setup;
+            const { episode } = await setup.fail();
+            await setup.saveAll();
+            const { episode: next } = await setup.fail();
+            assert.notEqual(next, episode);
+            const act = { unit, episode, act: "act-1" };
+            const answer = await (await setup.open()).discarded(act);
+            const risk = await setup.open();
+            assert.deepEqual(await risk.discarded(act), answer);
+            await readOpen(risk, { unit, episode: next });
+            assert.isEmpty(await setup.losses());
+            return answer;
+          },
         "another act gave it up": async (setup) => {
           const { unit } = setup;
           const { episode } = await setup.fail();
@@ -199,6 +209,8 @@ export function preservationRiskStandIn(): PreservationRisk & PreservationRiskCo
     async discarded({ act, ...request }) {
       const known = find(request);
       if (known === undefined) return { kind: "unknown-episode" };
+      if (known.isOpen && !known.risk.discardable)
+        throw new Error(`the agent still works on what ${request.episode} has`);
       if (known.isOpen) discards.set(request.episode, act);
       known.isOpen = false;
       return { kind: discards.get(request.episode) === act ? "recorded" : "already-closed" };

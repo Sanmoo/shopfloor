@@ -11,10 +11,11 @@ preservationRiskContractTests("stand-in", async () => {
   const standIn = preservationRiskStandIn();
   const { episodes, discards } = standIn;
   let safePoint: string | null = null;
-  const fail = (other: Parameters<typeof sampleRisk>[0]) => {
+  let last = 0;
+  const fail = (other: Parameters<typeof sampleRisk>[0], episode = `e${(last += 1)}`) => {
     const risk = sampleRisk({ safePoint, ...other });
-    episodes.set("e1", { unit: "u1", isOpen: true, risk });
-    return { episode: "e1", commits: risk.atRisk };
+    episodes.set(episode, { unit: "u1", isOpen: true, risk });
+    return { episode, commits: risk.atRisk };
   };
   return {
     open: async () => standIn,
@@ -23,7 +24,7 @@ preservationRiskContractTests("stand-in", async () => {
     fail: async () => fail({}),
     failInSilence: async () => fail({ atRisk: [], dataMissing: true }).episode,
     failWhileActive: async () => fail({ discardable: false }).episode,
-    failAgain: async () => void fail({}),
+    failAgain: async () => void fail({}, "e1"),
     saveAll: async () => void (episodes.get("e1")!.isOpen = false),
     losses: async () =>
       [...discards.keys()].map((id) => {
@@ -37,8 +38,9 @@ preservationRiskContractTests("real", async (t) => {
   const place = await working(t);
   const { commit, preserve, sandboxOperation, requestPreservation, changeOf } = place;
   const take = sandboxOperation.takeFile.bind(sandboxOperation);
+  let cessation = 0;
   const failed = async (final: boolean) => {
-    const answer = await preserve(1, { final });
+    const answer = await preserve((cessation += 1), { final });
     assert(answer.kind === "not-preserved" && answer.risk.episode !== null, answer.kind);
     return answer.risk.episode;
   };
@@ -58,7 +60,7 @@ preservationRiskContractTests("real", async (t) => {
       const commits = [];
       for (const subject of ["c2", "c3"]) commits.push({ commit: await commit(subject), subject });
       sandboxOperation.takeFile = async () => ({ kind: "missing" });
-      return { episode: await failed(true), commits };
+      return { episode: await failed(false), commits };
     },
     async failInSilence() {
       await commit("c2");
@@ -76,7 +78,7 @@ preservationRiskContractTests("real", async (t) => {
     },
     async saveAll() {
       sandboxOperation.takeFile = take;
-      assert.equal((await preserve()).kind, "preserved");
+      assert.equal((await preserve((cessation += 1), { final: false })).kind, "preserved");
     },
     losses: async () =>
       changeOf().occurrences.flatMap(({ losses }) =>

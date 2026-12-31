@@ -203,6 +203,81 @@ test.each(["preserve", "inspect"] as const)(
   },
 );
 
+test.each(["the agent has to correct it", "it is accepted"] as const)(
+  "given up while a delivery is checked, and %s: no agent works there any more",
+  async (what) => {
+    const place = await failed({}, { final: false });
+    const { local, s1, leave, inspect, prepare, changeOf } = place;
+    const isAccepted = what === "it is accepted";
+    if (!isAccepted) leave("c1", dirty);
+    local.receiving = null;
+    meanwhile(place, () => discard(place));
+    expect((await inspect()).kind).toBe(isAccepted ? "acceptable" : "not-inspectable");
+    // What was in no commit was seen, and the agent stopped.
+    expect(lossesIn(place)).toMatchObject([{ commits: [], isDataMissing: !isAccepted }]);
+    expect(changeOf().occurrences[0]!.points).toEqual([point("c1")]);
+
+    s1.delay = async () => expect.unreachable("it is not of the Factory any more");
+    for (const other of [{}, { attempt: 2 }, { position: "1" }])
+      expect(await prepare({ ...other, sandbox: "S1" })).toMatchObject({
+        kind: "sandbox-unusable",
+      });
+  },
+);
+
+test("given up when nobody could look, while a question sees what there is, and cannot bring it: the loss says it", async () => {
+  const place = await begin();
+  const { leave, s1, local, preserve } = place;
+  leave("c1", { hasStash: true });
+  s1.troubles.push(...silent());
+  await preserve({ final: false });
+  expect(await read(place)).toMatchObject({ atRisk: [], dataMissing: true });
+  local.receiving = "damaged";
+  meanwhile(place, () => discard(place));
+  expect(await preserve({ cessation: 2 })).toEqual({ kind: "loss-recorded" });
+  const lost = { ...none, commits: commits("c1"), hasStash: true };
+  expect(lossesIn(place)).toMatchObject([{ ...lost, isDiscarded: true }]);
+});
+
+test("given up while the last question brings all of it: nothing is told as lost", async () => {
+  const place = await begin();
+  const { leave, s1, local, preserve } = place;
+  leave("c1", dirty);
+  s1.rest = "e1";
+  local.receiving = "damaged";
+  await preserve({ final: false });
+  local.receiving = null;
+  meanwhile(place, async () => {
+    await discard(place);
+    expect(lossesIn(place)).toMatchObject([{ commits: commits("c1"), isDataMissing: true }]);
+  });
+  expect(await preserve({ cessation: 2 })).toEqual({ kind: "loss-recorded" });
+  expect(lossesIn(place)).toMatchObject([{ ...none, isDiscarded: true }]);
+  expect(await told(place)).toEqual(["restored", "emergency-content"]);
+});
+
+test.each([
+  ["", {}],
+  [", also without any commit there", { head: null, branch: null }],
+])(
+  "the agent goes on after its delivery%s: nobody saw what it does from then on",
+  async (_, state) => {
+    const place = await failed({}, { final: false });
+    const { leave, inspect, preserve, local, github } = place;
+    expect(await read(place)).toMatchObject({ dataMissing: false });
+    leave("c1", { isOnBranch: false, ...state });
+    expect(await inspect()).toMatchObject({ kind: "correctable" });
+    await expect(discard(place)).rejects.toThrow("the agent still works");
+    local.repositories.clear();
+    github.isDown = true;
+    leave("c1");
+    await expect(preserve({ cessation: 2 })).rejects.toThrow("from GitHub yet");
+    const known = { atRisk: commits("c1"), dataMissing: true, discardable: true };
+    expect(await read(place)).toMatchObject(known);
+    expect(await discard(place)).toEqual({ kind: "recorded" });
+  },
+);
+
 test.each(["alive", "verifying"] as const)(
   "a sandbox that is %s is never lost by itself, whatever is at risk in it",
   async (kind) => {
@@ -367,6 +442,38 @@ test("the same, and it left files that nobody was going to save yet: they went w
   expect(await place.preserve({ final: false })).toEqual({ kind: "loss-recorded" });
   expect(lossesIn(place)).toMatchObject([{ commits: [], isDataMissing: true }]);
   expect(place.changeOf().occurrences[0]!.points).toEqual([point("c1")]);
+});
+
+test("nobody worked there yet, and the sandbox ended while its code was going: there is nothing to lose", async () => {
+  const place = await begin();
+  await place.preserve();
+  place.writes.last = place.writes.done + 2;
+  await expect(place.prepare({ attempt: 2 })).rejects.toThrow("the process fell");
+  place.writes.last = Number.POSITIVE_INFINITY;
+  expect(place.changeOf().sandboxes).toMatchObject([{}, { sandbox: "S2", kind: "filling" }]);
+  place.sandboxSituation.situations.set("S2", { kind: "ceased" });
+  expect(await notice(place)).toEqual({ kind: "noted" });
+  expect(lossesIn(place)).toEqual([]);
+});
+
+test("the work of a run that is over is still at risk, and the sandbox of the next one ends: each has its own loss", async () => {
+  const place = await failed();
+  const { create, prepare, preserve, local, sandboxes, sandboxSituation } = place;
+  await end(place, { episode: "e1" });
+  const next = { run: "r2", sandbox: "S2" };
+  await create().declare({ ...activity, run: "r2", request: 1 });
+  await prepare(next);
+  sandboxSituation.situations.set("S2", { kind: "ceased" });
+  await notice(place);
+  expect(lossesIn(place)).toMatchObject([{ sandbox: "S2", isDataMissing: true }]);
+  expect(await read(place)).toMatchObject({ kind: "open", atRisk: commits("c1") });
+
+  // What is saved in another one says nothing of it.
+  await prepare({ ...next, attempt: 2, sandbox: "S9" });
+  local.receiving = null;
+  sandboxes.get("S9")!.checkout!.commit = "c2";
+  await preserve({ ...next, attempt: 2, sandbox: "S9" });
+  expect(lossesIn(place)).toMatchObject([{ sandbox: "S2", isDataMissing: true }]);
 });
 
 test("another answer came while Resources was asked: the notice changes nothing", async () => {
@@ -562,6 +669,7 @@ test("the commit of the Factory has the files and what was in HEAD", async () =>
   expect(place.changeOf()).toMatchObject({
     looks: [rest],
     occurrences: [{ points: [point("e1", { isEmergency: true })] }],
+    episodes: [{ atRisk: [], isDataMissing: false }],
   });
 });
 

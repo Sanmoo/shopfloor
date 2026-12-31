@@ -14,7 +14,10 @@ export type PreservationRisk = {
     | { readonly kind: "closed" }
     | { readonly kind: "unknown-episode" }
   >;
-  /** Only after Resources removed the protection. Records the loss and closes the episode. The same `act` again gives the same answer. */
+  /**
+   * Only after Resources removed the protection. Records the loss and closes the episode. The same `act` again gives the same answer. Throws, and
+   * nothing is lost, while `discardable` is false: the activity may have begun again since `read`. Ask again with the same `act`.
+   */
   discarded(request: {
     readonly unit: string;
     readonly episode: string;

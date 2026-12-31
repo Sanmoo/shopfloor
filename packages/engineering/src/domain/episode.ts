@@ -169,6 +169,8 @@ const triedIn = ({ at, cause, unsaved: { commits, ...others }, isActive }: Tried
   cause,
   atRisk: commits,
   ...others,
+  // What it does from now on is in no look.
+  isDataMissing: others.isDataMissing || isActive,
   isActive,
 });
 /** Changes the episode that is open there, if there is one. */

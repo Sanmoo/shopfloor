@@ -24,6 +24,7 @@ import {
   takenWith,
   withLeft,
   withLoss,
+  withLossSeen,
   withoutLoss,
   workIn,
 } from "../domain/preservation.ts";
@@ -197,10 +198,11 @@ export function createPreserve(deps: {
     const all = { tips: tipsOf(look), commits: [] };
     const came = cameOf(look, all);
     const decide = await receiving.applied(change as StartedChange, came, !nothingRan);
+    const unsaved = unsavedOf(look, all, true);
     return record(
       request,
-      (current) => withCommits(decide(current), look),
-      unsavedOf(look, all, true),
+      (current) => withLossSeen(withCommits(decide(current), look), sandbox, unsaved),
+      unsaved,
     );
   }
 
