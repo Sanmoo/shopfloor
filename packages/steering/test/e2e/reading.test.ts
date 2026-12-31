@@ -280,6 +280,30 @@ test("a damaged ticket stops neither the reading nor the others, and a change of
   expect(failures(database).map(({ object }) => object)).toEqual([`ticket/${id}`]);
 });
 
+test("the ticket of a source that left goes on being read after its record was damaged for a while", async (t) => {
+  const place = await steeringFor(t);
+  const { world, module, cycle, cycles, admit, apply, database, expectSound } = place;
+  const issue = world.open(world.create("acme/a", 1), 41, label);
+  world.create("acme/b", 2);
+  module().start();
+  await cycle();
+  const id = admit(issue);
+  apply("2", { "acme/b": label });
+  await cycles(1);
+  const { document } = database.read.one("SELECT document FROM tickets WHERE id = ?", id)!;
+  const write = (text: string) =>
+    database.transaction((db) => db.run("UPDATE tickets SET document = ? WHERE id = ?", text, id));
+  write(String(document).slice(1));
+  await cycles(1);
+  write(String(document));
+  await cycles(1);
+  expect(module().authorization(id)).toEqual({ state: "authorized", fact: null });
+  issue.labels = [];
+  await cycles(1);
+  expect(module().authorization(id).fact?.code).toBe("label-removed");
+  expectSound();
+});
+
 test("what is known of the sources survives a restart, also of one that nobody found and of one that left", async (t) => {
   const place = await steeringFor(t, { "acme/a": label, "acme/typo": label });
   const { world, module, cycle, cycles, admit, apply, restart, database, expectSound } = place;

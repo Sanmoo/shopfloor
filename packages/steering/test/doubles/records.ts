@@ -110,6 +110,10 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
         .toSorted(([one], [other]) => (one < other ? -1 : 1))
         .map(([id, ticket]) => ({ id, ticket }));
     },
+    observedSources() {
+      reach(writes);
+      return new Set([...tickets.values()].filter(isObserved).map(({ source }) => source));
+    },
     owing() {
       reach(writes);
       return [...tickets]
