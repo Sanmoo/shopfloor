@@ -54,8 +54,8 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
 
 const identity = /^Identidade do comando: 1-[0-9a-f-]{36}\n$/;
 
-test("without a Controller, each line runs in a process of its own", async (t) => {
-  const { root, run } = await installedFor(t, { isNew: true });
+test("without a Controller, each act runs in a process of its own", async (t) => {
+  const { root, run, line } = await installedFor(t, { isNew: true });
   const setup = await run("factory setup").ended();
   expect(setup).toMatchObject({ code: 0, err: "" });
   expect(setup.out).toContain(`Criado em \`${root}\`: credentials.\nJá existia: config.yaml.\n`);
@@ -65,7 +65,8 @@ test("without a Controller, each line runs in a process of its own", async (t) =
   expect(applied).toMatchObject({ code: 0, err: expect.stringMatching(identity) as string });
   expect(applied.out).toMatch(/^Aplicado\. A Configuração vigente é a revisão 1\.\n/);
 
-  const history = await run("factory config --history").ended();
+  // Who applied is the user of that process. A reading in one of its own is in the test of the long view.
+  const history = (await line("factory config --history")) as { code: number; out: string };
   expect(history).toMatchObject({ code: 0, err: "" });
   expect(history.out).toContain(` ${userInfo().username}\n`);
 });
@@ -75,7 +76,8 @@ test("with a Controller, it answers each line, until the one that stops it", asy
   const controller = run("factory run", { before: fasterBy(10) });
   await controller.hasSaid("controller-started");
   expect(await line("factory config apply")).toMatchObject({ code: 0 });
-  const status = await run("factory status").ended();
+  // From another process to that one, a line is enough: the one that stops it.
+  const status = (await line("factory status")) as { code: number; out: string };
   expect(status).toMatchObject({ code: 0, err: "" });
   expect(status.out).toContain(" 0.1.0\n");
   expect(status.out).toMatch(/\nVagas +0 de 1\n/);
@@ -99,13 +101,13 @@ test("with a Controller, it answers each line, until the one that stops it", asy
 });
 
 test("a long view goes out whole", async (t) => {
-  const { root, run } = await installedFor(t);
+  const { root, run, line } = await installedFor(t);
   const providers = Array.from(
     { length: 700 },
     (_, index) => `  - { name: p${index}, type: lizard, capacity: 0, key: k, project: p }\n`,
   );
   await writeFile(join(root, "config.yaml"), example + providers.join(""));
-  expect(await run("factory config apply").ended()).toMatchObject({ code: 0 });
+  expect(await line("factory config apply")).toMatchObject({ code: 0 });
 
   const { code, out } = await run("factory config").ended();
   expect(code).toBe(0);
@@ -115,29 +117,28 @@ test("a long view goes out whole", async (t) => {
   expect(out).toMatch(/\nversion +1\n/);
 });
 
-test("nobody reads what a line says: its code is the same", async (t) => {
+test.for([
+  { line: "factory config check", code: 0 },
+  { line: "factory stop", code: 2 },
+])("nobody reads what `$line` says: its code is the same", async ({ line, code }, t) => {
   const { run } = await installedFor(t);
-  for (const { line, code } of [
-    { line: "factory config check", code: 0 },
-    { line: "factory stop", code: 2 },
-  ]) {
-    const { stopReading, ended } = run(line);
-    stopReading();
-    expect(await ended()).toMatchObject({ code });
-  }
+  const { stopReading, ended } = run(line);
+  stopReading();
+  expect(await ended()).toMatchObject({ code });
 });
 
-test("with a Controller that is stuck, nothing is sent", async (t) => {
-  const { run } = await installedFor(t);
-  const controller = run("factory run");
-  await controller.hasSaid("controller-started");
-  controller.send("SIGSTOP");
+test.for(["factory stop", "factory status"])(
+  "with a Controller that is stuck, `%s` sends nothing",
+  async (line, t) => {
+    const { run } = await installedFor(t);
+    const controller = run("factory run");
+    await controller.hasSaid("controller-started");
+    controller.send("SIGSTOP");
 
-  for (const line of ["factory stop", "factory status"]) {
     expect(await run(line, { before: fasterBy(100) }).ended()).toMatchObject({
       code: 3,
       out: "",
       err: `O Controlador está com a Instalação (processo ${controller.pid}), mas não respondeu em 5 s. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele.\n`,
     });
-  }
-});
+  },
+);

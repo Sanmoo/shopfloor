@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, test, vi, type TestContext } from "vitest";
 import { callController, isAttending } from "../src/client.ts";
@@ -40,7 +41,7 @@ test("a Controller that is stuck receives nothing, and the client gives up in 5 
   await listen();
   let isOver = false;
   const answer = isAttending(controller).finally(() => (isOver = true));
-  await expect.poll(received).toContain("\r\n\r\n");
+  while (!received().includes("\r\n\r\n")) await setImmediate();
 
   await clock.advance(4_999);
   expect(isOver).toBe(false);
@@ -87,7 +88,7 @@ test("an answer that does not come in time leaves the result unknown", async (t)
   const answer = callController({ ...controller, seconds: 30 }, "test-acts.give")
     .catch((error: unknown) => error)
     .finally(() => (isOver = true));
-  await expect.poll(received).toContain("null");
+  while (!received().includes("null")) await setImmediate();
 
   await clock.advance(29_999);
   expect(isOver).toBe(false);
