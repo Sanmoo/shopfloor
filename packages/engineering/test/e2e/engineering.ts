@@ -9,7 +9,7 @@ import {
 import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
 import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
-import type { runGit } from "@factory/shared/command";
+import { runGit } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createGitHub } from "@factory/shared/github";
 import { gitHubFake } from "@factory/shared/github-fake";
@@ -21,7 +21,7 @@ import { createEngineering, type Lifecycle, type Module } from "../../src/module
 import { type GitHubState, worldOf } from "../doubles/github.ts";
 import { runHere } from "../sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
-import { branchesOf, commitOnly, git, newerGit, refsOf } from "../git.ts";
+import { branchesOf, commitOnly, git, refsOf } from "../git.ts";
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const pem = key.export({ type: "pkcs8", format: "pem" });
@@ -56,7 +56,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const operatingCondition = operatingConditionStandIn();
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
   const sandboxSituation = sandboxSituationStandIn();
-  const run = vi.fn<typeof runGit>(newerGit);
+  const run = vi.fn<typeof runGit>(runGit);
   const deps = {
     directory,
     off: [],

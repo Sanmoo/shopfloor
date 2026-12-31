@@ -135,11 +135,7 @@ export function createLocalRepositories(deps: {
     const apart = join(place.folder, "apart.git");
     await mkdir(apart);
     const command = { env: strict, signal };
-    const created = await run(
-      apart,
-      ["init", "--quiet", "--bare", "--object-format=sha1"],
-      command,
-    );
+    const created = await run(apart, ["init", "--quiet", "--bare"], command);
     if (created.kind !== "done") return notReceived(created);
     await writeFile(join(apart, "objects/info/alternates"), `${join(cwd, "objects")}\n`);
     const fetch = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
@@ -169,11 +165,7 @@ export function createLocalRepositories(deps: {
     async copy({ number, signal, ...from }) {
       // What a fall leaves there is not a repository yet, and `recover` deletes it.
       await using folder = await mkdtempDisposable(join(incoming, "copy-"));
-      const created = await run(
-        folder.path,
-        ["init", "--quiet", "--bare", "--object-format=sha1"],
-        { signal },
-      );
+      const created = await run(folder.path, ["init", "--quiet", "--bare"], { signal });
       if (created.kind !== "done") return { kind: "failed" };
       const command = { timeoutSeconds: copySeconds, signal };
       const brought = await bring(folder.path, from, targetRef(from.branch), command);
