@@ -38,7 +38,7 @@ export function classifyFailure(message: AssistantMessage, now: Temporal.Instant
   };
 }
 
-/** The bridge writes the hour of the machine, and not the day. */
+/** The bridge writes the hour of the machine. Claude Code writes the day after it, when it is more than a day away. */
 function resetsAt(text: string, now: Temporal.Instant): string | null {
   const [, hour, minute, second, half] =
     /— resets (1[0-2]|[1-9]):([0-5]\d):([0-5]\d)\s([AP])M:/.exec(text) ?? [];
@@ -50,6 +50,11 @@ function resetsAt(text: string, now: Temporal.Instant): string | null {
     second: Number(second),
   });
   const next = Temporal.ZonedDateTime.compare(today, local) > 0 ? today : today.add({ days: 1 });
+  const day = /· resets ([A-Z][a-z]{2} \d{1,2}),/.exec(text)?.[1];
+  const onThatDay = Array.from({ length: 31 }, (_, days) => next.add({ days })).find(
+    (each) => each.toLocaleString("en-US", { month: "short", day: "numeric" }) === day,
+  );
+  if (onThatDay) return textOf(onThatDay.toInstant());
   // It has just passed: the clocks differ, or the message is old. Tomorrow would be a wait of a day.
   if (next.subtract({ days: 1 }).until(local).total("hours") < 1) return null;
   return textOf(next.toInstant());
