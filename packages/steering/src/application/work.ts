@@ -2,14 +2,14 @@ import { nextCycle, shortestCadence } from "../domain/cycle.ts";
 import { agendaOf } from "../domain/ticket/effects.ts";
 import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
 import { followed } from "../domain/ticket/ticket.ts";
+import type { createControl } from "./control.ts";
 import type { Known } from "./groups.ts";
-import type { CycleRecords, TicketRepository } from "./ports.ts";
+import { ofEffects, ofTicket, ofTicketDebts, ofWork } from "./objects.ts";
+import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { readTicket } from "./ticket.ts";
 
 const cycleObject = "github-cycle";
 const entryObject = "entry/github";
-const ofTicket = "ticket/";
-const ofEffects = "ticket-effects/";
 /** The order of the text of an instant is the order of time. */
 const compare = (one: string, other: string): number => Number(one > other) - Number(one < other);
 /** The ones of the same instant stay as they are: by the identity. */
@@ -21,11 +21,14 @@ type Waited = Promise<{ readonly waitSeconds: number } | void>;
 export function createWork(deps: {
   readonly tickets: TicketRepository;
   readonly records: CycleRecords;
+  readonly works: WorkRepository;
   readonly observe: (signal: AbortSignal) => Waited;
   readonly enter: (id: string, signal: AbortSignal) => Waited;
   readonly send: (id: string, effect: string, signal: AbortSignal) => Waited;
+  readonly giveBirth: (id: string, unit: string) => void;
+  readonly control: ReturnType<typeof createControl>;
 }) {
-  const { tickets, records, observe, enter, send } = deps;
+  const { tickets, records, works, observe, enter, send, control } = deps;
   /** The last ticket was not even evaluated: the Installation is stopping, and the others would hear the same. */
   let isEntryHeld = false;
 
@@ -77,22 +80,40 @@ export function createWork(deps: {
     return next === null ? { due } : { due, next: Temporal.Instant.from(next) };
   }
 
+  function planBirth(id: string) {
+    const { unit } = works.toBeBorn().find(({ ticket }) => ticket === id)!;
+    return { due: [{ name: "pay", mark: unit, run: async () => deps.giveBirth(id, unit) }] };
+  }
+
+  function planWork(unit: string) {
+    const mark = control.pending(unit);
+    if (mark === null) return { due: [] };
+    return { due: [{ name: "control", mark, run: async () => control.run(unit) }] };
+  }
+
+  function planFollow(id: string) {
+    const { observations } = tickets.owing().find((ticket) => ticket.id === id)!;
+    const run = async () => tickets.update(id, followed);
+    return { due: [{ name: "follow", mark: String(observations), run }] };
+  }
+
   return {
     objects: () => [
       cycleObject,
       entryObject,
       ...tickets.owing().map(({ id }) => `${ofTicket}${id}`),
+      ...works.toBeBorn().map(({ ticket }) => `${ofTicketDebts}${ticket}`),
       ...tickets.withEffects().map((id) => `${ofEffects}${id}`),
+      ...works.going().map((unit) => `${ofWork}${unit}`),
     ],
 
     plan(object: string, now: Temporal.Instant) {
       if (object === cycleObject) return planCycle(now);
       if (object === entryObject) return planEntry(now);
       if (object.startsWith(ofEffects)) return planEffects(object.slice(ofEffects.length), now);
-      const id = object.slice(ofTicket.length);
-      const { observations } = tickets.owing().find((ticket) => ticket.id === id)!;
-      const run = async () => tickets.update(id, followed);
-      return { due: [{ name: "follow", mark: String(observations), run }] };
+      if (object.startsWith(ofTicketDebts)) return planBirth(object.slice(ofTicketDebts.length));
+      if (object.startsWith(ofWork)) return planWork(object.slice(ofWork.length));
+      return planFollow(object.slice(ofTicket.length));
     },
   };
 }

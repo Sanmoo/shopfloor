@@ -7,12 +7,13 @@ import type {
 } from "../../src/application/ports.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import { noReadings, type Outcome, type Readings } from "../../src/domain/readings.ts";
-import type { Source } from "../../src/domain/source.ts";
+import { type Source, sourceOf } from "../../src/domain/source.ts";
 import { nextEffectAt } from "../../src/domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../../src/domain/ticket/ticket.ts";
+import type { Work } from "../../src/domain/work/work.ts";
 import { reach, type Writes } from "./writes.ts";
 
-/** What a small database would have. `damaged`: the tickets and the units whose document cannot be read. */
+/** What a small database would have. `damaged`: the tickets whose document cannot be read, the units whose readings cannot, and the Works, as `work/<unit>`. */
 export type Kept = {
   readonly tickets: Map<string, Ticket>;
   readonly damaged: Set<string>;
@@ -20,6 +21,8 @@ export type Kept = {
   drawn: number;
   /** The units that were opened. */
   readonly units: string[];
+  /** By the unit. */
+  readonly works: Map<string, Work>;
   cycle: Cycle;
   sources: readonly Source[];
   /** By the unit. */
@@ -33,6 +36,7 @@ export const nothingKept = (): Kept => ({
   damaged: new Set(),
   drawn: 0,
   units: [],
+  works: new Map(),
   cycle: noCycle,
   sources: [],
   readings: new Map(),
@@ -174,6 +178,10 @@ export function cycleInMemory(kept: Kept, writes: Writes): CycleRecords {
     sources() {
       reach(writes);
       return kept.sources;
+    },
+    source(repository) {
+      reach(writes);
+      return sourceOf(kept.sources, repository);
     },
   };
 }

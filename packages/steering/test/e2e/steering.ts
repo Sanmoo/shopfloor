@@ -15,6 +15,7 @@ import { memoryDatabase, type Row } from "@factory/shared/sqlite";
 import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
 import { columnsOf, steps, ticketsIn } from "../../src/adapters/records.ts";
+import { workColumnsOf, worksIn } from "../../src/adapters/works.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
 import { owing } from "../../src/domain/ticket/effects.ts";
 import { admitted } from "../../src/domain/ticket/entry.ts";
@@ -25,6 +26,7 @@ import {
   ticketId,
   unitEnded,
 } from "../../src/domain/ticket/ticket.ts";
+import type { Work } from "../../src/domain/work/work.ts";
 import { createSteering, type Deps, type Lifecycle, type Module } from "../../src/module.ts";
 import { at, definitionOf, idOf, label } from "../application/installation.ts";
 import { type Issue, newWorld, worldOf } from "../doubles/github.ts";
@@ -99,10 +101,9 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
   };
 }
 
-type Kept = { readonly id: string; readonly ticket: Ticket; readonly columns: object };
-const keptIn = ({ id, document, ...columns }: Row): Kept => ({
+const keptIn = <Aggregate>({ id, document, ...columns }: Row) => ({
   id: String(id),
-  ticket: JSON.parse(String(document)) as Ticket,
+  aggregate: JSON.parse(String(document)) as Aggregate,
   columns,
 });
 
@@ -132,7 +133,7 @@ export async function steeringFor(
 
   const find = (id: string) => {
     const row = database.read.one("SELECT * FROM tickets WHERE id = ?", id);
-    return row && keptIn(row);
+    return row && keptIn<Ticket>(row);
   };
   const cycle = () =>
     vi.waitFor(
@@ -169,11 +170,13 @@ export async function steeringFor(
       const calls = provider.calls.filter(({ module: from }) => from !== null);
       return calls.slice(asked, (asked = calls.length));
     },
-    ticketOf: (issue: Issue) => find(idOf(issue))?.ticket,
+    /** The Works, for what no other module asks for yet. */
+    works: worksIn(database, clock),
+    ticketOf: (issue: Issue) => find(idOf(issue))?.aggregate,
     /** A ticket with an open unit, for who does not care how it entered. */
     admit: (issue: Issue) => {
       const id = idOf(issue);
-      const { ticket } = find(id)!;
+      const { aggregate: ticket } = find(id)!;
       const open = openUnit(`unit of ${id}`);
       const {
         open_unit,
@@ -224,13 +227,15 @@ export async function steeringFor(
     expectSound: () => {
       expect(provider.problems).toEqual([]);
       expect(failures(database)).toEqual([]);
-      const kept = database.read.all("SELECT * FROM tickets").map(keptIn);
-      for (const { ticket, columns } of kept) expect(columns).toEqual(columnsOf(ticket));
-      const tables = ["tickets", "sources", "cycle", "tracker_readings", "tracker_calls"];
+      const tickets = database.read.all("SELECT * FROM tickets").map(keptIn<Ticket>);
+      for (const { aggregate, columns } of tickets) expect(columns).toEqual(columnsOf(aggregate));
+      const all = database.read.all("SELECT * FROM works").map(keptIn<Work>);
+      for (const { aggregate, columns } of all) expect(columns).toEqual(workColumnsOf(aggregate));
+      const tables = ["tickets", "works", "sources", "cycle", "tracker_readings", "tracker_calls"];
       const records = tables.map((name) => database.read.all(`SELECT * FROM ${name}`));
       const said = place.world.issues.map(({ comments }) => comments);
-      const all = inspect([records, logged, said], { depth: 20, maxStringLength: null });
-      expect(all).not.toContain(token);
+      const written = inspect([records, logged, said], { depth: 20, maxStringLength: null });
+      expect(written).not.toContain(token);
     },
   };
 }

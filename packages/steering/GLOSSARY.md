@@ -17,6 +17,17 @@ _Avoid_: autorização, que é o efeito dela
 
 **Destino vinculado**: O repositório e a branch de integração do alvo que o Vínculo do Trabalho fixou.
 
+**Trabalho** (`work`): Unidade que nasce de uma admissão e realiza um ciclo do Ticket, até ser Entregue ou Cancelado. A Unidade (`unit`) é de Execução.
+
+**Ativo, Encerrando, Encerrado** (`active`, `ending`, `ended`): As três situações de um Trabalho: sem desfecho decidido; com o desfecho decidido, à espera da parada ou da última leitura do PR; final.
+
+**Execução corrente** (`currentRun`): A Execução do processo do Trabalho que já foi pedida a Execução e ainda não é final. Há no máximo uma.
+
+**Restrição** (`restriction`): Fato que impede o Trabalho de avançar enquanto vale. Restrições se somam.
+_Avoid_: bloqueado, Impedimento
+
+**Interrompido** (`interrupted`): Que o time mandou parar. Cessa o agente, preserva e só segue por ato de retomar. Não é a Interrupção global.
+
 **Efeito no Ticket** (`effect`): Escrita da Factory no tracker sobre um Ticket, com intenção registrada antes e confirmação por leitura.
 
 **Publicação**: Comentário da Factory no Ticket, reconhecido pela conta e pelo marcador.

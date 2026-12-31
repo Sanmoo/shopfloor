@@ -41,6 +41,8 @@ test("a ticket enters, the claim comes out, and what a fall left behind goes awa
   expect(issue.comments.at(-1)!.body).toContain(
     `<!-- factory:claim:${publications[0]} w1 ${unit} -->\n**Trabalho w1**`,
   );
+  const work = { ticket: idOf(issue), cycle: 1, status: "active", restrictions: [] };
+  expect(place.works.find(unit)).toMatchObject(work);
   const folder = join(place.deps.directory, "contents");
   const text = await readFile(join(folder, request.digest), "utf8");
   expect(hash("sha256", text)).toBe(request.digest);

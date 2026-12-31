@@ -9,6 +9,8 @@ import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Plan } from "@factory/shared/work-loop";
 import { createAuthorization } from "../../src/application/authorization.ts";
+import { createBirth } from "../../src/application/birth.ts";
+import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createRecover } from "../../src/application/recover.ts";
@@ -26,6 +28,7 @@ import {
   readingsInMemory,
   ticketsInMemory,
 } from "../doubles/records.ts";
+import { worksInMemory } from "../doubles/works.ts";
 import { endless } from "../doubles/writes.ts";
 import { openUnit } from "../open-unit.ts";
 
@@ -83,6 +86,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const stopping = new AbortController();
     const tickets = ticketsInMemory(kept, writes);
     const records = cycleInMemory(kept, writes);
+    const works = worksInMemory(kept, writes);
     const now = () => textOf(clock.now());
     const observe = createObserve({
       tickets,
@@ -105,8 +109,29 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       definitionBinding,
       now,
     });
-    const work = createWork({ tickets, records, observe, enter, send });
+    const giveBirth = createBirth({ tickets, works });
+    const control = createControl({ tickets, records, works, now });
+    const work = createWork({
+      tickets,
+      records,
+      works,
+      observe,
+      enter,
+      send,
+      giveBirth,
+      control,
+    });
     const planOf = (object: string): Plan => work.plan(object, clock.now());
+    /** One look at the objects that begin so. */
+    async function doAll(kind: string) {
+      const done: string[][] = [];
+      for (const object of work.objects().filter((one) => one.startsWith(kind)))
+        for (const operation of planOf(object).due) {
+          await operation.run(stopping.signal);
+          done.push([object, operation.name, operation.mark]);
+        }
+      return done;
+    }
     return {
       stopping,
       recover: createRecover({ tickets, contents }),
@@ -134,6 +159,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
           if (isStillDue) throw new Error(`${operation.name} ended, and is still due`);
         }
       },
+      giveBirth,
+      controlNow: control.run,
       authorization: createAuthorization({ tickets, records }),
       /** When the next cycle starts, if it is not now. */
       next: () => planOf("github-cycle").next?.toString({ fractionalSecondDigits: 3 }),
@@ -146,15 +173,9 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
         for (const operation of planOf("github-cycle").due) await operation.run(stopping.signal);
       },
       /** What the loop does in one look at the tickets. Answers with what it did. */
-      follow: async () => {
-        const done: string[][] = [];
-        for (const object of work.objects().filter((one) => one.startsWith("ticket/")))
-          for (const operation of planOf(object).due) {
-            await operation.run(stopping.signal);
-            done.push([object, operation.name, operation.mark]);
-          }
-        return done;
-      },
+      follow: () => doAll("ticket/"),
+      /** What the loop does in one look at the Works: the ones to be born, and then all of them. Answers with what it did. */
+      control: async () => [...(await doAll("ticket-debts/")), ...(await doAll("work/"))],
       tryAgain: createTryAgain({ tickets, now }),
       /** What a decision of the Factory owes to the ticket. */
       owe: (id: string, ...intentions: readonly Intention[]) =>
