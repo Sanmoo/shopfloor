@@ -47,9 +47,9 @@ const linesIn = (output: Buffer) => output.toString().split("\n").slice(0, -1);
 
 const lineIn = (output: Buffer) => output.toString().trim();
 
-/** The words of `git`, and the ones of the system. */
+/** The words of `git`, and the ones of the system. Without room for a reference, `git` only says that it did not write it. */
 const isFull = (reason: string) =>
-  /Out of diskspace|No space left on device|Disk quota exceeded/.test(reason);
+  /Out of diskspace|No space left on device|Disk quota exceeded|couldn't write/.test(reason);
 
 const hasNoRoom = (error: unknown) =>
   error instanceof Error && "code" in error && /^(ENOSPC|EDQUOT)$/.test(String(error.code));
@@ -260,8 +260,9 @@ export function createLocalRepositories(deps: {
       // It may have come behind another one, which was the only one that was looked at.
       const listed = await listAll(cwd, commit);
       if (listed.kind !== "done") return notReceived(listed);
-      const { kind } = await updateRefs(cwd, [`update ${unitRef({ unit, commit })} ${commit}`]);
-      if (kind !== "done") return { kind: "failed" };
+      const kept = await updateRefs(cwd, [`update ${unitRef({ unit, commit })} ${commit}`]);
+      if (kept.kind === "refused" && isFull(kept.reason)) return { kind: "full" };
+      if (kept.kind !== "done") return { kind: "failed" };
       await syncNames(cwd, unit);
       return { kind: "kept" };
     },

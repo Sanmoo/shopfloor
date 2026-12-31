@@ -285,6 +285,9 @@ test("nobody knows what `git` did not say about the commits", async (t) => {
   expect(await whenBroken("rev-list", 1, refused, keep)).toEqual({ kind: "missing" });
   expect(await whenBroken("ls-tree", 1, late, keep)).toEqual(failed);
   expect(await whenBroken("update-ref", 1, refused, keep)).toEqual(failed);
+  expect(await whenBroken("update-ref", 1, late, keep)).toEqual(failed);
+  const noRoom = said("fatal: cannot update ref 'refs/x': couldn't write 'refs/x.lock'\n");
+  expect(await whenBroken("update-ref", 1, noRoom, keep)).toEqual({ kind: "full" });
   const read = () => repositories.commitsIn({ ...range, without: [start] });
   expect(await whenBroken("rev-list", 1, refused, read)).toEqual(failed);
   const faults = () => repositories.faultsIn(range);
