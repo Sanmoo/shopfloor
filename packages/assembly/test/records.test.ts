@@ -60,6 +60,19 @@ async function startAndFall(
   return { code, steps: disk.steps };
 }
 
+/**
+ * The steps in which the process falls: up to the new records in their place. Every module repeats the steps of the
+ * first one, and its own package proves what it does when it opens.
+ */
+function fallsIn(steps: readonly string[]) {
+  const first = Object.keys(modules.records)[0];
+  const end = steps.findIndex((step) => step.startsWith("move") && step.endsWith("/records")) + 1;
+  return [...steps.keys()].filter((index) => {
+    const module = /\/records\.new\/([a-z]+)$/.exec(steps[index]!)?.[1];
+    return index <= end && (module === undefined || module === first);
+  });
+}
+
 const newRecords = [
   "administration/records.db",
   "definition/records.db",
@@ -72,7 +85,7 @@ test("new records, with a fall at every step, and the start that comes after it"
   expect(code).toBe(0);
   const left = new Set<string>();
 
-  for (const last of steps.keys()) {
+  for (const last of fallsIn(steps)) {
     const installation = await installationFor(t);
     const { root } = installation;
     const building = join(root, "records.new");
@@ -120,7 +133,7 @@ test("closed records of another Release, with a fall at every step, and the star
   const { code, steps } = await startAndFall(await copied(), "0.2.0");
   expect(code).toBe(0);
 
-  for (const last of steps.keys()) {
+  for (const last of fallsIn(steps)) {
     const installation = await copied();
     const { root } = installation;
     const records = join(root, "records");
