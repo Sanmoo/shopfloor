@@ -107,7 +107,8 @@ test("five targets are one query, and each one has its own files read", async (t
   });
 
   expect(queries()).toBe(1);
-  expect(count("fetch")).toBe(5);
+  // In each one, the names and then the contents.
+  expect(count("fetch")).toBe(10);
   expect(logged).toEqual([]);
   await expectNothingLeft();
 });
