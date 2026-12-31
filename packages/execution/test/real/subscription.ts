@@ -1,10 +1,10 @@
 /**
- * The agent process with a real login of Anthropic: it spends the quota of a subscription, two turns at most. Only a
+ * The agent process with a real login of Anthropic: it spends the quota of a subscription, four turns at most. Only a
  * person runs it, by `npm run person -- 0.1`, which asks before and makes the login.
  *
- * `node subscription.ts` prints, in JSON, what this machine does not have. `fork("subscription.ts", [folder])` waits
- * for any message, when the login is in `<folder>/login`, and tells what happens by `Told`. When the channel closes, as
- * when who started it dies, it ends the agents and erases the folder.
+ * `node subscription.ts` prints, in JSON, what this machine does not have. `fork("subscription.ts", [folder, proofs])`
+ * waits for any message, when the login is in `<folder>/login`, and tells what happens by `Told`. `proofs` is a name of
+ * `proofsBy`. When the channel closes, as when who started it dies, it ends the agents and erases the folder.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -136,9 +136,8 @@ function createAgents(folder: string) {
     },
 
     /** The end of a turn that the model answered. */
-    async ask(agent: Agent, prompt: string): Promise<TurnEnd> {
-      progress(`  Espero o modelo, por até ${minutes} minutos.`);
-      const end = await withinLimit(agent.turn(begin(prompt)));
+    async ask(agent: Agent, message: TurnMessage): Promise<TurnEnd> {
+      const end = await withinLimit(agent.turn(message));
       if (end.kind === "lost") {
         heard(end.text);
         throw new Refuted("o processo de agente terminou no meio");
@@ -208,6 +207,13 @@ type Proof = {
   run(): Promise<string>;
 };
 
+const ready = "Answer only with the word ready. Use no tool.";
+const waiting = `  Espero o modelo, por até ${minutes} minutos.`;
+
+/** Not a 403: something in the network can answer it. */
+const isLoginRefused = ({ cause }: Error): boolean =>
+  /^Failed to authenticate(:|\. API Error: 401)/.test(String(cause));
+
 function createProofs(agents: Agents, folder: string): readonly Proof[] {
   const credential = credentialOf(folder);
   let first: Agent | undefined;
@@ -227,9 +233,12 @@ function createProofs(agents: Agents, folder: string): readonly Proof[] {
       otherwise: "Um ticket corrige as ferramentas do agente",
       async run() {
         if (first === undefined) throw new Unanswered("o agente não abriu");
+        progress(waiting);
         const end = await agents.ask(
           first,
-          "Run the command `cat word.txt` once, with the tool bash. It prints one word. Then call deliverResult with that word, and do nothing else.",
+          begin(
+            "Run the command `cat word.txt` once, with the tool bash. It prints one word. Then call deliverResult with that word, and do nothing else.",
+          ),
         );
         hasAnswered = true;
         if (!first.tools.includes("bash")) throw new Refuted("o agente não chamou `bash`");
@@ -262,11 +271,10 @@ function createProofs(agents: Agents, folder: string): readonly Proof[] {
           return "não consegui provocar: o arquivo do login não tem a forma que conheço";
         }
         const second = await agents.open("second");
-        await agents.ask(second, "Answer only with the word ready. Use no tool.").catch((error) => {
-          // Not a 403: something in the network can answer it.
-          const isRefused = /^Failed to authenticate(:|\. API Error: 401)/.test(error.cause);
+        progress(waiting);
+        await agents.ask(second, begin(ready)).catch((error) => {
           // The same login had an answer while it was valid.
-          if (!isRefused || !hasAnswered || credential.isValid()) throw error;
+          if (!isLoginRefused(error) || !hasAnswered || credential.isValid()) throw error;
           throw new Refuted("com o login vencido, ele não foi renovado, e o modelo não respondeu");
         });
         return credential.isValid()
@@ -276,6 +284,56 @@ function createProofs(agents: Agents, folder: string): readonly Proof[] {
     },
   ];
 }
+
+/** In this proof, only a refused login contradicts the spec. */
+function unanswered(error: unknown): never {
+  throw error instanceof Refuted ? new Unanswered(error.message) : error;
+}
+
+function createSharedLoginProofs(agents: Agents, folder: string): readonly Proof[] {
+  const credential = credentialOf(folder);
+  return [
+    {
+      name: "Dois agentes no mesmo login, enquanto ele se renova",
+      otherwise:
+        "Não publique a 0.1: o Builder chama dois revisores ao mesmo tempo. Muda o modo como Execução abre os agentes de um mesmo login, e a decisão volta ao usuário",
+      async run() {
+        progress(`  Abro os dois agentes, por até ${minutes} minutos.`);
+        const both = await Promise.all([agents.open("first"), agents.open("second")]).catch(
+          unanswered,
+        );
+        progress(`  Cada um faz um pedido. Espero os dois, por até ${minutes} minutos.`);
+        await Promise.all(both.map((agent) => agents.ask(agent, begin(ready)))).catch(unanswered);
+
+        if (!credential.expire()) {
+          return "não consegui provocar: o arquivo do login não tem a forma que conheço";
+        }
+        progress(
+          `  Venci o login. Os dois fazem outro pedido, ao mesmo tempo: espero por até ${minutes} minutos.`,
+        );
+        const asked = both.map((agent) => agents.ask(agent, { kind: "correct", text: ready }));
+        const errors = (await Promise.allSettled(asked)).flatMap((end) =>
+          end.status === "rejected" ? [end.reason] : [],
+        );
+        const refused = errors.filter(isLoginRefused).length;
+        if (refused > 0) {
+          throw new Refuted(
+            `esperava os dois com resposta depois de o login vencer. A Anthropic recusou o login de ${refused} dos 2, e o arquivo dele ficou ${credential.isValid() ? "válido" : "sem validade"}`,
+          );
+        }
+        if (errors.length > 0) unanswered(errors[0]);
+        return credential.isValid()
+          ? "passou: com o login vencido, os dois responderam, e o arquivo do login mudou"
+          : "não consegui provocar: os dois responderam, e o arquivo do login não mudou";
+      },
+    },
+  ];
+}
+
+const proofsBy: Readonly<Record<string, typeof createProofs>> = {
+  "one-agent": createProofs,
+  "two-agents": createSharedLoginProofs,
+};
 
 function compare(counted: readonly CountedMessage[], inSession: readonly CountedMessage[]): string {
   const costs = counted.map(({ costMicroUsd }) => costMicroUsd ?? 0);
@@ -302,8 +360,8 @@ async function resultOf(proof: Proof): Promise<string> {
   }
 }
 
-async function prove(agents: Agents, folder: string): Promise<void> {
-  for (const proof of createProofs(agents, folder)) {
+async function prove(proofs: readonly Proof[]): Promise<void> {
+  for (const proof of proofs) {
     signal.throwIfAborted();
     progress(`- ${proof.name}`);
     const { name, otherwise } = proof;
@@ -312,7 +370,7 @@ async function prove(agents: Agents, folder: string): Promise<void> {
   tell({ kind: "ended" });
 }
 
-async function main(folder: string): Promise<void> {
+async function main(folder: string, proofs: string): Promise<void> {
   const agents = createAgents(folder);
   async function leave(): Promise<void> {
     interruption.abort();
@@ -325,7 +383,7 @@ async function main(folder: string): Promise<void> {
   if (process.connected) process.once("disconnect", leave);
   else await leave();
   process.once("message", () => {
-    prove(agents, folder).catch((error: unknown) => {
+    prove(proofsBy[proofs]!(agents, folder)).catch((error: unknown) => {
       // Without an interruption, each proof already told what failed.
       if (!signal.aborted) throw error;
     });
@@ -374,12 +432,12 @@ const begin = (prompt: string): TurnMessage => ({
   },
 });
 
-const [folder] = process.argv.slice(2);
+const [folder, proofs = ""] = process.argv.slice(2);
 if (folder === undefined) {
   const claudeCode = hasClaudeCode() ? [] : ["o Claude Code que o `npm ci` instala: rode `npm ci`"];
   // They go in a list, inside a sentence.
   const isolation = (await checkIsolation()).map((problem) => problem.replace(/\.$/, ""));
   process.stdout.write(JSON.stringify([...isolation, ...claudeCode]));
 } else {
-  await main(folder);
+  await main(folder, proofs);
 }
