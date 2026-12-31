@@ -77,7 +77,10 @@ async function readRepositories({ asApp, query }: Steps) {
       variables: {},
     }),
   );
-  const { data } = foundIn<Named>(byName);
+  const { data, errors } = foundIn<Named>(byName);
+  // With another error, a null does not say that GitHub hides it.
+  if (errors.some(({ type }) => type !== "NOT_FOUND" && type !== "FORBIDDEN"))
+    throw new Error(`a consulta respondeu ${written(errors)}`);
   return {
     list,
     listed: list.status === 200 ? (list.body as Listed) : undefined,
@@ -120,7 +123,8 @@ export const publicWithoutApp = (steps: Steps): Proof => ({
   run: async () => {
     const expected = "o repositório no GraphQL, e não na lista";
     const { list, listed, named } = await readRepositories(steps);
-    if (listed === undefined) throw new Error(`a lista respondeu ${answerOf(list)}`);
+    // Out of an empty list, everything is missing.
+    if (!listed?.repositories.length) throw new Error(`a lista respondeu ${answerOf(list)}`);
     const found = named.get(withoutApp);
     if (found === undefined) return refute(expected, "nada no GraphQL");
     if (found.isPrivate) return refute(expected, "o repositório como privado");
@@ -168,9 +172,9 @@ export const branchBelow = ({ asApp, branch, query, until }: Steps): Proof => ({
   },
 });
 
-/** Whether GitHub is who refused. Without it, the network or a trouble there says nothing. */
+/** Whether GitHub is who refused. Without it, the network, a limit or a trouble there says nothing. */
 const isRefusal = (stderr: string): boolean =>
-  !/returned error: 5/.test(stderr) &&
+  !/returned error: (408|429|5)|rate limit/i.test(stderr) &&
   /^remote:|returned error: 4|remote error|did not send all necessary objects|not our ref/m.test(
     stderr,
   );
@@ -299,7 +303,7 @@ export const pullRequestOutOfReach = (steps: Steps): Proof => ({
   otherwise:
     "Em Condução, a leitura do lote, como diz o resultado: sem isso, o Ticket ficaria sem conclusão para sempre",
   run: async () => {
-    const { app, asApp, person, pullRequest, until } = steps;
+    const { app, asApp, person, pullRequest, query, until } = steps;
     const ticket = await bodyOf<Created>(
       asApp("POST", `/repos/${owner}/${publicRepository}/issues`, {
         title: `${mark}: Ticket com um PR fora do alcance`,
@@ -310,12 +314,12 @@ export const pullRequestOutOfReach = (steps: Steps): Proof => ({
     const batch = ticketBatch(ticket.node_id);
     const linkedIn = (reply: Reply) =>
       foundIn<Batch>(reply).data.tickets?.[0]?.closedByPullRequestsReferences?.nodes;
-    const ofOwner = await until(
-      () => call(person, "POST", "/graphql", batch),
-      (reply) => Boolean(linkedIn(reply)?.[0]),
-    );
-    if (!linkedIn(ofOwner)?.[0])
+    const isLinked = (reply: Reply) => Boolean(linkedIn(reply)?.[0]);
+    if (!isLinked(await until(() => call(person, "POST", "/graphql", batch), isLinked)))
       return "não consegui provocar: nem para o dono o GitHub mostra o PR ligado ao Ticket";
+    // Otherwise, the list without it could be a late copy, and not the reach of the token.
+    if (!isLinked(await query(batch)))
+      throw new Error("o App, com o alcance inteiro, ainda não vê o PR que o dono já vê");
 
     const near = await app.token({ repositories: [publicRepository] });
     const reply = keepAnswer(
