@@ -130,7 +130,11 @@ test("the sandbox is let go of only when all is recorded, and a fall right after
   logged.length = 0;
   place.module().start();
   // The work loop pays it, without anybody asking.
-  await vi.waitFor(() => expect(owing()).toBe(0));
+  await vi.waitFor(async () => {
+    // If it had tried before the fall, it waits for the next time.
+    await place.clock.advance(60_000);
+    expect(owing()).toBe(0);
+  });
   expect([...sandboxPreservation.released]).toEqual(["S1"]);
   expect(await preserve()).toEqual({ kind: "preserved" });
   const { points } = place.changeOf().occurrences[0]!;
