@@ -156,11 +156,12 @@ export function paid(work: Work, due: Due): Work {
   return { ...work, currentRun: confirmed };
 }
 
-const isElsewhere = ({ integration }: Work): boolean =>
-  integration !== null && integration !== "undetermined" && integration.branch !== null;
+/** Wherever it went, there is nothing else to do for it. */
+const isMerged = ({ integration }: Work): boolean =>
+  integration !== null && integration !== "undetermined";
 
 function levelOf(work: Work): Level {
-  if (work.status !== "active" || isElsewhere(work)) return "ended";
+  if (work.status !== "active" || isMerged(work)) return "ended";
   if (isRestricted(work, "interrupted")) return "interrupted";
   return work.restrictions.length > 0 ? "suspended" : "free";
 }
@@ -198,16 +199,16 @@ export const interrupted = (work: Work, now: string): Work =>
 /** Somebody told it to go on. Whatever else holds it still does. */
 export const resumed = (work: Work): Work => levelled(restricted(work, "interrupted", null));
 
-/** Its own pull request was merged. Who decides what that makes of the Work reads the pull request first. */
+/** Its own pull request was merged. */
 export function mergeSeen(
   work: Work,
   integration: NonNullable<Work["integration"]>,
   now: string,
 ): Work {
   // It was merged once: what was proved of it does not change.
-  if (work.integration !== null && work.integration !== "undetermined") return work;
+  if (isMerged(work)) return work;
   const next = { ...work, integration };
-  return work.status === "active" && !isElsewhere(next)
+  return work.status === "active" && !isMerged(next)
     ? levelled(restricted(next, "checking-integration", now))
     : levelled(next);
 }
@@ -219,7 +220,7 @@ export function controlled(work: Work, standing: Standing, now: string): Work {
   // A merge closes the ticket: before anybody calls it canceled, the pull request has to be read.
   const mayBeDelivered = isDeliveredElsewhere || withdrawal?.code === "ticket-closed";
   if (withdrawal !== null && !mayBeDelivered) return canceled(work, withdrawal);
-  const isChecking = mayBeDelivered || (work.integration !== null && !isElsewhere(work));
+  const isChecking = mayBeDelivered || work.integration === "undetermined";
   const read = restricted(work, "authorization-inconclusive", isKnown ? null : now);
   return levelled(restricted(read, "checking-integration", isChecking ? now : null));
 }
