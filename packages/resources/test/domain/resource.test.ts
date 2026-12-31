@@ -69,6 +69,7 @@ test("a request with nothing in the way: the resource, with both protections and
       waiting: null,
       blocked: null,
       looks: null,
+      returns: 0,
       check: null,
       ending: null,
       cessation: null,

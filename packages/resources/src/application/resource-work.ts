@@ -22,7 +22,15 @@ import {
 } from "../domain/ending.ts";
 import type { Account } from "../domain/image.ts";
 import type { Informed } from "../domain/informed.ts";
-import { beginReading, closeCheck, isCheckDue, see, seeAlive, vanish } from "../domain/life.ts";
+import {
+  beginReading,
+  closeCheck,
+  isCheckDue,
+  isVerifying,
+  see,
+  seeAlive,
+  vanish,
+} from "../domain/life.ts";
 import { beginLooks, beginLooksLater, isLookDue, type Looks } from "../domain/looks.ts";
 import { afterSilence, type Waiting } from "../domain/reason.ts";
 import {
@@ -281,32 +289,46 @@ export function createResourceWork(deps: {
     else if (instance === null) conclude(await search(id, reached));
     else {
       const seen = await readInstance(reached, instance);
+      if (seen === "alive" && isVerifying(resources.find(id)!)) await startAgain(id, instance);
       conclude((current) => see(current, seen, now()));
     }
     return undefined;
   }
 
-  /** Answers `alive` only by its own reading. Once the end began, the looks are of the end, and this reading does not count as one. */
+  /**
+   * Answers `alive` only by its own reading, and who asked records it. Once the end began, the looks are of the end, and this reading does not count
+   * as one.
+   */
   async function readLife(id: string, instance: string) {
     const reached = await reachAccount(resources.find(id)!);
     if (!isOperable(resources.find(id)!)) return undefined;
     if (typeof reached === "string") return missLook(id, reached);
     const seen = await readInstance(reached, instance);
     if (!isOperable(resources.find(id)!)) return undefined;
+    if (seen === "alive") return seen;
     change(id, (current) => {
-      if (seen === "alive") return seeAlive(current);
       if (seen === "failed") return passLook(current, null, now());
       return vanish(current, seen === "terminal" ? "ended" : seen);
     });
-    return seen === "alive" ? seen : undefined;
+    return undefined;
   }
 
-  /** A machine that the provider started again has its disk, and not the program. If it already runs, nothing changes. */
-  async function startAgain(id: string, instance: string) {
-    const reached = await reach(resources.find(id)!);
-    if (typeof reached === "string") return;
-    const started = await linkOf(reached, id, instance).start();
-    if (started.kind === "unreachable") deps.reportSilence(id, started.detail);
+  /**
+   * A machine that the provider started again has its disk, and not the program. If it already runs, nothing changes. The machine is alive also when
+   * the program does not start in time.
+   */
+  const startAgain = (id: string, instance: string) =>
+    deps.within(30, async () => {
+      const reached = await reach(resources.find(id)!);
+      if (typeof reached === "string") return;
+      const started = await linkOf(reached, id, instance).start();
+      if (started.kind === "unreachable") deps.reportSilence(id, started.detail);
+    });
+
+  /** Who hears that it came back uses it at once, and only once: the program goes first. */
+  async function comeBack(id: string, instance: string) {
+    await startAgain(id, instance);
+    change(id, seeAlive);
   }
 
   async function end(id: string, instance: string) {
@@ -415,7 +437,9 @@ export function createResourceWork(deps: {
     if (looks !== null) {
       return planOfLooks(looks, "read-life", async () => {
         const read = await readLife(id, instance);
-        return read === "alive" ? undefined : read;
+        if (read !== "alive") return read;
+        await comeBack(id, instance);
+        return undefined;
       });
     }
     if (ending === null) return { due: [] };
@@ -458,15 +482,15 @@ export function createResourceWork(deps: {
       const resource = resources.find(id)!;
       const { instance } = resource;
       if (instance === null || !isOperable(resource)) return;
-      // The first one is made here, and the loop makes the others.
-      change(id, (current) => beginReading(current, beginLooksLater(now())));
+      const looks = beginLooksLater(now());
       let isAlive = false;
       await deps.within(30, async () => {
         isAlive = (await readLife(id, instance)) === "alive";
-        if (isAlive) await startAgain(id, instance);
+        if (isAlive) await comeBack(id, instance);
       });
-      // Another reading, which began before this one, may have ended the looks.
-      if (!isAlive) change(id, (current) => beginReading(current, beginLooksLater(now())));
+      // Only now is it something to find out, and the loop makes the other looks: one that runs at once did not come back from anywhere, and until
+      // then nobody has a reason to stop using it.
+      change(id, (current) => (isAlive ? seeAlive(current) : beginReading(current, looks)));
     },
   };
 }

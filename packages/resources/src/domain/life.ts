@@ -9,9 +9,14 @@ import { isOpen, isOperable, isUncertain, type Resource } from "./resource.ts";
 export const beginReading = (resource: Resource, looks: Looks): Resource =>
   isOperable(resource) && resource.looks === null ? { ...resource, looks } : resource;
 
+/** Nobody knows whether it still runs, and somebody is finding out. */
+export const isVerifying = (resource: Resource): boolean =>
+  isOperable(resource) && resource.looks !== null;
+
+/** It came back, and who uses it has to hear of it. */
 export const seeAlive = (resource: Resource): Resource =>
-  isOperable(resource) && resource.looks !== null
-    ? { ...resource, looks: null, waiting: null }
+  isVerifying(resource)
+    ? { ...resource, looks: null, waiting: null, returns: resource.returns + 1 }
     : resource;
 
 /** It stopped, and the Factory did not ask for it. The protections stay: who answers for each one still has to say what was lost. */

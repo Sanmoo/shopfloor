@@ -7,7 +7,7 @@ import {
 } from "../../api-test/sandbox-situation.ts";
 import { markedKey } from "../doubles/provider-world.ts";
 import { buildProgram, sandbox } from "../sandbox.ts";
-import { offered, r1, requested, s1 } from "./resources.ts";
+import { offered, owner, r1, requested, s1 } from "./resources.ts";
 
 sandboxSituationContractTests("stand-in", async () => {
   const sandboxSituation = sandboxSituationStandIn();
@@ -163,9 +163,11 @@ test("a sandbox in use disappears: `ceased`, both protections stay, and the slot
   expect(world.ends).toEqual([]);
 });
 
-test("the reading fails: the loop reads again 10 seconds after, and not at its next turn", async (t) => {
-  const { module, clock, world, resource } = await offered(t);
+test("the reading fails: the loop reads again 10 seconds after, and not at its next turn, and tells that it runs", async (t) => {
+  const { module, clock, world, neighbors, resource } = await offered(t);
   await clock.advance(5 * minute);
+  const { execution, engineering } = neighbors.resourceChanges;
+  expect([execution.received, engineering.received]).toEqual([[owner], [owner]]);
   world.isDown = true;
   const { sandboxSituation } = module;
   expect(await sandboxSituation.verify({ resource })).toEqual({ kind: "verifying" });
@@ -173,6 +175,11 @@ test("the reading fails: the loop reads again 10 seconds after, and not at its n
   await clock.advance(10 * second);
   expect(timesOf(world.readings)).toEqual(["10:05:10"]);
   expect(await sandboxSituation.read({ resource })).toEqual({ kind: "alive" });
+  await clock.advance(5 * minute);
+  expect([execution.received, engineering.received]).toEqual([
+    [owner, owner],
+    [owner, owner],
+  ]);
 });
 
 describe("with the program that goes in every image", () => {

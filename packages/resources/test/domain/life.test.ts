@@ -37,6 +37,7 @@ const operable: Resource = {
   waiting: null,
   blocked: null,
   looks: null,
+  returns: 0,
   check: null,
   ending: null,
   cessation: null,
@@ -86,7 +87,7 @@ test("a machine that vanished keeps the protections, and one that runs has nothi
   for (const cessation of ["ended", "absent"] as const) {
     expect(vanish(waiting, cessation)).toEqual({ ...operable, cessation, outcome: "vanished" });
   }
-  expect(seeAlive(waiting)).toEqual(operable);
+  expect(seeAlive(waiting)).toEqual({ ...operable, returns: 1 });
   expect(seeAlive(operable)).toBe(operable);
   expect(seeAlive(ending)).toBe(ending);
   expect(vanish(ending, "absent")).toBe(ending);
@@ -178,6 +179,6 @@ test("a reading out of turn changes what it proves, and no look that is marked",
     });
   }
   expect(see({ ...ending, ...waiting }, "alive", later)).toEqual(ending);
-  expect(see({ ...verifying, ...waiting }, "alive", later)).toEqual(operable);
+  expect(see({ ...verifying, ...waiting }, "alive", later)).toEqual({ ...operable, returns: 1 });
   expect(see({ ...operable, ...waiting }, "alive", later)).toEqual(operable);
 });

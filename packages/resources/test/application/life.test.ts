@@ -197,6 +197,8 @@ describe("after a start", () => {
     expect(world.readings).toHaveLength(1);
     expect(await situation.read(S1)).toEqual({ kind: "alive" });
     expect(restarted.due()).toEqual([]);
+    // What somebody lost with the Controller may be done now.
+    expect(restarted.notices().map(({ mark }) => mark)).toEqual(["open/1", "open/1"]);
   });
 
   test("a reading that fails waits for the next look", async () => {
