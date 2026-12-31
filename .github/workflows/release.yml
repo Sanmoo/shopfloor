@@ -77,3 +77,63 @@ jobs:
           path: dist/
           retention-days: 14
           if-no-files-found: error
+
+  # It uses real accounts. One script at a time, and one that fails does not stop the others.
+  acceptance:
+    name: acceptance (${{ matrix.script }})
+    needs: [prepare, test, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: release
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        script: [start]
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-machine
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: factory-${{ needs.prepare.outputs.version }}
+          path: dist/
+
+      # Only this step and the next one receive credentials.
+      - name: Script
+        id: script
+        # Less than the job, so that there is time left for the next step.
+        timeout-minutes: 105
+        run: node "acceptance/0.1/$SCRIPT.ts"
+        env:
+          SCRIPT: ${{ matrix.script }}
+          ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}
+          ACCEPTANCE_APP_PRIVATE_KEY: ${{ secrets.ACCEPTANCE_APP_PRIVATE_KEY }}
+          ACCEPTANCE_PERSON_TOKEN: ${{ secrets.ACCEPTANCE_PERSON_TOKEN }}
+          LIZARD_API_KEY: ${{ secrets.LIZARD_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+      # Also after somebody cancels the job. GitHub then gives five minutes to everything that is left.
+      - name: Clean up, and encrypt the records of a failure
+        if: always()
+        timeout-minutes: 5
+        run: node acceptance/finish.ts
+        env:
+          OUTCOME: ${{ steps.script.outcome }}
+          ACCEPTANCE_PERSON_TOKEN: ${{ secrets.ACCEPTANCE_PERSON_TOKEN }}
+          LIZARD_API_KEY: ${{ secrets.LIZARD_API_KEY }}
+          RECORDS_ENCRYPTION_KEY: ${{ secrets.RECORDS_ENCRYPTION_KEY }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: acceptance-${{ matrix.script }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance-records.enc
+          retention-days: 14
+          # After a success there is none.
+          if-no-files-found: ignore
