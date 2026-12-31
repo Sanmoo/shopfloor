@@ -7,6 +7,7 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { ChangeTools } from "@factory/execution/api/change-tools";
+import type { PublishActivity } from "@factory/execution/api/publish-activity";
 import type { RunEndings } from "@factory/execution/api/run-endings";
 import type { DeclarationCheck } from "@factory/resources/api/declaration-check";
 import type { ResourceChanges } from "@factory/resources/api/resource-changes";
@@ -27,14 +28,16 @@ import {
 } from "@factory/shared/sqlite";
 import { failures, startWorkLoop } from "@factory/shared/work-loop";
 import { createCandidateTargets } from "./adapters/candidate-targets.ts";
+import { createCodeHost } from "./adapters/code-host.ts";
 import { createCommittedFiles } from "./adapters/committed-files.ts";
 import { createDefinitionFiles } from "./adapters/definition-files.ts";
-import { answersIn, changesIn, repositoriesIn, steps } from "./adapters/records.ts";
+import { answersIn, changesIn, publicationsIn, repositoriesIn, steps } from "./adapters/records.ts";
 import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { PreservationRisk } from "./api/preservation-risk.ts";
+import type { WorkAuthorization } from "./api/work-authorization.ts";
 import type { WorkUnits } from "./api/work-units.ts";
 import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
 import { createBringTarget } from "./application/bring-target.ts";
@@ -50,10 +53,12 @@ import { createInspect } from "./application/inspect.ts";
 import { createPrepare } from "./application/prepare.ts";
 import { createPreservationRisk } from "./application/preservation-risk.ts";
 import { createPreserve } from "./application/preserve.ts";
+import { createPublishActivity } from "./application/publish-activity.ts";
 import { createReceiving } from "./application/receiving.ts";
 import { createRequestPreservation } from "./application/request-preservation.ts";
 import { createResourceChanges } from "./application/resource-changes.ts";
 import { createRunEndings } from "./application/run-endings.ts";
+import { createSendBranch } from "./application/send-branch.ts";
 import { createThreeSteps } from "./application/three-steps.ts";
 import { createWorkUnits } from "./application/work-units.ts";
 
@@ -98,6 +103,7 @@ export type Deps = {
     sandboxSituation: SandboxSituation;
     sandboxPreservation: SandboxPreservation;
   };
+  steering: { workAuthorization: WorkAuthorization };
 };
 
 export type Adapters = {
@@ -115,16 +121,19 @@ export type Module = {
   changeTools: ChangeTools;
   runEndings: RunEndings;
   resourceChanges: ResourceChanges;
+  /** Only for the tests of this module: it sends the branch, and nobody opens the pull request yet. */
+  unfinishedPublishActivity: PublishActivity;
 };
 
 export async function createEngineering(
   deps: Deps,
   adapters: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
-  const { directory, clock, log, github, administration, definition, resources } = deps;
+  const { directory, clock, log, github, administration, definition, resources, steering } = deps;
   const { openDatabase: open = openDatabase, runGit: run = runGit } = adapters;
   const database = open(databaseIn(directory), steps);
   const changes = changesIn(database, clock);
+  const publications = publicationsIn(database, clock);
   const records = repositoriesIn(database);
   const repositories = createLocalRepositories({ directory, github, log, runGit: run });
   const stopping = new AbortController();
@@ -175,9 +184,25 @@ export async function createEngineering(
     receiving: createReceiving({ ...received, threeSteps: (step) => step() }),
     onFailure: (about, error) => log({ code: "work-not-looked-for", ...about, error }),
   });
+  const publishActivity = createPublishActivity({
+    publications,
+    changes,
+    sendBranch: createSendBranch({
+      ...administration,
+      ...steering,
+      publications,
+      changes,
+      repositories,
+      codeHost: createCodeHost({ directory, github, log, runGit: run }),
+      now,
+    }),
+    now,
+    wake: (object) => loop?.wake(object),
+  });
   const around = {
     ...resources,
     changes,
+    publications,
     answers,
     workspace,
     inTurn,
@@ -195,7 +220,10 @@ export async function createEngineering(
       list: async () => ({
         kind: "read",
         failures: failures(database),
-        unreadable: changes.damaged().map((id) => ({ what: "a Mudança", id })),
+        unreadable: [
+          ...changes.damaged().map((id) => ({ what: "a Mudança", id })),
+          ...publications.damaged().map((id) => ({ what: "a Publicação", id })),
+        ],
       }),
     },
     installationChanges: {
@@ -242,15 +270,20 @@ export async function createEngineering(
     preservationRisk: createPreservationRisk(around),
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
+    unfinishedPublishActivity: publishActivity,
     async recover() {
       await repositories.recover();
       await findWhatCame();
     },
     start() {
       loop = startWorkLoop({
-        objects: () => [...copies.objects(), ...debts.objects()],
-        plan: (object, instant) =>
-          debts.isOf(object) ? debts.plan(object) : copies.plan(object, instant),
+        objects: () => [...copies.objects(), ...debts.objects(), ...publishActivity.objects()],
+        plan(object, instant) {
+          if (debts.isOf(object)) return debts.plan(object);
+          return publishActivity.isOf(object)
+            ? publishActivity.plan(object, instant)
+            : copies.plan(object, instant);
+        },
         database,
         clock,
         log,

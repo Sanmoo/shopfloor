@@ -325,6 +325,15 @@ export function createLocalRepositories(deps: {
       return { kind: "read", emergencies: [...new Set(emergencies)], largeFiles };
     },
 
+    async workflowsIn({ number, commit, without }) {
+      const compared = ["diff-tree", "-r", "-z", "--name-only", without, commit];
+      const command = { maxOutputBytes: largestList };
+      const args = [...compared, "--", ".github/workflows/"];
+      const listed = await run(folderOf(number), args, command);
+      if (listed.kind !== "done") return { kind: "failed" };
+      return { kind: "read", paths: listed.output.toString().split("\0").slice(0, -1) };
+    },
+
     async recover() {
       await endGitIn(directory);
       const left = ["*.git/**/*.lock", "*.git/objects/**/tmp_*"];

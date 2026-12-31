@@ -61,14 +61,15 @@ export function discarded(
   return leftAs(withLoss(over, loss), { sandbox, outcome: "loss-recorded", isFinal: true });
 }
 
-/** `retained`: Execution could not save the work, and knows of no episode. */
+/** `hasPublication`: the run asked for one, and it may have prepared nothing. `retained`: Execution could not save the work, and knows of no episode. */
 export function runOver(
   change: Change,
   run: string,
+  hasPublication: boolean,
   retained: { readonly id: string; readonly at: string; readonly cause: Fact } | null,
 ): Change {
-  if (change.overRuns.includes(run) || !change.occurrences.some((each) => each.run === run))
-    return change;
+  const isKnown = hasPublication || change.occurrences.some((each) => each.run === run);
+  if (change.overRuns.includes(run) || !isKnown) return change;
   const over = closed(change, (each) => each.run === run);
   const held = heldIn(over).filter((code) => code.run === run);
   const quiet = held.reduce<Change>(

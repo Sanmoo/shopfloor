@@ -3,6 +3,7 @@ import { declarationCheckStandIn } from "@factory/resources/api-test/declaration
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
+import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createCopies } from "../../src/application/copies.ts";
@@ -15,24 +16,28 @@ import { createPrepare } from "../../src/application/prepare.ts";
 import { createPreservationRisk } from "../../src/application/preservation-risk.ts";
 import { createPreserve } from "../../src/application/preserve.ts";
 import { createReceiving } from "../../src/application/receiving.ts";
+import { createPublishActivity } from "../../src/application/publish-activity.ts";
 import { createRequestPreservation } from "../../src/application/request-preservation.ts";
 import { createResourceChanges } from "../../src/application/resource-changes.ts";
 import { createRunEndings } from "../../src/application/run-endings.ts";
+import { createSendBranch } from "../../src/application/send-branch.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
+import type { Publication } from "../../src/domain/publication.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import {
   committedFilesInMemory,
   definitionFilesInMemory,
   type DefinitionState,
 } from "../doubles/files.ts";
-import { type GitHubState, targetsIn } from "../doubles/github.ts";
+import { codeHostIn, type GitHubState, targetsIn } from "../doubles/github.ts";
 import {
   answersInMemory,
   type AnswerState,
   changesInMemory,
+  publicationsInMemory,
   repositoriesInMemory,
 } from "../doubles/records.ts";
 import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
@@ -55,6 +60,8 @@ export const graph: Graph = new Map([
   ["e1", { parents: ["c1"], files: { "pay.ts": "e" }, isEmergency: true }],
   ["e2", { parents: ["e1"], files: { "pay.ts": "e2" }, largeFiles: ["big.bin"] }],
   ["e3", { parents: ["c2"], files: { "pay.ts": "e3" }, isEmergency: true }],
+  // It changes a workflow.
+  ["w1", { parents: ["a1"], files: { ".github/workflows/ci.yml": "x" } }],
   // The history of the target was written again.
   ["b1", { parents: [], files: dockerfile(3) }],
 ]);
@@ -72,6 +79,7 @@ export function installation() {
     ],
     isDown: false,
     fates: [],
+    sent: [],
   };
   const change: Change = {
     asked: { definition: "acme/factory-definition@1", target: "app", ticketSlug: "42", footer: "" },
@@ -127,12 +135,15 @@ export function installation() {
   const logged: object[] = [];
   const definition: DefinitionState = new Map();
   const operatingCondition = operatingConditionStandIn();
+  const workAuthorization = workAuthorizationStandIn();
+  const publications = new Map<string, Publication>();
 
   /** Another process, over the same records. */
   function create() {
     const stopping = new AbortController();
     const doubles = {
       changes: changesInMemory(changes, answers, writes),
+      publications: publicationsInMemory(publications, writes),
       records: repositoriesInMemory(records, writes),
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
@@ -197,6 +208,18 @@ export function installation() {
       ...around,
       newId: () => `command-${(ids += 1)}`,
     });
+    const publish = createPublishActivity({
+      ...doubles,
+      sendBranch: createSendBranch({
+        ...doubles,
+        codeHost: codeHostIn(github, graph, writes),
+        operatingCondition,
+        workAuthorization,
+        now,
+      }),
+      now,
+      wake: () => {},
+    });
     /** What the loop does in one look. */
     async function work() {
       const plans = copies.objects().map((object) => copies.plan(object, clock.now()));
@@ -229,6 +252,17 @@ export function installation() {
         const due = debts.objects().flatMap((object) => debts.plan(object).due);
         for (const { run } of due) await run();
       },
+      publish,
+      /** What the loop does in one look at the publications. Answers what each operation did, or when the next one is. */
+      send: async () => {
+        const plans = publish.objects().map((object) => publish.plan(object, clock.now()));
+        const waits: unknown[] = [];
+        for (const { due, next } of plans) {
+          for (const { run } of due) waits.push(await run(stopping.signal));
+          if (next) waits.push(next.toString());
+        }
+        return waits;
+      },
       stop: () => stopping.abort(),
       work,
       /** The next try of the copy, which is not before this. */
@@ -250,6 +284,8 @@ export function installation() {
     preservation,
     definition,
     operatingCondition,
+    workAuthorization,
+    publications,
     logged,
     create,
   };

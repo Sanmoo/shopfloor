@@ -67,7 +67,7 @@ engineeringFailuresContractTests("real", async (t) => {
 });
 
 test("a damaged Change keeps its name and holds only its own unit", async (t) => {
-  const { definitionContent, module, damageChange } = await engineeringFor(t);
+  const { definitionContent, module, damageChange, database } = await engineeringFor(t);
   definitionContent.keep(definition);
   const { workUnits, engineeringFailures } = module();
   await workUnits.register(w1);
@@ -81,7 +81,10 @@ test("a damaged Change keeps its name and holds only its own unit", async (t) =>
   const w2 = { ...w1, unit: "0b1c2d3e-0000-4000-8000-000000000000", ticketSlug: "43" };
   const registered = { kind: "registered", branch: "factory/43-0b1c2d3e" };
   expect(await workUnits.register(w2)).toEqual(registered);
+  const insert = "INSERT INTO publications (id, document, unit, is_open) VALUES (?, 'x', ?, 1)";
+  database.transaction((db) => db.run(insert, `${w2.unit}/r1/1`, w2.unit));
   expect((await engineeringFailures.list()).unreadable).toEqual([
     { what: "a Mudança", id: w1.unit },
+    { what: "a Publicação", id: w2.unit },
   ]);
 });

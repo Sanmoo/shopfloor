@@ -295,6 +295,8 @@ test("nobody knows what `git` did not say about the commits", async (t) => {
     expect(await whenBroken("rev-list", times, refused, faults)).toEqual(failed);
   expect(await whenBroken("cat-file", 1, refused, faults)).toEqual(failed);
   expect(await faults()).toEqual({ kind: "read", emergencies: [], largeFiles: [] });
+  const workflows = () => repositories.workflowsIn(range);
+  expect(await whenBroken("diff-tree", 1, refused, workflows)).toEqual(failed);
 });
 
 test("a commit of the Factory is known by its author, or by a line of its message", async (t) => {
@@ -316,6 +318,23 @@ test("a commit of the Factory is known by its author, or by a line of its messag
     emergencies: [author, trailer],
     largeFiles: [],
   });
+});
+
+test("the workflows that changed, came or went away, and nothing else", async (t) => {
+  const { sandbox, repositories, receive } = await begin(t);
+  const at = (files: Record<string, string>) => commitOnly(sandbox, "refs/heads/main", files);
+  const [kept, changed, gone, born] = ["a", "b", "c", "é d"].map(
+    (name) => `.github/workflows/${name}.yml`,
+  ) as [string, string, string, string];
+  const others = { ".github/dependabot.yml": "1", "workflows/x.yml": "1" };
+  const one = await at({ ...others, [kept]: "1", [changed]: "1", [gone]: "1" });
+  const other = await at({ [kept]: "1", [changed]: "2", [born]: "1" });
+  await receive(other);
+  const range = { number: 777, commit: other, without: one };
+  const paths = [changed, gone, born];
+  expect(await repositories.workflowsIn(range)).toEqual({ kind: "read", paths });
+  const same = { ...range, without: other };
+  expect(await repositories.workflowsIn(same)).toEqual({ kind: "read", paths: [] });
 });
 
 test("what is of the agent is what the start does not have, if the two meet", async (t) => {

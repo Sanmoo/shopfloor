@@ -17,6 +17,7 @@ import { gitHubFake } from "@factory/shared/github-fake";
 import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { assert, expect, type TestContext, vi } from "vitest";
+import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { steps } from "../../src/adapters/records.ts";
 import { createEngineering, type Lifecycle, type Module } from "../../src/module.ts";
 import { type GitHubState, worldOf } from "../doubles/github.ts";
@@ -55,6 +56,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const database = memory.open();
   const definitionContent = definitionContentStandIn();
   const operatingCondition = operatingConditionStandIn();
+  const workAuthorization = workAuthorizationStandIn();
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
   const sandboxSituation = sandboxSituationStandIn();
   const sandboxPreservation = sandboxPreservationStandIn();
@@ -88,6 +90,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
       sandboxSituation,
       sandboxPreservation,
     },
+    steering: { workAuthorization },
   };
   const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
   let module: Module & Lifecycle = await create();
@@ -124,6 +127,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     database,
     definitionContent,
     operatingCondition,
+    workAuthorization,
     sandboxOperation,
     sandboxSituation,
     sandboxPreservation,
@@ -206,13 +210,13 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
 
       const { header, token } = await credentials();
       const commands = run.mock.calls.map(([command]) => command);
-      const tables = ["changes", "repositories", "answers", "failures"];
+      const tables = ["changes", "publications", "repositories", "answers", "failures"];
       const rows = tables.map((table) => database.read.all(`SELECT * FROM ${table}`));
       const seen = JSON.stringify([rows, logged, commands.map(({ args }) => args)]);
       expect(seen).not.toContain(token);
       expect(seen).not.toContain(header);
       const withToken = commands.filter(({ env }) => JSON.stringify(env).includes(header));
-      expect(new Set(withToken.map(programOf))).toEqual(new Set(["fetch"]));
+      for (const command of withToken) expect(["fetch", "push"]).toContain(programOf(command));
     },
   };
 }
