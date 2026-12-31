@@ -45,6 +45,10 @@ export type GitHubState = {
   readonly fates: Fate[];
   /** The commit of each branch that left for GitHub, in order, whatever came of it. */
   readonly sent?: string[];
+  /** What each pull request that left for GitHub has. The same. */
+  readonly opened?: Asked[];
+  /** What a reading shows, while GitHub does not show what happened since. */
+  stale?: Pick<RepositoryState, "branches" | "pullRequests"> | undefined;
   /** Why GitHub does not take the next branch, when it leaves. */
   refusal?: Awaited<ReturnType<CodeHost["push"]>> | undefined;
   /** What happens in the world while the next sending is prepared, before its last question. */
@@ -81,7 +85,10 @@ const urlOf = ({ name }: RepositoryState, { number }: PullRequestState) =>
   `https://github.com/${name}/pull/${number}`;
 
 /** A reference that does not let this branch exist. */
-function inTheWayOf({ branches }: RepositoryState, branch: string): string | null {
+function inTheWayOf(
+  { branches }: Pick<RepositoryState, "branches">,
+  branch: string,
+): string | null {
   const found = Object.keys(branches).find(
     (other) => branch.startsWith(`${other}/`) || other.startsWith(`${branch}/`),
   );
@@ -155,12 +162,13 @@ export function codeHostIn(
       if (state.isDown || signal.aborted) return { kind: "inconclusive" };
       const found = byNode(state, repository.node);
       if (found === undefined) return { kind: "no-access" };
+      const shown = state.stale ?? found;
       return {
         kind: "read",
         name: found.name,
-        tip: found.branches[branch] ?? null,
-        inTheWay: inTheWayOf(found, branch),
-        pullRequests: found.pullRequests
+        tip: shown.branches[branch] ?? null,
+        inTheWay: inTheWayOf(shown, branch),
+        pullRequests: shown.pullRequests
           .filter(({ head }) => head === branch)
           .map((one) => ({
             number: one.number,
@@ -205,10 +213,16 @@ export function codeHostIn(
     },
 
     async createPullRequest({ repository: { name }, branch, base, title, body, ...rest }) {
-      return await send(rest.confirm, () => {
+      await state.meanwhile?.(rest.signal);
+      const asked = { title, body, head: branch, base, isDraft: rest.isDraft };
+      const leave = async () => {
+        const mayLeave = await rest.confirm();
+        if (mayLeave) state.opened?.push(asked);
+        return mayLeave;
+      };
+      return await send(leave, () => {
         const found = byName(state, name);
         if (found === undefined) return { kind: "refused", message: "Not Found" } as const;
-        const asked = { title, body, head: branch, base, isDraft: rest.isDraft };
         const error = errorOf(found, asked);
         if (error?.message?.startsWith("A pull request already exists"))
           return { kind: "already-exists" } as const;

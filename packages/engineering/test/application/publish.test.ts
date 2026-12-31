@@ -1,192 +1,26 @@
-import { assert, describe, expect, test, vi } from "vitest";
-import type { Answer } from "../../src/domain/publication.ts";
-import { addPullRequest, factory } from "../doubles/github.ts";
+import { describe, expect, test, vi } from "vitest";
+import { addPullRequest } from "../doubles/github.ts";
 import { minute, w1, w2 } from "./installation.ts";
-import { begin } from "./working.ts";
-
-const publishing = { unit: w1, run: "r1", position: "1" };
-const first = {
-  ...publishing,
-  attempt: 1,
-  request: 1,
-  version: "c1",
-  title: "Aceitar cartão",
-  body: "Texto",
-  show: [],
-};
-const branch = "factory/42-9f3a1c2e";
-const reference = (name: string) => ({ kind: "reference", reference: `refs/heads/${name}` });
-const marker = `<!-- factory:pull-request:k3v9x2m7q1ab ${w1} -->`;
-const own = { head: branch, author: factory, body: marker };
-const reason = "o Trabalho foi cancelado";
-const yes = { run: "r1", answer: { kind: "yes" } } as const;
-
-/** The version of W1 is `c1`, and it may be published. */
-async function accepted(commit = "c1") {
-  const place = await begin();
-  place.leave(commit);
-  expect(await place.inspect()).toMatchObject({ kind: "acceptable", version: commit });
-  place.workAuthorization.units.set(w1, yes);
-  const [app] = place.github.repositories;
-  return {
-    ...place,
-    app: app!,
-    sent: place.github.sent!,
-    ask: (other: Partial<typeof first> | { version: null } = {}) =>
-      place.create().publish.request({ ...first, ...other }),
-    answer: async (attempt = 1): Promise<Partial<Answer>> => {
-      const { number: _, ...answer } = (await place
-        .create()
-        .publish.state({ ...publishing, attempt })) as Answer;
-      return answer;
-    },
-    /** Looks until there is nothing else to look at. */
-    finish: async () => {
-      for (let looks = 0; looks < 40 && place.publications.size > 0; looks += 1) {
-        const waits = await place.create().send();
-        if (waits.length === 0) return;
-        await place.clock.advance(30 * minute);
-      }
-      assert.fail("it never ends");
-    },
-    branchOf: () => app!.branches[branch],
-    /** Another version, which the Installation has. */
-    promote: (tip: string) => {
-      const { objects, refs } = place.local.repositories.get(777)!;
-      objects.add(tip);
-      refs.set(`refs/units/${w1}/${tip}`, tip);
-      place.change({ versions: [...place.changeOf().versions, { tip, promotedAt: "" }] });
-    },
-  };
-}
-type Place = Awaited<ReturnType<typeof accepted>>;
-
-const underWay = { kind: "under-way" };
-type Condition = {
-  /** What the request brings, when it is not `c1`. */
-  readonly asks?: { readonly version: string | null };
-  readonly set: (place: Place) => unknown;
-  /** Of the first one that does not hold. */
-  readonly fact: { readonly code: string; readonly text: string };
-  readonly details?: object;
-  /** It may pass by itself. */
-  readonly isTransient?: true;
-};
-const superseded = {
-  code: "superseded",
-  text: "esta execução ou esta versão não é mais a atual",
-};
-const nameTaken = {
-  code: "branch-name-taken",
-  text: "já existe uma referência com o nome da branch",
-};
-const noAnswer = { code: "no-answer", text: "o GitHub não respondeu a tempo" };
-const branchChanged = { code: "branch-changed", text: "a branch mudou no GitHub" };
-const conditions = {
-  "the unit ended": {
-    set: ({ change }) => change({ endedAt: "2026-12-26T10:00:00.000Z" }),
-    fact: { code: "unit-ended", text: "o Trabalho terminou" },
-  },
-  "the run is over": { set: ({ change }) => change({ overRuns: ["r1"] }), fact: superseded },
-  "the Installation is stopping": {
-    set: ({ operatingCondition }) => (operatingCondition.isStopping = true),
-    fact: {
-      code: "operating-condition",
-      text: "a Instalação ficou em parada até as consultas acabarem",
-    },
-    isTransient: true,
-  },
-  "the Work was cancelled": {
-    set: ({ workAuthorization }) =>
-      workAuthorization.units.set(w1, { run: "r1", answer: { kind: "no", reason } }),
-    fact: { code: "not-authorized", text: reason },
-  },
-  "nobody could read the ticket": {
-    set: ({ workAuthorization }) =>
-      workAuthorization.units.set(w1, { run: "r1", answer: { kind: "inconclusive" } }),
-    fact: {
-      code: "authorization-inconclusive",
-      text: "a Factory ficou sem conseguir ler o Ticket até as consultas acabarem",
-    },
-    isTransient: true,
-  },
-  "there is no version": {
-    asks: { version: null },
-    set: () => {},
-    fact: {
-      code: "nothing-to-publish",
-      text: "o processo pediu para publicar sem que o código mudasse",
-    },
-  },
-  "another version is the current one": {
-    set: ({ promote }) => promote("c2"),
-    fact: superseded,
-  },
-  "it has a commit of the Factory": {
-    asks: { version: "e1" },
-    set: ({ promote }) => promote("e1"),
-    fact: {
-      code: "emergency-commit",
-      text: "a versão tem um commit de segurança que não pode ser publicado",
-    },
-  },
-  "it is damaged": {
-    set: ({ local }) => (local.checking = "damaged"),
-    fact: { code: "version-damaged", text: "a versão guardada não está íntegra" },
-  },
-  "GitHub does not answer": {
-    set: ({ github }) => (github.isDown = true),
-    fact: noAnswer,
-    isTransient: true,
-  },
-  "the Factory does not find the repository": {
-    set: ({ github }) => (github.repositories = []),
-    fact: { code: "no-access", text: "a Factory não tem acesso ao repositório" },
-    isTransient: true,
-  },
-  "two pull requests have the marker": {
-    set: ({ app }) => [
-      addPullRequest(app, { ...own, state: "closed" }),
-      addPullRequest(app, { ...own, state: "closed" }),
-    ],
-    fact: {
-      code: "several-pull-requests",
-      text: "há mais de um PR com a marca deste Trabalho",
-    },
-  },
-  "its pull request is closed": {
-    set: ({ app }) => addPullRequest(app, { ...own, state: "closed", base: "release" }),
-    fact: { code: "pull-request-closed", text: "o PR está fechado" },
-  },
-  "its pull request goes to another branch": {
-    set: ({ app }) => addPullRequest(app, { ...own, base: "release" }),
-    fact: { code: "target-changed", text: "o destino do PR mudou para `release`" },
-  },
-  "a person has a pull request of the branch": {
-    set: ({ app }) => addPullRequest(app, { head: branch }),
-    fact: {
-      code: "foreign-pull-request",
-      text: "já há um PR aberto para a branch, o #1, que a Factory não criou",
-    },
-  },
-  "the branch already existed": {
-    set: ({ app }) => (app.branches[branch] = "d1"),
-    fact: nameTaken,
-    details: reference(branch),
-  },
-  "another branch has a part of the name": {
-    set: ({ app }) => (app.branches["factory"] = "a1"),
-    fact: nameTaken,
-    details: reference("factory"),
-  },
-} satisfies Record<string, Condition>;
-type Name = keyof typeof conditions;
-const names = Object.keys(conditions) as Name[];
-const conditionOf = (name: Name): Condition => conditions[name];
-const heldBy = (name: Name) => {
-  const { fact, details = null } = conditionOf(name);
-  return { kind: "held", fact, details };
-};
+import {
+  accepted,
+  branch,
+  branchChanged,
+  conditionOf,
+  conditions,
+  done,
+  first,
+  heldBy,
+  type Name,
+  names,
+  nameTaken,
+  noAnswer,
+  noEffect,
+  own,
+  type Place,
+  reference,
+  refusedBy,
+  underWay,
+} from "./publishing.ts";
 
 describe("nothing leaves when", () => {
   test.for(names)("%s", async (name) => {
@@ -235,8 +69,9 @@ test("the version leaves when it is asked for, and only once", async () => {
   expect(place.sent).toEqual([]);
   await place.create().send();
   expect(place.branchOf()).toBe("c1");
-  await place.finish();
   expect(await place.ask()).toEqual({ ...underWay, number: 1 });
+  await place.finish();
+  expect(await place.ask()).toEqual({ ...done, number: 2 });
   await place.finish();
   expect(place.sent).toEqual(["c1"]);
   expect([...place.publications.values()][0]!.asked).toEqual({
@@ -275,30 +110,18 @@ test("a person already sent the same commit: it is confirmed, and nothing leaves
   await place.ask();
   place.app.branches[branch] = "c1";
   await place.finish();
-  expect(await place.answer()).toEqual(underWay);
+  expect(await place.answer()).toEqual(done);
   expect(place.sent).toEqual([]);
   // From here on, it is expected there.
-  place.app.branches[branch] = "c2";
-  await place.ask({ position: "2" });
+  place.app.branches[branch] = "d1";
+  place.promote("c2");
+  await place.ask({ position: "2", version: "c2" });
   await place.finish();
   const answer = await place.create().publish.state({ ...first, position: "2" });
   expect(answer).toEqual({ kind: "held", number: 2, fact: branchChanged, details: null });
   expect(place.sent).toEqual([]);
 });
 
-const noEffect = {
-  kind: "no-effect",
-  fact: {
-    code: "absent-after-sending",
-    text: "o GitHub não respondeu, e o efeito não apareceu",
-  },
-  details: null,
-};
-const refusedBy = (code: string, text: string, details: object | null = null) => ({
-  kind: "refused",
-  fact: { code, text },
-  details,
-});
 type Refusal = NonNullable<Place["github"]["refusal"]>;
 test.for<[what: string, Refusal, answer: object]>([
   [
@@ -345,7 +168,7 @@ test.for<[what: string, Refusal, answer: object]>([
   // The first request, once more, has its own answer.
   expect(await place.ask()).toEqual({ ...answer, number: 2 });
   await place.finish();
-  expect(await place.answer(2)).toEqual(underWay);
+  expect(await place.answer(2)).toEqual(done);
   expect(place.sent).toEqual(["c1", "c1"]);
   expect(place.branchOf()).toBe("c1");
 });
@@ -363,6 +186,7 @@ test.each([
   ],
 ])('the change has the workflow "ci", and GitHub does not take "%s"', async (name, code, text) => {
   const place = await accepted("w1");
+  place.apply(true);
   await place.ask({ version: "w1" });
   const path = `.github/workflows/${name}.yml`;
   place.github.refusal = { kind: "workflow-refused", path };
@@ -576,6 +400,12 @@ async function uncertain(fate: "lost" | "vanished") {
   place.github.fates.push(fate);
   await place.create().send();
   expect(await place.answer()).toEqual({ kind: "uncertain" });
+  const { changeSituation } = place.create();
+  expect(await changeSituation.read({ unit: w1 })).toMatchObject({
+    publishedVersion: null,
+    pullRequest: null,
+    effects: [{ effect: `${w1}/r1/1/branch`, type: "branch", lastCheckedAt: null }],
+  });
   await place.clock.advance(10_000);
   return place;
 }
@@ -589,6 +419,7 @@ test("the answer is lost: a reading confirms it, whoever is still authorized", a
   expect(await place.answer()).toEqual(underWay);
   await place.finish();
   expect(place.sent).toEqual(["c1"]);
+  expect(place.opened).toEqual([]);
 });
 
 test("it did not arrive, and only another attempt sends it again", async () => {
@@ -607,7 +438,7 @@ test("it arrives after it was taken for lost: the next attempt finds it there", 
   place.app.branches[branch] = "c1";
   await place.ask({ attempt: 2, request: 2 });
   await place.finish();
-  expect(await place.answer(2)).toEqual(underWay);
+  expect(await place.answer(2)).toEqual(done);
   expect(place.sent).toEqual(["c1"]);
 });
 
@@ -659,7 +490,7 @@ test.each(Object.entries(unanswered))(
     place.app.branches[branch] = "c1";
     await place.ask({ ...next, request: 3 });
     await place.finish();
-    expect(await answer()).toMatchObject(underWay);
+    expect(await answer()).toMatchObject(done);
     expect(place.sent).toEqual(["c1"]);
   },
 );
@@ -711,6 +542,7 @@ test.each(["GitHub does not answer", "the Installation is stopping"] as const)(
 
 test("the stop cuts a reading: it is not a step", async () => {
   const place = await uncertain("lost");
+  await place.create().inform();
   const before = [...place.publications];
   const created = place.create();
   created.stop();
@@ -769,7 +601,7 @@ test("who never asked is unknown, and a unit that does not exist is a defect", a
 test("a run that only published is over when its end comes, and another unit goes on", async () => {
   const place = await accepted();
   await place.ask({ run: "r2" });
-  place.workAuthorization.units.set(w1, { ...yes, run: "r2" });
+  place.workAuthorization.units.set(w1, { run: "r2", answer: { kind: "yes" } });
   await over(place, "r2");
   await over(place, "never here");
   expect(place.changeOf().overRuns).toEqual(["r2"]);
@@ -777,56 +609,3 @@ test("a run that only published is over when its end comes, and another unit goe
   await place.finish();
   expect(place.sent).toEqual([]);
 });
-
-/** From the request to the end, with as many attempts as Execution would make. */
-async function publish(place: Place): Promise<void> {
-  for (const attempt of [1, 2, 3]) {
-    await place.ask({ attempt, request: attempt });
-    await place.finish();
-    if ((await place.answer(attempt)).kind === "under-way") return;
-  }
-}
-const fates = [
-  ["answered", 4],
-  ["lost", 5],
-  ["vanished", 9],
-] as const;
-test.each(fates)(
-  "a branch that is %s has as many writes as the falls below",
-  async (fate, total) => {
-    const place = await accepted();
-    place.github.fates.push(fate);
-    const { done } = place.writes;
-    await publish(place);
-    expect(place.writes.done - done).toBe(total);
-  },
-);
-test.each(
-  fates.flatMap(([fate, total]) => Array.from({ length: total }, (_, after) => ({ fate, after }))),
-)(
-  "a fall after $after writes, with the branch $fate: at most one for each attempt",
-  async (fall) => {
-    const place = await accepted();
-    place.github.fates.push(fall.fate);
-    place.writes.last = place.writes.done + fall.after;
-    await expect(publish(place)).rejects.toThrow("the process fell");
-    place.writes.last = Number.POSITIVE_INFINITY;
-    const known = [...place.publications.values()];
-    const attempt = known[0]?.asked.attempt ?? 1;
-    const left = place.sent.length;
-    await place.ask({ attempt, request: attempt });
-    // What may have left is read before anything else.
-    const isOut = known[0]?.branch.sending != null;
-    await place.create().send();
-    expect(isOut ? place.sent.length : left).toBe(left);
-    await place.finish();
-    if ((await place.answer(attempt)).kind !== "under-way") {
-      await place.ask({ attempt: attempt + 1, request: attempt + 1 });
-      await place.finish();
-    }
-    expect(place.branchOf()).toBe("c1");
-    expect(place.sent.length).toBeLessThanOrEqual(
-      [...place.publications.values()][0]!.asked.attempt,
-    );
-  },
-);

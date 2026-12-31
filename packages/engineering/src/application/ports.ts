@@ -3,6 +3,7 @@ import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/t
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change, Outcome } from "../domain/change.ts";
 import type { CheckoutState, Faults, TipsRead } from "../domain/inspection.ts";
+import type { OwnPullRequest } from "../domain/own-pull-request.ts";
 import type { Publication } from "../domain/publication.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
@@ -35,9 +36,23 @@ export type PublicationRepository = {
   /** One transaction. Throws if it does not exist. */
   update(id: string, decide: (current: Publication) => Publication): void;
   ofUnit(unit: string): readonly Publication[];
-  /** The ones where GitHub still has to receive something, or to say whether it did. Without the ones whose record cannot be read. */
+  /** The same, and never throws because of a damaged record. */
+  readOfUnit(unit: string): readonly Publication[] | "damaged";
+  /** The ones where GitHub or Execution still has to receive something, or GitHub to say whether it did. Without the ones whose record cannot be read. */
   goingOn(): readonly string[];
   /** The units of the ones whose record cannot be read. */
+  damaged(): readonly string[];
+};
+
+/** By the unit. */
+export type OwnPullRequestRepository = {
+  /** undefined: nothing of the unit was ever confirmed. Throws when the record is damaged. */
+  find(unit: string): OwnPullRequest | undefined;
+  /** The same, and never throws because of a damaged record. */
+  read(unit: string): OwnPullRequest | "damaged" | undefined;
+  /** Creates it, or takes the place of what was there. Throws if another unit has the same pull request. */
+  save(unit: string, own: OwnPullRequest): void;
+  /** The units whose record cannot be read. */
   damaged(): readonly string[];
 };
 

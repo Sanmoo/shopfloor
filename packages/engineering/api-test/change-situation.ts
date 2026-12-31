@@ -43,6 +43,8 @@ export type ChangeSituationSetup = {
   save: () => Promise<string>;
   /** The delivery of the agent, with one more commit, is accepted. Answers its commit. */
   accept: () => Promise<string>;
+  /** The version is on GitHub, with its pull request. Answers it. */
+  publish: () => Promise<{ readonly number: number; readonly url: string }>;
   /** The agent stopped with a commit, a stash and a Git repository inside the code, and nothing could be saved. */
   fail: () => Promise<{ readonly episode: string; readonly commit: Commit }>;
   /** Somebody tries again, later, and it fails again. */
@@ -87,6 +89,24 @@ export const changeSituationContractTests = contractTests<ChangeSituation, Chang
           assert.deepEqual(versions, [{ number: 1, tip, promotedAt: promotedAt! }]);
           assert.deepEqual(points, [saved, tip]);
           assert.deepInclude({ ...nothing, kind: "known" }, others);
+          return answer;
+        },
+        "the version is on GitHub, and its pull request is open": async (setup) => {
+          const { unit } = setup;
+          const saved = await setup.save();
+          const tip = await setup.accept();
+          const { versions } = await known(setup, unit);
+          const pullRequest = await setup.publish();
+          const answer = await known(setup, unit);
+          const { promotedAt } = versions[0]!;
+          const published = sampleChange({
+            versions: [{ number: 1, tip, promotedAt }],
+            points: [saved, tip],
+            pullRequest,
+            // Nobody reads the pull request again yet.
+            readAt: null,
+          });
+          assert.deepEqual(answer, { kind: "known", ...published });
           return answer;
         },
         "what could not be saved is at risk, until it is": async (setup) => {

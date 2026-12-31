@@ -17,6 +17,8 @@ export type ReadinessSituationSetup = {
   unit: string;
   other: string;
   damage: (unit: string) => Promise<void>;
+  /** The pull request of `unit` is open. */
+  publish: () => Promise<void>;
 };
 
 async function withoutPullRequest({ open }: ReadinessSituationSetup, unit: string) {
@@ -37,6 +39,14 @@ export const readinessSituationContractTests = contractTests<
   read: {
     known: {
       "there is no pull request": (setup) => withoutPullRequest(setup, setup.unit),
+      "it is open, and nobody wrote in it yet": async (setup) => {
+        await setup.publish();
+        const answer = await (await setup.open()).read({ unit: setup.unit });
+        const open = sampleReadiness({ comment: { state: "none", cause: null } });
+        assert.deepEqual(answer, { kind: "known", ...open });
+        await withoutPullRequest(setup, setup.other);
+        return answer;
+      },
     },
     "unknown-unit": {
       "nobody registered it": async ({ open }) =>

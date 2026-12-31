@@ -2,12 +2,19 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { expect, test, type TestContext } from "vitest";
 import { failures } from "@factory/shared/work-loop";
-import { answersIn, changesIn, publicationsIn, steps } from "../../src/adapters/records.ts";
+import {
+  answersIn,
+  changesIn,
+  publicationsIn,
+  pullRequestsIn,
+  steps,
+} from "../../src/adapters/records.ts";
 import {
   attempted,
   looked,
   newPublication,
   type Publication,
+  told,
 } from "../../src/domain/publication.ts";
 
 const change = {
@@ -153,9 +160,15 @@ test("a publication is open until it has an end, and takes its failures with it"
         at,
       );
   });
-  publications.update("w1/r1/1", (current) => attempted(current, null));
+  publications.update("w1/r1/1", (current) => attempted(current, at, null));
   expect(failures(database)).toHaveLength(2);
-  publications.update("w1/r1/1", (current) => looked(current, 0, { kind: "confirmed" }, at));
+  const pullRequest = { number: 7, node: "PR_7", url: "https://x", state: "open" } as const;
+  const linked = { kind: "linked", branch: "factory/42", pullRequest } as const;
+  publications.update("w1/r1/1", (current) => looked(current, 0, linked, at));
+  // Execution still has to be told.
+  expect(publications.goingOn()).toHaveLength(3);
+  expect(failures(database)).toHaveLength(2);
+  publications.update("w1/r1/1", told);
   expect(publications.goingOn()).toEqual(["w1/r1/2", "w2/r1/3"]);
   expect(failures(database)).toMatchObject([{ object: "publication/w1/r1/2" }]);
 
@@ -166,5 +179,25 @@ test("a publication is open until it has an end, and takes its failures with it"
   expect(publications.goingOn()).toEqual(["w2/r1/3"]);
   expect(publications.damaged()).toEqual(["w1"]);
   expect(() => publications.ofUnit("w1")).toThrow("the document of w1/r1/2 cannot be read");
+  expect(publications.readOfUnit("w1")).toBe("damaged");
   expect(publications.ofUnit("w2")).toEqual([third]);
+  expect(publications.readOfUnit("w2")).toEqual([third]);
+});
+
+test("no two units have the same pull request", (t) => {
+  const database = databaseFor(t);
+  const pullRequests = pullRequestsIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
+  const linked = { number: 7, node: "PR_7", url: "https://x", state: "open" } as const;
+  expect(pullRequests.read("w1")).toBeUndefined();
+  for (const unit of ["w1", "w2"]) pullRequests.save(unit, { tip: "c1", linked: null });
+  pullRequests.save("w1", { tip: "c1", linked });
+  expect(() => pullRequests.save("w2", { tip: "c1", linked })).toThrow("UNIQUE");
+  expect(pullRequests.find("w1")).toEqual({ tip: "c1", linked });
+  expect(pullRequests.read("w1")).toEqual({ tip: "c1", linked });
+
+  database.transaction((db) => db.run("UPDATE pull_requests SET document = 'x' WHERE id = 'w1'"));
+  expect(pullRequests.read("w1")).toBe("damaged");
+  expect(pullRequests.damaged()).toEqual(["w1"]);
+  expect(() => pullRequests.find("w1")).toThrow("the document of w1 cannot be read");
+  expect(pullRequests.find("w2")).toEqual({ tip: "c1", linked: null });
 });

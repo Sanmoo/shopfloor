@@ -1,10 +1,16 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import {
+  definitionContentStandIn,
+  sampleDefinition,
+} from "@factory/definition/api-test/definition-content";
+import { nativeAnswersStandIn } from "@factory/execution/api-test/native-answers";
 import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { createWaiting } from "../../src/adapters/waiting.ts";
+import { createAdvance } from "../../src/application/advance.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createChangeExport } from "../../src/application/change-export.ts";
 import { createCopies } from "../../src/application/copies.ts";
@@ -16,17 +22,20 @@ import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
 import { createPreservationRisk } from "../../src/application/preservation-risk.ts";
 import { createPreserve } from "../../src/application/preserve.ts";
+import { createOpenPullRequest } from "../../src/application/open-pull-request.ts";
 import { createReceiving } from "../../src/application/receiving.ts";
 import { createPublishActivity } from "../../src/application/publish-activity.ts";
 import { createRequestPreservation } from "../../src/application/request-preservation.ts";
 import { createResourceChanges } from "../../src/application/resource-changes.ts";
 import { createRunEndings } from "../../src/application/run-endings.ts";
 import { createSendBranch } from "../../src/application/send-branch.ts";
+import { createSettle } from "../../src/application/settle.ts";
 import { createSituations } from "../../src/application/situations.ts";
 import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
+import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
 import type { Publication } from "../../src/domain/publication.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { commitExportsInMemory, type FolderState } from "../doubles/commit-exports.ts";
@@ -41,6 +50,7 @@ import {
   type AnswerState,
   changesInMemory,
   publicationsInMemory,
+  pullRequestsInMemory,
   repositoriesInMemory,
 } from "../doubles/records.ts";
 import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
@@ -83,9 +93,15 @@ export function installation() {
     isDown: false,
     fates: [],
     sent: [],
+    opened: [],
   };
   const change: Change = {
-    asked: { definition: "acme/factory-definition@1", target: "app", ticketSlug: "42", footer: "" },
+    asked: {
+      definition: "acme/factory-definition@1",
+      target: "app",
+      ticketSlug: "42",
+      footer: "Closes acme/app#42",
+    },
     repository: "acme/app",
     base: "main",
     branch: "factory/42-9f3a1c2e",
@@ -141,6 +157,13 @@ export function installation() {
   const operatingCondition = operatingConditionStandIn();
   const workAuthorization = workAuthorizationStandIn();
   const publications = new Map<string, Publication>();
+  const pullRequests = new Map<string, OwnPullRequest>();
+  const nativeAnswers = nativeAnswersStandIn();
+  /** What the team has now. The units began with another one. */
+  const applied = definitionContentStandIn();
+  const definitionNow = sampleDefinition();
+  applied.keep(definitionNow);
+  applied.apply(definitionNow.version);
 
   /** Another process, over the same records. */
   function create() {
@@ -148,6 +171,7 @@ export function installation() {
     const doubles = {
       changes: changesInMemory(changes, answers, writes),
       publications: publicationsInMemory(publications, writes),
+      pullRequests: pullRequestsInMemory(pullRequests, writes),
       records: repositoriesInMemory(records, writes),
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
@@ -213,16 +237,20 @@ export function installation() {
       ...around,
       newId: () => `command-${(ids += 1)}`,
     });
+    const codeHost = codeHostIn(github, graph, writes);
+    const publishing = { ...doubles, settle: createSettle(doubles), now };
     const publish = createPublishActivity({
-      ...doubles,
-      sendBranch: createSendBranch({
-        ...doubles,
-        codeHost: codeHostIn(github, graph, writes),
+      ...publishing,
+      nativeAnswers,
+      advance: createAdvance({
+        ...publishing,
+        codeHost,
+        sendBranch: createSendBranch(codeHost),
+        openPullRequest: createOpenPullRequest({ codeHost, newMarker: () => "k3v9x2m7q1ab", now }),
+        definitionContent: applied,
         operatingCondition,
         workAuthorization,
-        now,
       }),
-      now,
       wake: () => {},
     });
     /** What the loop does in one look. */
@@ -230,6 +258,13 @@ export function installation() {
       const plans = copies.objects().map((object) => copies.plan(object, clock.now()));
       const due = plans.flatMap((plan) => plan.due);
       return await Promise.all(due.map(({ run }) => run(stopping.signal)));
+    }
+    const plansOf = () => publish.objects().map((object) => publish.plan(object, clock.now()));
+    /** Tells Execution all that it does not know. */
+    async function inform(): Promise<void> {
+      const due = plansOf().flatMap((plan) => plan.due.filter(({ name }) => name === "inform"));
+      for (const { run } of due) await run(stopping.signal);
+      if (due.length > 0) await inform();
     }
     /** Asks, and lets the loop look once. */
     async function withLoop<Answer>(asked: Promise<Answer>): Promise<Answer> {
@@ -262,14 +297,16 @@ export function installation() {
       publish,
       /** What the loop does in one look at the publications. Answers what each operation did, or when the next one is. */
       send: async () => {
-        const plans = publish.objects().map((object) => publish.plan(object, clock.now()));
         const waits: unknown[] = [];
-        for (const { due, next } of plans) {
+        await inform();
+        for (const { due, next } of plansOf()) {
           for (const { run } of due) waits.push(await run(stopping.signal));
           if (next) waits.push(next.toString());
         }
+        await inform();
         return waits;
       },
+      inform,
       stop: () => stopping.abort(),
       work,
       /** The next try of the copy, which is not before this. */
@@ -294,6 +331,9 @@ export function installation() {
     operatingCondition,
     workAuthorization,
     publications,
+    pullRequests,
+    nativeAnswers,
+    applied,
     logged,
     create,
   };

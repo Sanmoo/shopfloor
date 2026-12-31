@@ -4,6 +4,7 @@ import type {
   ChangeRepository,
   Inspected,
   InspectionRequest,
+  OwnPullRequestRepository,
   PreservationRequest,
   PublicationRepository,
   Ready,
@@ -11,7 +12,13 @@ import type {
 } from "../../src/application/ports.ts";
 import type { Change, Outcome } from "../../src/domain/change.ts";
 import { isOwing } from "../../src/domain/episode.ts";
-import { isGoingOn, type Publication, publicationId } from "../../src/domain/publication.ts";
+import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
+import {
+  isGoingOn,
+  isOwing as owesAnswer,
+  type Publication,
+  publicationId,
+} from "../../src/domain/publication.ts";
 import type { Repository } from "../../src/domain/repository.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -101,9 +108,33 @@ export function publicationsInMemory(
       reach(writes);
       return [...kept.values()].filter((each) => each.unit === unit);
     },
+    readOfUnit(unit) {
+      reach(writes);
+      return [...kept.values()].filter((each) => each.unit === unit);
+    },
     goingOn() {
       reach(writes);
-      return [...kept].filter(([, each]) => isGoingOn(each)).map(([id]) => id);
+      return [...kept].filter(([, each]) => isGoingOn(each) || owesAnswer(each)).map(([id]) => id);
+    },
+  };
+}
+
+/** `kept`: by the unit. */
+export function pullRequestsInMemory(
+  kept: Map<string, OwnPullRequest>,
+  writes: Writes,
+): Omit<OwnPullRequestRepository, "damaged"> {
+  function find(unit: string) {
+    reach(writes);
+    return kept.get(unit);
+  }
+  return {
+    find,
+    read: find,
+    save(unit, own) {
+      reach(writes);
+      kept.set(unit, own);
+      writes.done += 1;
     },
   };
 }
