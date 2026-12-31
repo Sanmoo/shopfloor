@@ -1,22 +1,43 @@
+import { harnessSettingsStandIn } from "@factory/administration/api-test/harness-settings";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import {
   definitionContentStandIn,
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
 import { modelQueueStandIn } from "@factory/definition/api-test/model-queue";
+import { accessGrantsStandIn } from "@factory/resources/api-test/access-grants";
 import { imagesStandIn } from "@factory/resources/api-test/images";
-import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
+import {
+  sandboxOperationStandIn,
+  type TestCommand,
+} from "@factory/resources/api-test/sandbox-operation";
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { sandboxesStandIn } from "@factory/resources/api-test/sandboxes";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
+import { changeToolsStandIn } from "../../api-test/change-tools.ts";
+import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
+import { alarmsOf } from "../../src/adapters/alarm.ts";
+import type { AgentOrder } from "../../src/application/agent-port.ts";
+import { createAuthorize } from "../../src/application/authorize.ts";
+import { createCease } from "../../src/application/cease.ts";
+import { createChooseProfile } from "../../src/application/choose-profile.ts";
 import { createParticipation } from "../../src/application/participation.ts";
+import type { SetAlarm, Supervisors } from "../../src/application/ports.ts";
 import { createProvideEnvironment } from "../../src/application/provide-environment.ts";
+import { createQuotas } from "../../src/application/quotas.ts";
+import { recover } from "../../src/application/recover.ts";
 import { createRunOrders } from "../../src/application/run-orders.ts";
+import { createStartAgent, type StartAgent } from "../../src/application/start-agent.ts";
+import { createSupervision } from "../../src/application/supervisor.ts";
 import { createWork } from "../../src/application/work.ts";
+import { changeOccurrence } from "../../src/domain/cessation.ts";
 import type { Run } from "../../src/domain/run.ts";
+import { agentMachine, memoryFiles } from "../doubles/agent-machine.ts";
+import type { AgentScript } from "../doubles/agent-script.ts";
+import { sessionsInMemory } from "../doubles/kept-sessions.ts";
 import { materialsInMemory } from "../doubles/materials.ts";
 import { nothing, recordsInMemory } from "../doubles/records.ts";
 import { endless, reach, type Writes } from "../doubles/writes.ts";
@@ -26,8 +47,16 @@ import { started } from "../started.ts";
 export const start = "2026-12-30T10:00:00.000Z";
 export const definition = sampleDefinition();
 
-/** `r1` at 10:00, with an allocation, everything that it needs from outside, and what outlives a Controller. */
-export function preparing(change: Partial<Run> = {}, kept = nothing()) {
+const equippedOnly: StartAgent = async ({ record, position }) => {
+  record((run) => changeOccurrence(run, position, (each) => ({ ...each, delay: null })));
+  return { again: { waitSeconds: 60 } };
+};
+
+/**
+ * `r1` at 10:00, with an allocation, everything that it needs from outside, and what outlives a Controller. `script`: what each agent does.
+ * Without it, no agent starts: it stops when the sandbox has it all.
+ */
+export function preparing(change: Partial<Run> = {}, kept = nothing(), script?: AgentScript) {
   const clock = controlledClock(start);
   kept.runs.set("r1", { ...started, allocation: "a1", ...change });
   const authorization = advanceAuthorizationStandIn();
@@ -35,6 +64,7 @@ export function preparing(change: Partial<Run> = {}, kept = nothing()) {
   const condition = operatingConditionStandIn();
   const definitionContent = definitionContentStandIn();
   definitionContent.keep(definition);
+  definitionContent.apply(definition.version);
   const modelQueue = modelQueueStandIn();
   modelQueue.queues = { builder: [profile], "spec-reviewer": [profile] };
   const engineering = changeAroundActivityStandIn();
@@ -43,14 +73,51 @@ export function preparing(change: Partial<Run> = {}, kept = nothing()) {
   engineering.target = "c1";
   const images = imagesStandIn();
   const sandboxes = sandboxesStandIn();
-  const operation = sandboxOperationStandIn(async () => ({ exitCode: 0 }));
+  /** The commands that run now. Each one goes on until somebody interrupts it. */
+  const commands = new Set<TestCommand>();
+  const operation = sandboxOperationStandIn(async (command) => {
+    commands.add(command);
+    await new Promise((resolve) => command.signal.addEventListener("abort", resolve));
+    commands.delete(command);
+    return { exitCode: 0 };
+  });
   const situation = sandboxSituationStandIn();
   const materials = materialsInMemory();
+  const grants = accessGrantsStandIn();
+  const harnessSettings = harnessSettingsStandIn();
+  harnessSettings.values = { piRetries: 5, simultaneousDelegations: 2 };
+  const files = memoryFiles();
+  const machine = agentMachine(script ?? (() => []), { files });
+  /** The models that this Release does not know. */
+  const unknownModels = new Set<string>();
+  /** Told of each agent just before it is created, and of each access just before it ends. */
+  const witness = {
+    creates(_order: AgentOrder, _supervisors: Supervisors): void {},
+    ends(_grant: string): void {},
+  };
   /** What was asked of who prepares something outside, with the identity of each request. */
   const calls: string[] = [];
   /** Happens while the call with that text is answered, or while the `definition` or the `queue of` an agent is read. */
   const during = new Map<string, () => void | Promise<void>>();
-  const log: object[] = [];
+  /** Every one of those, and also what is asked of the machine, in the order in which they were asked. */
+  const points: string[] = [];
+  /** Waited for when nobody got the question yet, and when nobody heard the answer. */
+  const course = { reached: async (_point: number, _moment: "asked" | "answered") => {} };
+  async function answerTo<Answer>(name: string, call: () => Promise<Answer>): Promise<Answer> {
+    const point = points.push(name);
+    await course.reached(point, "asked");
+    await during.get(name)?.();
+    const answer = await call();
+    await course.reached(point, "answered");
+    return answer;
+  }
+  const logged: object[] = [];
+  /** Each access that was asked for. */
+  const granting: Parameters<typeof grants.grant>[0][] = [];
+  /** How many may still ring. Each one holds the process of the Controller. */
+  const alarms = { waiting: 0 };
+  /** The loop has something new to do. */
+  const bell = { wake: (_object?: string): void => undefined };
   let ids = 0;
 
   /** The sandbox runs, and answers. */
@@ -74,14 +141,11 @@ export function preparing(change: Partial<Run> = {}, kept = nothing()) {
     async function asked<Answer>(name: string, call: () => Promise<Answer>): Promise<Answer> {
       reach(writes);
       calls.push(name);
-      await during.get(name)?.();
-      const answer = await call();
-      writes.done += 1;
-      return answer;
-    }
-    async function reading<Answer>(name: string, call: () => Promise<Answer>): Promise<Answer> {
-      await during.get(name)?.();
-      return await call();
+      return await answerTo(name, async () => {
+        const answer = await call();
+        writes.done += 1;
+        return answer;
+      });
     }
     const deps = {
       runs,
@@ -91,30 +155,155 @@ export function preparing(change: Partial<Run> = {}, kept = nothing()) {
       },
       newId: () => `id-${++ids}`,
       now: () => textOf(clock.now()),
-      wake: () => undefined,
+      wake: (object?: string) => bell.wake(object),
     };
+    const supervisors: Supervisors = new Map();
     const orders = {
       ...deps,
       records,
-      supervisors: new Map(),
+      supervisors,
       operatingCondition: condition,
       sandboxSituation: situation,
     };
-    const work = createWork({
+    const log = (entry: object) => void logged.push(entry);
+    const quotas = createQuotas({ records, now: deps.now });
+    const authorize = createAuthorize({
       ...deps,
       advanceAuthorization: {
         steering: {
           check: (request) => asked("authorization", () => authorization.check(request)),
         },
       },
-      definitionContent: {
-        ...definitionContent,
-        read: (request) => reading("definition", () => definitionContent.read(request)),
+    });
+    const content = {
+      ...definitionContent,
+      read: (request: Parameters<typeof definitionContent.read>[0]) =>
+        answerTo("definition", () => definitionContent.read(request)),
+      applied: () => answerTo("applied", () => definitionContent.applied()),
+    };
+    const queues = {
+      current: (request: Parameters<typeof modelQueue.current>[0]) =>
+        answerTo(`queue of ${request.agent}`, () => modelQueue.current(request)),
+    };
+    const chooseProfile = createChooseProfile({
+      modelQueue: queues,
+      quotas,
+      catalog: {
+        find: ({ provider, model: id }) =>
+          unknownModels.has(id) ? null : { provider, id, reasoning: ["high"], priced: true },
+        supports: () => true,
       },
-      modelQueue: {
-        current: (request) =>
-          reading(`queue of ${request.agent}`, () => modelQueue.current(request)),
+    });
+    const agents = machine.agents(writes);
+    const contents = sessionsInMemory({ files, processes: machine.processes }, writes);
+    const sessions: typeof contents.sessions = {
+      ...contents.sessions,
+      add: (source) => answerTo("keep session", () => contents.sessions.add(source)),
+      check: (digest) => answerTo("check session", () => contents.sessions.check(digest)),
+      remove: (digest) => answerTo("remove session", () => contents.sessions.remove(digest)),
+    };
+    const folders: typeof contents.folders = {
+      ...contents.folders,
+      discard: (id) => answerTo("discard folder", () => contents.folders.discard(id)),
+    };
+    const processes: typeof agents.processes = {
+      create(order, host) {
+        witness.creates(order, supervisors);
+        const agent = agents.processes.create(order, host);
+        return {
+          ...agent,
+          ready: answerTo("ready", () => agent.ready),
+          turn: (message) => answerTo("turn", () => agent.turn(message)),
+        };
       },
+      read: (...request) => answerTo("machine", () => agents.processes.read(...request)),
+      kill: (...request) => answerTo("kill", () => agents.processes.kill(...request)),
+    };
+    const agentSessions: typeof agents.sessions = {
+      left: (id) => answerTo("sessions", () => agents.sessions.left(id)),
+      messages: (path) => answerTo("messages", () => agents.sessions.messages(path)),
+    };
+    const accessGrants: typeof grants = {
+      ...grants,
+      grant: (request) =>
+        asked(`grant ${request.items.map(({ name }) => name).join(" ")}`, () => {
+          granting.push(request);
+          return grants.grant(request);
+        }),
+      end: (request) =>
+        asked("end of access", () => {
+          witness.ends(request.id);
+          return grants.end(request);
+        }),
+    };
+    const setAlarm: SetAlarm = (ms) => {
+      const alarm = alarmsOf(clock)(ms);
+      alarms.waiting += 1;
+      return { ...alarm, rung: alarm.rung.finally(() => (alarms.waiting -= 1)) };
+    };
+    const supervise = createSupervision({
+      ...deps,
+      processes,
+      quotas,
+      harnessSettings,
+      sandboxOperation: {
+        ...operation,
+        run: (request) => answerTo("run", () => operation.run(request)),
+        interrupt: (request) => answerTo("cancel", () => operation.interrupt(request)),
+      },
+      sandboxSituation: situation,
+      changeTools: changeToolsStandIn(),
+      ticketReading: ticketReadingStandIn(),
+      elapsed: () => clock.elapsed(),
+      setAlarm,
+      report: log,
+    });
+    const preparations = {
+      hand: (request: Parameters<typeof materials.hand>[0]) =>
+        asked("folder", () => materials.hand(request)),
+      assemble: (request: Parameters<typeof materials.assemble>[0]) =>
+        asked(`assemble ${request.run}/${request.folder}`, () => materials.assemble(request)),
+    };
+    const startAgent = createStartAgent({
+      ...deps,
+      supervisors,
+      supervise,
+      authorize,
+      chooseProfile,
+      harnessSettings: { current: () => answerTo("settings", () => harnessSettings.current()) },
+      definitionContent: content,
+      accessGrants,
+      materials: preparations,
+      sessions,
+      agentSessions,
+      setAlarm,
+      log,
+    });
+    const cease = createCease({
+      ...deps,
+      supervisors,
+      processes,
+      agentSessions,
+      sessions,
+      folders,
+      sandboxOperation: {
+        ...operation,
+        interrupt: (request) => asked("interrupt", () => operation.interrupt(request)),
+      },
+      sandboxSituation: {
+        ...situation,
+        verify: (request) => answerTo("verify", () => situation.verify(request)),
+      },
+      accessGrants,
+      modelQueue: queues,
+      sleep: (ms, signal) => clock.sleep(ms, signal),
+    });
+    const work = createWork({
+      ...deps,
+      authorize,
+      chooseProfile,
+      startAgent: script ? startAgent : equippedOnly,
+      definitionContent: content,
       changeAroundActivity: {
         engineering: {
           ...engineering,
@@ -147,20 +336,21 @@ export function preparing(change: Partial<Run> = {}, kept = nothing()) {
           asked(`put ${request.name} ${request.identity}`, () => operation.putContent(request)),
       },
       sandboxSituation: {
-        read: (request) => situation.read(request),
+        read: (request) => answerTo("situation", () => situation.read(request)),
         verify: (request) => asked("verify", () => situation.verify(request)),
       },
-      materials: {
-        assemble: (request) =>
-          asked(`assemble ${request.run}/${request.folder}`, () => materials.assemble(request)),
-      },
-      log: (entry) => void log.push(entry),
+      materials: preparations,
+      log,
     });
     return {
       ...work,
       ...createRunOrders(orders),
       ...createParticipation(orders),
       runs,
+      records,
+      supervisors,
+      cease,
+      recover: () => recover({ runs, sessions, folders }),
       provideEnvironment: createProvideEnvironment(deps),
       /** Does what is due once, as the loop does. Answers when to ask again. `null`: nothing is due. */
       look: async (signal = new AbortController().signal) => {
@@ -189,7 +379,19 @@ export function preparing(change: Partial<Run> = {}, kept = nothing()) {
     startUnit,
     calls,
     during,
-    log,
+    log: logged,
+    granting,
+    grants,
+    harnessSettings,
+    files,
+    machine,
+    commands,
+    unknownModels,
+    witness,
+    points,
+    course,
+    bell,
+    alarms,
     controller,
     run,
     occurrence: () => run().occurrences[0]!,

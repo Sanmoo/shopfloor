@@ -2,7 +2,7 @@ import type { SandboxOperation } from "@factory/resources/api/sandbox-operation"
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
 import type { ChangeAroundActivity } from "../api/change-around-activity.ts";
 import type { Fact } from "../api/types.ts";
-import { isSandboxFree, isSilentForLong, noteSituation } from "../domain/cessation.ts";
+import { isSilentForLong, noteSituation } from "../domain/cessation.ts";
 import { delays } from "../domain/delays.ts";
 import type { PlacedInputs, PreparedCode } from "../domain/environment.ts";
 import { folderOf, receiveCode, receiveInputs, refuseWork } from "../domain/preparation.ts";
@@ -22,6 +22,12 @@ type Assembled = Extract<
   Awaited<ReturnType<AgentMaterials["assemble"]>>,
   { readonly kind: "assembled" }
 >;
+/** What the agent of the activity finds: in the sandbox, and in the folder of this machine that its process is going to see. */
+export type Equipped = {
+  readonly code: PreparedCode;
+  readonly inputs: PlacedInputs;
+  readonly assembled: Assembled;
+};
 
 const workRefused: Fact = {
   code: "work-refused",
@@ -38,12 +44,12 @@ export function createEquipment({
 }: EquipmentNeighbors): {
   /** Whether the sandbox that the run has still serves. A silent one is asked about again. null: it does, or there is none. */
   readonly checkSandbox: (pass: Pass) => Promise<Over | null>;
-  /** Puts in it the code and what the agent reads there. null: it is all there. */
+  /** Puts in it the code and what the agent reads there. */
   readonly equipSandbox: (
     pass: Pass,
     activity: BoundActivity,
     resource: string,
-  ) => Promise<Over | null>;
+  ) => Promise<Equipped | Over>;
 } {
   /** The attempt ends, and the sandbox with it. `detail`: who refused, and why. */
   function refuse(pass: Pass, detail: unknown): Over {
@@ -51,10 +57,6 @@ export function createEquipment({
     const over = pass.settle((run, moment) => refuseWork(run, pass.position, workRefused, moment));
     return over ?? { again: undefined };
   }
-
-  /** Nothing goes to a sandbox that does not answer, or where something of before may still run. */
-  const waitUntilFree = (pass: Pass): Over | null =>
-    isSandboxFree(pass.run()) ? null : pass.wait(delays.silent);
 
   /** Whether an agent may work in it, from what Resources says: from its records, or after it looks. */
   async function check(
@@ -66,7 +68,7 @@ export function createEquipment({
     const isNews = kind !== (pass.run().sandbox!.isSilent ? "verifying" : "alive");
     if (isNews) pass.record((run, moment) => noteSituation(run, resource, kind, moment));
     if (kind === "ceased") return { again: undefined };
-    return waitUntilFree(pass);
+    return pass.occupied();
   }
 
   async function prepare(
@@ -148,7 +150,7 @@ export function createEquipment({
     pass: Pass,
     content: { resource: string; name: string; identity: string; from: string },
   ): Promise<{ readonly path: string } | Over> {
-    const occupied = waitUntilFree(pass);
+    const occupied = pass.occupied();
     if (occupied) return occupied;
     const answer = await pass.ask(() => sandboxOperation.putContent(content));
     switch (answer.kind) {
@@ -198,14 +200,16 @@ export function createEquipment({
     async equipSandbox(pass, activity, resource) {
       const code = await prepare(pass, activity, resource);
       if (isOver(code)) return code;
-      const held = pass.held() ?? waitUntilFree(pass);
+      const held = pass.held() ?? pass.occupied();
       if (held) return held;
       const assembled = await assemble(pass, activity, code);
       if (isOver(assembled)) return assembled;
-      if (pass.occurrence().inputs?.sandbox === resource) return null;
+      const known = pass.occurrence().inputs;
+      if (known?.sandbox === resource) return { code, inputs: known, assembled };
       const inputs = await place(pass, activity.definition.version, assembled, resource);
       if (isOver(inputs)) return inputs;
-      return pass.settle((run) => receiveInputs(run, pass.position, inputs));
+      const over = pass.settle((run) => receiveInputs(run, pass.position, inputs));
+      return over ?? { code, inputs, assembled };
     },
   };
 }

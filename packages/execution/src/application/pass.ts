@@ -1,7 +1,9 @@
 import type { Definition } from "@factory/definition/api/types";
 import type { Fact, Position } from "../api/types.ts";
-import { occurrenceAt } from "../domain/cessation.ts";
+import { without } from "../domain/beginning.ts";
+import { invocationOf, isSandboxFree, occurrenceAt } from "../domain/cessation.ts";
 import { delays } from "../domain/delays.ts";
+import { hasBalance, stopWithoutBalance } from "../domain/limits.ts";
 import { delayFor, isWaitingForAgent } from "../domain/preparation.ts";
 import type { AgentStep } from "../domain/process.ts";
 import { mayStart } from "../domain/recording.ts";
@@ -30,6 +32,8 @@ export type Change = (run: Run, moment: Moment) => Run;
 export type Pass = {
   readonly id: string;
   readonly position: Position;
+  /** The loop stops. */
+  readonly signal: AbortSignal;
   /** As they are recorded now. */
   readonly run: () => Run;
   readonly occurrence: () => Occurrence;
@@ -37,6 +41,14 @@ export type Pass = {
   readonly ask: <Answer>(call: () => Promise<Answer>) => Promise<Answer>;
   /** What an order, or the loss of the sandbox, makes of this look. null: it goes on. */
   readonly held: () => Over | null;
+  /** Whether nothing goes to the sandbox now: it does not answer, or something of before may still run there. null: it is free. */
+  readonly occupied: () => Over | null;
+  /** Whether nothing is left of a limit, which stops it. null: there is balance. */
+  readonly spent: () => Over | null;
+  /** All of them, without waiting for anyone. null: an agent may work in the sandbox now. */
+  readonly mayWork: () => Over | null;
+  /** The same look, now that it began this invocation: its checks do not count it as another one, and hold when it was asked to end. */
+  readonly serving: (invocation: string) => Pass;
   /** Records why it waits, when the reason changed. What does not wait for an agent any more has no reason. */
   readonly wait: (reason: Fact, seconds?: number) => Over;
   /** Records a fact, whatever came in the meantime. */
@@ -48,14 +60,20 @@ export type Pass = {
 };
 
 export function passOf(
-  { id, position }: { readonly id: string; readonly position: Position },
+  {
+    id,
+    position,
+    invocation,
+  }: { readonly id: string; readonly position: Position; readonly invocation?: string },
   signal: AbortSignal,
-  { runs, moment }: { readonly runs: RunRepository; readonly moment: () => Moment },
+  deps: { readonly runs: RunRepository; readonly moment: () => Moment },
 ): Pass {
+  const { runs, moment } = deps;
   const run = () => runs.find(id) as Run;
+  const others = () => without(run(), invocation);
 
   function wait(reason: Fact, seconds = 60): Over {
-    const known = run();
+    const known = others();
     if (!isWaitingForAgent(known, occurrenceAt(known, position))) return { again: undefined };
     const delayed = (current: Run) => delayFor(current, position, reason, moment().now);
     if (delayed(known) !== known) runs.update(id, delayed);
@@ -63,18 +81,33 @@ export function passOf(
   }
 
   function held(): Over | null {
-    const current = run();
+    const current = others();
     const occurrence = occurrenceAt(current, position);
     const { attempt } = occurrence;
     const asked = { position, attempt, hasBalance: true, mustLeaveSandbox: false };
     const isDue = isWaitingForAgent(current, occurrence);
-    if (isDue && mayStart(current, runs.restriction(), asked)) return null;
-    return wait(current.level.level === "free" ? delays.stopping : delays.level);
+    if (!isDue || !mayStart(current, runs.restriction(), asked))
+      return wait(current.level.level === "free" ? delays.stopping : delays.level);
+    const isOver = invocation !== undefined && invocationOf(run(), invocation)?.end !== null;
+    return isOver ? { again: undefined } : null;
+  }
+
+  function occupied(): Over | null {
+    const known = others();
+    if (isSandboxFree(known)) return null;
+    return wait(known.sandbox!.isSilent ? delays.silent : delays.commands);
+  }
+
+  function spent(): Over | null {
+    if (hasBalance(run(), position)) return null;
+    runs.update(id, (current) => stopWithoutBalance(current, position, moment()));
+    return { again: undefined };
   }
 
   return {
     id,
     position,
+    signal,
     run,
     occurrence: () => occurrenceAt(run(), position),
     async ask(call) {
@@ -91,6 +124,10 @@ export function passOf(
       }
     },
     held,
+    occupied,
+    spent,
+    mayWork: () => held() ?? occupied() ?? spent(),
+    serving: (begun) => passOf({ id, position, invocation: begun }, signal, deps),
     wait,
     record: (change) => runs.update(id, (current) => change(current, moment())),
     begin(change) {

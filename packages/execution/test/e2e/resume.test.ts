@@ -10,6 +10,7 @@ async function begin(t: TestContext) {
   const place = await executionFor(t);
   const { change, sandboxes, sandboxSituation, module } = place;
   place.definitionContent.keep(sampleDefinition());
+  place.definitionContent.apply(sampleDefinition().version);
   const answer = Promise.withResolvers<void>();
   const prepare = change.prepare.bind(change);
   /** What was asked of who prepares the sandbox. */

@@ -64,15 +64,15 @@ export type StopCode =
   | "preparation-blocked"
   | "process-unreadable"
   | "queue-exhausted"
+  | "access-blocked"
   | "time-exhausted"
   | "cost-exhausted"
   | "reserve-exhausted";
 export type StopAct = "grantAttempt" | "checkAgain" | "proceed" | "setLimit" | "restartQueue";
-/** Both come with the code `preparation-blocked`, and the fact `image-refused`. */
 export type StopDetails =
-  /** The construction failed. `minutes`: it did not finish in them. */
+  /** `preparation-blocked`, with the fact `image-refused`: the construction failed. `minutes`: it did not finish in them. */
   | { readonly kind: "build"; readonly output: string | null; readonly minutes: number | null }
-  /** The image was built, and lacks what the Factory needs. */
+  /** The same code and fact: the image was built, and lacks what the Factory needs. */
   | {
       readonly kind: "contract";
       readonly items: readonly {
@@ -81,6 +81,12 @@ export type StopDetails =
         readonly found: string | null;
         readonly required: string;
       }[];
+    }
+  /** `access-blocked`: what the agent may not use. `name`: of the model, or of the server in the Definition. */
+  | {
+      readonly kind: "resource";
+      readonly type: "model" | "mcp-server";
+      readonly name: string;
     };
 
 /** Why an invocation had to end. */

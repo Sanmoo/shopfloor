@@ -1,7 +1,7 @@
 import type { EndCause, Position } from "../api/types.ts";
-import { occurrenceAt, requireEndOf } from "./cessation.ts";
+import { limitEffects, occurrenceAt, requireEndOf } from "./cessation.ts";
 import type { Run } from "./run.ts";
-import { spentOf } from "./stops.ts";
+import { type Moment, spentOf, stopForLimit } from "./stops.ts";
 
 export type Limit = Extract<
   EndCause,
@@ -43,6 +43,21 @@ export function limitReached(
   const cost = lesser("occurrence-cost", "reserve-cost");
   return judgesCost && balances[cost] <= 0 ? cost : null;
 }
+
+const reachedBy = (run: Run, position: Position) =>
+  (Object.entries(balancesOf(run, position)) as [Limit, number][])
+    .filter(([, balance]) => balance <= 0)
+    .map(([limit]) => limitEffects[limit].stops);
+
+export const hasBalance = (run: Run, position: Position): boolean =>
+  reachedBy(run, position).length === 0;
+
+/** Before anything begins, each limit without balance is a cause to stop. */
+export const stopWithoutBalance = (run: Run, position: Position, moment: Moment): Run =>
+  reachedBy(run, position).reduce(
+    (stopped, code) => stopForLimit(stopped, occurrenceAt(stopped, position), code, moment),
+    run,
+  );
 
 /** Of the invocations in a turn, by what is recorded. The ones that only wait for the judgement of what they delivered go on. */
 export const requireEndAtLimits = (run: Run, at: string): Run =>

@@ -239,7 +239,7 @@ describe("a sandbox that does not do what is asked", () => {
     const place = await working();
     const going = place.bash("sleep");
     await flush();
-    place.supervisor.halt();
+    place.halt();
     const verify = vi.spyOn(place.situation, "verify");
     place.operation.disconnect("sb1");
     expect(await going).toEqual(lost);
@@ -273,15 +273,15 @@ describe("the tools of the Factory", () => {
   });
 
   test("the same call goes to the owner once, and the end waits for the last answer", async () => {
-    const { host, begin, tool, ticketReading, supervisor, woken } = await working();
+    const { host, begin, tool, ticketReading, woken, ...place } = await working();
     const calls = [await begin("readTracker"), await begin("readTracker")];
     const answers = [calls[0]!, calls[0]!, calls[1]!].map((call) => host.factoryTool(read(call)));
-    expect(supervisor.isAwaitingTool()).toBe(true);
+    expect(place.isAwaitingTool()).toBe(true);
     tool.resolve();
     const [first, again] = await Promise.all(answers);
     expect(again).toEqual(first);
     expect(ticketReading.asked).toHaveLength(2);
-    expect(supervisor.isAwaitingTool()).toBe(false);
+    expect(place.isAwaitingTool()).toBe(false);
     expect(woken).toEqual(["invocation/i1"]);
   });
 });
@@ -289,7 +289,7 @@ describe("the tools of the Factory", () => {
 describe("refused, and nothing goes out", () => {
   const ways: readonly [string, (place: Working) => unknown][] = [
     ["after the end was asked for, and only recorded", ({ require }) => require()],
-    ["after it was told to stop", ({ supervisor }) => supervisor.halt()],
+    ["after it was told to stop", (place) => place.halt()],
     [
       "at a level that does not let it go on",
       ({ runs }) =>

@@ -26,12 +26,18 @@ test("a start and an environment wake the loop, which was asleep", async (t) => 
 
 const ticketOf = (run: string) => ({ path: "request/ticket.json", text: `{"of":"${run}"}` });
 
-/** `begin`: the run starts with an allocation. `ready`: everything that its agent needs is in the sandbox. */
+/** `begin`: the run starts with an allocation. `ready`: its agent works, with everything that it needs in the sandbox. */
 async function preparing(t: TestContext) {
   const execution = await executionFor(t);
   const { definitionContent, module, runs, clock, directory } = execution;
   definitionContent.keep(sampleDefinition());
+  definitionContent.apply(sampleDefinition().version);
   module().start();
+  /** Where the process of its agent finds what is of this machine. */
+  const folderOf = (run: string) => {
+    const [invocation] = runs.find(run)!.invocations;
+    return join(directory, "agents", invocation!.id);
+  };
   const occurrenceOf = (run: string) => runs.find(run)!.occurrences[0]!;
   return {
     ...execution,
@@ -44,18 +50,20 @@ async function preparing(t: TestContext) {
       await vi.waitFor(
         async () => {
           await clock.advance(5000);
-          const { inputs } = occurrenceOf(run);
-          assert(inputs !== null);
-          return inputs;
+          const [invocation] = runs.find(run)!.invocations;
+          expect(invocation?.turns).toHaveLength(1);
+          return occurrenceOf(run).inputs!;
         },
         { timeout: 8000, interval: 5 },
       ),
-    /** Each file of what was put together for the run, with its text. */
+    folderOf,
+    /** Each file of what was put together for the agent of the run, with its text. */
     materialsOf: (run: string) => {
-      const root = join(directory, "outgoing", run, "0");
+      const root = folderOf(run);
       const files = readdirSync(root, { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile())
-        .map(({ parentPath, name }) => join(parentPath, name));
+        .map(({ parentPath, name }) => join(parentPath, name))
+        .filter((file) => !file.startsWith(join(root, "sessions")));
       return Object.fromEntries(
         files.map((file) => [file.slice(root.length + 1), readFileSync(file, "utf8")]),
       );
@@ -81,13 +89,13 @@ const materials = (run: string, commit: string, text: string) => ({
 });
 
 test("the agent finds its inputs and its skills in the sandbox, and the copy of the code is in this machine", async (t) => {
-  const { begin, ready, runs, sandboxOperation, materialsOf, directory } = await preparing(t);
+  const { begin, ready, runs, sandboxOperation, materialsOf, folderOf } = await preparing(t);
   await begin("r1", "u1");
   const { path, skills } = await ready("r1");
   const expected = materials("r1", "c1", "one");
   expect(materialsOf("r1")).toEqual(expected);
   // Claude Code looks for it.
-  expect(statSync(join(directory, "outgoing/r1/0/copies/0/.git")).isDirectory()).toBe(true);
+  expect(statSync(join(folderOf("r1"), "copies/0/.git")).isDirectory()).toBe(true);
 
   const { resource } = runs.find("r1")!.sandbox!;
   const read = async (file: string) => {
@@ -108,7 +116,7 @@ test("the agent finds its inputs and its skills in the sandbox, and the copy of 
 });
 
 test("two runs in the same position, with the copy of one held in the middle: nothing is mixed", async (t) => {
-  const { begin, ready, materialsOf, change, occurrenceOf } = await preparing(t);
+  const { begin, ready, materialsOf, change, occurrenceOf, runs } = await preparing(t);
   const held = Promise.withResolvers<void>();
   const copy = change.copyCode.bind(change);
   change.copyCode = async (request) => {
@@ -124,7 +132,7 @@ test("two runs in the same position, with the copy of one held in the middle: no
   await ready("r2");
   held.resolve();
   // Without the clock: a minute later, the folder of the other one is put together again.
-  await vi.waitFor(() => expect(occurrenceOf("r1").inputs).not.toBeNull());
+  await vi.waitFor(() => expect(runs.find("r1")!.invocations[0]?.turns).toHaveLength(1));
   expect(materialsOf("r1")).toEqual(materials("r1", "c1", "one"));
   expect(materialsOf("r2")).toEqual(materials("r2", "c2", "two"));
 });

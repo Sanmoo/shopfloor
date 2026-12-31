@@ -249,7 +249,7 @@ describe("the environment", () => {
     expect(await provideEnvironment(provided)).toEqual({ kind: "not-needed" });
     expect(place.run().need).toBeNull();
 
-    place.modelQueue.queues = { builder: [], "spec-reviewer": [] };
+    place.modelQueue.queues = { builder: [profile], "spec-reviewer": [profile] };
     place.set({ stops: [] });
     await look();
     expect(place.run().need).toBe("id-3");

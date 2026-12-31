@@ -1,6 +1,7 @@
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { harnessSettingsStandIn } from "@factory/administration/api-test/harness-settings";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { definitionContentStandIn } from "@factory/definition/api-test/definition-content";
 import { modelQueueStandIn } from "@factory/definition/api-test/model-queue";
@@ -13,6 +14,8 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { expect, test } from "vitest";
 import { advanceAuthorizationStandIn } from "../../api-test/advance-authorization.ts";
 import { changeAroundActivityStandIn } from "../../api-test/change-around-activity.ts";
+import { changeToolsStandIn } from "../../api-test/change-tools.ts";
+import { ticketReadingStandIn } from "../../api-test/ticket-reading.ts";
 import {
   createExecution,
   createRecords,
@@ -44,6 +47,9 @@ test("the records in a file open again, with what was set before", async (t) => 
       sandboxes: sandboxesStandIn(),
       advanceAuthorization: { steering: advanceAuthorizationStandIn() },
       changeAroundActivity: { engineering: changeAroundActivityStandIn() },
+      harnessSettings: harnessSettingsStandIn(),
+      changeTools: { engineering: changeToolsStandIn() },
+      ticketReading: { steering: ticketReadingStandIn() },
     });
     await module.recover();
     module.start();

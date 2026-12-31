@@ -1,4 +1,4 @@
-import type { EndCause, Position } from "../api/types.ts";
+import type { EndCause, Fact, Position, StopDetails } from "../api/types.ts";
 import type { Profile } from "./process.ts";
 
 /** The processes of an invocation. `boot`: of the machine, when they were read. */
@@ -11,6 +11,11 @@ export type ProcessIdentity = {
 export type Turn = { readonly from: string; readonly to: string | null; readonly markedAt: string };
 
 export type FailureCategory = "transient" | "quota" | "credits" | "request" | "unknown";
+
+/** Why the agent did not get the access that it needs. `next-profile`: only the credential of its model is not there. `agent`: whose queue of models it is. */
+export type AccessRefusal =
+  | { readonly kind: "next-profile"; readonly agent: string }
+  | { readonly kind: "impeded"; readonly fact: Fact; readonly resource: StopDetails };
 
 /** Why an invocation has to end, and since when. The first one stays. */
 export type RequiredEnd =
@@ -27,7 +32,12 @@ export type RequiredEnd =
     }
   | { readonly at: string; readonly cause: "delegate-quota"; readonly agent: string }
   /** `failsAttempt`: false when it was the Factory that gave up starting it. */
-  | { readonly at: string; readonly cause: "not-started"; readonly failsAttempt: boolean };
+  | {
+      readonly at: string;
+      readonly cause: "not-started";
+      readonly failsAttempt: boolean;
+      readonly refusal?: AccessRefusal;
+    };
 
 /** `session`: the identity that Pi gave it. null: no message says it. `digest`: the SHA-256 of the kept file. */
 export type KeptSession = { readonly session: string | null; readonly digest: string };

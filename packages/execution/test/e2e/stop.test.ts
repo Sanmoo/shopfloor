@@ -138,7 +138,9 @@ scenarios(import.meta.filename, begin, {
     expect(await module().runControl.setLevel(order)).toEqual({ kind: "set" });
   },
   "nada começa na Sandbox": async ({ e1 }) => {
-    await vi.waitFor(() => expect(e1().occurrences[0]!.delay?.reason.code).toBe("sandbox-silent"));
+    await vi.waitFor(() =>
+      expect(e1().occurrences[0]!.delay?.reason.code).toBe("earlier-commands-ending"),
+    );
   },
   "o comando enfim para": ({ command }) => command.resolve(),
   // Without the clock: the end of the command woke the loop.
