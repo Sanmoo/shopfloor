@@ -1,12 +1,6 @@
+import type { ChangeFacts } from "../api/change-around-activity.ts";
 import type { Value } from "../api/types.ts";
 import type { Field } from "./process.ts";
-
-/** What the inspection found. `produced`: the activity made a new version, or the current one is not in the pull request yet. */
-export type ChangeFacts = {
-  readonly produced: boolean;
-  readonly exists: boolean;
-  readonly hasPullRequest: boolean;
-};
 
 const maxAlerts = 20;
 const maxAlertCharacters = 500;

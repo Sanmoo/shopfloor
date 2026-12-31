@@ -1,4 +1,4 @@
-import type { ActivityRef, Fact } from "./types.ts";
+import type { ActivityRef, Fact, Risk } from "./types.ts";
 
 /** `mayModify`: the activity may change the code of the unit. */
 export type Around = ActivityRef & { readonly sandbox: string; readonly mayModify: boolean };
@@ -47,11 +47,34 @@ export type ChangeAroundActivity = {
     readonly commit: string;
     readonly into: string;
   }): Promise<{ readonly kind: "copied" } | { readonly kind: "inconclusive" }>;
+  /** Judges what a delivery left. Identity: the attempt and `delivery`. The same delivery always gives the same answer, also without the sandbox. */
+  inspect(request: Around & { readonly delivery: number }): Promise<
+    /** `version`: the current one of the unit from now on, also when the activity left it as it was. null: there is none. */
+    | {
+        readonly kind: "acceptable";
+        readonly version: string | null;
+        readonly change: ChangeFacts | null;
+      }
+    /** For the agent, in English. */
+    | { readonly kind: "correctable"; readonly reasons: readonly Fact[] }
+    /** Not kept: the same delivery is judged again. */
+    | { readonly kind: "not-preserved"; readonly risk: Risk }
+    /** Never accepted nor handed out again. `fact`: the cause of the stop. */
+    | { readonly kind: "integrity-lost"; readonly fact: Fact }
+    /** Never judged, and the sandbox is gone. */
+    | { readonly kind: "not-inspectable" }
+  >;
 };
 /** What the agent reads about the change of its unit. `currentCommit` null: there is no version yet. */
 export type ChangeFile = {
   readonly startCommit: string;
   readonly base: string;
   readonly currentCommit: string | null;
+  readonly hasPullRequest: boolean;
+};
+/** `produced`: the activity made a new version, or the current one is not in the pull request yet. */
+export type ChangeFacts = {
+  readonly produced: boolean;
+  readonly exists: boolean;
   readonly hasPullRequest: boolean;
 };

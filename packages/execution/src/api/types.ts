@@ -89,6 +89,15 @@ export type StopDetails =
       readonly name: string;
     };
 
+/** What the agent did, and may be lost with its sandbox. `episode` null: a defect of the Factory kept the progress from being saved, and nobody answered with an episode. */
+export type Risk = {
+  readonly episode: string | null;
+  readonly cause: Fact;
+  readonly safePoint: string | null;
+  readonly atRisk: readonly Fact[];
+  readonly dataMissing: boolean;
+};
+
 /** Why an invocation had to end. */
 export type EndCause =
   | "level"
