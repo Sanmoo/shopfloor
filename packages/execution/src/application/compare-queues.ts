@@ -3,10 +3,10 @@ import type { ModelQueue } from "@factory/definition/api/model-queue";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import { internalFailure } from "@factory/shared/retry";
 import type { StopCause } from "../api/types.ts";
-import { endWait, occurrenceAt, quotaWaits } from "../domain/cessation.ts";
+import { beginQueueAgain, endWait, occurrenceAt, quotaWaits } from "../domain/cessation.ts";
 import { hasBalance, stopWithoutBalance } from "../domain/limits.ts";
 import { isStopped } from "../domain/preparation.ts";
-import { agentStepAt } from "../domain/run.ts";
+import { agentStepAt, type Run } from "../domain/run.ts";
 import { missingAgent, type Moment, resolveCauses } from "../domain/stops.ts";
 import type { Operation } from "./cease.ts";
 import { endingWith, unlessStopped } from "./pass.ts";
@@ -86,8 +86,16 @@ export function createCompareQueues({
     const isResolved = (cause: StopCause) =>
       isOfQueue(cause) &&
       (cause.fact.code === "agent-missing" ? !missing.has(cause.fact.text) : hasChanged);
-    if (!run.stops.some((each) => each.stop === stop && each.causes.some(isResolved))) return;
-    runs.update(id, (current) => resolveCauses(current, stop, isResolved));
+    const isOpen = ({ stops }: Run) =>
+      stops.some((each) => each.stop === stop && each.causes.some(isResolved));
+    if (!isOpen(run)) return;
+    runs.update(id, (current) => {
+      const resolved = resolveCauses(current, stop, isResolved);
+      // Now: the queue may be the one of before again when the activity goes on. After an act of the team, an agent may already use its place.
+      return hasChanged && isOpen(current)
+        ? beginQueueAgain(resolved, occurrence.position)
+        : resolved;
+    });
     wake();
   }
 
