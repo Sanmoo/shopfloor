@@ -7,6 +7,8 @@ import {
   sampleDefinition,
 } from "@factory/definition/api-test/definition-content";
 import { declarationCheckStandIn } from "@factory/resources/api-test/declaration-check";
+import { sandboxOperationStandIn } from "@factory/resources/api-test/sandbox-operation";
+import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { runGit } from "@factory/shared/command";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createGitHub } from "@factory/shared/github";
@@ -17,14 +19,15 @@ import { assert, expect, type TestContext, vi } from "vitest";
 import { steps } from "../../src/adapters/records.ts";
 import { createEngineering, type Lifecycle, type Module } from "../../src/module.ts";
 import { type GitHubState, worldOf } from "../doubles/github.ts";
+import { runHere } from "../sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
 import { commitOnly, git, refsOf } from "../git.ts";
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const pem = key.export({ type: "pkcs8", format: "pem" });
 
-/** The real module, with the real `git`, over a temporary folder, a database in memory and `github-fake`. */
-export async function engineeringFor(t: TestContext) {
+/** The real module, with the real `git`, over a temporary folder, a database in memory and `github-fake`. `image`: the environment of each sandbox. */
+export async function engineeringFor(t: TestContext, image: Record<string, string> = {}) {
   const folder = await temporaryFolder(t);
   const directory = join(folder, "engineering");
   await mkdir(directory);
@@ -51,6 +54,8 @@ export async function engineeringFor(t: TestContext) {
   const database = memory.open();
   const definitionContent = definitionContentStandIn();
   const operatingCondition = operatingConditionStandIn();
+  const sandboxOperation = sandboxOperationStandIn(runHere(image));
+  const sandboxSituation = sandboxSituationStandIn();
   const run = vi.fn<typeof runGit>(runGit);
   const deps = {
     directory,
@@ -60,7 +65,11 @@ export async function engineeringFor(t: TestContext) {
     github,
     administration: { operatingCondition },
     definition: { definitionContent },
-    resources: { declarationCheck: declarationCheckStandIn() },
+    resources: {
+      declarationCheck: declarationCheckStandIn(),
+      sandboxOperation,
+      sandboxSituation,
+    },
   };
   const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
   let module: Module & Lifecycle = await create();
@@ -75,6 +84,15 @@ export async function engineeringFor(t: TestContext) {
     memory.discard();
   });
 
+  /** What opens GitHub, in the two forms that it has. */
+  async function credentials() {
+    const access = await github.git();
+    assert(access.kind === "ready");
+    const header = access.env["GIT_CONFIG_VALUE_0"]!.replace("Authorization: Basic ", "");
+    const token = Buffer.from(header, "base64").toString().replace("x-access-token:", "");
+    return { header, token };
+  }
+
   let requests = 0;
   const folderOf = (number: number) => join(directory, "repositories", `${number}.git`);
   return {
@@ -88,6 +106,9 @@ export async function engineeringFor(t: TestContext) {
     database,
     definitionContent,
     operatingCondition,
+    sandboxOperation,
+    sandboxSituation,
+    credentials,
     /** Every `git` of the module. */
     run,
     module: () => module,
@@ -147,10 +168,7 @@ export async function engineeringFor(t: TestContext) {
       expect((await module.engineeringFailures.list()).failures).toEqual([]);
       expect(logged).toEqual([]);
 
-      const access = await github.git();
-      assert(access.kind === "ready");
-      const header = access.env["GIT_CONFIG_VALUE_0"]!.replace("Authorization: Basic ", "");
-      const token = Buffer.from(header, "base64").toString().replace("x-access-token:", "");
+      const { header, token } = await credentials();
       const commands = run.mock.calls.map(([command]) => command);
       const tables = ["changes", "repositories", "answers", "failures"];
       const rows = tables.map((table) => database.read.all(`SELECT * FROM ${table}`));
