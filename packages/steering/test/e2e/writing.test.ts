@@ -113,8 +113,7 @@ test("one thing is written at a time in a ticket, and what times out is read bef
 
 test("a limit takes no step, and what was owed leaves when it ends", async (t) => {
   const place = await admitted(t);
-  const { clock, issue, unit, provider, owe, module, writes, settled, ticketOf, expectSound } =
-    place;
+  const { clock, issue, unit, provider, owe, module, writes, ticketOf, expectSound } = place;
   provider.setQuota("core", { limit: 5000, remaining: 0, resetAt: at("10:20:00") });
   owe(issue, claimOf(unit));
   await module().installationChanges.changed();
@@ -123,9 +122,14 @@ test("a limit takes no step, and what was owed leaves when it ends", async (t) =
   expect(writes()).toEqual([]);
   expect(ticketOf(issue)!.effects).toMatchObject([{ steps: 0, sending: null }]);
   await clock.advance(5_000);
-  // The operation does real I/O: if a minute went by while it ended, its wait counts from that minute.
-  await module().installationChanges.changed();
-  await settled();
+  // The operation that met the limit writes a file, and may only end now. Awakened before that, it waits one more second.
+  await vi.waitFor(
+    async () => {
+      await module().installationChanges.changed();
+      expect(ticketOf(issue)!.effects).toEqual([]);
+    },
+    { interval: 5, timeout: 5_000 },
+  );
   expect(writes()).toEqual([`10:20:05 POST ${issuePath}/comments`]);
   expectSound();
 });
