@@ -28,6 +28,11 @@ const replies: { what: string; reply: Reply; kind: string; logged?: object[] }[]
     reply: withError({ type: "FORBIDDEN" }, { ...shop, ref: null }),
     kind: "no-access",
   },
+  {
+    what: "that its window is closed",
+    reply: { kind: "not-done", reason: "limited", retryAt: "2026-12-26T10:20:00.000Z" },
+    kind: "inconclusive",
+  },
   { what: "a refusal of everything", reply: answered({ message: "x" }, 403), kind: "no-access" },
   {
     what: "a branch missing because of an error of GitHub",

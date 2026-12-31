@@ -1,0 +1,13 @@
+{
+  "args": [
+    "push",
+    "--porcelain",
+    "--no-verify",
+    "--force-with-lease=refs/heads/github-proofs/before-change:",
+    "https://github.com/Sanmoo/shopfloor-proofs.git",
+    "97c3bec5ef637884e11574af9956469e6863d454:refs/heads/github-proofs/before-change"
+  ],
+  "code": 1,
+  "stdout": "To https://github.com/Sanmoo/shopfloor-proofs.git\n!\t97c3bec5ef637884e11574af9956469e6863d454:refs/heads/github-proofs/before-change\t[remote rejected] (refusing to allow a GitHub App to create or update workflow `.github/workflows/github-proofs.yml` without `workflows` permission)\nDone\n",
+  "stderr": "error: failed to push some refs to 'https://github.com/Sanmoo/shopfloor-proofs.git'\n"
+}

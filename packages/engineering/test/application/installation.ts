@@ -50,8 +50,11 @@ export function installation() {
   const clock = controlledClock("2026-12-26T10:00:00.000Z");
   const writes = endless();
   const github: GitHubState = {
-    repositories: [{ number: 777, node: "R_777", name: "acme/app", branches: { main: "a1" } }],
+    repositories: [
+      { number: 777, node: "R_777", name: "acme/app", branches: { main: "a1" }, pullRequests: [] },
+    ],
     isDown: false,
+    fates: [],
   };
   const change: Change = {
     asked: { definition: "acme/factory-definition@1", target: "app", ticketSlug: "42", footer: "" },

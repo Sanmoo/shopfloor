@@ -2,7 +2,8 @@ import type { Around, ChangeAroundActivity } from "@factory/execution/api/change
 import type { ActivityRef } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change } from "../domain/change.ts";
-import type { Repository } from "../domain/repository.ts";
+import type { PullRequest } from "../domain/pull-request.ts";
+import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
 
 /** By the unit. */
 export type ChangeRepository = {
@@ -58,6 +59,83 @@ export type Targets = {
     | { readonly kind: "no-access" }
     | { readonly kind: "target-missing" }
     | { readonly kind: "inconclusive" }
+  >;
+};
+
+/** What one sending to GitHub has. */
+type Sending = {
+  /** `name`: as the last reading gave it. */
+  readonly repository: Pick<Repository, "number" | "name">;
+  /** The one of the unit. */
+  readonly branch: string;
+  /** The last question, when all the rest is ready. With `true`, the sending begins at once: who answers it keeps the attempt first. */
+  readonly confirm: () => Promise<boolean>;
+  readonly signal: AbortSignal;
+};
+/** Nothing left this machine. `withheld`: `confirm` said no. */
+type NotSent = { readonly kind: "withheld" | "limited" | "not-sent" };
+
+/** Where the branches and the pull requests of the team are. It never repeats what it sends. */
+export type CodeHost = {
+  /** What matters to a branch of the repository, all in one look. `tip`: null without the branch. */
+  read(from: {
+    readonly repository: RepositoryIdentity;
+    readonly branch: string;
+    /** `reconciliation`: to know what became of a sending. */
+    readonly purpose: "verification" | "reconciliation";
+    readonly signal: AbortSignal;
+  }): Promise<
+    | {
+        readonly kind: "read";
+        /** The repository now has this name. */
+        readonly name: string;
+        readonly tip: string | null;
+        /** One reference that does not let the branch exist, because its name is a folder of the other. */
+        readonly inTheWay: string | null;
+        /** All of them, also the closed ones and the ones of others. */
+        readonly pullRequests: readonly PullRequest[];
+      }
+    | { readonly kind: "no-access" | "limited" | "inconclusive" }
+  >;
+  /**
+   * Takes the branch from `expected` to `commit`, which the Installation has. `expected`: null when the branch does not exist yet.
+   * Throws, and sends nothing, if a commit of the branch would be lost. When it answers that nothing was sent, `confirm` never said yes.
+   */
+  push(what: Sending & { readonly commit: string; readonly expected: string | null }): Promise<
+    | { readonly kind: "confirmed" }
+    /** The branch was not at `expected`, and stays as it is. Only a reading says where. */
+    | { readonly kind: "moved" }
+    /** `reference`: the one in the way, when GitHub says it. */
+    | { readonly kind: "name-taken"; readonly reference: string | null }
+    /** The App may not write this workflow. */
+    | { readonly kind: "workflow-refused"; readonly path: string }
+    /** Also when the App may not write there. `message`: only what GitHub wrote. */
+    | { readonly kind: "refused"; readonly message: string }
+    /** Another one has that name now. Nothing was sent. */
+    | { readonly kind: "other-repository" }
+    | NotSent
+    /** Nobody knows whether it arrived. */
+    | { readonly kind: "uncertain" }
+  >;
+  /** It may also answer that nothing was sent after `confirm` said yes. */
+  createPullRequest(
+    what: Sending & {
+      readonly base: string;
+      readonly title: string;
+      readonly body: string;
+      readonly isDraft: boolean;
+    },
+  ): Promise<
+    | {
+        readonly kind: "created";
+        readonly pullRequest: Pick<PullRequest, "number" | "node" | "url">;
+      }
+    /** The branch has an open one to the same target. Only a reading says which. */
+    | { readonly kind: "already-exists" }
+    | { readonly kind: "refused"; readonly message: string }
+    | NotSent
+    /** Nobody knows whether it was created. */
+    | { readonly kind: "uncertain" }
   >;
 };
 

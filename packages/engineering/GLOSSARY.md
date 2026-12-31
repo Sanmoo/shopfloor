@@ -14,3 +14,5 @@ _Avoid_: Proposta
 **Branch do Trabalho** (`branch`): A branch do repositório do alvo que recebe a versão publicada de um Trabalho. O nome é fixado no registro da Unidade e nunca muda.
 
 **Estratégia de abertura** (`openPullRequestAs`): Como o PR próprio nasce num alvo: em rascunho, que é o padrão, ou fora dele.
+
+**PR próprio** (`pullRequest`): O PR que a Factory criou para a Mudança de um Trabalho e vinculou à Unidade. Há no máximo um por Unidade.

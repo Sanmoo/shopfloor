@@ -1,0 +1,13 @@
+{
+  "args": [
+    "push",
+    "--porcelain",
+    "--no-verify",
+    "--force-with-lease=refs/heads/github-proofs/push-protection:",
+    "https://github.com/Sanmoo/shopfloor-acceptance.git",
+    "001aeaa7c3453835df2efa11a6a6114d99357dbe:refs/heads/github-proofs/push-protection"
+  ],
+  "code": 1,
+  "stdout": "To https://github.com/Sanmoo/shopfloor-acceptance.git\n!\t001aeaa7c3453835df2efa11a6a6114d99357dbe:refs/heads/github-proofs/push-protection\t[remote rejected] (push declined due to repository rule violations)\nDone\n",
+  "stderr": "remote: error: GH013: Repository rule violations found for refs/heads/github-proofs/push-protection.        \nremote: \nremote: - GITHUB PUSH PROTECTION        \nremote:   —————————————————————————————————————————        \nremote:     Resolve the following violations before pushing again        \nremote: \nremote:     - Push cannot contain secrets        \nremote: \nremote:             \nremote:      (?) Learn how to resolve a blocked push        \nremote:      https://docs.github.com/code-security/secret-scanning/working-with-secret-scanning-and-push-protection/working-with-push-protection-from-the-command-line#resolving-a-blocked-push        \nremote:             \nremote:             \nremote:       —— Slack API Token ———————————————————————————————————        \nremote:        locations:        \nremote:          - commit: 001aeaa7c3453835df2efa11a6a6114d99357dbe        \nremote:            path: credencial-1.txt:1        \nremote:             \nremote:        (?) To push, remove secret from commit(s) or follow this URL to allow the secret.        \nremote:        https://github.com/Sanmoo/shopfloor-acceptance/security/secret-scanning/unblock-secret/3OAImjK1ObeUTbjmgwbD1HacaEP        \nremote:             \nremote: \nremote: \nerror: failed to push some refs to 'https://github.com/Sanmoo/shopfloor-acceptance.git'\n"
+}

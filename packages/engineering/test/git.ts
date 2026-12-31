@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { runGit } from "@factory/shared/command";
 
 /** `git` in a bare repository, without the configuration of the machine. */
@@ -21,6 +22,19 @@ export async function git(
 /** Each reference, with its commit. */
 export const refsOf = async (cwd: string) =>
   (await git(cwd, ["for-each-ref", "--format=%(refname) %(objectname)"])).split("\n");
+
+/** The tip of each branch, by the name. At once, because who answers for GitHub does not wait. */
+export function branchesOf(cwd: string): Record<string, string> {
+  const format = "--format=%(refname:lstrip=2) %(objectname)";
+  const env = { PATH: process.env["PATH"], HOME: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const listed = execFileSync("git", ["--git-dir=.", "for-each-ref", format, "refs/heads"], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+  const lines = listed.split("\n").filter((line) => line !== "");
+  return Object.fromEntries(lines.map((line) => line.split(" ") as [string, string]));
+}
 
 /** What a commit has in a path. `submodule`: its commit. */
 export type InGit =

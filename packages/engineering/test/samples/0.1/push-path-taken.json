@@ -1,0 +1,13 @@
+{
+  "args": [
+    "push",
+    "--porcelain",
+    "--no-verify",
+    "--force-with-lease=refs/heads/github-proofs/taken/below:",
+    "https://github.com/Sanmoo/shopfloor-proofs.git",
+    "fff428e9921d5b1a7105a02c476d105a18bb4f1f:refs/heads/github-proofs/taken/below"
+  ],
+  "code": 1,
+  "stdout": "To https://github.com/Sanmoo/shopfloor-proofs.git\n!\tfff428e9921d5b1a7105a02c476d105a18bb4f1f:refs/heads/github-proofs/taken/below\t[remote rejected] (cannot lock ref 'refs/heads/github-proofs/taken/below': 'refs/heads/github-proofs/taken' exists; cannot create 'refs/heads/github-proofs/taken/below')\nDone\n",
+  "stderr": "remote: \nremote: Create a pull request for 'github-proofs/taken/below' on GitHub by visiting:        \nremote:      https://github.com/Sanmoo/shopfloor-proofs/pull/new/github-proofs/taken/below        \nremote: \nerror: failed to push some refs to 'https://github.com/Sanmoo/shopfloor-proofs.git'\n"
+}
