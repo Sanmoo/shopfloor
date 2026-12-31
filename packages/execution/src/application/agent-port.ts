@@ -185,6 +185,8 @@ export type CountedMessage = {
 export type ModelCatalog = {
   /** null: this Release does not know it. */
   find(request: { readonly provider: string; readonly model: string }): CatalogModel | null;
+  /** The models that `find` knows in this provider. */
+  names(provider: string): readonly string[];
   /** Has a table of signals in this Release. */
   supports(provider: string): boolean;
 };

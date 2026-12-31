@@ -52,7 +52,7 @@ const unknownModel = finding(
   "unsupported-model",
   "profiles.main.model",
   "Esta Release não conhece o modelo `claude-sonet` no provider `claude-bridge`.",
-  "Corrija o nome do modelo. Um modelo mais novo que esta Release pede uma Release nova da Factory.",
+  "Use um destes: `claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-haiku-4-5`, `claude-haiku-5-5`, `claude-opus-4-5`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-opus-5-6`, `claude-sonnet-4-6`, `claude-sonnet-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`. Um modelo mais novo que esta Release pede uma Release nova da Factory.",
 );
 const withoutClaudeCode = finding(
   "claude-code-missing",

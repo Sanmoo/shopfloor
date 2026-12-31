@@ -6,13 +6,17 @@ import type { ModelCatalog } from "../../application/agent-port.ts";
 const supports = (provider: string) => provider === "claude-bridge";
 
 /** The bridge offers the models of Anthropic, without the ids that end in a date. */
-export function modelOf(provider: string, id: string): Model<Api> | undefined {
-  if (!supports(provider) || /-\d{8}$/.test(id)) return undefined;
-  return Object.values<Model<Api>>(ANTHROPIC_MODELS).find((model) => model.id === id);
-}
+const modelsOf = (provider: string) =>
+  supports(provider)
+    ? Object.values<Model<Api>>(ANTHROPIC_MODELS).filter(({ id }) => !/-\d{8}$/.test(id))
+    : [];
+
+export const modelOf = (provider: string, id: string): Model<Api> | undefined =>
+  modelsOf(provider).find((model) => model.id === id);
 
 export const modelCatalog: ModelCatalog = {
   supports,
+  names: (provider) => modelsOf(provider).map(({ id }) => id),
   find({ provider, model: id }) {
     const model = modelOf(provider, id);
     if (model === undefined) return null;

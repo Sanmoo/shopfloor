@@ -56,6 +56,7 @@ test("a provider that is not the subscription does not need Claude Code", async 
   // This Release attends no other: the catalog is of a later one.
   const catalog: typeof modelCatalog = {
     supports: () => true,
+    names: () => [],
     find: ({ model }) => modelCatalog.find({ provider: "claude-bridge", model }),
   };
   const adapters = { catalog, hasClaudeCode: () => false };
