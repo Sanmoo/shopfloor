@@ -13,7 +13,7 @@ import { gitHubFake } from "@factory/shared/github-fake";
 import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { memoryDatabase, type Row } from "@factory/shared/sqlite";
 import { failures } from "@factory/shared/work-loop";
-import { expect, type TestContext, vi } from "vitest";
+import { expect, type TestContext } from "vitest";
 import { columnsOf, steps, ticketsIn } from "../../src/adapters/records.ts";
 import { workColumnsOf, worksIn } from "../../src/adapters/works.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
@@ -117,7 +117,18 @@ export async function steeringFor(
   const memory = memoryDatabase(steps);
   /** Sees and changes the records from outside the module. */
   const database = memory.open();
-  const create = () => createSteering(place.deps, { openDatabase: () => memory.open() });
+  /** Who waits for a record looks for it after each one. */
+  const looks = new Set<() => void>();
+  const openDatabase = () => {
+    const opened = memory.open();
+    const transaction: typeof opened.transaction = (work) => {
+      const result = opened.transaction(work);
+      for (const look of looks) look();
+      return result;
+    };
+    return { ...opened, transaction };
+  };
+  const create = () => createSteering(place.deps, { openDatabase });
   let asked = 0;
   let module: Module & Lifecycle = await create();
   await module.recover();
@@ -135,15 +146,28 @@ export async function steeringFor(
     const row = database.read.one("SELECT * FROM tickets WHERE id = ?", id);
     return row && keptIn<Ticket>(row);
   };
+  const recorded = (check: () => void) =>
+    new Promise<void>((resolve) => {
+      const look = () => {
+        try {
+          check();
+        } catch {
+          // It is not there yet. If it never is, the test reaches its limit.
+          return;
+        }
+        looks.delete(look);
+        // The operation that recorded it ends first. Until then, to wake the loop would only make it wait.
+        setImmediate(resolve);
+      };
+      looks.add(look);
+      look();
+    });
   const cycle = () =>
-    vi.waitFor(
-      () => {
-        const now = textOf(clock.now());
-        const row = database.read.one("SELECT started_at, ended_at FROM cycle");
-        expect(row).toEqual({ started_at: now, ended_at: now });
-      },
-      { interval: 1, timeout: 5_000 },
-    );
+    recorded(() => {
+      const now = textOf(clock.now());
+      const row = database.read.one("SELECT started_at, ended_at FROM cycle");
+      expect(row).toEqual({ started_at: now, ended_at: now });
+    });
 
   return {
     ...place,
@@ -156,6 +180,8 @@ export async function steeringFor(
       await module.recover();
       return module;
     },
+    /** Until the module records what passes the check. What it does before that is real I/O, and takes any time. */
+    recorded,
     /** Lets the cycle of now end: it does real I/O. */
     cycle,
     /** One cycle after another, a minute apart. */
