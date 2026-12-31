@@ -156,7 +156,7 @@ test("what was seen and did not come is at risk until it comes, or is told as lo
   const risk = {
     cause: { code: "sandbox-silent", text: "o ambiente não responde" },
     safePoint: c1,
-    atRisk: [{ code: "commit", text: `\`${c2.slice(0, 7)}\` ajusta o parser` }],
+    atRisk: [{ code: "commit", text: `\`${c2.slice(0, 7)}\` \`ajusta o parser\`` }],
     dataMissing: false,
   };
   expect(await preserve(1, { nothingRan })).toMatchObject({ kind: "not-preserved", risk });

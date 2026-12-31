@@ -534,7 +534,7 @@ test.for<AtRisk>([
     asked: { cessation: 2 },
     cause: "version-damaged",
     atRisk: ["c2"],
-    dataMissing: false,
+    dataMissing: true,
     points: [point("c1")],
     safePoint: "c1",
   },
@@ -571,7 +571,7 @@ test.for<AtRisk>([
       episode: "e1",
       cause: { code: cause, text: `${causes[cause]}${because}` },
       safePoint,
-      atRisk: atRisk.map((each) => ({ code: "commit", text: `\`${each}\` make ${each}` })),
+      atRisk: atRisk.map((each) => ({ code: "commit", text: `\`${each}\` \`make ${each}\`` })),
       dataMissing,
     };
     expect(await preserve(asked)).toEqual({ kind: "not-preserved", risk });

@@ -19,7 +19,7 @@ async function seenAndNotBrought() {
 test("a commit that was seen and did not come is at risk also when the sandbox does not answer any more", async () => {
   const { s1, preserve, changeOf, preservation } = await seenAndNotBrought();
   s1.troubles.push(...silent);
-  const risk = { episode: "e1", atRisk: [{ text: "`c2` make c2" }], dataMissing: false };
+  const risk = { episode: "e1", atRisk: [{ text: "`c2` `make c2`" }], dataMissing: false };
   expect(await preserve({ nothingRan: true })).toMatchObject({ kind: "not-preserved", risk });
   expect(changeOf().left).toEqual([]);
   expect(preservation.told).toEqual(["openEpisode S1 e1"]);
@@ -38,6 +38,95 @@ test("a commit that was seen and did not come is lost when the sandbox is gone, 
     looks: [],
   });
   expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1", "release S1"]);
+});
+
+test.each(["the repository of the unit is gone", "it came back from GitHub for another unit"])(
+  "%s: what was accepted is not safe, whatever the record says",
+  async (what) => {
+    const { leave, inspect, local, s1, preserve, cease, changeOf, preservation } = await begin();
+    leave("c1");
+    await inspect();
+    const { objects } = local.repositories.get(777)!;
+    objects.delete("c1");
+    local.repositories.clear();
+    if (what.startsWith("it")) local.repositories.set(777, { objects, refs: new Map() });
+    const nothingRan = true;
+    s1.isBroken = true;
+    const risk = { cause: { code: "sandbox-silent" }, atRisk: [], dataMissing: true };
+    expect(await preserve({ nothingRan })).toMatchObject({ kind: "not-preserved", risk });
+    expect(preservation.standIn.released.size).toBe(0);
+    cease();
+    expect(await preserve({ nothingRan })).toEqual({ kind: "loss-recorded" });
+    expect(changeOf().occurrences).toMatchObject([{ losses: [{ isDataMissing: true }] }]);
+  },
+);
+
+test("the commits are here, and there is no room for their reference: it is said, and nothing is lost", async () => {
+  const { leave, local, preserve, inspect, cease, changeOf, sandboxSituation } = await begin();
+  leave("c1");
+  local.repositories.get(777)!.objects.add("c1");
+  local.keeping = "full";
+  const risk = { cause: { code: "installation-full" }, atRisk: [{ code: "commit" }] };
+  expect(await inspect()).toMatchObject({ kind: "not-preserved", risk });
+  expect(await preserve()).toMatchObject({ kind: "not-preserved", risk });
+  const verify = sandboxSituation.verify.bind(sandboxSituation);
+  sandboxSituation.verify = async () => ({ kind: "ceased" });
+  await expect(preserve()).rejects.toThrow("nobody knows whether the commit c1 is here");
+  sandboxSituation.verify = verify;
+  cease();
+  await expect(preserve()).rejects.toThrow("nobody knows whether the commit c1 is here");
+  local.keeping = null;
+  await preserve();
+  expect(changeOf().occurrences).toMatchObject([{ points: [point("c1")] }]);
+});
+
+test("nobody knows whether what was accepted is still here: it is at risk, and never lost", async () => {
+  const { leave, inspect, local, s1, preserve, cease, changeOf } = await begin();
+  leave("c1");
+  await inspect();
+  local.checking = "failed";
+  s1.isBroken = true;
+  const nothingRan = true;
+  expect(await preserve({ nothingRan })).toMatchObject({ kind: "not-preserved" });
+  cease();
+  await expect(preserve({ nothingRan })).rejects.toThrow("nobody knows whether the commit c1");
+  expect(changeOf().left).toEqual([]);
+});
+
+test.each([
+  ["both tips", {}, "c1"],
+  ["the branch", { head: "d1" }, "c1"],
+  ["HEAD", { branch: "d1" }, "c1"],
+])(
+  "what came before a fall is saved, although the agent went on, and %s did not come",
+  async (_, left, behind) => {
+    const { leave, local, preserve, cease, changeOf } = await begin();
+    leave("c2", left);
+    local.receiving = "damaged";
+    await preserve();
+    for (const each of ["c1", "d1"]) local.repositories.get(777)!.objects.add(each);
+    cease();
+    expect(await preserve()).toEqual({ kind: "loss-recorded" });
+    const change = changeOf();
+    const saved = [...change.loose, ...change.occurrences[0]!.points.map(({ commit }) => commit)];
+    expect(saved).toContain(behind);
+    expect(change.occurrences).toMatchObject([
+      { losses: [{ commits: commits("c2"), isDataMissing: false }] },
+    ]);
+  },
+);
+
+test("what the agent wrote in a commit is only code in what the Factory says, and may be nothing", async () => {
+  const { leave, local, preserve } = await begin();
+  const only = (subject: string) => ({
+    onlyThere: { commits: [{ commit: "c1", subject }], isCut: false },
+  });
+  local.receiving = "damaged";
+  leave("c1", only("@maria `veja` [aqui](https://x.invalid)"));
+  const text = "`c1` `@maria veja [aqui](https://x.invalid)`";
+  expect(await preserve()).toMatchObject({ risk: { atRisk: [{ text }] } });
+  leave("c1", only("``"));
+  expect(await preserve()).toMatchObject({ risk: { atRisk: [{ text: "`c1`" }] } });
 });
 
 test("the files that were seen are not forgotten either, nor is an open episode", async () => {
@@ -62,6 +151,44 @@ test("nor are the commits that nobody could list", async () => {
   writes.last = Number.POSITIVE_INFINITY;
   s1.isBroken = true;
   expect(await preserve({ nothingRan })).toMatchObject({ risk: { atRisk: [], dataMissing: true } });
+});
+
+test.each([{ hasStash: true }, { nested: files("web/") }])(
+  "what a delivery left there is not forgotten, nor is it all, because the agent went on after it: %o",
+  async (left) => {
+    const { leave, inspect, s1, preserve, cease, changeOf } = await begin();
+    leave("c1", left);
+    await inspect();
+    leave("c2");
+    s1.isBroken = true;
+    expect(await preserve()).toMatchObject({ risk: { atRisk: [], dataMissing: true } });
+    cease();
+    expect(await preserve()).toEqual({ kind: "loss-recorded" });
+    const losses = [{ commits: [], isDataMissing: true, ...left }];
+    expect(changeOf().occurrences).toMatchObject([{ points: [point("c1")], losses }]);
+  },
+);
+
+test("what wrote there without an agent, and came before a fall, stays aside", async () => {
+  const { leave, inspect, local, preserve, cease, changeOf } = await begin();
+  leave("c1");
+  await inspect();
+  leave("c2");
+  local.receiving = "damaged";
+  await preserve({ nothingRan: true });
+  local.repositories.get(777)!.objects.add("c2");
+  cease();
+  expect(await preserve({ nothingRan: true })).toEqual({ kind: "preserved" });
+  expect(changeOf()).toMatchObject({ loose: ["c2"], occurrences: [{ points: [point("c1")] }] });
+});
+
+test("the files of an agent that is out of the branch take its commits with them", async () => {
+  const { leave, s1, preserve, changeOf } = await begin();
+  leave("c1", { ...dirty, branch: "a1", isOnBranch: false });
+  s1.rest = "e1";
+  expect(await preserve()).toEqual({ kind: "preserved" });
+  const points = [point("e1", { isEmergency: true })];
+  expect(changeOf().occurrences).toMatchObject([{ points, losses: [] }]);
 });
 
 test("a stash is only lost with the sandbox", async () => {
