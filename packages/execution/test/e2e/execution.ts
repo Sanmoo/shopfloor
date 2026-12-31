@@ -147,6 +147,7 @@ export async function executionFor(
     directory,
     log,
     definitionContent,
+    modelQueue,
     sandboxOperation,
     sandboxSituation,
     accessGrants,

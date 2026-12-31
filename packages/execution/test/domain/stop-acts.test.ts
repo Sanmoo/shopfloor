@@ -1,6 +1,6 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { describe, expect, test } from "vitest";
-import type { StopAct, StopCode } from "../../src/api/types.ts";
+import type { Position, StopAct, StopCode } from "../../src/api/types.ts";
 import { requireEndAtLimits } from "../../src/domain/limits.ts";
 import { isWaitingForAgent } from "../../src/domain/preparation.ts";
 import type { Judgement, Occurrence, Run } from "../../src/domain/run.ts";
@@ -69,6 +69,7 @@ const table: Readonly<Record<StopCode, Partial<Readonly<Record<Act, "resolves" |
   "cost-exhausted": { setLimit: "stays", proceed: "resolves" },
   "reserve-exhausted": { proceed: "resolves" },
   "not-preserved": { checkAgain: "stays" },
+  "internal-failure": { checkAgain: "resolves" },
   "condition-without-value": {},
 };
 
@@ -128,7 +129,7 @@ test.each<{ codes: readonly StopCode[]; steps: readonly (readonly [Act, readonly
     ],
   },
   {
-    codes: ["not-preserved", "access-blocked"],
+    codes: ["not-preserved", "internal-failure"],
     steps: [["checkAgain", ["not-preserved"]]],
   },
   // The sandbox was lost with the work: there is nothing left to look at.
@@ -306,6 +307,14 @@ describe("checkAgain", () => {
     expect(after.occurrences[0]!.delivery).toEqual(own.delivery);
   });
 
+  test("a defect: the operation that begins another series", () => {
+    const run = openWith(runWith(), ["internal-failure"]);
+    const [open] = run.stops;
+    expect(checkAgain(run, open!, process, momentOf("p2")).failed).toEqual(["accept-result"]);
+    const blocked = openWith(runWith(), ["preparation-blocked"]);
+    expect(checkAgain(blocked, blocked.stops[0]!, process, momentOf("p2")).failed).toEqual([]);
+  });
+
   describe("a process that nobody could read, not even at the start", () => {
     const unread: Run = { ...started, occurrences: [], stops: [] };
     const run = openWith(unread, ["process-unreadable"]);
@@ -325,6 +334,51 @@ describe("checkAgain", () => {
   test("a process that could be read at the start: what was done stays", () => {
     const run = openWith(runWith(), ["process-unreadable"]);
     expect(acts.checkAgain(run, "p1").run.occurrences).toEqual(run.occurrences);
+  });
+});
+
+describe("a defect", () => {
+  const work = { operation: "run-activity", times: 6 } as const;
+  const stopped = stops.stopForDefect(runWith({ isAttemptOpen: true }), "0", work, momentOf("p1"));
+  const isDue = (run: Run) => isWaitingForAgent(run, run.occurrences[0]!);
+
+  test("what it says, and the same stop when it fails once more", () => {
+    const cause = {
+      code: "internal-failure",
+      fact: { code: "operation-failed", text: "Um defeito da Factory impediu esta etapa." },
+      acts: ["checkAgain"],
+      attempts: null,
+      spent: null,
+      limits: null,
+      profiles: [],
+    };
+    const stop = { stop: "p1", openedAt: at, position: "0", step: "build" };
+    const saying = (times: number) => [
+      { ...stop, causes: [{ ...cause, details: { kind: "operation", ...work, times } }] },
+    ];
+    expect(stopped.stops).toEqual(saying(6));
+    const again = stops.stopForDefect(stopped, "0", { ...work, times: 7 }, momentOf("p2"));
+    expect(again.stops).toEqual(saying(7));
+  });
+
+  test("the work that failed may be tried by who knows when; beside anything else, nobody does", () => {
+    expect(isDue(stopped)).toBe(true);
+    const others = ["attempts-exhausted", "reserve-exhausted", "internal-failure"] as const;
+    expect(others.filter((code) => isDue(openWith(stopped, [code], "p2")))).toEqual([]);
+  });
+
+  test("the work got to an end: the stop is over, and what stopped it in the meantime is another one", () => {
+    const outlive = (run: Run, position: Position = "0") =>
+      stops.outliveDefect(run, position, "run-activity", momentOf("p2"));
+    expect(outlive(stopped)).toMatchObject({ stops: [], resolvedStops: ["p1"] });
+    const blocked = openWith(stopped, ["preparation-blocked"]);
+    expect(outlive(blocked)).toMatchObject({
+      stops: [{ stop: "p2", causes: [{ code: "preparation-blocked" }] }],
+      resolvedStops: ["p1"],
+    });
+    const other = openWith(runWith(), ["internal-failure"]);
+    expect(outlive(other)).toBe(other);
+    expect(outlive(stopped, "1")).toBe(stopped);
   });
 });
 

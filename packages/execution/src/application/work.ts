@@ -11,14 +11,22 @@ import {
 } from "../domain/preparation.ts";
 import { mayFinish } from "../domain/recording.ts";
 import { agentStepAt, type Occurrence, type Run } from "../domain/run.ts";
-import { stopForUnreadableProcess } from "../domain/stops.ts";
+import { outliveDefect, stopForUnreadableProcess } from "../domain/stops.ts";
 import type { Authorize } from "./authorize.ts";
 import type { Operation } from "./cease.ts";
 import type { ChooseProfile } from "./choose-profile.ts";
 import { createEquipment, type EquipmentNeighbors } from "./equip-sandbox.ts";
 import { createSandboxRequests, type SandboxNeighbors } from "./obtain-sandbox.ts";
 import type { StartAgent } from "./start-agent.ts";
-import { type BoundActivity, Held, isOver, type Over, type Pass, passOf } from "./pass.ts";
+import {
+  type BoundActivity,
+  endingWith,
+  Held,
+  isOver,
+  type Over,
+  type Pass,
+  passOf,
+} from "./pass.ts";
 import type { RunRepository, Supervisors } from "./ports.ts";
 
 export const objectOfOccurrence = (run: string, position: Position): string =>
@@ -114,6 +122,22 @@ export function createWork(
     return await deps.startAgent(pass, activity, equipped);
   }
 
+  async function goOn(pass: Pass): Promise<Over["again"]> {
+    try {
+      return (await work(pass)).again;
+    } catch (error) {
+      if (error instanceof Held) return error.over.again;
+      throw error;
+    }
+  }
+
+  /** It got to an end, and a defect of before does not stop the activity any more. */
+  function outlive(id: string, position: Position): void {
+    const change = (run: Run) => outliveDefect(run, position, "run-activity", moment());
+    const run = runs.find(id) as Run;
+    if (change(run) !== run) runs.update(id, change);
+  }
+
   /** The agent that is still there, and has to hear why what it delivered came back. */
   function correcting(run: Run, { position, attempt, delivery }: Occurrence) {
     if (delivery?.judgement?.kind !== "returned") return undefined;
@@ -124,7 +148,10 @@ export function createWork(
     if (!supervisor || supervisor.isHalted()) return undefined;
     const { text } = delivery.judgement;
     return {
-      correct: (signal: AbortSignal) => supervisor.turn({ kind: "correct", text }, signal),
+      async correct(signal: AbortSignal): Promise<Over["again"]> {
+        await supervisor.turn({ kind: "correct", text }, signal);
+        return undefined;
+      },
     };
   }
 
@@ -150,16 +177,15 @@ export function createWork(
             name: "work",
             mark: [servingAttempt(occurrence), served.length, turns.length].join("/"),
             series: internalFailure,
+            stopsWhenExhausted: true,
             async run(signal) {
-              if (correction) return await correction.correct(signal);
-              try {
-                return (await work(passOf({ id, position }, signal, { runs, moment }))).again;
-              } catch (error) {
-                if (error instanceof Held) return error.over.again;
-                // The loop stops, and nothing waits for what was asked.
-                if (signal.aborted && error === signal.reason) return undefined;
-                throw error;
-              }
+              const again = await endingWith(signal, () =>
+                correction
+                  ? correction.correct(signal)
+                  : goOn(passOf({ id, position }, signal, { runs, moment })),
+              );
+              if (!again && !signal.aborted) outlive(id, position);
+              return again;
             },
           },
         ],

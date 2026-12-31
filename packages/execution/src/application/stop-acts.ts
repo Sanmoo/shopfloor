@@ -14,9 +14,14 @@ import {
   setLimit,
 } from "../domain/stop-acts.ts";
 import type { Moment } from "../domain/stops.ts";
-import type { RunRepository } from "./ports.ts";
+import { operationNames } from "./defects.ts";
+import type { RunRecord, RunRepository } from "./ports.ts";
+import { objectOfOccurrence } from "./work.ts";
 
-type Decide<Extra> = (run: Run, open: Stop) => Decided<Extra>;
+type Decide<Extra> = (
+  run: Run,
+  open: Stop,
+) => Decided<Extra> & { readonly records?: readonly RunRecord[] };
 
 /** What the team asks about a stop. Nothing begins here: what an act takes out of the way, the loop takes forward by the rules of always. */
 export function createStopActs({
@@ -83,9 +88,15 @@ export function createStopActs({
           stop === request.stop && causes.some(({ code }) => code === "not-preserved"),
       );
       const known = content.kind === "read" ? content.definition.processes[process]! : null;
-      return answer(request, "checkAgain", isAtRisk ? isPreserving : isAccepting, (run, open) =>
-        checkAgain(run, open, known, moment()),
-      );
+      return answer(request, "checkAgain", isAtRisk ? isPreserving : isAccepting, (run, open) => {
+        const { failed, ...decided } = checkAgain(run, open, known, moment());
+        const records = failed.map((operation) => ({
+          kind: "renew" as const,
+          object: objectOfOccurrence(request.run, open.position!),
+          operation: operationNames[operation],
+        }));
+        return { ...decided, records };
+      });
     },
   };
 }

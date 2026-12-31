@@ -28,6 +28,8 @@ export type Operation = {
   readonly name: string;
   readonly mark: string;
   readonly series: Series;
+  /** After failing again and again, it waits for `renew` or for the next start. */
+  readonly stopsWhenExhausted?: true;
   run(signal: AbortSignal): Promise<Again>;
 };
 type Plan = { readonly due: readonly Operation[] };

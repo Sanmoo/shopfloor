@@ -32,6 +32,8 @@ const openings: Readonly<Record<StopCode, (run: Run, moment: stops.Moment) => Ru
   "reserve-exhausted": (run, now) =>
     stops.stopForLimit(run, run.occurrences[0]!, "reserve-exhausted", now),
   "not-preserved": (run, now) => stops.stopForRisk(run, "0", risk, now),
+  "internal-failure": (run, now) =>
+    stops.stopForDefect(run, "0", { operation: "accept-result", times: 6 }, now),
   "condition-without-value": (run, now) => stops.stopForCondition(run, "0", now),
 };
 /** The activity in the position 0, or the whole run, stops for these causes: one stop. */

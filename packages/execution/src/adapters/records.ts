@@ -152,8 +152,8 @@ export function runsIn(database: Database, clock: Clock): RunRepository {
       runs.update(
         run,
         (current) => {
-          const { run: aggregate, answer: given } = decide(current);
-          return { aggregate, answer: given };
+          const { run: aggregate, ...decided } = decide(current);
+          return { aggregate, ...decided };
         },
         receiptOf(act),
       ),

@@ -1,5 +1,6 @@
 import type { ActOn, StopActs } from "../../src/api/stop-acts.ts";
 import type { StopCause, StopCode, Value } from "../../src/api/types.ts";
+import { queuesObject } from "../../src/application/compare-queues.ts";
 import type { Inspection } from "../../src/domain/judgement.ts";
 import type { Run } from "../../src/domain/run.ts";
 import type { AgentScript } from "../doubles/agent-script.ts";
@@ -28,6 +29,9 @@ const heldByTheTeam: readonly StopCode[] = [
   "cost-exhausted",
   "reserve-exhausted",
 ];
+/** After the first failure, and five more. */
+const isGivenUp = (failed?: { readonly times: number }) => failed !== undefined && failed.times > 5;
+
 /** `r1` with the real use cases, conducted by hand, and who accuses what may never happen, from what is outside of the record. */
 export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   const place = preparing(change, nothing(), (turn) => {
@@ -165,6 +169,8 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
   /** Until when each operation waits, by object. */
   let waits = new Map<string, number>();
   const failures: unknown[] = [];
+  /** What the last Controller had given up, and this one tries once. */
+  let tried = new Set<string>();
   const hasFallen = () => writes.done >= writes.last;
   function wake(object?: string): void {
     const isMeant = (key: string) => object === undefined || key.startsWith(`${object} `);
@@ -179,27 +185,53 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
     controller = place.controller(writes);
     running = new Map();
     waits = new Map();
+    tried = new Set([...kept.failed].flatMap(([key, failed]) => (isGivenUp(failed) ? [key] : [])));
     accusations.push(...verify(definition.processes["standard"]!, place.run()));
     await controller.recover();
   }
 
+  /** Tells the module what the loop gave up. */
+  function tell(): void {
+    for (const [key, failed] of kept.failed) {
+      if (!isGivenUp(failed) || failed.isTold) continue;
+      kept.failed.set(key, { ...failed, isTold: true });
+      const [object, operation] = key.split(" ") as [string, string];
+      controller.giveUp({ object, operation, times: failed.times }).catch(() => {
+        kept.failed.set(key, failed);
+      });
+    }
+  }
+
   /** Begins everything that is due, as the loop does. */
   function look(): void {
-    const { cease, accept, ...work } = controller;
-    const parts = [cease, accept, work];
+    tell();
+    if (hasFallen()) return;
+    const { cease, accept, compare, ...work } = controller;
+    const comparing = {
+      objects: compare.objects,
+      plan: (object: string) => (object === queuesObject ? compare.plan(clock.now()) : { due: [] }),
+    };
+    const parts = [cease, accept, work, comparing];
     const mine = running;
     const dueIn = (object: string) => parts.flatMap(({ plan }) => plan(object).due);
     for (const object of new Set(parts.flatMap(({ objects }) => objects()))) {
       if (mine.has(object)) continue;
-      const operation = dueIn(object).find(
-        ({ name }) => (waits.get(`${object} ${name}`) ?? 0) <= clock.elapsed(),
-      );
+      const operation = dueIn(object).find(({ name, stopsWhenExhausted }) => {
+        const key = `${object} ${name}`;
+        if (stopsWhenExhausted && isGivenUp(kept.failed.get(key)) && !tried.has(key)) return false;
+        return (waits.get(key) ?? 0) <= clock.elapsed();
+      });
       if (!operation) continue;
       const { name, mark } = operation;
       const turn = { wasWoken: false };
       mine.set(object, turn);
-      const wait = (seconds: number) =>
-        waits.set(`${object} ${name}`, clock.elapsed() + seconds * 1000);
+      const key = `${object} ${name}`;
+      const wait = (seconds: number) => waits.set(key, clock.elapsed() + seconds * 1000);
+      function fail(error: unknown): void {
+        failures.push(error);
+        tried.delete(key);
+        kept.failed.set(key, { times: (kept.failed.get(key)?.times ?? 0) + 1, isTold: false });
+      }
       operation
         .run(new AbortController().signal)
         .then(
@@ -208,12 +240,13 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
             if (again) wait(turn.wasWoken ? 1 : again.waitSeconds);
             // The loop looks at once.
             else if (dueIn(object).some((each) => each.name === name && each.mark === mark))
-              failures.push(new Error(`${object}: ${name} ended, and ${mark} is still due`));
+              fail(new Error(`${object}: ${name} ended, and ${mark} is still due`));
+            else kept.failed.delete(key);
           },
           (error: unknown) => {
             // The next Controller does it again.
             if (mine !== running || hasFallen()) return;
-            failures.push(error);
+            fail(error);
             wait(1);
           },
         )
@@ -335,6 +368,7 @@ export function conducting(script: AgentScript, change: Partial<Run> = {}) {
       "process-unreadable": check,
       "access-blocked": check,
       "not-preserved": check,
+      "internal-failure": check,
       "condition-without-value": async () => undefined,
     };
     for (const { stop, causes } of place.run().stops)

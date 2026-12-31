@@ -70,6 +70,7 @@ export type StopCode =
   | "cost-exhausted"
   | "reserve-exhausted"
   | "not-preserved"
+  | "internal-failure"
   | "condition-without-value";
 export type StopAct =
   | "grantAttempt"
@@ -98,7 +99,13 @@ export type StopDetails =
       readonly name: string;
     }
   /** `not-preserved`. */
-  | { readonly kind: "risk"; readonly risk: Risk };
+  | { readonly kind: "risk"; readonly risk: Risk }
+  /** `internal-failure`. `times`: how many times in a row it failed. */
+  | {
+      readonly kind: "operation";
+      readonly operation: "run-activity" | "accept-result";
+      readonly times: number;
+    };
 /** What the agent did, and may be lost with its sandbox. `episode` null: a defect of the Factory kept the progress from being saved, and nobody answered with an episode. */
 export type Risk = {
   readonly episode: string | null;

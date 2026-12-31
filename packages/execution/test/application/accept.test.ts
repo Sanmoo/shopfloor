@@ -323,29 +323,62 @@ test("the agent stops as soon as it is judged, and the loop hears that there is 
   expect(wake).toHaveBeenCalledOnce();
 });
 
-test.each([
-  ["judged", "inspect 1"],
-  ["accepted", "definition"],
+test.each<{ name: string; asked: string; judgement: string | undefined; cause: string }>([
+  { name: "judged", asked: "inspect 1", judgement: undefined, cause: "internal-failure" },
+  // Its agent is over already.
+  { name: "judged after an order", asked: "inspect 1", judgement: undefined, cause: "level" },
+  { name: "accepted", asked: "definition", judgement: "approved", cause: "delivered" },
 ])(
-  "what is delivered cannot be %s for a while: it waits, and no other agent takes its place",
-  async (when, asked) => {
+  "what is delivered cannot be $name, again and again: it stops, no other agent takes its place, and the same one goes on when the team asks",
+  async ({ asked, judgement, cause }) => {
     const place = await delivering([[deliver]]);
-    place.whileJudged(when === "judged" ? place.interrupt : async () => undefined);
-    await place.until(() => place.isOver() && place.run().invocations[0]?.commands === "stopped");
     let isBroken = true;
-    place.during.set(asked, () => {
-      if (isBroken) throw new Error("It broke.");
+    const breaks = () => {
+      const { delivery } = place.occurrence();
+      if (isBroken && delivery && delivery.judgement?.kind === judgement)
+        throw new Error("It broke.");
+    };
+    place.during.set(asked, async () => {
+      if (cause === "level") await place.interrupt();
+      place.during.set(asked, breaks);
+      breaks();
     });
+    await place.until(() => place.failures.length > 0 || place.orders.size > 0);
+    await place.until(() => cause !== "level" || place.isOver());
     await place.free();
-    await place.pass(120);
-    expect(place.failures.length).toBeGreaterThan(5);
-    expect(place.run().invocations).toHaveLength(1);
+    await place.until(() => place.run().stops.length > 0 && place.isOver());
+    const details = { kind: "operation", operation: "accept-result", times: 6 };
+    const stopped = {
+      invocations: [{ end: { cause } }],
+      occurrences: [{ attempt: 1, isAttemptOpen: true, result: null, delivery: { number: 1 } }],
+      stops: [{ causes: [{ code: "internal-failure", details }] }],
+    };
+    expect(place.run()).toMatchObject(stopped);
+    await place.pass(300);
+    expect(place.run()).toMatchObject(stopped);
+    expect(place.failures).toHaveLength(6);
     isBroken = false;
+    await place.resolveStops();
     await place.toResult();
-    expect(place.run().invocations).toHaveLength(1);
+    expect(place.run()).toMatchObject({ invocations: [{}], stops: [] });
     expect(place.accusations).toEqual([]);
   },
 );
+
+test("what could not be judged comes back, once it can: nothing stops the activity, and the next agent hears it", async () => {
+  const place = await delivering([[wrong], [deliver]]);
+  place.during.set("inspect 1", () => {
+    throw new Error("It broke.");
+  });
+  await place.until(() => place.run().stops.length > 0 && place.isOver());
+  place.during.clear();
+  // Nobody asks: the next start tries once.
+  await place.restart();
+  await place.toResult();
+  expect(place.heard[1]).toMatchObject({ kind: "begin", context: { returned: missing } });
+  expect(place.run()).toMatchObject({ stops: [], resolvedStops: [expect.any(String)] });
+  expect(place.accusations).toEqual([]);
+});
 
 test("the Controller falls after the approval: the result is accepted, and nobody inspects it again", async () => {
   const place = await delivering([[deliver]]);
