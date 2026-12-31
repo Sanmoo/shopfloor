@@ -34,6 +34,8 @@ scenarios(import.meta.filename, begin, {
     const { inTime, e1, runs } = world;
     await world.start([
       [{ do: "talk", untold: 2 }, { do: "leave-grandchild" }, { do: "bash", command: "npm test" }],
+      // The next one stays in its first turn too, however slow this machine is.
+      [{ do: "bash", command: "npm run build" }],
     ]);
     await inTime(() => {
       const [agent] = e1().invocations;
@@ -82,7 +84,8 @@ scenarios(import.meta.filename, begin, {
     runs,
   }) => {
     const { id } = first();
-    expect(ran.map((each) => each.id)).toEqual([`${id}/1`]);
+    const commands = ran.map((each) => each.id).filter((each) => each.startsWith(id));
+    expect(commands).toEqual([`${id}/1`]);
     expect(await ran[0]!.answer).toMatchObject({ kind: "interrupted" });
     expect(runs.callsOf(id)).toMatchObject([{ number: 1, tool: "bash", endedAt: null }]);
   },
