@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { controlledClock } from "../../src/controlled-clock/index.ts";
 import type * as files from "../../src/files/index.ts";
@@ -148,7 +149,7 @@ test("one write at a time, and the next one takes what the memory has when it st
   const flying = Promise.withResolvers<void>();
   disk.before = () => flying.promise;
   const saved = [closeBucket(limiter, ms("10:05:00"))];
-  await vi.waitFor(() => expect(disk.written).toHaveLength(1));
+  while (disk.written.length === 0) await setImmediate();
   saved.push(closeBucket(limiter, ms("10:07:00")), closeBucket(limiter, ms("10:09:00")));
   await clock.advance(0);
   expect(disk.written).toHaveLength(1);

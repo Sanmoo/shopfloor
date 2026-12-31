@@ -1,5 +1,6 @@
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { getEventListeners } from "node:events";
+import { setImmediate } from "node:timers/promises";
 import { expect, test, vi } from "vitest";
 import { createPublicKey, verify } from "node:crypto";
 import { createGitHub } from "../../src/github/index.ts";
@@ -202,7 +203,7 @@ test("`git` stops when the credential closes while its token comes", async () =>
     return onToken(one);
   };
   const access = github.git();
-  await vi.waitFor(() => expect(provider.sent).toHaveLength(2), { interval: 1 });
+  while (provider.sent.length < 2) await setImmediate();
   provider.onApp = () => json({}, 429);
   await github.self();
   flying.resolve();
@@ -337,7 +338,7 @@ test("13. who aborts does not abort the token that another waits for", async () 
   const aborting = new AbortController();
   const steering = of("steering").rest({ ...read, signal: aborting.signal });
   const engineering = of("engineering").rest(read);
-  await vi.waitFor(() => expect(provider.sent).toHaveLength(2), { interval: 1 });
+  while (provider.sent.length < 2) await setImmediate();
 
   await provider.clock.advance(second);
   aborting.abort();
@@ -469,7 +470,7 @@ test("classification: 15 s after it left, with the connection closed", async () 
   const reply = github.rest(read);
   await provider.left(1);
   const { signal } = provider.asked()[0]!.init;
-  await vi.waitFor(() => expect(body).toBeDefined());
+  while (body === undefined) await setImmediate();
   await provider.clock.advance(15 * second - 1);
   expect(signal!.aborted).toBe(false);
   await provider.clock.advance(1);
