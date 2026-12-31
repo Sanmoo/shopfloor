@@ -4,7 +4,404 @@ Para quem usa a Factory no dia a dia, com ela já instalada pelo [guia de instal
 
 ## Escrever a Definição
 
-Ainda não está nesta Release.
+A **Definição** é um repositório Git em que o time diz como a Factory trabalha: com que agentes e modelos, em que passos, até que limites e em que repositórios. A Release traz uma pronta, a **Definição modelo.** Comece por ela.
+
+Esta Release confere e aplica a Definição, mas ainda não lê Tickets nem chama agentes. O que este capítulo diz deles vale a partir da que o fizer.
+
+### Começar pela Definição modelo
+
+O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e o alvo `ana/loja`. Troque os dois pelos seus.
+
+1. Crie o repositório e copie para ele a pasta que vem na Release.
+
+   ```sh
+   git init -b main ~/factory-definition
+   cp -r ~/factory/releases/0.1.0/model-definition/. ~/factory-definition/
+   cd ~/factory-definition
+   ```
+
+2. Em `factory.yaml`, troque `acme/app` pelo repositório em que a Factory vai trabalhar e, se for outra, a branch de `base`. O resto serve como está.
+
+   ```yaml
+   targets:
+     app:
+       repository: ana/loja
+       base: main
+       implementation: standard
+       environment: { from: target }
+   ```
+
+   `app` e `app-issues` são nomes seus. Se trocar o do alvo, troque também o `target` da fonte.
+
+3. Prepare o repositório do alvo: crie nele a label `ready-for-agent` e o [`.factory/Dockerfile`](installation.md#o-ambiente-de-cada-alvo), e instale nele o [GitHub App](installation.md#o-github-app).
+4. Prepare a Instalação: instale o Claude Code, no passo 5 de [Baixar e extrair](installation.md#baixar-e-extrair), e faça [o login da Anthropic](installation.md#o-login-da-anthropic). Sem eles, os agentes da Definição modelo não começam.
+5. Commite. **A Factory lê o commit,** e não os arquivos da pasta.
+
+   ```sh
+   git add -A
+   git commit -m "Primeira Definição"
+   ```
+
+6. Diga à Factory onde a Definição está. No `config.yaml`, `definition.repository` é o caminho desta pasta, e `definition.branch`, `main`. Depois, `factory config apply`. Se preferir guardá-la no GitHub, faça o push dela, instale o GitHub App também nesse repositório e ponha ali `dono/nome`.
+7. Confira e aplique com a linha que a conferência mostra. As telas estão em [Os comandos](#os-comandos).
+
+   ```sh
+   factory definition check
+   ```
+
+**Nesta Release, a conferência só olha os arquivos.** Um repositório que não existe, como o `acme/app` do exemplo, ou um modelo com o nome errado passam por ela.
+
+### O que cada arquivo diz
+
+| Arquivo                                                       | O que diz                                                                                                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `factory.yaml`                                                | Os modelos, em `profiles`; os repositórios em que a Factory trabalha, em `targets`; e de onde vêm os Tickets, em `sources`                             |
+| `agents/builder.yaml`                                         | O Builder, que implementa: o modelo, as ferramentas, as skills e os agentes que ele pode chamar                                                        |
+| `agents/spec-reviewer.yaml`, `agents/standards-reviewer.yaml` | Os dois revisores que o Builder chama. Um compara o código com o que o Ticket pede; o outro, com os padrões do repositório. Não têm `edit` nem `write` |
+| `processes/standard.yaml`                                     | Os passos e os limites                                                                                                                                 |
+| `prompts/build.md`                                            | O que o Builder faz. Onde ele e uma skill divergem, vale ele                                                                                           |
+| `skills/`                                                     | O método, em textos que o agente lê quando precisa: como testar, revisar, achar a causa de um defeito e escrever o PR                                  |
+| `README.md`, `LICENSE.mattpocock-skills`                      | Texto para pessoas. A Factory ignora tudo o que está na raiz, menos o `factory.yaml`                                                                   |
+
+`processes/standard.yaml` mostra como se escreve um processo. Lido de cima para baixo:
+
+| Trecho                   | O que diz                                                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `limits`                 | Quanto o Trabalho inteiro e cada atividade podem gastar                                                                                               |
+| `activity: build`        | O Builder trabalha, com o prompt `prompts/build.md`. Com `modifiesChange: true`, os commits dele são o que vai para o PR                              |
+| `result`, dentro dela    | O que ele entrega no fim. `title` e `body`, do PR, só são exigidos se ele fez commits; `justification`, só se não fez                                 |
+| `choose: next`           | Uma escolha: houve mudança no código?                                                                                                                 |
+| `end: nothing-to-change` | Não houve. O processo acaba, e o Ticket recebe um Aviso, que é um comentário da Factory que chama uma pessoa, com a `justification`                   |
+| `publish: pull-request`  | Houve. A Factory abre o PR, em rascunho. `show` diz o que ela mostra nele: os alertas, as diferenças em relação ao que foi pedido e a revisão interna |
+| `end: published`         | O processo acaba                                                                                                                                      |
+
+### Escrever um Ticket que o Builder termina
+
+O Builder trabalha só com o que está escrito: nesta Release, ele não faz perguntas. Um bom Ticket:
+
+- **Diz por onde testar.** Uma linha basta, no Ticket ou na issue-mãe: «Testar pela função `total`.» Sem ela, o Trabalho não para: o Builder escolhe por onde, testa ali e avisa nos alertas do PR. Mas ele pode escolher mal.
+- **Cita a issue-mãe na seção `Parent`,** se há uma. O Builder a lê como parte do pedido. Ela e qualquer outra issue citada têm de ser do mesmo repositório do Ticket.
+- **Só cita documentos que abrem sem senha:** arquivos do próprio repositório e páginas públicas.
+- **Não pede coisas contrárias.** Entre dois textos que divergem, o Builder segue o mais novo.
+
+```markdown
+Com dois itens no carrinho, o total repete o frete. O frete é um só por pedido.
+
+Testar pela função `total`, de `src/cart.ts`.
+
+## Parent
+
+#40
+```
+
+**Quando ele não pode seguir,** porque falta uma fonte, o pedido se contradiz ou o defeito não se reproduz, ele não adivinha:
+
+| Já havia commits? | O que acontece                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Não               | Não há PR, e o Ticket recebe um Aviso com o que falta. Para continuar, retire a label, espere o comentário de cancelamento, corrija o Ticket e ponha a label de novo |
+| Sim               | O PR sai com o que há, e a dúvida vai nos alertas dele                                                                                                               |
+
+### Os limites
+
+Ficam em `limits`, no começo de `processes/standard.yaml`. Servem para parar o que saiu do controle, e não para economizar.
+
+| Limite                    | Valor da Definição modelo | O que conta                                                                  |
+| ------------------------- | ------------------------- | ---------------------------------------------------------------------------- |
+| `total`                   | 8 horas e US$ 40          | O Trabalho inteiro                                                           |
+| `activity`                | 4 horas e US$ 25          | Cada atividade, com os revisores que ela chama e todas as Tentativas somadas |
+| `attempts`, em `activity` | 3 Tentativas              | Quantas vezes a Factory tenta a mesma atividade, se uma falha                |
+
+- **O custo é o que o uso custaria pela API,** mesmo com a assinatura. Serve de medida: não é uma cobrança.
+- **Quando um limite acaba,** o Trabalho para e espera uma pessoa.
+- **Para mudar,** edite, commite, confira e aplique. O valor novo vale para os Trabalhos que começarem depois. Na tela da conferência, o custo aparece em milionésimos de dólar: US$ 25 é `25000000`.
+
+### Os modelos
+
+Cada modelo é um **perfil,** em `profiles`, no `factory.yaml`, e cada agente diz o seu em `models`. Na Definição modelo, os três agentes usam o perfil `sonnet`: para trocar o modelo de todos, mude `model` ali.
+
+Para dar outro modelo a um agente só, crie outro perfil e ponha o nome dele no `models` desse agente:
+
+```yaml
+profiles:
+  sonnet:
+    harness: pi
+    provider: claude-bridge
+    model: claude-sonnet-5-6
+    reasoning: high
+    credential: claude-login
+  opus:
+    harness: pi
+    provider: claude-bridge
+    model: claude-opus-5-6
+    reasoning: high
+    credential: claude-login
+```
+
+- **O raciocínio,** em `reasoning`, depende do modelo. Os dois do exemplo aceitam `low`, `medium`, `high`, `xhigh` e `max`.
+- **Um agente e os que ele chama usam o mesmo login:** o mesmo `credential`.
+- **Só há os modelos da Anthropic que esta Release conhece.** A lista vem no Pi, o programa que roda os agentes, e a Factory não a procura na rede. Por isso, um modelo mais novo que a Release pede uma Release nova da Factory.
+
+### Mudar a Definição depois
+
+Edite, commite, confira e aplique, como nos passos 5 e 7 do começo. Aplicar nunca interrompe o agente que está rodando. Um Trabalho que já começou segue assim:
+
+| O que mudou                                                          | O que vale para ele                                       |
+| -------------------------------------------------------------------- | --------------------------------------------------------- |
+| `profiles`, e `models` de um agente                                  | O novo, na próxima vez que a Factory chamar o agente      |
+| `allowedDestinations`                                                | O antigo e o novo juntos: só passa o que os dois permitem |
+| `changesWorkflows`                                                   | O novo, no envio seguinte ao GitHub                       |
+| O resto: processo, limites, prompts, skills, ferramentas e ambientes | O antigo, até o Trabalho acabar                           |
+
+**A cada Release,** veja o que mudou na Definição modelo e traga o que interessa. A Factory não mexe na sua cópia.
+
+```sh
+diff -r ~/factory/releases/0.1.0/model-definition ~/factory/releases/0.2.0/model-definition
+```
+
+### Cuidados
+
+- **Quem escreve no repositório da Definição muda o que a Factory faz.** Proteja-o como código, e leia a tela da conferência antes de aplicar. Passar nela não quer dizer que a mudança é desejada.
+- **Um servidor MCP por `http` recebe a credencial sem criptografia.** Use `http` só na própria máquina ou numa rede de confiança.
+- **`changesWorkflows: true` pede também a permissão Workflows no GitHub App,** que vale para todos os repositórios dele.
+- **Restringir `allowedDestinations` alcança os Trabalhos em andamento.** O agente que está rodando termina; o seguinte pode não começar.
+- **Para renomear ou tirar um agente em uso,** mantenha o arquivo antigo até os Trabalhos em andamento acabarem, mesmo que a conferência avise que nada o usa.
+- **Cada `SKILL.md` precisa de `description` no cabeçalho,** com até 1.024 caracteres. É por ela que o agente sabe quando usar a skill. Se há um `name`, é o nome da pasta.
+- **Nunca escreva uma credencial na Definição.** Ela só cita o nome do arquivo, ou da pasta, em `credentials/`.
+
+### Para consulta: a linguagem
+
+Os arquivos são YAML 1.2, em UTF-8. As chaves e os valores da linguagem são em inglês; os textos livres, na língua do time. Os nomes que você dá têm letras minúsculas, dígitos e `-`, começam por letra e vão até 63 caracteres.
+
+#### Os arquivos
+
+| Lugar                    | O que é                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `factory.yaml`           | Os modelos, os servidores MCP, os alvos e as fontes                                                                     |
+| `agents/<nome>.yaml`     | Um agente                                                                                                               |
+| `processes/<nome>.yaml`  | Um processo                                                                                                             |
+| `prompts/<nome>.md`      | Um prompt. Vai ao agente como está, sem variáveis. Só um `/skill:<nome>`, no começo, é trocado pelo texto daquela skill |
+| `skills/<nome>/SKILL.md` | Uma skill, com os arquivos dela na mesma pasta                                                                          |
+| `environments/<nome>/`   | Um ambiente, com o `Dockerfile`, para [alvos que o dividem](installation.md#escrever-e-conferir-o-dockerfile)           |
+
+O nome do arquivo, ou da pasta, é o nome do que há nele. O resto do repositório é ignorado. Nesses lugares não cabem link simbólico, submódulo nem outro tipo de arquivo. O limite é de 2.000 arquivos, 20 MiB no total e 1 MiB por YAML.
+
+O YAML não pode ter chave repetida, âncora, alias, tag nem mais de um documento.
+
+#### `factory.yaml`
+
+| Campo            | O que é                                                                                      | Obrigatório  |
+| ---------------- | -------------------------------------------------------------------------------------------- | ------------ |
+| `version`        | A versão da linguagem: `1`                                                                   | Sim          |
+| `profiles`       | Os modelos, por nome                                                                         | Ao menos um  |
+| `mcpServers`     | Os servidores MCP, por nome                                                                  | Não          |
+| `targets`        | Os alvos, por nome                                                                           | Ao menos um  |
+| `targetDefaults` | Os campos que valem para todo alvo que não os traz. Aceita os de um alvo, menos `repository` | Não          |
+| `sources`        | As fontes, por nome                                                                          | Ao menos uma |
+| `sourceDefaults` | O mesmo, para as fontes. Só aceita `admissionLabel`                                          | Não          |
+
+O valor que o alvo ou a fonte traz substitui o do padrão por inteiro.
+
+**Um perfil,** em `profiles`. Todos os campos são obrigatórios:
+
+| Campo        | O que é                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `harness`    | O programa que roda o agente. Só `pi`                                                           |
+| `provider`   | Por onde se chega ao modelo. Nesta Release, só `claude-bridge`, que é a assinatura da Anthropic |
+| `model`      | O nome do modelo, como `claude-sonnet-5-6`                                                      |
+| `reasoning`  | O nível de raciocínio, como `high`                                                              |
+| `credential` | O nome da pasta do login em `credentials/`                                                      |
+
+**Um servidor MCP,** em `mcpServers`:
+
+| Campo        | O que é                                                                                     | Obrigatório |
+| ------------ | ------------------------------------------------------------------------------------------- | ----------- |
+| `url`        | O endereço, em `http` ou `https`, sem usuário, senha nem `#`                                | Sim         |
+| `credential` | O nome de um arquivo de `credentials/`, com o token dentro, que a Factory manda ao servidor | Não         |
+
+Uma credencial tem até 64 letras, dígitos, `_`, `-` e `.`, e não começa por `.`. A chave do GitHub App e a da Lizard são da própria Factory: a Definição não pode citá-las.
+
+**Um alvo,** em `targets`:
+
+| Campo                 | O que é                                                                                                                               | Sem ele       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `repository`          | `dono/nome`, no GitHub. Um alvo por repositório                                                                                       | Obrigatório   |
+| `base`                | A branch em que os PRs entram                                                                                                         | Obrigatório   |
+| `implementation`      | O processo que implementa os Tickets dele                                                                                             | Obrigatório   |
+| `environment`         | `{ from: target }`, que é o `.factory/` do alvo, ou `{ from: definition, name: <nome> }`, que é o `environments/<nome>/` da Definição | Obrigatório   |
+| `branchPrefix`        | O começo do nome das branches da Factory, com até 40 caracteres                                                                       | `factory/`    |
+| `openPullRequestAs`   | `draft`, que abre o PR em rascunho, ou `ready`                                                                                        | `draft`       |
+| `allowedDestinations` | Para onde os dados do alvo podem ir: o `provider` dos perfis, como `claude-bridge`, e `mcp:<servidor>`. Uma lista vazia proíbe tudo   | Sem restrição |
+| `changesWorkflows`    | `true` deixa a Factory enviar um commit que altera `.github/workflows/`                                                               | `false`       |
+
+**Uma fonte,** em `sources`. Todos os campos são obrigatórios:
+
+| Campo            | O que é                                                |
+| ---------------- | ------------------------------------------------------ |
+| `tracker`        | Onde os Tickets estão. Só `github`                     |
+| `target`         | O alvo cujas issues são os Tickets. Uma fonte por alvo |
+| `admissionLabel` | A label que manda implementar                          |
+
+#### Um agente
+
+| Campo          | O que é                                                                                                       | Obrigatório |
+| -------------- | ------------------------------------------------------------------------------------------------------------- | ----------- |
+| `description`  | Até 500 caracteres. É o que outro agente lê para saber quando o chamar                                        | Sim         |
+| `models`       | Uma lista com um perfil                                                                                       | Sim         |
+| `tools`        | As ferramentas, da tabela abaixo. Ao menos uma                                                                | Sim         |
+| `skills`       | As skills que ele recebe. Uma que não está na lista não chega a ele                                           | Não         |
+| `mcp`          | Para cada servidor MCP, a lista das ferramentas que ele pode usar, pelo nome exato: `mcp: { docs: [search] }` | Não         |
+| `delegates`    | Os agentes que ele pode chamar                                                                                | Não         |
+| `systemPrompt` | Um arquivo, como `prompts/system.md`, no lugar do texto de sistema do Pi                                      | Não         |
+
+| Ferramenta              | O que dá ao agente                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `read`, `edit`, `write` | Ler, editar e escrever arquivos na Sandbox                                                 |
+| `bash`                  | Rodar um comando na Sandbox. Sem outro prazo, ele para em 120 segundos                     |
+| `readTracker`           | Ler o Ticket e outras issues do mesmo repositório                                          |
+| `requestPreservation`   | Guardar os commits no meio do trabalho. Só serve numa atividade com `modifiesChange: true` |
+
+**Quem é chamado por outro agente** só pode ter ferramentas que o outro também tem, inclusive as dos servidores MCP, e não pode ter `delegates`.
+
+#### Um processo
+
+| Campo               | O que é                                                               | Obrigatório                |
+| ------------------- | --------------------------------------------------------------------- | -------------------------- |
+| `description`       | Até 500 caracteres, só para quem lê                                   | Sim                        |
+| `limits.total`      | `minutes` e `costUsd`, do Trabalho inteiro                            | Sim                        |
+| `limits.activity`   | `attempts`, `minutes` e `costUsd`, de cada passo que não traz os seus | Só se um passo não os traz |
+| `entries.implement` | A lista de passos                                                     | Sim                        |
+
+`attempts` e `minutes` são inteiros, a partir de 1. `costUsd` é maior que zero, com até duas casas.
+
+O primeiro campo de um passo diz o que ele é: `activity`, `publish`, `choose` ou `end`. Todo caminho termina num `end`. Os nomes de `activity`, `choose` e `end` não se repetem no processo, e `inputs` não serve de nome.
+
+**`activity: <nome>`,** um agente trabalha. Só cabe uma em cada caminho:
+
+| Campo            | O que é                                                                  | Obrigatório |
+| ---------------- | ------------------------------------------------------------------------ | ----------- |
+| `agent`          | O agente                                                                 | Sim         |
+| `prompt`         | O arquivo, como `prompts/build.md`                                       | Sim         |
+| `sandbox`        | Só `heavy`                                                               | Sim         |
+| `modifiesChange` | `true` se os commits do agente vão para o PR. Sem ele, `false`           | Não         |
+| `limits`         | `attempts`, `minutes` e `costUsd`. O que faltar vem de `limits.activity` | Não         |
+| `result`         | Os campos que o agente entrega, por nome. Ao menos um                    | Sim         |
+
+O nome de um campo do resultado tem letras e dígitos, e começa por minúscula. Cada um traz:
+
+| Campo          | O que é                                                                                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`         | `text`, um texto; ou `alerts`, uma lista de até 20 textos de 500 caracteres, que vai sem os campos abaixo                                                                                 |
+| `maxLength`    | O máximo de caracteres de um `text`. Obrigatório nele                                                                                                                                     |
+| `optional`     | `true` deixa o texto faltar                                                                                                                                                               |
+| `requiredWhen` | O texto só é exigido num caso: `noPullRequest`, se há commits e ainda não há PR; ou `noNewVersion`, se o agente não fez commits. Pede `modifiesChange: true` e não combina com `optional` |
+
+**`publish: pull-request`,** a Factory abre o PR:
+
+| Campo           | O que é                                                                                                                                     | Obrigatório |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `title`, `body` | O campo do resultado que dá o título, de até 256 caracteres, e o que dá o corpo, de até 60.000. Não podem ser `optional` nem `noNewVersion` | Sim         |
+| `show`          | O que a Factory mostra no PR                                                                                                                | Não         |
+| `limits`        | Só `attempts`                                                                                                                               | Não         |
+
+**`choose: <nome>`,** um caminho entre vários:
+
+| Campo       | O que é                                                                                | Obrigatório |
+| ----------- | -------------------------------------------------------------------------------------- | ----------- |
+| `cases`     | Uma lista de `when`, a condição, e `steps`, os passos. Vale o primeiro caso verdadeiro | Sim         |
+| `otherwise` | `steps`, os passos para quando nenhum caso vale                                        | Sim         |
+
+A condição é sempre `{ value: <atividade>.change.exists, is: true }`, ou `is: false`: diz se o Trabalho já tem código mudado. A atividade citada precisa de `modifiesChange: true`.
+
+**`end: <nome>`,** o processo acaba:
+
+| Campo     | O que é                                                                        | Obrigatório |
+| --------- | ------------------------------------------------------------------------------ | ----------- |
+| `outcome` | `complete` ou `needsIntervention`, que chama uma pessoa                        | Sim         |
+| `show`    | O que a Factory mostra no Ticket. Se já houve um `publish`, vale o `show` dele | Não         |
+
+**`show`** é uma lista de até 5 itens. Cada um tem `value`, um campo do resultado, e `title`, o título que vai acima dele, com até 120 caracteres. Um campo `alerts` vai sem `title`.
+
+**Para citar um campo do resultado,** escreva `<atividade>.result.<campo>`, como `build.result.title`. A atividade tem de ter rodado em todo caminho até ali.
+
+#### O que ainda não cabe
+
+Alguns nomes já são da linguagem, mas de uma Release futura, como um segundo modelo em `models`, outro `provider`, `tracker: jira` ou uma segunda atividade no mesmo caminho. A conferência os recusa e diz a etapa em que entram.
+
+### Para consulta: os erros e os avisos
+
+A conferência mostra cada problema com o lugar, o que há de errado e como corrigir. Um **erro** impede de aplicar. Um **aviso,** não: aparece numa tabela à parte. Aqui, o nome do prompt está errado, e o limite de custo da atividade passou do total:
+
+```sh
+factory definition check
+```
+
+```text
+A Definição /home/ana/factory-definition@4aa6e7f52bda9b6a236084e393aa707d41dc5fb7 não pode ser aplicada. Nada mudou.
+
+Onde                           Problema                     Como corrigir
+processes/standard.yaml:12:15  Não existe o prompt `buil`.  Crie `prompts/buil.md` ou corrija o nome.
+
+Caminho                                                      Mudança  Vale já  Antes     Depois
+processes.standard.entries.implement[0].prompt               mudou    não      "build"   "buil"
+processes.standard.entries.implement[0].limits.costMicroUsd  mudou    não      25000000  50000000
+
+AVISOS
+Onde                          Problema                                                            Como corrigir
+processes/standard.yaml:6:51  O limite da atividade, US$ 50, passa do total do processo, US$ 40.  Baixe o da atividade ou suba o total.
+prompts/build.md              Nada nesta Definição usa o prompt `build`.                          Use-o ou retire-o.
+```
+
+A tela não repete um valor recusado, porque ele pode ser uma credencial. Com um arquivo fora do lugar, ou um `factory.yaml` que não pode ser lido, só isso aparece: nada mais foi conferido. Corrija e confira de novo.
+
+**Os erros:**
+
+| O problema diz                                                                                                          | O que houve                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `…` não pode estar aqui: …                                                                                              | Um link simbólico, um submódulo, um nome fora da forma, um arquivo de outro tipo ou uma pasta de `skills/` sem `SKILL.md`              |
+| A Definição tem …, e o limite é …; `…` tem … bytes, e o limite de um YAML é 1 MiB …                                     | Há arquivos demais, ou grandes demais, nas pastas da Definição                                                                         |
+| Falta o `factory.yaml`, na raiz do repositório; Falta a versão da linguagem; Esta Release só lê a versão 1 da linguagem | O `factory.yaml` não está na raiz, ou não traz `version: 1`                                                                            |
+| O arquivo não é YAML válido: …                                                                                          | A sintaxe está errada, há uma chave repetida, há mais de um documento ou o texto não é UTF-8                                           |
+| A Definição não aceita …                                                                                                | O YAML usa âncora, alias, tag ou outra forma que a linguagem não tem. «Chave com `:` ou `/`» é quase sempre um `:` sem o espaço depois |
+| `…` não existe aqui                                                                                                     | O campo está escrito errado ou no lugar errado. «Como corrigir» traz os que cabem ali                                                  |
+| Falta `…`                                                                                                               | Um campo obrigatório não está lá                                                                                                       |
+| `…` não aceita este valor; `…` não é um nome que a Definição aceita                                                     | O valor não segue a regra do campo, que está em «Como corrigir»                                                                        |
+| `…` é da própria Factory, e nenhum agente pode usá-la                                                                   | A Definição cita a chave do GitHub App ou a da Lizard                                                                                  |
+| `…` já é de outro passo; O repositório `…` já é do alvo `…`; O alvo `…` já tem a fonte `…`                              | O nome, o repositório ou o alvo aparece duas vezes                                                                                     |
+| Não existe …; `…` não altera a Mudança, e por isso não tem `change`                                                     | O que foi citado não está na Definição, ou o nome está errado. No segundo caso, falta `modifiesChange: true` na atividade              |
+| `…` não é certo neste ponto: …                                                                                          | A atividade citada não roda em todos os caminhos até ali                                                                               |
+| `…` é …, e aqui cabe …                                                                                                  | O campo citado existe, mas não serve naquele lugar, como uma lista de alertas em `title`                                               |
+| Um caminho termina sem `end`; Este passo nunca roda, porque vem depois de um `end`                                      | Falta um `end`, ou sobra um passo                                                                                                      |
+| `…` não pode delegar a `…`: …                                                                                           | O agente chamado tem uma ferramenta que quem chama não tem, ou também chama outros                                                     |
+| Falta o limite `…`                                                                                                      | O limite não está nem no passo nem em `limits` do processo                                                                             |
+| `show` tem … itens, e o limite é 5                                                                                      | Há itens demais                                                                                                                        |
+| `…`, em `…`, só entra na etapa …; Outra atividade no mesmo caminho, em `…`, só entra na etapa …                         | É de uma Release futura                                                                                                                |
+| O agente `…` usa `…`, que o alvo `…` não permite                                                                        | `allowedDestinations` do alvo não tem o `provider` ou o servidor MCP que o agente usa                                                  |
+
+**Os avisos:**
+
+| O problema diz                                                          | O que houve                                                                                                                |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Nada nesta Definição usa …                                              | Sobrou um arquivo, um perfil ou um servidor MCP. É esperado quando você mantém um agente só para os Trabalhos em andamento |
+| `…` pode alterar arquivos, e esta atividade não tem `modifiesChange`: … | O agente tem `edit` ou `write`, mas os commits dele não vão para o PR. Se ele mudar o código, o Trabalho para              |
+| O limite da atividade, …, passa do total do processo, …                 | O da atividade nunca seria alcançado: o total acaba antes                                                                  |
+
+**Não foi possível conferir.** A Factory não conseguiu ler o repositório, e o código de saída é 3. O problema diz por quê: a branch não existe, o GitHub não respondeu, o commit não é um commit. Corrija e repita.
+
+**Estes ainda não saem nesta Release,** porque ela só confere os arquivos:
+
+| O problema diz                                                                                                                                        | O que houve                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A Factory não acha o repositório `…`; O GitHub App não está instalado em `…`, que é público: …; O GitHub App não pode escrever em `…`: …              | O nome do alvo está errado, ou falta instalar o App nele ou lhe dar uma permissão               |
+| O repositório `…` está arquivado; A branch `…` não existe em `…`                                                                                      | O alvo existe, mas a Factory não pode abrir um PR nele                                          |
+| O GitHub App não pode alterar `.github/workflows/` em `…`: …                                                                                          | O alvo tem `changesWorkflows: true`, e o App não tem a permissão Workflows                      |
+| A Declaração de ambiente não existe em `…`                                                                                                            | Falta a pasta com o `Dockerfile`: `.factory/`, no alvo, ou `environments/<nome>/`, na Definição |
+| O provider `…` não é atendido por esta Release; Esta Release não conhece o modelo `…` no provider `…`; O modelo `…` não tem o nível de raciocínio `…` | O perfil pede o que a Release não tem                                                           |
+| O perfil `…` usa o Claude Code, que não está instalado nesta Release                                                                                  | Falta o passo 5 de [Baixar e extrair](installation.md#baixar-e-extrair)                         |
+| O agente `…` e os que ele chama usam logins diferentes da assinatura: …                                                                               | Os perfis deles têm mais de um `credential`                                                     |
+| O agente `…` saiu, e um Trabalho em andamento ainda o usa                                                                                             | O arquivo dele tem de ficar até o Trabalho acabar                                               |
+| A fila de `…` oferece `…`, e um Trabalho em andamento não pode enviar dados a ele                                                                     | O modelo novo do agente vai a um destino que o Trabalho não permite                             |
+| Aviso: `…` deixa de permitir `mcp:…`, que um Trabalho em andamento usa                                                                                | O Trabalho pode parar no próximo passo                                                          |
+| Aviso: O modelo `…` não tem preço no catálogo                                                                                                         | O limite de custo não conta o que ele gasta. O de tempo continua valendo                        |
 
 ## A linha de comando
 
