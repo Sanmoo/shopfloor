@@ -88,7 +88,7 @@ scenarios(import.meta.filename, begin, {
       await inside(`echo ${commit} > code.txt; git commit --quiet --all --message ${commit}`);
       world.commits[commit] = await inside("git rev-parse HEAD");
       database.transaction((db) =>
-        db.run(`CREATE TRIGGER fall BEFORE UPDATE ON changes
+        db.run(`CREATE TRIGGER fall BEFORE INSERT ON answers
         BEGIN SELECT RAISE(ABORT, 'the process fell'); END`),
       );
       await expect(

@@ -1,49 +1,56 @@
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
-import type { SandboxPreservation } from "@factory/resources/api/sandbox-preservation";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
-import type { Change, Loss, Outcome } from "../domain/change.ts";
+import type { Change, Look, Outcome, Unsaved } from "../domain/change.ts";
 import { entryOf, type StartedChange } from "../domain/delivery.ts";
-import { emergencyFailed, type Fact, sandboxSilent } from "../domain/fact.ts";
-import { type CheckoutState, keptBy } from "../domain/inspection.ts";
+import {
+  cameOf,
+  isNothing,
+  leftIn,
+  lookAt,
+  nothing,
+  type Risk,
+  settled,
+  tipsOf,
+  unsavedOf,
+  withCommits,
+} from "../domain/episode.ts";
+import { emergencyFailed, sandboxSilent } from "../domain/fact.ts";
+import { keptBy } from "../domain/inspection.ts";
 import {
   emergencyMessage,
-  hasUncommitted,
-  leftIn,
+  isLost,
   outcomeOf,
-  refusedWork,
-  released,
-  savedWork,
   withLeft,
   withLoss,
   workIn,
 } from "../domain/preservation.ts";
+import type { Debts } from "./debts.ts";
+import type { Episodes } from "./episodes.ts";
 import type { InTurn } from "./in-turn.ts";
 import type { AnswerRecords, ChangeRepository, SandboxWorkspace } from "./ports.ts";
-import type { Receiving } from "./receiving.ts";
+import { type Decide, notReceived, type NotReceived, type Receiving } from "./receiving.ts";
 import type { ThreeSteps } from "./three-steps.ts";
 
 type Request = Parameters<ChangeAroundActivity["preserve"]>[0];
 type Work = NonNullable<ReturnType<typeof workIn>>;
-/** What the change is after the sandbox was looked at, from what it is then. */
-type Decide = (change: StartedChange) => Change;
-
-const noFolders = { total: 0, names: [] };
+/** `failure`: why not all of it came. */
+type Brought = { readonly look: Look; readonly failure: NotReceived | null };
+type Answer = { readonly kind: Outcome } | { readonly kind: "not-preserved"; readonly risk: Risk };
 
 /** Saves what is only in a sandbox. Answers only what is already recorded, and only after the commits are here, each by its reference. */
 export function createPreserve(deps: {
   readonly changes: Pick<ChangeRepository, "find" | "update">;
   readonly answers: Pick<AnswerRecords, "preservedIn">;
   readonly receiving: Receiving;
+  readonly episodes: Episodes;
+  readonly debts: Pick<Debts, "pay">;
   readonly workspace: Pick<SandboxWorkspace, "read" | "commitRest">;
   readonly sandboxSituation: SandboxSituation;
-  readonly sandboxPreservation: Pick<SandboxPreservation, "release">;
   readonly inTurn: InTurn;
   readonly threeSteps: ThreeSteps;
   readonly now: () => string;
-  /** Of the module. */
-  readonly stopping: AbortSignal;
-}): (request: Request) => Promise<{ readonly kind: Outcome }> {
-  const { changes, answers, receiving, workspace, threeSteps, stopping } = deps;
+}): (request: Request) => Promise<Answer> {
+  const { changes, answers, receiving, episodes, workspace, threeSteps } = deps;
 
   function changeOf(unit: string): Change {
     const change = changes.find(unit);
@@ -51,143 +58,132 @@ export function createPreserve(deps: {
     return change;
   }
 
-  /** `loss`: what is known to be gone. null: nothing. */
-  function record(request: Request, decide: Decide, loss: Loss | null = null): Outcome {
-    // What did not come because of the stop is not lost, nor is it safe.
-    if (stopping.aborted) throw new Error("the module stopped before the answer");
-    const { unit, sandbox } = request;
+  /** `lost`: what nobody saves any more. */
+  function record(request: Request, decide: Decide, lost: Unsaved): Answer {
+    episodes.mayRecord();
+    const { unit, sandbox, final } = request;
     // Nothing waits from here on: what is read is what is changed.
-    const saved = decide(changeOf(unit) as StartedChange);
-    const next = loss === null ? saved : withLoss(saved, loss);
-    const outcome = loss?.isDataMissing ? "loss-recorded" : outcomeOf(next, loss !== null);
-    const after = request.final ? withLeft(next, sandbox, outcome) : next;
+    const saved = settled(decide(changeOf(unit) as StartedChange), sandbox);
+    const next = isNothing(lost) ? saved : withLoss(saved, { sandbox, at: deps.now(), ...lost });
+    const outcome = outcomeOf(next, lost);
+    const after = final ? withLeft(next, sandbox, outcome) : next;
     changes.update(unit, () => after, { request, outcome });
-    return outcome;
+    return { kind: outcome };
   }
 
-  /** It could not be saved. `seen`: the commits that are only there, when there is something. null: nobody saw what is there. */
-  async function notSaved(
-    request: Request,
-    cause: Fact | null,
-    seen: readonly string[] | null,
-  ): Promise<Outcome> {
-    const { sandbox, nothingRan } = request;
-    const situation = await deps.sandboxSituation.verify({ resource: sandbox });
-    if (situation.kind === "ceased") return vanished(request, seen);
-    // Nobody worked there since all that was there was safe.
-    if (seen === null && nothingRan) return record(request, (change) => change);
-    const why = cause === null ? "its repository did not come from GitHub yet" : cause.text;
-    throw new Error(`the work in the sandbox ${sandbox} was not saved: ${why}`);
+  async function receive(request: Request, change: StartedChange, look: Look) {
+    const received = await receiving.receive(request, change, tipsOf(look));
+    return received.kind === "kept" ? null : received;
   }
 
-  function vanished(request: Request, seen: readonly string[] | null): Outcome {
-    if (request.nothingRan && seen === null) return record(request, (change) => change);
-    const { sandbox } = request;
-    const known = { commits: seen ?? [], isDataMissing: true, hasStash: false, nested: noFolders };
-    return record(request, (change) => change, { sandbox, at: deps.now(), ...known });
-  }
-
-  /** Reads here what came. */
-  async function decided(
+  /** With a commit of the Factory of what is in no commit. */
+  async function bringAll(
     request: Request,
     change: StartedChange,
     { given, occurrence }: Work,
-    state: CheckoutState,
-    tips: readonly string[],
-    emergency: string | null,
-  ): Promise<Decide> {
-    if (tips.length === 0) return (current) => current;
-    // Another one may begin in the meantime, in another sandbox.
-    const occurrenceIn = (current: Change) => workIn(current, request.sandbox)!.occurrence;
-    const made = await receiving.madeIn(change, given, tips);
-    if (!occurrence.mayModify)
-      return (current) => refusedWork(current, occurrenceIn(current), made, emergency);
-    const received = await receiving.study(change, state);
-    return (current) =>
-      savedWork(current, occurrenceIn(current), received, made, !request.nothingRan);
-  }
-
-  /** The Factory commits what is in no commit. The next sandbox gets it from HEAD. `emergency`: null when there was nothing to commit. */
-  async function commitRest(
-    { sandbox }: Request,
-    { given, occurrence }: Work,
-    state: CheckoutState,
-  ): Promise<
-    | { readonly kind: "whole"; readonly state: CheckoutState; readonly emergency: string | null }
-    | { readonly kind: "not-committed"; readonly cause: Fact }
-  > {
+    look: Look,
+  ): Promise<Brought> {
+    const { unit, sandbox } = request;
     // Without a commit in HEAD, the files are still a change of what the agent got.
-    const base = state.head ?? state.branch ?? given;
+    const base = look.head ?? look.branch ?? given;
     const message = emergencyMessage(occurrence.position);
     const made = await threeSteps(() => workspace.commitRest({ sandbox, base, message }));
-    if (made.kind !== "committed") {
-      const cause = made.kind === "silent" ? sandboxSilent : emergencyFailed;
-      return { kind: "not-committed", cause };
-    }
-    const emergency = made.commit === base ? null : made.commit;
-    return { kind: "whole", state: { ...state, head: made.commit }, emergency };
-  }
-
-  async function bring(request: Request, change: StartedChange, work: Work): Promise<Outcome> {
-    const { sandbox, final } = request;
-    const where = { sandbox, branch: change.branch, accepted: entryOf(change) };
-    const read = await threeSteps(() => workspace.read(where));
-    if (read.kind !== "read") return await notSaved(request, sandboxSilent, null);
-    const kept = keptBy(change);
-    const onlyThere = (state: CheckoutState) => tipsOf(state).filter((tip) => !kept.includes(tip));
+    if (made.kind === "silent") return { look, failure: notReceived(sandboxSilent) };
+    if (made.kind !== "committed")
+      return { look, failure: notReceived(emergencyFailed(made.names)) };
     const whole =
-      final && hasUncommitted(read.state)
-        ? await commitRest(request, work, read.state)
-        : ({ kind: "whole", state: read.state, emergency: null } as const);
-    if (whole.kind !== "whole") return await notSaved(request, whole.cause, onlyThere(read.state));
-
-    const { state, emergency } = whole;
-    const tips = tipsOf(state);
-    const received = await receiving.receive(request, change, tips);
-    if (received.kind !== "kept") return await notSaved(request, received.cause, onlyThere(state));
-    const decide = await decided(request, change, work, state, tips, emergency);
-    // Until it is final, what is in the folder is still there.
-    return record(request, decide, final ? lossIn(sandbox, state, deps.now()) : null);
+      made.commit === base ? { ...look, hasFiles: false } : { ...look, emergency: made.commit };
+    episodes.note(unit, whole);
+    return { look: whole, failure: await receive(request, change, whole) };
   }
 
-  async function save(request: Request, change: Change): Promise<Outcome> {
-    const { sandbox, nothingRan } = request;
+  /** undefined: it did not say what it has. */
+  async function bring(
+    request: Request,
+    change: StartedChange,
+    work: Work,
+  ): Promise<Brought | undefined> {
+    const { unit, sandbox, final } = request;
+    const { branch } = change;
+    const where = { sandbox, branch, known: keptBy(change), accepted: entryOf(change) };
+    const read = await threeSteps(() => workspace.read(where));
+    if (read.kind !== "read") return undefined;
+    const look = lookAt(sandbox, read.state, final);
+    episodes.note(unit, look);
+    const hasFiles = final && look.hasFiles;
+    const brought = hasFiles
+      ? await bringAll(request, change, work, look)
+      : { look, failure: await receive(request, change, look) };
+    const cause = brought.failure?.cause ?? sandboxSilent;
+    const tips = tipsOf(look);
+    // What never comes, as a file or a commit that Git refuses, does not hold the rest of what the agent committed.
+    if (cause !== sandboxSilent && (hasFiles || tips.length > 1))
+      for (const tip of tips) await receiving.receive(request, change, [tip]);
+    return brought;
+  }
+
+  /** `brought`: undefined when the sandbox did not say what it has. */
+  const remembered = ({ unit, sandbox, nothingRan }: Request, brought?: Brought) =>
+    receiving.remembered({ unit, sandbox }, changeOf(unit) as StartedChange, {
+      seen: brought?.look,
+      hasWorked: !nothingRan,
+    });
+
+  async function withoutSandbox(request: Request): Promise<Answer> {
+    const { decide, unsaved } = await remembered(request);
+    // Nobody can tell any more that an agent left nothing else there, since the last accepted delivery.
+    const isUnknown = !request.nothingRan && !isLost(unsaved);
+    return record(request, decide, isUnknown ? { ...unsaved, isDataMissing: true } : unsaved);
+  }
+
+  /** Not all of it came now. What is recorded, or came before a fall, may be all that there was. */
+  async function withoutAll(request: Request, brought: Brought | undefined): Promise<Answer> {
+    const { unit, sandbox, final } = request;
+    const { decide, unsaved } = await remembered(request, brought);
+    if (!isLost(unsaved)) return record(request, decide, final ? unsaved : nothing);
+    // Last of all: it may have ended in the meantime.
+    const situation = await deps.sandboxSituation.verify({ resource: sandbox });
+    if (situation.kind === "ceased") return record(request, decide, unsaved);
+    const cause = brought?.failure ? brought.failure.cause : sandboxSilent;
+    const risk = await episodes.open(unit, sandbox, { cause, unsaved, decide });
+    return { kind: "not-preserved", risk };
+  }
+
+  async function save(request: Request, change: Change): Promise<Answer> {
+    const { sandbox, final, nothingRan } = request;
     const work = workIn(change, sandbox);
     if (work === undefined) {
       if (!nothingRan) throw new Error(`the sandbox ${sandbox} has no code of the unit`);
-      return record(request, (current) => current);
+      return record(request, (current) => current, nothing);
     }
     const situation = await deps.sandboxSituation.read({ resource: sandbox });
-    if (situation.kind === "ceased") return vanished(request, null);
-    return await bring(request, change as StartedChange, work);
+    if (situation.kind === "ceased") return await withoutSandbox(request);
+    const brought = await bring(request, change as StartedChange, work);
+    if (brought?.failure !== null) return await withoutAll(request, brought);
+
+    const { look } = brought;
+    const all = { tips: tipsOf(look), commits: [] };
+    const came = cameOf(look, all);
+    const decide = await receiving.applied(change as StartedChange, came, !nothingRan);
+    return record(
+      request,
+      (current) => withCommits(decide(current), look),
+      // Until it is final, what is in the folder is still there.
+      final ? unsavedOf(look, all, true) : nothing,
+    );
   }
 
-  /** Resources may end the sandbox from now on. After a fall in the middle, who asks again pays it. */
-  async function letGo(unit: string, sandbox: string): Promise<void> {
-    if (leftIn(changeOf(unit), sandbox)?.isReleased !== false) return;
-    await deps.sandboxPreservation.release({ resource: sandbox });
-    changes.update(unit, (current) => released(current, sandbox));
-  }
-
-  async function answerTo(request: Request): Promise<{ readonly kind: Outcome }> {
+  async function answerTo(request: Request): Promise<Answer> {
     const { unit, sandbox, final } = request;
     const change = changeOf(unit);
     // After the final one, nothing else runs there. Before it, an answer says nothing of the files.
     const known =
       leftIn(change, sandbox)?.outcome ?? (final ? undefined : answers.preservedIn(request));
-    const kind = known ?? (await save(request, change));
-    await letGo(unit, sandbox);
-    return { kind };
+    const answer = known === undefined ? await save(request, change) : { kind: known };
+    // After a fall in the middle, who asks again pays it.
+    await deps.debts.pay(unit, sandbox);
+    return answer;
   }
 
   return (request) => deps.inTurn(request.sandbox, () => answerTo(request));
 }
-
-/** What no commit has, and nobody saves. */
-const lossIn = (sandbox: string, { hasStash, nested }: CheckoutState, at: string): Loss | null =>
-  hasStash || nested.total > 0
-    ? { sandbox, at, commits: [], isDataMissing: false, hasStash, nested }
-    : null;
-
-const tipsOf = ({ head, branch }: CheckoutState): readonly string[] =>
-  [...new Set([head, branch])].filter((tip) => tip !== null);

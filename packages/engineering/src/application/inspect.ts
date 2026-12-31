@@ -1,8 +1,9 @@
 import type { Around, ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
 import type { SandboxSituation } from "@factory/resources/api/sandbox-situation";
-import type { Change } from "../domain/change.ts";
+import type { Change, Look } from "../domain/change.ts";
 import { entryOf, type StartedChange } from "../domain/delivery.ts";
-import { deliveryDamaged, type Fact, sandboxSilent } from "../domain/fact.ts";
+import { leftIn, lookAt, tipsOf, triedAgain, unsavedOf, withCommits } from "../domain/episode.ts";
+import { type Fact, sandboxSilent } from "../domain/fact.ts";
 import {
   changedByReader,
   type CheckoutState,
@@ -10,14 +11,17 @@ import {
   isChanged,
   judged,
   type Judgement,
+  keptBy,
   reasonsIn,
 } from "../domain/inspection.ts";
-import { leftIn } from "../domain/preservation.ts";
+import type { Debts } from "./debts.ts";
+import type { Episodes } from "./episodes.ts";
 import type { InTurn } from "./in-turn.ts";
 import type { AnswerRecords, ChangeRepository, SandboxWorkspace } from "./ports.ts";
-import { notReceived, type Receiving } from "./receiving.ts";
+import type { Receiving } from "./receiving.ts";
 import type { ThreeSteps } from "./three-steps.ts";
 
+type Received = Awaited<ReturnType<Receiving["receive"]>>;
 type Request = Around & { readonly delivery: number };
 type Answer = Awaited<ReturnType<ChangeAroundActivity["inspect"]>>;
 /** Nothing is recorded but the answer. */
@@ -27,15 +31,15 @@ export function createInspect(deps: {
   readonly changes: Pick<ChangeRepository, "find" | "update">;
   readonly answers: Pick<AnswerRecords, "inspectedIn">;
   readonly receiving: Receiving;
+  readonly episodes: Episodes;
+  readonly debts: Pick<Debts, "pay">;
   readonly workspace: Pick<SandboxWorkspace, "read">;
   readonly sandboxSituation: SandboxSituation;
   readonly inTurn: InTurn;
   readonly threeSteps: ThreeSteps;
   readonly now: () => string;
-  /** Of the module. */
-  readonly stopping: AbortSignal;
 }): ChangeAroundActivity["inspect"] {
-  const { changes, answers, receiving, workspace, threeSteps, stopping } = deps;
+  const { changes, answers, receiving, episodes, workspace, threeSteps } = deps;
 
   function preparedChange({ unit, position }: Request): StartedChange {
     const change = changes.find(unit);
@@ -44,28 +48,41 @@ export function createInspect(deps: {
     return { ...change, startCommit: change.startCommit };
   }
 
-  /** The answer, kept with what it changes. */
-  function record(
+  /** The answer, kept with what it changes. `received`: null when there was no commit to bring. */
+  async function record(
     request: Request,
+    look: Look,
+    received: Received | null,
     decide: (change: StartedChange) => { readonly change: Change; readonly judgement: Judgement },
-  ): Judgement {
-    // What did not come because of the stop is not a reason for anything.
-    if (stopping.aborted) throw new Error("the module stopped before the answer");
+  ): Promise<Judgement> {
+    episodes.mayRecord();
+    const { unit, sandbox } = request;
     // Nothing waits from here on: what is read is what is changed.
     const { change, judgement } = decide(preparedChange(request));
-    changes.update(request.unit, () => change, { request, inspected: judgement });
+    const after = () => {
+      if (received === null) return change;
+      if (received.kind === "kept") return withCommits(change, look);
+      const { cause } = received;
+      const unsaved = unsavedOf(look, { tips: [], commits: [] }, true);
+      return cause === null
+        ? change
+        : triedAgain(change, sandbox, { at: deps.now(), cause, unsaved });
+    };
+    changes.update(unit, after, { request, inspected: judgement });
+    await deps.debts.pay(unit, sandbox);
     return judgement;
   }
 
-  /** It could not be checked. Nothing is recorded, and who asks again has it checked again. */
-  async function notChecked(
-    { sandbox }: Request,
-    cause: Fact | null,
-  ): Promise<{ readonly kind: "not-inspectable" }> {
+  /** It could not be checked: who asks again has it checked again. `look`: undefined when it did not say what it has. */
+  async function notChecked(request: Request, cause: Fact | null, look?: Look): Promise<Answer> {
+    const { unit, sandbox } = request;
+    const change = preparedChange(request);
+    const known = await receiving.remembered(request, change, { seen: look, hasWorked: true });
+    // Last of all: it may have ended in the meantime.
     const situation = await deps.sandboxSituation.verify({ resource: sandbox });
     if (situation.kind === "ceased") return { kind: "not-inspectable" };
-    const why = cause === null ? "its repository did not come from GitHub yet" : cause.text;
-    throw new Error(`the delivery in the sandbox ${sandbox} was not checked: ${why}`);
+    const risk = await episodes.open(unit, sandbox, { cause, ...known });
+    return { kind: "not-preserved", risk };
   }
 
   /** An activity that could only read, and is not where it began. If its commits come, the next agent knows that they were refused. */
@@ -73,39 +90,43 @@ export function createInspect(deps: {
     request: Request,
     change: StartedChange,
     state: CheckoutState,
+    look: Look,
     given: string,
-    others: readonly string[],
   ): Promise<Answer> {
+    const others = tipsOf(look).filter((tip) => tip !== given);
     const received = await receiving.receive(request, change, others);
     const isKept = received.kind === "kept";
     const onlyHeadMoved = !isChanged({ ...state, head: given }, given);
     // Nothing says yet whether it made the commit, or only looks at it.
-    if (!isKept && onlyHeadMoved) return await notChecked(request, received.cause);
+    if (!isKept && onlyHeadMoved) return await notChecked(request, received.cause, look);
     const made = isKept ? await receiving.madeIn(change, given, others) : [];
     if (!onlyHeadMoved || made.length > 0)
-      return record(request, (current) => changedByReader(current, request, made));
+      return await record(request, look, received, (current) =>
+        changedByReader(current, request, made),
+      );
     const reasons = reasonsIn(state, change.branch, false);
-    return record(request, (current) => correctable(current, reasons));
+    return await record(request, look, received, (current) => correctable(current, reasons));
   }
 
   async function judge(
     request: Request,
     change: StartedChange,
     state: CheckoutState,
-    tips: readonly string[],
+    look: Look,
   ): Promise<Answer> {
     const reasons = reasonsIn(state, change.branch, request.mayModify);
     // Without any commit there is always a reason: HEAD is not on the branch.
-    const received =
-      tips.length > 0
-        ? await receiving.receive(request, change, tips)
-        : notReceived(deliveryDamaged);
-    if (received.kind === "kept") {
+    const tips = tipsOf(look);
+    const received = tips.length > 0 ? await receiving.receive(request, change, tips) : null;
+    if (received?.kind === "kept") {
       const commits = await receiving.study(change, state);
-      return record(request, (current) => judged(current, request, commits, reasons, deps.now()));
+      return await record(request, look, received, (current) =>
+        judged(current, request, commits, reasons, deps.now()),
+      );
     }
-    if (reasons.length === 0) return await notChecked(request, received.cause);
-    return record(request, (current) => correctable(current, reasons));
+    if (received !== null && reasons.length === 0)
+      return await notChecked(request, received.cause, look);
+    return await record(request, look, received, (current) => correctable(current, reasons));
   }
 
   async function answerTo(request: Request): Promise<Answer> {
@@ -119,14 +140,15 @@ export function createInspect(deps: {
     const situation = await deps.sandboxSituation.read({ resource: sandbox });
     if (situation.kind === "ceased") return { kind: "not-inspectable" };
 
-    const where = { sandbox, branch: change.branch, accepted: entryOf(change) };
+    const { branch } = change;
+    const where = { sandbox, branch, known: keptBy(change), accepted: entryOf(change) };
     const read = await threeSteps(() => workspace.read(where));
     if (read.kind !== "read") return await notChecked(request, sandboxSilent);
     const { state } = read;
-    const tips = [...new Set([state.head, state.branch])].filter((tip) => tip !== null);
-    if (mayModify || !isChanged(state, given)) return await judge(request, change, state, tips);
-    const others = tips.filter((tip) => tip !== given);
-    return await refuse(request, change, state, given, others);
+    const look = lookAt(sandbox, state, false);
+    episodes.note(request.unit, look);
+    if (mayModify || !isChanged(state, given)) return await judge(request, change, state, look);
+    return await refuse(request, change, state, look, given);
   }
 
   return (request) => deps.inTurn(request.sandbox, () => answerTo(request));

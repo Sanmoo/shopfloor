@@ -6,6 +6,8 @@ import { controlledClock } from "@factory/shared/controlled-clock";
 import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createCopies } from "../../src/application/copies.ts";
+import { createDebts } from "../../src/application/debts.ts";
+import { createEpisodes } from "../../src/application/episodes.ts";
 import { createInTurn } from "../../src/application/in-turn.ts";
 import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
@@ -30,11 +32,11 @@ import {
 } from "../doubles/records.ts";
 import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
 import { type SandboxState, workspaceInMemory } from "../doubles/workspace.ts";
-import { preservationInMemory } from "../doubles/preservation.ts";
+import { newPreservation, preservationInMemory } from "../doubles/preservation.ts";
 import { endless } from "../doubles/writes.ts";
 
 const dockerfile = (tag: number) => ({ ".factory/Dockerfile": `FROM debian:${tag}\n` });
-const graph: Graph = new Map([
+export const graph: Graph = new Map([
   ["a1", { parents: [], files: dockerfile(1) }],
   ["a2", { parents: ["a1"], files: dockerfile(2) }],
   ["empty", { parents: ["a1"], files: { "code.txt": "x" } }],
@@ -80,6 +82,9 @@ export function installation() {
     occurrences: [],
     sandboxes: [],
     left: [],
+    looks: [],
+    episodes: [],
+    debts: [],
     endedAt: null,
   };
   const changes = new Map([
@@ -106,11 +111,13 @@ export function installation() {
     ready: new Map(),
     inspected: new Map(),
     preserved: new Map(),
+    told: new Map(),
   };
   const sandboxes = new Map<string, SandboxState>();
   const sandboxSituation = sandboxSituationStandIn();
-  const released: string[] = [];
+  const preservation = newPreservation();
   let ids = 0;
+  let episodesOpened = 0;
   const definition: DefinitionState = new Map();
   const operatingCondition = operatingConditionStandIn();
 
@@ -126,11 +133,13 @@ export function installation() {
       definitionFiles: definitionFilesInMemory(definition),
       workspace: workspaceInMemory(graph, local, sandboxes, writes),
     };
+    const now = () => textOf(clock.now());
+    const endsWithin = createWaiting(clock, stopping.signal);
     const copies = createCopies({
       ...doubles,
       operatingCondition,
-      now: () => textOf(clock.now()),
-      endsWithin: createWaiting(clock, stopping.signal),
+      now,
+      endsWithin,
       wake: () => {},
     });
     const bringTarget = createBringTarget({
@@ -145,11 +154,23 @@ export function installation() {
       declarationCheck: declarationCheckStandIn(),
     });
     const threeSteps = createThreeSteps(clock, stopping.signal);
+    const debts = createDebts({
+      ...doubles,
+      sandboxPreservation: preservationInMemory(sandboxSituation, preservation, writes),
+    });
+    const episodes = createEpisodes({
+      ...doubles,
+      debts,
+      newId: () => `e${(episodesOpened += 1)}`,
+      now,
+      stopping: stopping.signal,
+    });
     const around = {
       ...doubles,
       bringTarget,
       sandboxSituation,
-      sandboxPreservation: preservationInMemory(sandboxSituation, released, writes),
+      debts,
+      episodes,
       inTurn: createInTurn(),
       threeSteps,
       receiving: createReceiving({
@@ -158,7 +179,7 @@ export function installation() {
         threeSteps,
         stopping: stopping.signal,
       }),
-      now: () => textOf(clock.now()),
+      now,
       stopping: stopping.signal,
     };
     const inspect = createInspect(around);
@@ -184,6 +205,11 @@ export function installation() {
       prepare,
       inspect,
       preserve,
+      /** What the loop does in one look, for what Resources has to be told. */
+      settle: async () => {
+        const due = debts.objects().flatMap((object) => debts.plan(object).due);
+        for (const { run } of due) await run();
+      },
       stop: () => stopping.abort(),
       work,
       /** The next try of the copy, which is not before this. */
@@ -202,7 +228,7 @@ export function installation() {
     answers,
     sandboxes,
     sandboxSituation,
-    released,
+    preservation,
     definition,
     operatingCondition,
     create,

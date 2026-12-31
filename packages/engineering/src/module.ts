@@ -37,7 +37,9 @@ import { createBringTarget } from "./application/bring-target.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
+import { createDebts } from "./application/debts.ts";
 import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
+import { createEpisodes } from "./application/episodes.ts";
 import { createInTurn } from "./application/in-turn.ts";
 import { createInspect } from "./application/inspect.ts";
 import { createPrepare } from "./application/prepare.ts";
@@ -99,7 +101,6 @@ export type Module = {
   engineeringFailures: EngineeringFailures;
   installationChanges: InstallationChanges;
   candidateValidation: CandidateValidation;
-  /** Until there are episodes, `inspect` and `preserve` throw in the place of `not-preserved`. */
   changeAroundActivity: ChangeAroundActivity;
 };
 
@@ -121,12 +122,14 @@ export async function createEngineering(
     stopping: stopping.signal,
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
+  const now = () => textOf(clock.now());
+  const endsWithin = createWaiting(clock, stopping.signal);
   const copies = createCopies({
     ...administration,
     records,
     repositories,
-    now: () => textOf(clock.now()),
-    endsWithin: createWaiting(clock, stopping.signal),
+    now,
+    endsWithin,
     wake: (object) => loop?.wake(object),
   });
   const answers = answersIn(database);
@@ -144,6 +147,14 @@ export async function createEngineering(
   const inTurn = createInTurn();
   const threeSteps = createThreeSteps(clock, stopping.signal);
   const workspace = createSandboxWorkspace({ ...resources, log });
+  const debts = createDebts({ ...resources, changes });
+  const episodes = createEpisodes({
+    changes,
+    debts,
+    newId: randomUUID,
+    now,
+    stopping: stopping.signal,
+  });
   const around = {
     ...resources,
     changes,
@@ -151,6 +162,8 @@ export async function createEngineering(
     workspace,
     inTurn,
     threeSteps,
+    debts,
+    episodes,
     receiving: createReceiving({
       bringTarget,
       repositories,
@@ -158,7 +171,7 @@ export async function createEngineering(
       threeSteps,
       stopping: stopping.signal,
     }),
-    now: () => textOf(clock.now()),
+    now,
     stopping: stopping.signal,
   };
   return {
@@ -207,7 +220,14 @@ export async function createEngineering(
     },
     recover: () => repositories.recover(),
     start() {
-      loop = startWorkLoop({ ...copies, database, clock, log });
+      loop = startWorkLoop({
+        objects: () => [...copies.objects(), ...debts.objects()],
+        plan: (object, instant) =>
+          debts.isOf(object) ? debts.plan(object) : copies.plan(object, instant),
+        database,
+        clock,
+        log,
+      });
     },
     async stop() {
       stopping.abort();

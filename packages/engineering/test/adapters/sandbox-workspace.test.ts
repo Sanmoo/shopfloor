@@ -11,6 +11,7 @@ import {
   emergencyProgram,
   fillProgram,
   readProgram,
+  tipsProgram,
 } from "../../src/adapters/sandbox-programs.ts";
 import { runHere } from "../sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
@@ -43,6 +44,8 @@ const neverRuns = async () => {
 const stateLines = [
   `head ${commit}`,
   "branch -",
+  "cut yes",
+  `- ${commit} ajusta o parser`,
   "at refs/heads/other/place",
   "stash yes",
   "operation no",
@@ -59,6 +62,7 @@ const written: Readonly<Record<string, string>> = {
   [checkProgram]: "there\n",
   [readProgram]: stateLines.join("\n"),
   [bundleProgram]: "bundled\n",
+  [tipsProgram]: `head ${commit}\nbranch -\ncut no\nend\n`,
   [emergencyProgram]: `${commit}\n`,
 };
 const works: Operation = {
@@ -77,7 +81,7 @@ function workspaceOver(operation: Partial<Operation>) {
   };
 }
 
-const where = { sandbox: "S1", branch: to.branch, accepted: commit };
+const where = { sandbox: "S1", branch: to.branch, known: [commit], accepted: commit };
 const delivery = {
   sandbox: "S1",
   commits: [commit, "2".repeat(40)],
@@ -85,10 +89,11 @@ const delivery = {
   into: "/incoming/delivery.bundle",
 };
 const acts: Record<
-  "fill" | "check" | "read" | "bundle" | "commit",
+  "fill" | "check" | "read" | "tips" | "bundle" | "commit",
   (workspace: SandboxWorkspace) => Promise<unknown>
 > = {
   read: (workspace) => workspace.read(where),
+  tips: (workspace) => workspace.tips(where),
   bundle: (workspace) => workspace.take(delivery),
   commit: (workspace) => workspace.commitRest({ sandbox: "S1", base: commit, message: "x" }),
   fill: (workspace) => workspace.fill(to),
@@ -149,7 +154,7 @@ const ends: { end: string; run: Operation["run"]; logged: object }[] = [
     logged: { error: expect.objectContaining({ message: "the answer has 9 bytes" }) },
   },
 ];
-describe.for(["fill", "check", "read", "bundle"] as const)("%s", (act) => {
+describe.for(["fill", "check", "read", "tips", "bundle"] as const)("%s", (act) => {
   test.for(ends)("whose program ends with $end", async ({ run, logged: expected }) => {
     const { workspace, logged } = workspaceOver({ run });
     expect(await acts[act](workspace)).toEqual({ kind: "refused" });
@@ -159,7 +164,7 @@ describe.for(["fill", "check", "read", "bundle"] as const)("%s", (act) => {
   test("whose program does what it should, or does not answer", async () => {
     const { workspace, logged } = workspaceOver({});
     expect(await acts[act](workspace)).toMatchObject({
-      kind: { read: "read", commit: "committed" }[act as string] ?? "done",
+      kind: { read: "read", tips: "read", commit: "committed" }[act as string] ?? "done",
     });
     const silent = workspaceOver({ run: async () => ({ kind: "unreachable" }) });
     expect(await acts[act](silent.workspace)).toEqual({ kind: "silent" });
@@ -187,10 +192,14 @@ test("a transfer has 30 minutes and a program 5, and nothing that it started goe
   await workspace.check({ sandbox: "S1" });
   await workspace.read(where);
   await workspace.take(delivery);
+  await workspace.tips({ ...where, seconds: 60 });
+  await workspace.take({ ...delivery, seconds: 60 });
   const program = { invocation: null, cwd: "/workspace", seconds: 300 };
   const programs = [{ ...program, id: "k1" }, program, program, program];
   const taken = { seconds: 300, maxBytes: 1024 ** 3, into: delivery.into };
-  expect(asked).toMatchObject([{ seconds: 1800 }, ...programs, taken]);
+  const short = { ...program, seconds: 60 };
+  const expected = [{ seconds: 1800 }, ...programs, taken, short, short, { ...taken, seconds: 60 }];
+  expect(asked).toMatchObject(expected);
 });
 
 test("the state is read whole, or it is refused", async () => {
@@ -200,6 +209,7 @@ test("the state is read whole, or it is refused", async () => {
   const state = {
     head: commit,
     branch: null,
+    onlyThere: { commits: [{ commit, subject: "ajusta o parser" }], isCut: true },
     isOnBranch: false,
     hasStash: true,
     isOperationPending: false,
@@ -208,7 +218,7 @@ test("the state is read whole, or it is refused", async () => {
     nested: { total: 1, names: ["web/"] },
   };
   expect(await stateOf(stateLines)).toEqual({ kind: "read", state });
-  const inBranch = stateLines.with(1, `branch ${commit}`).with(2, `at refs/heads/${to.branch}`);
+  const inBranch = stateLines.with(1, `branch ${commit}`).with(4, `at refs/heads/${to.branch}`);
   expect(await stateOf(inBranch)).toEqual({
     kind: "read",
     state: { ...state, branch: commit, isOnBranch: true },
@@ -222,8 +232,10 @@ test("the state is read whole, or it is refused", async () => {
   for (const wrong of [
     stateLines.with(0, "head HEAD"),
     stateLines.with(1, `branch --all`),
-    stateLines.with(3, "stash maybe"),
-    stateLines.toSpliced(6, 0, "- one more"),
+    stateLines.with(5, "stash maybe"),
+    stateLines.with(2, "cut maybe"),
+    stateLines.with(3, "- c1 subject"),
+    stateLines.toSpliced(8, 0, "- one more"),
     stateLines.toSpliced(-2, 1),
     ["x", ...stateLines],
     [...stateLines, "x"],
@@ -352,6 +364,8 @@ PATH='${process.env["PATH"]}' exec git "$@"
   expect(Buffer.from(read.stdout).toString().split("\n")).toEqual([
     `head ${made}`,
     `branch ${made}`,
+    "cut no",
+    `- ${made} a1`,
     "at refs/heads/main",
     "stash no",
     "operation no",
@@ -435,6 +449,62 @@ test("a state that cannot be read to the end does not look like one", async (t) 
   const tree = await git(repository, ["rev-parse", "main^{tree}"]);
   await rm(join(repository, "objects", tree.slice(0, 2), tree.slice(2)));
   expect(await read()).not.toMatchObject({ exitCode: 0 });
+});
+
+test("the commits that the Installation does not have are told, up to a limit, and what they say is cut", async (t) => {
+  const { local, run } = await sandboxFor(t);
+  const repository = local("/workspace/checkout/.git");
+  await mkdir(repository, { recursive: true });
+  await git(repository, ["init", "--quiet", "--bare"]);
+  await git(repository, ["symbolic-ref", "HEAD", "refs/heads/other"]);
+  const old = await commitTo(repository, "refs/heads/main", "a1");
+  const made = Array.from({ length: 199 }, (_, index) => {
+    const from = index === 0 ? `from ${old}\n` : "";
+    return `commit refs/heads/main\ncommitter T <t@example.invalid> ${index + 1} +0000\ndata 2\nx\n${from}`;
+  });
+  await git(repository, ["fast-import", "--quiet"], made.join(""));
+  const tip = await git(repository, ["rev-parse", "main"]);
+
+  const workspace = createSandboxWorkspace({
+    sandboxOperation: {
+      ...works,
+      run: async ({ argv }) => {
+        const ran = await run(argv[2]!, ...argv.slice(4));
+        assert("stdout" in ran);
+        return { ...finished(0, ""), stdout: Buffer.from(ran.stdout as Uint8Array) };
+      },
+    },
+    log: () => {},
+  });
+  const tips = async (...known: readonly string[]) => {
+    const read = await workspace.tips({ sandbox: "S1", branch: "main", known });
+    assert(read.kind === "read");
+    return read.tips;
+  };
+  // One of the known commits is not there any more.
+  const nowhere = "1".repeat(40);
+  const { onlyThere, ...at } = await tips(old, nowhere);
+  expect(at).toEqual({ head: null, branch: tip });
+  expect(onlyThere.isCut).toBe(false);
+  expect(onlyThere.commits).toHaveLength(199);
+  expect(onlyThere.commits[0]).toEqual({ commit: tip, subject: "x" });
+
+  const long = await commitTo(repository, "refs/heads/main", `${"x".repeat(199)}ção\n\nbody`);
+  await commitTo(repository, "refs/heads/other", "beside");
+  const more = await tips(old);
+  expect(more.onlyThere.isCut).toBe(true);
+  expect(more.onlyThere.commits).toHaveLength(200);
+  expect(more.onlyThere.commits).toContainEqual({ commit: long, subject: "x".repeat(199) });
+
+  // Nobody can list what comes before one that is gone, and the rest is told all the same.
+  await rm(join(repository, "objects"), { recursive: true });
+  await mkdir(join(repository, "objects"));
+  await git(repository, ["update-ref", "--no-deref", "-d", "refs/heads/main"]);
+  expect(await tips(old)).toEqual({
+    head: null,
+    branch: null,
+    onlyThere: { commits: [], isCut: true },
+  });
 });
 
 test("large files go as they are, because to look for what they have in common takes longer than the deadline", async (t) => {

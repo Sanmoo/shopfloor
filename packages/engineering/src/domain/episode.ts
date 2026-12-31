@@ -1,0 +1,178 @@
+import type { Change, Debt, Episode, Look, OccurrenceId, Unsaved } from "./change.ts";
+import { isOf, progressOf } from "./delivery.ts";
+import { type Fact, plain, quoted, shortOf } from "./fact.ts";
+import type { CheckoutState, TipsRead } from "./inspection.ts";
+
+/** What may be lost with a sandbox. */
+export type Risk = {
+  readonly episode: string;
+  readonly cause: Fact;
+  readonly safePoint: string;
+  readonly atRisk: readonly Fact[];
+  readonly dataMissing: boolean;
+};
+
+export const lookIn = ({ looks }: Change, sandbox: string): Look | undefined =>
+  looks.find((look) => look.sandbox === sandbox);
+export const leftIn = ({ left }: Change, sandbox: string) =>
+  left.find((each) => each.sandbox === sandbox);
+export const openEpisodeIn = ({ episodes }: Change, sandbox: string): Episode | undefined =>
+  episodes.find((episode) => episode.isOpen && episode.sandbox === sandbox);
+
+export const nothing: Unsaved = {
+  commits: [],
+  isDataMissing: false,
+  hasStash: false,
+  nested: { total: 0, names: [] },
+};
+
+/** Only at the commits, while the agent works. */
+export const glanceAt = (sandbox: string, { head, branch, onlyThere }: TipsRead): Look => ({
+  sandbox,
+  head,
+  branch,
+  emergency: null,
+  ...onlyThere,
+  hasFiles: true,
+  hasStash: false,
+  nested: nothing.nested,
+  isLast: false,
+});
+/** `isLast`: nobody works there from now on. */
+export const lookAt = (sandbox: string, state: CheckoutState, isLast: boolean): Look => ({
+  ...glanceAt(sandbox, state),
+  hasFiles: state.uncommitted.total + state.untracked.total > 0,
+  hasStash: state.hasStash,
+  nested: state.nested,
+  isLast,
+});
+export const isNothing = ({ commits, isDataMissing, hasStash, nested }: Unsaved): boolean =>
+  commits.length === 0 && !isDataMissing && !hasStash && nested.total === 0;
+
+/** The last commits of what was seen, with the one of the Factory in the place of HEAD. */
+export const tipsOf = ({ head, branch, emergency }: Look): readonly string[] =>
+  [...new Set([emergency ?? head, branch])].filter((tip) => tip !== null);
+
+/** What of the look came to the Installation. `commits`: all of them, which only matter when a tip is missing. */
+export type Came = { readonly tips: readonly string[]; readonly commits: readonly string[] };
+
+/** The part of the look that came: a tip that did not is as if it was not there. */
+export function cameOf(look: Look, { tips }: Came): Look {
+  const ifHere = (commit: string | null) =>
+    commit !== null && tips.includes(commit) ? commit : null;
+  const emergency = ifHere(look.emergency);
+  return { ...look, emergency, head: emergency ?? ifHere(look.head), branch: ifHere(look.branch) };
+}
+
+/** `isFresh`: nobody worked there since the look. */
+export function unsavedOf(look: Look, came: Came, isFresh: boolean): Unsaved {
+  const { head, branch, emergency, hasStash, nested } = look;
+  const isHere = (tip: string | null) => tip === null || came.tips.includes(tip);
+  // It has HEAD behind it.
+  const hasEmergency = emergency !== null && isHere(emergency);
+  const isWhole = isHere(branch) && (hasEmergency || isHere(head));
+  const commits = isWhole
+    ? []
+    : look.commits.filter(({ commit }) => !came.commits.includes(commit));
+  // A tip that the unit had, and is not here any more, is in no list.
+  const isHidden = !isWhole && (commits.length === 0 || look.isCut);
+  const hasFiles = look.hasFiles && !hasEmergency;
+  return { commits, isDataMissing: hasFiles || isHidden || !isFresh, hasStash, nested };
+}
+
+/** Whether the unit already had all that it shows. */
+export const isSafe = ({ commits, isCut, hasFiles, hasStash, nested }: Look): boolean =>
+  commits.length === 0 && !isCut && !hasFiles && !hasStash && nested.total === 0;
+/** Takes the place of the one before it. When all that it shows is safe, there is none. */
+export function withLook<Any extends Change>(change: Any, look: Look): Any {
+  const others = change.looks.filter(({ sandbox }) => sandbox !== look.sandbox);
+  return { ...change, looks: isSafe(look) ? others : [...others, look] };
+}
+/** All the commits of the look came, and only the files may still be only there. */
+export const withCommits = <Any extends Change>(change: Any, look: Look): Any =>
+  settled(
+    withLook(change, {
+      ...look,
+      head: null,
+      branch: null,
+      emergency: null,
+      commits: [],
+      isCut: false,
+    }),
+    look.sandbox,
+  );
+
+export const withDebt = <Any extends Change>(change: Any, debt: Debt): Any => ({
+  ...change,
+  debts: [...change.debts, debt],
+});
+/** Also what tells a debt apart from every other. */
+export const keyOf = (debt: Debt): string =>
+  [debt.act, debt.sandbox, ...("episode" in debt ? [debt.episode] : [])].join(" ");
+export const firstDebtIn = ({ debts }: Change, sandbox: string): Debt | undefined =>
+  debts.find((debt) => debt.sandbox === sandbox);
+/** Two may have told the same. */
+export const paid = (change: Change, debt: Debt): Change => ({
+  ...change,
+  debts: change.debts.filter((each) => keyOf(each) !== keyOf(debt)),
+});
+/** Whether another module still has to be told something. */
+export const isOwing = ({ debts }: Change): boolean => debts.length > 0;
+
+type Tried = { readonly at: string; readonly cause: Fact; readonly unsaved: Unsaved };
+const triedIn = ({ at, cause, unsaved }: Tried) => ({
+  lastTriedAt: at,
+  cause,
+  atRisk: unsaved.commits,
+  isDataMissing: unsaved.isDataMissing || unsaved.hasStash || unsaved.nested.total > 0,
+});
+/** The same, for who opens no episode. */
+export const triedAgain = <Any extends Change>(
+  change: Any,
+  sandbox: string,
+  tried: Tried,
+): Any => ({
+  ...change,
+  episodes: change.episodes.map((each) =>
+    each === openEpisodeIn(change, sandbox) ? { ...each, ...triedIn(tried) } : each,
+  ),
+});
+/** One more try to save the work of the sandbox failed. `id`: of the episode, if there is none open yet. */
+export function atRisk<Any extends Change>(
+  change: Any,
+  sandbox: string,
+  { id, ...tried }: Tried & { readonly id: string },
+): Any {
+  const known = triedAgain(change, sandbox, tried);
+  if (openEpisodeIn(known, sandbox) !== undefined) return known;
+  const { at: openedAt } = tried;
+  const episode = { id, sandbox, isOpen: true, openedAt, ...triedIn(tried) };
+  const opened = { ...change, episodes: [...change.episodes, episode] };
+  return withDebt(opened, { sandbox, act: "openEpisode", episode: id });
+}
+/** The work of the sandbox was saved, or it was lost. */
+export function settled<Any extends Change>(change: Any, sandbox: string): Any {
+  const known = openEpisodeIn(change, sandbox);
+  if (known === undefined) return change;
+  const episodes = change.episodes.map((each) =>
+    each === known ? { ...each, isOpen: false } : each,
+  );
+  return withDebt({ ...change, episodes }, { sandbox, act: "closeEpisode", episode: known.id });
+}
+
+/** Of the episode that is open there. */
+export function riskIn(change: Change, sandbox: string): Risk {
+  const episode = openEpisodeIn(change, sandbox)!;
+  const code = change.sandboxes.find((each) => each.sandbox === sandbox) as OccurrenceId;
+  const occurrence = change.occurrences.findLast(isOf(code))!;
+  return {
+    episode: episode.id,
+    cause: episode.cause,
+    safePoint: progressOf(occurrence)?.commit ?? occurrence.entry,
+    atRisk: episode.atRisk.map(({ commit, subject }) => ({
+      code: "commit",
+      text: `${quoted(shortOf(commit))} ${plain(subject)}`,
+    })),
+    dataMissing: episode.isDataMissing,
+  };
+}

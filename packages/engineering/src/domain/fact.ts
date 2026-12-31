@@ -1,12 +1,13 @@
 /** `text` is ready to be shown: in Portuguese to the team, and in English to the agent. */
 export type Fact = { readonly code: string; readonly text: string };
 
-/** A name that comes from outside, inside a sentence: one line, and it does not end the code around it. */
-export const quoted = (name: string) =>
-  `\`${name
+/** What comes from outside, inside a sentence: one line, and it begins or ends no code. */
+export const plain = (text: string) =>
+  text
     .replaceAll("`", "")
     .replaceAll(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")
-    .slice(0, 200)}\``;
+    .slice(0, 200);
+export const quoted = (name: string) => `\`${plain(name)}\``;
 
 export const shortOf = (commit: string) => commit.slice(0, 7);
 
@@ -67,10 +68,16 @@ export const deliveryDamaged: Fact = {
   code: "delivery-damaged",
   text: "os commits chegaram do ambiente com defeito",
 };
-export const emergencyFailed: Fact = {
-  code: "emergency-commit-failed",
-  text: "não foi possível criar o commit de segurança",
-};
+const longestToldToTeam = 5;
+/** `names`: the files that Git does not keep, or that nobody can read. None: nothing says why. */
+export function emergencyFailed(names: readonly string[]): Fact {
+  const told = names.slice(0, longestToldToTeam).map(quoted).join(", ");
+  const others = names.length > longestToldToTeam ? " e outros" : "";
+  return {
+    code: "emergency-commit-failed",
+    text: `não foi possível criar o commit de segurança${told && `, por causa de ${told}${others}`}`,
+  };
+}
 export const contentChanged: Fact = {
   code: "content-changed",
   text: "o código mudou numa atividade que só podia ler",

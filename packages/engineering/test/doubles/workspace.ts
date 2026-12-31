@@ -1,5 +1,5 @@
 import type { NotDone, SandboxWorkspace } from "../../src/application/ports.ts";
-import type { CheckoutState } from "../../src/domain/inspection.ts";
+import type { CheckoutState, TipsRead } from "../../src/domain/inspection.ts";
 import { type Graph, historyIn, type LocalState } from "./repositories.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -23,11 +23,19 @@ export type SandboxState = {
   isBroken: boolean;
   /** What it delivers is over the limit. */
   isTooLarge: boolean;
+  /** The same, only with this commit. */
+  largeCommit: string | null;
   /** The commit of what is in no commit, which is in the graph. null: it cannot be made. */
   rest: string | null;
+  /** What cannot be in it. */
+  names: readonly string[];
   checkout: Checkout | null;
   /** The commands that never run any more. */
   ended: Set<string>;
+  /** The most that each reading of the commits, and each delivery, may take there. */
+  seconds: (number | undefined)[];
+  /** What every act waits for. */
+  delay: () => Promise<void>;
   /** What happens after it answers a check. */
   onCheck: () => void;
   /** What happens after it says what it has. */
@@ -42,9 +50,13 @@ export const emptySandbox = (): SandboxState => ({
   troubles: [],
   isBroken: false,
   isTooLarge: false,
+  largeCommit: null,
   rest: null,
+  names: [],
   checkout: null,
   ended: new Set(),
+  seconds: [],
+  delay: async () => {},
   onCheck: () => {},
   onRead: () => {},
   onTake: () => {},
@@ -78,11 +90,23 @@ export function workspaceInMemory(
   ): Promise<{ readonly kind: "done" } | NotDone> {
     reach(writes);
     const state = sandboxes.get(sandbox)!;
+    await state.delay();
     const trouble = state.troubles.shift() ?? (state.isBroken ? "refused" : null);
     if (trouble === "silent" || trouble === "refused") return { kind: trouble };
     const isDone = work(state, trouble === "late") !== false;
     if (trouble === "late") return { kind: "silent" };
     return { kind: isDone ? "done" : "refused" };
+  }
+
+  /** As `git` lists them: without what comes before a known one. */
+  function tipsIn({ commit, left }: Checkout, known: readonly string[]): TipsRead {
+    const { head = commit, branch = commit } = left;
+    const old = new Set(known.flatMap(historyIn(graph)));
+    const all = [head, branch].flatMap((tip) => (tip === null ? [] : historyIn(graph)(tip)));
+    const commits = [...new Set(all)]
+      .filter((each) => !old.has(each))
+      .map((each) => ({ commit: each, subject: `make ${each}` }));
+    return { head, branch, onlyThere: { commits, isCut: false } };
   }
 
   return {
@@ -100,35 +124,42 @@ export function workspaceInMemory(
         onCheck();
         return checkout !== null;
       }),
-    async read({ sandbox }) {
+    async read({ sandbox, known }) {
       const { checkout } = sandboxes.get(sandbox)!;
       const end = await act(sandbox, () => checkout !== null);
       if (end.kind !== "done") return end;
-      const { commit, left } = checkout!;
       sandboxes.get(sandbox)!.onRead();
       const nothing = { total: 0, names: [] };
       const state: CheckoutState = {
-        head: commit,
-        branch: commit,
+        ...tipsIn(checkout!, known),
         isOnBranch: true,
         hasStash: false,
         isOperationPending: false,
         uncommitted: nothing,
         untracked: nothing,
         nested: nothing,
-        ...left,
+        ...checkout!.left,
       };
       return { kind: "read", state };
     },
-    async commitRest({ sandbox, base }) {
-      const { rest } = sandboxes.get(sandbox)!;
-      const end = await act(sandbox, () => rest !== null);
+    async tips({ sandbox, known, seconds }) {
+      sandboxes.get(sandbox)!.seconds.push(seconds);
+      const { checkout } = sandboxes.get(sandbox)!;
+      const end = await act(sandbox, () => checkout !== null);
       if (end.kind !== "done") return end;
+      return { kind: "read", tips: tipsIn(checkout!, known) };
+    },
+    async commitRest({ sandbox, base }) {
+      const { rest, names } = sandboxes.get(sandbox)!;
+      const end = await act(sandbox, () => rest !== null);
+      if (end.kind === "refused") return { ...end, names };
+      if (end.kind !== "done") return { kind: "silent" };
       const { parents } = graph.get(rest!)!;
       if (rest !== base && !parents.includes(base)) throw new Error(`${rest} is not over ${base}`);
       return { kind: "committed", commit: rest! };
     },
-    async take({ sandbox, commits, known, into }) {
+    async take({ sandbox, commits, known, into, seconds }) {
+      sandboxes.get(sandbox)!.seconds.push(seconds);
       sandboxes.get(sandbox)!.onTake();
       // As in a bundle, a commit that comes before a known one is not there.
       const left = new Set(known.flatMap(historyIn(graph)));
@@ -136,7 +167,8 @@ export function workspaceInMemory(
         sandbox,
         () => void deliveries.set(into, new Set(commits.filter((each) => !left.has(each)))),
       );
-      return end.kind === "done" && sandboxes.get(sandbox)!.isTooLarge
+      const { isTooLarge, largeCommit } = sandboxes.get(sandbox)!;
+      return end.kind === "done" && (isTooLarge || commits.some((each) => each === largeCommit))
         ? { kind: "too-large" }
         : end;
     },

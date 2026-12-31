@@ -256,24 +256,35 @@ test.for<
   },
 );
 
-test.for<Row & { mayModify?: boolean; expected: string }>([
+const silent = { code: "sandbox-silent", text: "o ambiente não responde" };
+const damaged = {
+  code: "delivery-damaged",
+  text: "os commits chegaram do ambiente com defeito",
+};
+const commit = (name: string) => ({ code: "commit", text: `\`${name}\` make ${name}` });
+test.for<
+  Row & { mayModify?: boolean; cause: object; atRisk?: readonly object[]; dataMissing?: boolean }
+>([
   {
     when: "the sandbox does not answer",
     begin: ({ s1 }) => void s1.troubles.push(...threeTimes("silent" as const)),
-    expected: "o ambiente não responde",
+    cause: silent,
+    dataMissing: true,
   },
   {
     when: "the sandbox refuses",
     begin: ({ s1 }) => void s1.troubles.push(...threeTimes("refused" as const)),
-    expected: "o ambiente não responde",
+    cause: silent,
+    dataMissing: true,
   },
   {
     when: "the commits do not come, and nothing is wrong in the folder",
     begin({ leave, local }) {
-      leave("c1");
+      leave("c2");
       local.receiving = "damaged";
     },
-    expected: "os commits chegaram do ambiente com defeito",
+    cause: damaged,
+    atRisk: [commit("c2"), commit("c1")],
   },
   {
     when: "`git` does not say why they do not come",
@@ -281,7 +292,8 @@ test.for<Row & { mayModify?: boolean; expected: string }>([
       leave("c1");
       local.receiving = "failed";
     },
-    expected: "os commits chegaram do ambiente com defeito",
+    cause: damaged,
+    atRisk: [commit("c1")],
   },
   {
     when: "this machine has no room for them",
@@ -289,7 +301,8 @@ test.for<Row & { mayModify?: boolean; expected: string }>([
       leave("c1");
       local.receiving = "full";
     },
-    expected: "a Instalação está sem espaço",
+    cause: { code: "installation-full", text: "a Instalação está sem espaço" },
+    atRisk: [commit("c1")],
   },
   {
     when: "they are over the limit",
@@ -297,7 +310,8 @@ test.for<Row & { mayModify?: boolean; expected: string }>([
       leave("c1");
       s1.isTooLarge = true;
     },
-    expected: "o trabalho do Builder passa de 1 GB",
+    cause: { code: "delivery-too-large", text: "o trabalho do Builder passa de 1 GB" },
+    atRisk: [commit("c1")],
   },
   {
     when: "it may only read, only HEAD moved, and nothing says whose commit it is",
@@ -306,32 +320,66 @@ test.for<Row & { mayModify?: boolean; expected: string }>([
       leave("c1", { branch: "a1", isOnBranch: false });
       local.receiving = "failed";
     },
-    expected: "os commits chegaram do ambiente com defeito",
+    cause: damaged,
+    atRisk: [commit("c1")],
   },
-  {
-    when: "`git` does not read them",
-    begin({ leave, local }) {
-      leave("c1");
-      local.studying = "commits";
-    },
-    expected: "the commits of c1 cannot be read",
+])(
+  "at risk: $when",
+  async ({ begin: happen, mayModify, cause, atRisk = [], dataMissing = false }) => {
+    const place = await begin(mayModify);
+    happen(place);
+    const { inspect, answers, changeOf, preservation } = place;
+    const risk = { episode: "e1", cause, safePoint: "a1", atRisk, dataMissing };
+    expect(await inspect()).toEqual({ kind: "not-preserved", risk });
+    expect(changeOf()).toMatchObject({ versions: [], episodes: [{ id: "e1", isOpen: true }] });
+    expect(answers.inspected.size).toBe(0);
+    expect(preservation.told).toEqual(["openEpisode S1 e1"]);
   },
-  {
-    when: "`git` does not read their files",
-    begin({ leave, local }) {
-      leave("c1");
-      local.studying = "files";
-    },
-    expected: "the files of c1 cannot be read",
-  },
-])("nobody knows, and it is said: $when", async ({ begin: happen, expected, mayModify }) => {
-  const place = await begin(mayModify);
-  happen(place);
-  const { inspect, answers, changeOf } = place;
-  const before = changeOf();
+);
+
+test.each([
+  ["commits", "the commits of c1 cannot be read"],
+  ["files", "the files of c1 cannot be read"],
+] as const)("nobody knows, and it is said: `git` does not read the %s", async (what, expected) => {
+  const { leave, local, inspect, answers, changeOf } = await begin();
+  leave("c1");
+  local.studying = what;
   await expect(inspect()).rejects.toThrow(expected);
-  expect(changeOf()).toBe(before);
+  expect(changeOf()).toMatchObject({ versions: [], episodes: [] });
   expect(answers.inspected.size).toBe(0);
+});
+
+test("a delivery that has to be corrected opens no episode, and an open one says how the last try ended", async () => {
+  const { leave, inspect, local, s1, changeOf, preservation } = await begin();
+  leave("c1", dirty);
+  local.receiving = "damaged";
+  expect(await inspect(1)).toEqual(correctable("uncommitted-changes"));
+  expect(changeOf().episodes).toEqual([]);
+
+  s1.troubles.push(...threeTimes("silent" as const));
+  // What was seen before is what is known.
+  expect(await inspect(2)).toMatchObject({ risk: { cause: silent, atRisk: [commit("c1")] } });
+  const { openedAt } = changeOf().episodes[0]!;
+  expect(await inspect(2)).toEqual(correctable("uncommitted-changes"));
+  expect(changeOf().episodes).toMatchObject([{ openedAt, isOpen: true, cause: damaged }]);
+  expect(changeOf().episodes[0]!.lastTriedAt > openedAt).toBe(true);
+
+  local.receiving = null;
+  expect(await inspect(3)).toEqual(correctable("uncommitted-changes"));
+  expect(changeOf().episodes).toMatchObject([{ isOpen: false }]);
+  expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1"]);
+});
+
+test("a delivery that has to be corrected does not wait for the repository, and the episode stays as it was", async () => {
+  const { leave, inspect, local, github, s1, changeOf } = await begin();
+  leave("c1", dirty);
+  s1.troubles.push(...threeTimes("silent" as const));
+  await inspect(1);
+  const { episodes } = changeOf();
+  local.repositories.clear();
+  github.isDown = true;
+  expect(await inspect(1)).toEqual(correctable("uncommitted-changes"));
+  expect(changeOf().episodes).toEqual(episodes);
 });
 
 test("a sandbox that ended before anyone looked is not judged, and that is not kept", async () => {
@@ -359,14 +407,14 @@ test("a delivery that is over the limit is not asked for again", async () => {
   const asked = create().inspect({ ...request, delivery: 1 });
   asked.catch(() => undefined);
   await clock.advance(0);
-  await expect(asked).rejects.toThrow("passa de 1 GB");
+  expect(await asked).toMatchObject({ risk: { cause: { code: "delivery-too-large" } } });
 });
 
 test("what was not judged is judged when it is asked again, and without the sandbox if it was", async () => {
   const { s1, leave, inspect, local } = await begin();
   leave("c1");
   local.receiving = "damaged";
-  await expect(inspect()).rejects.toThrow("was not checked");
+  expect(await inspect()).toMatchObject({ kind: "not-preserved" });
   local.receiving = null;
   expect(await inspect()).toEqual(acceptable("c1"));
   s1.checkout = null;
@@ -422,7 +470,8 @@ test("a repository whose folder is gone comes again, unless there is work that w
 
   local.repositories.clear();
   s1.checkout!.commit = "c2";
-  await expect(inspect(2)).rejects.toThrow("a versão guardada não está íntegra");
+  const cause = { code: "version-damaged", text: "a versão guardada não está íntegra" };
+  expect(await inspect(2)).toMatchObject({ kind: "not-preserved", risk: { cause } });
   expect(local.repositories.size).toBe(0);
 });
 
@@ -438,11 +487,11 @@ test("when the module stops, nothing is recorded", async () => {
 
 /** What a delivery leaves, and how many writes its judgement has. */
 const judgements = [
-  { what: "a new commit", left: {}, writesOfAll: 2, expected: acceptable("c1") },
+  { what: "a new commit", left: {}, writesOfAll: 3, expected: acceptable("c1") },
   {
     what: "a new commit in the branch, and HEAD in one that is already here",
     left: { head: "a1", isOnBranch: false },
-    writesOfAll: 3,
+    writesOfAll: 4,
     expected: correctable("not-on-branch"),
   },
 ];
@@ -466,7 +515,8 @@ test.each(
   async ({ left, writesOfAll, expected, last }) => {
     const { writes, leave, inspect, changeOf } = await begin();
     leave("c1", left);
-    writes.last = writes.done + last;
+    // After the last one, only what the answer reads is left.
+    if (last < writesOfAll) writes.last = writes.done + last;
     const before = await inspect().catch(() => null);
     expect(before).toEqual(last < writesOfAll ? null : expected);
 

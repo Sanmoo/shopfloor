@@ -17,6 +17,9 @@ const change = {
   occurrences: [],
   sandboxes: [],
   left: [],
+  looks: [],
+  episodes: [],
+  debts: [],
   endedAt: null,
 } as const;
 
@@ -83,23 +86,38 @@ test("the answer of a preparation, of a delivery or of a preservation is kept wi
   expect(judge).toThrow("UNIQUE");
 
   const asked = { unit, run: "r1", position: "0", attempt: 1, cessation: 1 };
-  const save = (isReleased: boolean, cessation: number) =>
+  const save = (isOwed: boolean, cessation: number) =>
     changes.update(
       unit,
       (current) => ({
         ...current,
-        left: [{ sandbox: "S1", outcome: "preserved", isReleased }],
+        debts: isOwed ? [{ sandbox: "S1", act: "release" }] : [],
       }),
       { request: { ...asked, cessation }, outcome: "preserved" },
     );
   const owing = () => database.read.one("SELECT is_owing FROM changes")!["is_owing"];
   expect(owing()).toBe(0);
-  save(false, 1);
+  save(true, 1);
   expect(answers.preservedIn(asked)).toBe("preserved");
   expect(answers.preservedIn({ ...asked, cessation: 2 })).toBeUndefined();
   expect(owing()).toBe(1);
-  expect(() => save(true, 1)).toThrow("UNIQUE");
+  expect(() => save(false, 1)).toThrow("UNIQUE");
   expect(owing()).toBe(1);
-  save(true, 2);
+  // One that cannot be read owes nothing that anybody can pay.
+  changes.create("0b1c2d3e-2", {
+    ...change,
+    branch: "factory/43",
+    debts: [{ sandbox: "S2", act: "release" }],
+  });
+  database.transaction((db) => db.run("UPDATE changes SET document = 'x' WHERE id = '0b1c2d3e-2'"));
+  expect(changes.owing()).toEqual([{ unit, change: changes.find(unit) }]);
+  save(false, 2);
   expect(owing()).toBe(0);
+  expect(changes.owing()).toEqual([]);
+
+  const call = { unit, run: "r1", position: "0", attempt: 1, call: "i1/1" };
+  const told = { kind: "answered", text: "x" } as const;
+  changes.update(unit, (current) => current, { request: call, told });
+  expect(answers.toldIn(call)).toEqual(told);
+  expect(answers.toldIn({ ...call, call: "i1/2" })).toBeUndefined();
 });

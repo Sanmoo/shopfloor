@@ -4,14 +4,16 @@ import type { Log } from "@factory/shared/log";
 import type { InSandbox, NotDone, SandboxWorkspace } from "../application/ports.ts";
 import { looseRef } from "../domain/delivery.ts";
 import type { Listed } from "../domain/fact.ts";
-import type { CheckoutState } from "../domain/inspection.ts";
+import type { CheckoutState, TipsRead } from "../domain/inspection.ts";
 import { unitRef } from "./repositories.ts";
 import {
   bundleProgram,
   checkProgram,
   emergencyProgram,
   fillProgram,
+  notKept,
   readProgram,
+  tipsProgram,
 } from "./sandbox-programs.ts";
 
 const root = "/workspace";
@@ -39,10 +41,15 @@ function detailOf(answer: object): string | undefined {
   return text.trim().slice(-longestDetail);
 }
 
+const tipsLines = [
+  "^head (?<head>[0-9a-f]{40}|-)",
+  "branch (?<branch>[0-9a-f]{40}|-)",
+  "cut (?<cut>yes|no)(?<commits>(\\n- [0-9a-f]{40} [^\\n]*)*)",
+];
+const tipsForm = new RegExp([...tipsLines, "end\\n$"].join("\\n"));
 const stateForm = new RegExp(
   [
-    "^head (?<head>[0-9a-f]{40}|-)",
-    "branch (?<branch>[0-9a-f]{40}|-)",
+    ...tipsLines,
     "at (?<at>[^\\n]+)",
     "stash (?<stash>yes|no)",
     "operation (?<operation>yes|no)",
@@ -56,16 +63,31 @@ const stateForm = new RegExp(
 function listedIn(total: string, names: string): Listed {
   return { total: Number(total), names: names.split("\n- ").slice(1) };
 }
+const partsIn = (form: RegExp, output: string) =>
+  form.exec(output)?.groups as Record<string, string> | undefined;
+function tipsOf(found: Record<string, string>): TipsRead {
+  const commitOf = (value: string) => (value === "-" ? null : value);
+  const lines = found["commits"]!.split("\n- ").slice(1);
+  const commits = lines.map((line) => ({
+    commit: line.slice(0, 40),
+    // The program may have cut it in the middle of a character.
+    subject: line.slice(41).replace(/\uFFFD+$/, ""),
+  }));
+  return {
+    head: commitOf(found["head"]!),
+    branch: commitOf(found["branch"]!),
+    onlyThere: { commits, isCut: found["cut"] === "yes" },
+  };
+}
 /** undefined: it is not what the program writes. */
 function stateIn(output: string, branch: string): CheckoutState | undefined {
-  const found = stateForm.exec(output)?.groups as Record<string, string> | undefined;
+  const found = partsIn(stateForm, output);
   if (found === undefined) return undefined;
-  const commitOf = (value: string) => (value === "-" ? null : value);
-  const [head, tip] = [commitOf(found["head"]!), commitOf(found["branch"]!)];
+  const tips = tipsOf(found);
+  const { head } = tips;
   return {
-    head,
-    branch: tip,
-    isOnBranch: found["at"] === `refs/heads/${branch}` && head !== null && head === tip,
+    ...tips,
+    isOnBranch: found["at"] === `refs/heads/${branch}` && head !== null && head === tips.branch,
     hasStash: found["stash"] === "yes",
     isOperationPending: found["operation"] === "yes",
     uncommitted: listedIn(found["uncommitted"]!, found["uncommittedNames"]!),
@@ -117,14 +139,20 @@ export function createSandboxWorkspace({
   /** It worked only if this line, and nothing else, is what it wrote. */
   const isLine = (line: string) => (answer: RunAnswer) => doneIf(outputOf(answer) === `${line}\n`);
 
-  const run = (sandbox: string, id: string, program: string, args: readonly string[]) =>
+  const run = (
+    sandbox: string,
+    id: string,
+    program: string,
+    args: readonly string[],
+    seconds = programSeconds,
+  ) =>
     sandboxOperation.run({
       resource: sandbox,
       id,
       invocation: null,
       argv: ["sh", "-c", program, "factory", ...args],
       cwd: root,
-      seconds: programSeconds,
+      seconds,
       maxOutputBytes: largestOutput,
     });
 
@@ -171,39 +199,58 @@ export function createSandboxWorkspace({
         isLine("there"),
       ),
 
-    read: ({ sandbox, branch, accepted }) =>
+    read: ({ sandbox, branch, known, accepted }) =>
       ask(
         sandbox,
         "read",
-        () => run(sandbox, randomUUID(), readProgram, [checkout, control, branch, accepted]),
+        () =>
+          run(sandbox, randomUUID(), readProgram, [checkout, control, branch, accepted, ...known]),
         (answer) => {
           const state = stateIn(outputOf(answer) ?? "", branch);
           return state && { kind: "read", state };
         },
       ),
 
-    commitRest: ({ sandbox, base, message }) =>
+    tips: ({ sandbox, branch, known, seconds }) =>
       ask(
+        sandbox,
+        "tips",
+        () =>
+          run(sandbox, randomUUID(), tipsProgram, [checkout, control, branch, ...known], seconds),
+        (answer) => {
+          const found = partsIn(tipsForm, outputOf(answer) ?? "");
+          return found && { kind: "read", tips: tipsOf(found) };
+        },
+      ),
+
+    async commitRest({ sandbox, base, message }) {
+      let names: readonly string[] = [];
+      const made = await ask(
         sandbox,
         "commit",
         () => run(sandbox, randomUUID(), emergencyProgram, [checkout, control, base, message]),
         (answer) => {
+          if (answer.kind === "finished" && answer.exitCode === notKept)
+            names = Buffer.from(answer.stdout).toString().trimEnd().split("\n");
           const commit = /^([0-9a-f]{40})\n$/.exec(outputOf(answer) ?? "")?.[1];
-          return commit === undefined ? undefined : { kind: "committed", commit };
+          return commit === undefined ? undefined : ({ kind: "committed", commit } as const);
         },
-      ),
+      );
+      return made.kind === "refused" ? { ...made, names } : made;
+    },
 
-    async take({ sandbox, commits, known, into }) {
+    async take({ sandbox, commits, known, into, seconds }) {
       const args = [checkout, control, deliveryPath, commits.join(" "), ...known];
       const bundled = await ask(
         sandbox,
         "bundle",
-        () => run(sandbox, randomUUID(), bundleProgram, args),
+        () => run(sandbox, randomUUID(), bundleProgram, args, seconds),
         isLine("bundled"),
       );
       if (bundled.kind !== "done") return bundled;
       const maxBytes = largestDelivery;
-      const file = { resource: sandbox, path: deliveryPath, into, maxBytes, seconds: takeSeconds };
+      const taken = { path: deliveryPath, into, maxBytes, seconds: seconds ?? takeSeconds };
+      const file = { resource: sandbox, ...taken };
       return await ask(
         sandbox,
         "take",

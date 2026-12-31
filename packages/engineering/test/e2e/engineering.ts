@@ -58,12 +58,21 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
   const sandboxSituation = sandboxSituationStandIn();
   const sandboxPreservation = sandboxPreservationStandIn();
-  const release = sandboxPreservation.release.bind(sandboxPreservation);
   // As the real one: an identity that nobody knows is a defect.
-  sandboxPreservation.release = async ({ resource }) => {
-    assert(sandboxSituation.situations.has(resource), `${resource} never existed`);
-    return await release({ resource });
+  const known = <Request extends { readonly resource: string }, Answer>(
+    act: (request: Request) => Promise<Answer>,
+  ) => {
+    const work = act.bind(sandboxPreservation);
+    return async (request: Request) => {
+      assert(
+        sandboxSituation.situations.has(request.resource),
+        `${request.resource} never existed`,
+      );
+      return await work(request);
+    };
   };
+  for (const act of ["release", "openEpisode", "closeEpisode"] as const)
+    sandboxPreservation[act] = known(sandboxPreservation[act] as never) as never;
   const run = vi.fn<typeof runGit>(runGit);
   const deps = {
     directory,

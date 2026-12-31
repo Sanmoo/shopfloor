@@ -58,7 +58,7 @@ function together(lists: readonly Listed[]): Listed {
 function lossFacts(losses: readonly Loss[]): Fact[] {
   const facts: Fact[] = [];
   const nested = together(losses.map((loss) => loss.nested));
-  const commits = losses.flatMap((loss) => loss.commits);
+  const commits = losses.flatMap((loss) => loss.commits.map(({ commit }) => commit));
   if (losses.some(({ hasStash }) => hasStash))
     facts.push({ code: "stash-lost", text: "Your stash was not saved." });
   if (nested.total > 0)

@@ -1,7 +1,14 @@
-import { type Change, isWorkKept, type Loss, type Occurrence, type Outcome } from "./change.ts";
-import { isOf, type StartedChange } from "./delivery.ts";
 import {
-  type CheckoutState,
+  type Change,
+  isWorkKept,
+  type Loss,
+  type Occurrence,
+  type Outcome,
+  type Unsaved,
+} from "./change.ts";
+import { isOf, type StartedChange } from "./delivery.ts";
+import { isNothing, withDebt } from "./episode.ts";
+import {
   emergencyTrailer,
   looseWith,
   pointsWith,
@@ -17,10 +24,6 @@ export const emergencyMessage = (
 Este conteúdo pode estar incompleto. Reorganize-o em commits seus antes de concluir.
 
 ${emergencyTrailer} ${position}`;
-
-/** Whether the folder has files that are in no commit. */
-export const hasUncommitted = ({ uncommitted, untracked }: CheckoutState): boolean =>
-  uncommitted.total + untracked.total > 0;
 
 /** The commit that the sandbox got, and the last occurrence that got it there. undefined: no agent ever had code in it. */
 export function workIn(
@@ -48,7 +51,7 @@ export function savedWork(
   received: Received,
   made: readonly string[],
   hasWorked: boolean,
-): Change {
+): StartedChange {
   if (hasWorked && occurrence.isOpen) {
     const points = pointsWith(occurrence, received);
     return withOccurrence({ ...change, loose: looseWith(change, received) }, occurrence, {
@@ -67,11 +70,11 @@ export function savedWork(
 
 /** Of an activity that could only read. `emergency`: the one of them that the Factory made. */
 export const refusedWork = (
-  change: Change,
+  change: StartedChange,
   occurrence: Occurrence,
   made: readonly string[],
   emergency: string | null,
-): Change =>
+): StartedChange =>
   withOccurrence(change, occurrence, {
     points: withRefused(
       occurrence.points,
@@ -88,24 +91,23 @@ export function withLoss(change: Change, loss: Loss): Change {
   return withOccurrence(change, occurrence, { losses: [...occurrence.losses, loss] });
 }
 
-/** Of a sandbox that nobody lost. */
-export const outcomeOf = (change: Change, hasLoss: boolean): Outcome => {
+/** Whether it takes more than a stash or a repository inside the code, which nobody ever saves. */
+export const isLost = ({ commits, isDataMissing }: Unsaved): boolean =>
+  commits.length > 0 || isDataMissing;
+
+export const outcomeOf = (change: Change, lost: Unsaved): Outcome => {
+  if (isLost(lost)) return "loss-recorded";
   if (isWorkKept(change)) return "preserved";
-  return hasLoss ? "loss-recorded" : "nothing-to-preserve";
+  return isNothing(lost) ? "nothing-to-preserve" : "loss-recorded";
 };
 
 /** Nothing else runs there, and Resources has to be told. */
-export const withLeft = (change: Change, sandbox: string, outcome: Outcome): Change => ({
-  ...change,
-  left: [...change.left, { sandbox, outcome, isReleased: false }],
-});
-export const released = (change: Change, sandbox: string): Change => ({
-  ...change,
-  left: change.left.map((each) =>
-    each.sandbox === sandbox ? { ...each, isReleased: true } : each,
-  ),
-});
-export const leftIn = ({ left }: Change, sandbox: string) =>
-  left.find((each) => each.sandbox === sandbox);
-/** Whether another module still has to be told something. */
-export const isOwing = ({ left }: Change): boolean => left.some(({ isReleased }) => !isReleased);
+export const withLeft = (change: Change, sandbox: string, outcome: Outcome): Change =>
+  withDebt(
+    {
+      ...change,
+      left: [...change.left, { sandbox, outcome }],
+      looks: change.looks.filter((look) => look.sandbox !== sandbox),
+    },
+    { sandbox, act: "release" },
+  );
