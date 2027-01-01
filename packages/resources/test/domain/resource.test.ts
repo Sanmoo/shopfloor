@@ -58,7 +58,6 @@ test("a request with nothing in the way: the resource, with both protections and
       provider: "a",
       openProtections: ["use", "preservation"],
       episodes: { open: null, closed: [] },
-      discards: [],
       creation: null,
       instance: null,
       isUsed: false,

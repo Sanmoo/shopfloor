@@ -26,7 +26,6 @@ const operable: Resource = {
   provider: "main",
   openProtections: ["use", "preservation"],
   episodes: { open: null, closed: [] },
-  discards: [],
   creation: { at: at("11:00:00"), project: "prj_123", region: "us-east-1" },
   instance: "i-7",
   isUsed: true,
