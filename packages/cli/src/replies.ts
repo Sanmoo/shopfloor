@@ -28,10 +28,12 @@ export const table = (
   columns: readonly string[],
   rows: readonly (readonly (string | null)[])[],
   heading: string | null = null,
+  main?: string,
 ): Block => ({
   kind: "table",
   heading,
   columns,
+  main,
   rows: rows.map((cells) => ({
     cells: cells.map((text) => ({ text: text ?? "—", link: null })),
     next: [],
@@ -59,6 +61,7 @@ export const tableOfProblems = <Found extends Pick<Problem, "message" | "fix" | 
       return [where(problem), message, whole];
     }),
     heading,
+    "Problema",
   );
 
 const inConfiguration = ({ path, line }: Problem) =>

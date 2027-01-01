@@ -140,6 +140,7 @@ describe("the Configuration waits for a person", () => {
     const { view } = await views().status();
     expect(view.blocks.slice(1)).toEqual([
       table("Espera uma pessoa", waiting, [["Configuração", said, "—"]], {
+        main: "Situação",
         empty: "Nada espera uma pessoa.",
         next: ["factory config check"],
       }),
@@ -207,7 +208,11 @@ describe("the Definition waits for a person", () => {
       complete: true,
       blocks: [
         start("rodando desde 2026-12-25 22:12 -03:00"),
-        table("Espera uma pessoa", waiting, rows, { empty: "Nada espera uma pessoa.", next }),
+        table("Espera uma pessoa", waiting, rows, {
+          main: "Situação",
+          empty: "Nada espera uma pessoa.",
+          next,
+        }),
         facts("Instalação", { Configuração: "revisão 2", Definição: current }),
       ],
     });
@@ -325,6 +330,7 @@ describe("Resources", () => {
     expect(view.complete).toBe(true);
     expect(view.blocks.slice(1)).toEqual([
       table("Espera uma pessoa", waiting, rows, {
+        main: "Situação",
         empty: "Nada espera uma pessoa.",
         next: ["factory problem"],
       }),

@@ -324,7 +324,11 @@ describe("in the status", () => {
           row("acme/app#41", newer, "2026-12-26 04:00 -03:00"),
           row("acme/app#42", newer, "2026-12-26 04:00 -03:00"),
         ],
-        { empty: "Nada espera uma pessoa.", next: ["factory problem", null, null, null] },
+        {
+          main: "Situação",
+          empty: "Nada espera uma pessoa.",
+          next: ["factory problem", null, null, null],
+        },
       ),
     );
   });

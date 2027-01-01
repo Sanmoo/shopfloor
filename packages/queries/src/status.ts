@@ -186,6 +186,7 @@ function waitingIn(
       ["O quê", "Situação", "Desde"],
       waiting.map(({ what, situation, since }) => [what, situation, since ? show(since) : null]),
       {
+        main: "Situação",
         // Something may wait in what did not answer.
         empty: unsure.length === 0 ? "Nada espera uma pessoa." : null,
         next: waiting.map(({ next }) => next),
