@@ -1,6 +1,6 @@
 import { type Notice, slotFor } from "./due.ts";
 import { mergeSeen } from "./outcome.ts";
-import type { Seen } from "./run.ts";
+import type { Risk, Seen } from "./run.ts";
 import { shownAs } from "./status.ts";
 import { seeking, type Work } from "./work.ts";
 
@@ -22,7 +22,8 @@ export type RunReading = {
 export type Findings = {
   /** null: Engineering does not have the unit yet. */
   readonly change: {
-    readonly versions: readonly { readonly number: number }[];
+    /** `tip`: the last commit. */
+    readonly versions: readonly { readonly number: number; readonly tip: string }[];
     readonly publishedVersion: number | null;
     readonly pullRequest: object | null;
   } | null;
@@ -37,6 +38,10 @@ export type Findings = {
     | null;
   /** Of the last one that was asked for. null: it did not begin yet, or there is nothing to know of it. */
   readonly run: RunReading | null;
+  /** What of the Work was not saved, for each time that it could not be. */
+  readonly risks: readonly (Risk & { readonly episode: string })[];
+  /** A pull request that was merged, and nobody knows where. Of another Work of the ticket too, when this one waits to know it. */
+  readonly undetermined: { readonly pullRequest: number; readonly since: string } | null;
 };
 
 /** The answer that proves that its pull request is there. */
@@ -79,7 +84,7 @@ function isPublished(change: Findings["change"]): boolean {
 const isIdle = ({ status, currentRun, integration, isAttended }: Work): boolean =>
   status === "active" && currentRun === null && integration === null && isAttended;
 
-const asksForPerson = ({ runs }: Work): boolean =>
+export const asksForPerson = ({ runs }: Work): boolean =>
   runs.at(-1)?.ending?.end?.outcome === "needsIntervention";
 
 /**

@@ -1,7 +1,9 @@
 import type { Given } from "../commands/given.ts";
 import type { Effect } from "./effect.ts";
 import type { Reason } from "../texts/entry.ts";
+import type { Place } from "../texts/notice.ts";
 import type { Trouble } from "../trouble.ts";
+import { allOver, noNotices, type Notices } from "./notice.ts";
 import {
   type Authorization,
   authorizationOf,
@@ -116,6 +118,7 @@ export type Ticket = {
   readonly commentsReadTo: string | null;
   /** The ones of the team that are not over, in the order in which they came. */
   readonly commands: readonly Given[];
+  readonly notices: Notices;
 };
 
 /** Neither part ever changes. `issue`: digits, which may not fit in 32 bits. */
@@ -175,6 +178,7 @@ export const newTicket = (
   hadToClose: false,
   commentsReadTo: null,
   commands: [],
+  notices: noNotices,
 });
 
 /** What the reading shows is what is recorded. */
@@ -211,7 +215,18 @@ export const leftOut = (ticket: Ticket): Ticket => ({
 });
 
 /** The unit ended: from then on, nothing of the ticket is bound. */
-export const unitEnded = (ticket: Ticket): Ticket => ({ ...ticket, open: null });
+export const unitEnded = (ticket: Ticket): Ticket => ({
+  ...ticket,
+  open: null,
+  notices: allOver(ticket.notices),
+});
+
+/** What the notices of the open unit say of it. */
+export function placeIn({ page, open }: Ticket): Omit<Place, "number"> {
+  const { cycle, binding } = open!;
+  const { label, base, commit, environment } = binding;
+  return { ticket: page.reference, cycle, label, base, commit, environment };
+}
 
 /** The work loop took on the last observation. */
 export const followed = (ticket: Ticket): Ticket => ({

@@ -1,6 +1,7 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
 import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
 import { sampleSituation } from "@factory/execution/api-test/run-situation";
+import type { Stop } from "@factory/execution/api/types";
 import { textOf } from "@factory/shared/clock";
 import { expect } from "vitest";
 import type { Work } from "../../src/domain/work/work.ts";
@@ -78,6 +79,15 @@ export async function linked() {
     const need = `need ${head.number} of ${run}`;
     runControl.needs.set(run, need);
     tell(run, ({ runEvents }) => runEvents.environmentNeeded({ ...head, need }));
+  }
+
+  /** What stops the run that is open. */
+  const stopsIn = (run: string): readonly Stop[] => {
+    const known = runSituation.kept.get(run);
+    return known && known !== "unreadable" ? known.stops : [];
+  };
+  function keepStops(run: string, stops: readonly Stop[]) {
+    runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops, native: [] });
   }
 
   /** The run is over: its sandbox goes away, and then it says so. */
@@ -249,6 +259,24 @@ export async function linked() {
     restart: () => void (process = place.create()),
     process: () => process,
     endRun,
+    stops: () => stopsIn(openRun() ?? ""),
+    /** Execution opens a stop in the run that is open, or says another thing of one that it opened. */
+    stop: (stop: Stop) => {
+      const run = openRun()!;
+      keepStops(run, [...stopsIn(run).filter((each) => each.stop !== stop.stop), stop]);
+      const head = headOf(run);
+      tell(run, ({ runEvents }) => runEvents.stopOpened({ ...head, stop }));
+    },
+    /** It is resolved. */
+    resolve: (stop: string) => {
+      const run = openRun()!;
+      keepStops(
+        run,
+        stopsIn(run).filter((each) => each.stop !== stop),
+      );
+      const head = headOf(run);
+      tell(run, ({ runEvents }) => runEvents.stopResolved({ ...head, stop }));
+    },
     /** `again`: the place of the one that is given once more. By the CLI, which never heard an answer if the process fell, and then asks the same again. */
     give: async (text: string, again?: number) => {
       const command = { id: `1-c${asked.length + 1}`, author: "ana" };
@@ -263,7 +291,7 @@ export async function linked() {
     },
     cancel: () => world41.give("cancel"),
     /** What the loop does in the next minutes, with the Controllers that fall in the meantime. `hasFallen`: what somebody does before the next one. */
-    async go(minutes: number, hasFallen: () => unknown = () => {}) {
+    go: async (minutes: number, hasFallen: () => unknown = () => {}) => {
       for (let passed = 0; passed < minutes;)
         try {
           await pass();
@@ -275,7 +303,7 @@ export async function linked() {
     },
     label: () => world.label(issue, label, textOf(clock.now())),
     /** The agent of the run that is open publishes, and the run concludes. Without one, nothing happens. */
-    publish(isConcluded = true) {
+    publish: (isConcluded = true) => {
       const run = openRun();
       if (run === undefined || !inUse.has(run)) return;
       const { unit } = workRuns.runs.get(run)!.request;
@@ -287,7 +315,7 @@ export async function linked() {
       if (isConcluded) endRun(run, "concluded");
     },
     /** What becomes of the pull request of the Work `w1`, in GitHub. Engineering reads it by itself only while the unit goes on, or nobody knows where it went. */
-    show(cycle: number, integration: Integration) {
+    show: (cycle: number, integration: Integration) => {
       const { unit } = works().find(({ work }) => work.cycle === cycle)!;
       const before = pullRequestIntegration.kept.get(unit)!;
       const isMerged = !["open", "closed", "inconclusive"].includes(integration.kind);
@@ -400,7 +428,7 @@ export async function published(isConcluded = true) {
         .map(({ body }) => body.split("\n").slice(1).join("\n"))
         .filter((body) => body.includes("cancelado**")),
     /** Somebody takes the label away, and the Factory does all that it can. */
-    async unlabel(minutes = 2) {
+    unlabel: async (minutes = 2) => {
       issue.labels = [];
       await place.go(minutes);
     },

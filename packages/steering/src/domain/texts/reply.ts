@@ -2,7 +2,7 @@ import type { Limit, Written } from "../commands/command.ts";
 import type { Reply } from "../commands/given.ts";
 import type { Work } from "../work/work.ts";
 import { commandLine, outOfRangeTexts } from "./command.ts";
-import { quoted } from "./parts.ts";
+import { amounts, quoted } from "./parts.ts";
 import { restrictionTexts } from "./status.ts";
 
 const accepted = (text: string): Reply => ({ kind: "accepted", text });
@@ -29,18 +29,6 @@ export function wasResumed(
   return accepted(`A interrupção do Trabalho w${cycle} acabou. ${now}`);
 }
 
-const amounts = {
-  minutes: {
-    name: "tempo",
-    show: (value: number) => String(value),
-    unit: (value: number) => (value === 1 ? " minuto" : " minutos"),
-  },
-  cost: {
-    name: "custo",
-    show: (value: number) => `US$ ${(value / 1_000_000).toFixed(2).replace(".", ",")}`,
-    unit: () => "",
-  },
-};
 /** In whole minutes, or in micro dollars. */
 export function wasLimited(
   cycle: number,

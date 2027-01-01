@@ -1,13 +1,8 @@
 import type { Spent } from "./run.ts";
 import { type Balance, knownRun, reserved, seeking, spentOf, type Work } from "./work.ts";
 
-/** Of what the ticket has open: what decides about a Work. `notice` (`a1`): null when no command mentions it. */
-export type Notice = {
-  readonly notice: string | null;
-  readonly code: string;
-  readonly who: "ticket" | "repository" | "installation" | "nobody";
-  readonly openedAt: string;
-};
+/** Of what the ticket has open: what decides about a Work. `number`: null when no command mentions it. */
+export type Notice = { readonly number: number | null; readonly code: string };
 
 /** Whether the Work needs a run that nobody began. What keeps it from beginning now does not matter. */
 export const isRunDue = ({ status, currentRun, integration, isAttended }: Work): boolean =>
@@ -37,12 +32,15 @@ export function totalSpent(work: Work): Spent {
 /** Without a current run, it is what the next one gets. */
 export const balanceOf = (work: Work): Balance => left(work.limits, totalSpent(work));
 
-const isEnough = ({ minutes, costMicroUsd }: Balance): boolean =>
-  minutes >= 1 && costMicroUsd >= cent;
+/** Whether a run may begin with what is left. */
+export function hasBalance(work: Work): boolean {
+  const { minutes, costMicroUsd } = balanceOf(work);
+  return minutes >= 1 && costMicroUsd >= cent;
+}
 
 /** Only another limit lets it go on. One that spent everything, and has nothing else to begin, only waits for the review. */
 export function isLimitReached(work: Work): boolean {
-  if (work.currentRun === null) return isRunDue(work) && !isEnough(balanceOf(work));
+  if (work.currentRun === null) return isRunDue(work) && !hasBalance(work);
   return knownRun(work, work.currentRun.run).stops.some(({ stop }) =>
     stop.causes.some(({ code }) => code === "reserve-exhausted"),
   );
@@ -62,12 +60,12 @@ export function limited(work: Work, limits: Balance): Work {
 /** What the Work asks for a slot for, with what is recorded. null: it does not compete for one. */
 export function slotFor(work: Work, notices: readonly Notice[]): Work["seeks"] {
   const { status, restrictions, integration, currentRun, requestLostSince } = work;
-  const isHeld = restrictions.length > 0 || notices.some(({ notice }) => notice !== null);
+  const isHeld = restrictions.length > 0 || notices.some(({ number }) => number !== null);
   if (status !== "active" || integration !== null || isHeld) return null;
   if (currentRun !== null)
     return knownRun(work, currentRun.run).need === null ? null : "environment";
   const mayBegin = isRunDue(work) && requestLostSince === null;
-  return mayBegin && isEnough(balanceOf(work)) ? "run" : null;
+  return mayBegin && hasBalance(work) ? "run" : null;
 }
 
 /** What it asked a slot for may not hold any more: then it gives back what it got, and asks for nothing until it is evaluated. */

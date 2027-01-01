@@ -29,22 +29,13 @@ export const stopOpened = (work: Work, head: EventHead, stop: Stop): Work =>
     const stops = known.stops.some(isSame)
       ? known.stops.map((each) => (isSame(each) ? { ...each, stop } : each))
       : [...known.stops, { stop, act: null }];
-    const debt = {
-      to: "ticket",
-      kind: "stop",
-      run: known.run,
-      stop: stop.stop,
-      is: "open",
-    } as const;
-    return owing(withRun(next, { ...known, stops }), debt);
+    return withRun(next, { ...known, stops });
   });
 
 export const stopResolved = (work: Work, head: EventHead, stop: string): Work =>
-  hearCurrent(work, head, (next, known) => {
-    const stops = known.stops.filter((each) => each.stop.stop !== stop);
-    const debt = { to: "ticket", kind: "stop", run: known.run, stop, is: "resolved" } as const;
-    return owing(withRun(next, { ...known, stops }), debt);
-  });
+  hearCurrent(work, head, (next, known) =>
+    withRun(next, { ...known, stops: known.stops.filter((each) => each.stop.stop !== stop) }),
+  );
 
 export const environmentNeeded = (work: Work, head: EventHead, need: string): Work =>
   hearCurrent(work, head, (next, known) => withRun(next, { ...known, need }));
@@ -75,8 +66,7 @@ export const runEnded = (
       allocation: kept,
       ending: { end, retained },
     });
-    const owed = owing(told, { to: "ticket", kind: "run-over", run });
     return kept === null && allocation !== null
-      ? owing(owed, { to: "resources", kind: "end-allocation", allocation })
-      : owed;
+      ? owing(told, { to: "resources", kind: "end-allocation", allocation })
+      : told;
   });

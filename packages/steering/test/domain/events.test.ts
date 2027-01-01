@@ -21,7 +21,7 @@ import { asked, newWork, over, spent } from "../runs.ts";
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "label-removed", text: "one" };
 const [atRisk, noAttempt] = [sampleStop("not-preserved"), sampleStop("attempts-exhausted")];
-const show = [{ kind: "alerts", alerts: ["O teste de carga não rodou."] }];
+const show = [{ kind: "alerts", alerts: ["O teste de carga não rodou."] }] as const;
 const end = { outcome: "needsIntervention", show } as const;
 const retained = {
   allocation: "allocation of r1",
@@ -66,9 +66,7 @@ const events = {
 };
 type Name = keyof typeof events;
 
-const toTicket = { to: "ticket", kind: "run-over", run: "r1" };
 const toResources = { to: "resources", kind: "end-allocation", allocation: "allocation of r1" };
-const stop = { to: "ticket", kind: "stop", run: "r1" };
 const last = { stops: [], need: null };
 /** What changes in the run, besides the number, and what comes to be owed. */
 const table: readonly (readonly ["current" | "over", Name, object, readonly object[]])[] = [
@@ -81,9 +79,9 @@ const table: readonly (readonly ["current" | "over", Name, object, readonly obje
         { stop: atRisk, act: null },
       ],
     },
-    [{ ...stop, stop: atRisk.stop, is: "open" }],
+    [],
   ],
-  ["current", "stopResolved", { stops: [] }, [{ ...stop, stop: noAttempt.stop, is: "resolved" }]],
+  ["current", "stopResolved", { stops: [] }, []],
   ["current", "environmentNeeded", { need: "need-2" }, []],
   ["current", "environmentReleased", { allocation: null }, [toResources]],
   [
@@ -95,42 +93,32 @@ const table: readonly (readonly ["current" | "over", Name, object, readonly obje
       over: { outcome: "concluded", spent },
       ending: { end, retained: null },
     },
-    [toTicket, toResources],
+    [toResources],
   ],
   [
     "current",
     "ended",
     { ...last, allocation: null, over, ending: { end: null, retained: null } },
-    [toTicket, toResources],
+    [toResources],
   ],
   [
     "current",
     "ended, with something that could not be saved",
     { ...last, over, ending: { end: null, retained } },
-    [toTicket],
+    [],
   ],
   // `setLevel` answered before that it was over: the events of before still come.
   ["over", "stopOpened", {}, []],
   ["over", "stopResolved", {}, []],
   ["over", "environmentNeeded", {}, []],
   ["over", "environmentReleased", { allocation: null }, [toResources]],
-  [
-    "over",
-    "concluded",
-    { allocation: null, ending: { end, retained: null } },
-    [toTicket, toResources],
-  ],
-  [
-    "over",
-    "ended",
-    { allocation: null, ending: { end: null, retained: null } },
-    [toTicket, toResources],
-  ],
+  ["over", "concluded", { allocation: null, ending: { end, retained: null } }, [toResources]],
+  ["over", "ended", { allocation: null, ending: { end: null, retained: null } }, [toResources]],
   [
     "over",
     "ended, with something that could not be saved",
     { ending: { end: null, retained } },
-    [toTicket],
+    [],
   ],
 ];
 
@@ -164,7 +152,7 @@ test("the number is of each run: the first event of the next one is new, and the
   expect(() => stopOpened(first, { run: "r3", number: 1 }, atRisk)).toThrow("was never asked for");
 });
 
-test("a stop that changes keeps its place and its act, and the ticket hears it once, as it is now", () => {
+test("a stop that changes keeps its place and its act", () => {
   const both = stopOpened(stopped, head(3), atRisk);
   const { stops } = knownRun(both, "r1");
   const known = stops.map((each) => ({ ...each, act: `act of ${each.stop.stop}` }));
@@ -172,31 +160,6 @@ test("a stop that changes keeps its place and its act, and the ticket hears it o
   const changed = { ...noAttempt, causes: [...noAttempt.causes, ...atRisk.causes] };
   const next = stopOpened(checked, head(4), changed);
   expect(knownRun(next, "r1").stops).toEqual([{ ...known[0], stop: changed }, known[1]]);
-  // What did not go out yet gives place to what is new, which goes to the end.
-  expect(next.debts.queue).toMatchObject([
-    { stop: atRisk.stop, is: "open", number: 2 },
-    { stop: noAttempt.stop, is: "open", number: 3 },
-  ]);
-  expect(stopResolved(next, head(5), atRisk.stop).debts.queue).toMatchObject([
-    { stop: noAttempt.stop, is: "open", number: 3 },
-    { stop: atRisk.stop, is: "resolved", number: 4 },
-  ]);
-});
-
-test("at the end, only what the ticket may already have heard is still told to it", () => {
-  const both = stopResolved(stopOpened(stopped, head(3), atRisk), head(4), noAttempt.stop);
-  const next = runEnded(both, head(5), over, {});
-  expect(next.debts.queue.filter(({ to }) => to === "ticket")).toMatchObject([
-    { kind: "stop", stop: noAttempt.stop, is: "resolved" },
-    { kind: "run-over", run: "r1" },
-  ]);
-});
-
-test("what the ticket is owed of the end of a run stays when another one ends", () => {
-  const next = runAsked(runEnded(stopped, head(3), over, {}), asked("r2"));
-  const both = runEnded(next, { run: "r2", number: 1 }, over, {});
-  const ends = both.debts.queue.filter(({ kind }) => kind === "run-over");
-  expect(ends).toMatchObject([{ run: "r1" }, { run: "r2" }]);
 });
 
 test("another allocation that is released does not take the one in use away", () => {
@@ -206,6 +169,6 @@ test("another allocation that is released does not take the one in use away", ()
     to: "resources",
     kind: "end-allocation",
     allocation: "older",
-    number: 2,
+    number: 1,
   });
 });

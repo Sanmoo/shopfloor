@@ -71,7 +71,7 @@ test("from the moment in which it is asked for, the run is the current one, with
 });
 
 describe("a start that does not hold any more", () => {
-  const notice: Notice = { notice: "a1", code: "work-limit", who: "ticket", openedAt: now };
+  const notice: Notice = { number: 1, code: "work-limit" };
   const obstacles: Readonly<Record<string, (work: Work) => Work>> = {
     "somebody interrupted the Work": (work) => settled(interrupted(work, now), []),
     "the Work is being canceled": (work) => settled(canceled(work, cause), []),

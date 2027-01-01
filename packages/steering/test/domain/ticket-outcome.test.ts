@@ -4,29 +4,11 @@ import { withEffect } from "../../src/domain/ticket/effects.ts";
 import { attempted } from "../../src/domain/ticket/effect.ts";
 import { evaluated, nothingToEvaluate } from "../../src/domain/ticket/entry.ts";
 import { type Heard, outcomeHeard } from "../../src/domain/ticket/outcome.ts";
-import { newTicket, type Ticket } from "../../src/domain/ticket/ticket.ts";
-import { openUnit } from "../open-unit.ts";
+import type { Ticket } from "../../src/domain/ticket/ticket.ts";
+import { openTicket, openUnit } from "../open-unit.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
-const item = {
-  kind: "found",
-  isOpen: true,
-  isInSource: true,
-  hasSubIssues: false,
-  labels: ["go"],
-} as const;
-const page = {
-  reference: "acme/a#41",
-  title: "",
-  url: "",
-  editedAt: null,
-  foreignPullRequest: null,
-};
-const ticket = newTicket(
-  { source: 1, node: "I_1", number: 41, createdAt: now },
-  { observation: { kind: "observed", sentAt: now, item }, page },
-  "go",
-);
+const ticket: Ticket = { ...openTicket(), open: null, cycles: 0 };
 const holding = (unit: string, cycle: number, kept: Ticket = ticket): Ticket => ({
   ...kept,
   cycles: cycle,
@@ -87,7 +69,8 @@ test("a ticket that left the source does not read anything", () => {
 });
 
 test("whatever canceled it, the comment knows whether the ticket is closed: then, the label alone admits nobody", () => {
-  const observation = { ...ticket.observation, item: { ...item, isOpen: false } };
+  const item = { ...ticket.observation.item, isOpen: false } as Ticket["observation"]["item"];
+  const observation = { ...ticket.observation, item };
   for (const [kept, isTicketClosed] of [
     [first, false],
     [{ ...first, observation }, true],

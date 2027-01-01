@@ -9,8 +9,11 @@ import { asked, newWork } from "../runs.ts";
 const running = runAsked(newWork("github:1:7"), asked("r1"));
 /** A publication that waits for these. */
 const held = (...codes: readonly string[]): Stop => {
-  const { stop, causes } = sampleStop("native-held");
-  return { stop, causes: codes.map((code) => ({ ...causes[0]!, fact: { code, text: code } })) };
+  const { causes, ...others } = sampleStop("native-held");
+  return {
+    ...others,
+    causes: codes.map((code) => ({ ...causes[0]!, fact: { code, text: code } })),
+  };
 };
 const stoppedBy = (stop: Stop) => stopOpened(running, { run: "r1", number: 1 }, stop);
 
@@ -29,9 +32,7 @@ test.for<[string, Stop, readonly (keyof Passing)[] | null]>([
     "one that nobody may check again",
     {
       ...held(),
-      causes: [
-        { code: "native-held", fact: { code: "not-authorized", text: "" }, acts: ["grantAttempt"] },
-      ],
+      causes: held("not-authorized").causes.map((cause) => ({ ...cause, acts: ["grantAttempt"] })),
     },
     null,
   ],

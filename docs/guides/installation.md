@@ -670,7 +670,7 @@ Esta Release ainda não cria Sandboxes, mas `factory definition check` já recus
 | `stat /factory/program: no such file or directory`     | O `Dockerfile` termina com `\`                                                | Tire a `\`                                                                                                                                                |
 | No Ticket: a construção falhou                         | Um comando do `Dockerfile` falhou na Lizard. O comentário traz o fim da saída | Se é o `Dockerfile`, corrija-o e leve a correção ao GitHub. Se foi passageiro, como uma rede instável, mande tentar de novo: a Factory não repete sozinha |
 | No Ticket: a construção não terminou em 30 minutos     | Ela passou do limite                                                          | Faça menos no `Dockerfile`, ou parta de uma base que já traz as ferramentas                                                                               |
-| No Ticket: a imagem não atende ao Contrato de ambiente | A construção passou, e um item da tabela acima, não                           | Corrija o item e confira na sua máquina, com o passo 4                                                                                                    |
+| No Ticket: na imagem, «falta nela o que a Factory usa» | A construção passou, e um item da tabela acima, não                           | Corrija o item e confira na sua máquina, com o passo 4                                                                                                    |
 
 ## O login da Anthropic
 

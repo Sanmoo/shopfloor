@@ -4,13 +4,13 @@ import {
   accepted,
   afterAbsence,
   attempted,
-  bodyOf,
   type Effect,
   refused,
   stepped,
   unread,
 } from "../domain/ticket/effect.ts";
 import {
+  bodyOf,
   effectOf,
   holds,
   isOutOfSource,
@@ -32,8 +32,7 @@ type Waited = { readonly waitSeconds: number } | void;
 /** While the Installation stops. */
 const untilAnotherStart = { waitSeconds: 60 };
 
-const writeOf = (effect: Effect, label: string | null): Write => {
-  const body = bodyOf(effect);
+const writeOf = (body: string | null, label: string | null): Write => {
   if (body !== null) return { kind: "comment", body };
   return label === null ? { kind: "close" } : { kind: "remove-label", label };
 };
@@ -43,12 +42,18 @@ export function createSend(deps: {
   readonly tickets: TicketRepository;
   readonly tracker: Tracker;
   readonly operatingCondition: OperatingCondition;
+  /** Whether the ticket heard all that is known of the unit that it has open. */
+  readonly isHeard: (unit: string) => boolean;
   readonly now: () => string;
 }): (id: string, effectId: string, signal: AbortSignal) => Promise<Waited> {
-  const { tickets, tracker, operatingCondition, now } = deps;
+  const { tickets, tracker, operatingCondition, isHeard, now } = deps;
 
   const isWithheld = async () =>
     (await operatingCondition.check({ act: "notify" })).kind === "withheld";
+
+  /** What a notice says may have just changed, or its Work may be about to end. */
+  const isKnown = ({ open }: Ticket, { intention }: Effect) =>
+    intention.type !== "notice" || isHeard(open!.unit);
 
   /** `newest`: when the newest comment that was read was written. */
   const save = (id: string, effect: Effect, newest: string | null = null) =>
@@ -86,6 +91,7 @@ export function createSend(deps: {
     const { id, ticket, signal } = step;
     let trying: Effect | null = null;
     let wait: Waited = { waitSeconds: 1 };
+    const body = bodyOf(ticket, effect);
 
     /** The last question. After its answer, nothing waits until the sending. */
     async function confirm() {
@@ -96,12 +102,15 @@ export function createSend(deps: {
       const current = readTicket(tickets, id);
       if (current.observations !== ticket.observations) return false;
       if (!effectOf(current, effect.id) || !holds(current, effect)) return false;
+      // What it would say may have changed while the ticket was read.
+      if (bodyOf(current, effect) !== body) return false;
+      if (!isKnown(current, effect)) return false;
       trying = attempted(effect, now());
       save(id, trying, seen.readTo);
       return true;
     }
 
-    const write = writeOf(effect, seen.label);
+    const write = writeOf(body, seen.label);
     const sent = await tracker.send({ ...seen.place, write, confirm, signal });
     switch (sent.kind) {
       case "withheld":
@@ -127,6 +136,8 @@ export function createSend(deps: {
     if (!effect) return undefined;
     if (isOutOfSource(ticket)) return endAll(id);
     if (!holds(ticket, effect)) return end(id, effect);
+    // Without asking GitHub: it may take as long as a cancellation.
+    if (!isKnown(ticket, effect)) return { waitSeconds: 10 };
 
     const reader = readerOf({ tracker, now }, id, ticket, signal);
     const seen = await reader.look(effect);

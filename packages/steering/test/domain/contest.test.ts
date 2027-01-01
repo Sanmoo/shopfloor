@@ -27,7 +27,7 @@ import { asked, newWork, nothingFound, over, spent } from "../runs.ts";
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "one", text: "one" };
 const moment = { newId: () => "r9", now };
-const notice: Notice = { notice: "a1", code: "work-limit", who: "ticket", openedAt: now };
+const notice: Notice = { number: 1, code: "work-limit" };
 const merge = { pullRequest: 7, branch: null };
 const head = (number: number) => ({ run: "r1", number });
 
@@ -60,7 +60,7 @@ describe.for(Object.entries(wanting))("who asks for a slot for %s", ([, work]) =
 
   test("it competes, whether or not it has asked already", () => {
     expect([isContesting(work), isContesting(open)]).toEqual([true, true]);
-    expect(settled(open, [{ ...notice, notice: null }])).toBe(open);
+    expect(settled(open, [{ ...notice, number: null }])).toBe(open);
   });
 
   test.for(Object.entries(obstacles))(

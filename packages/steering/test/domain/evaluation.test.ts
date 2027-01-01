@@ -51,7 +51,7 @@ const changes = {
   },
   "the pull request has another version": {
     ...published,
-    change: { ...change, versions: [{ number: 1 }, { number: 2 }] },
+    change: { ...change, versions: [...change!.versions, { number: 2, tip: "4".repeat(40) }] },
   },
   "the version is in the pull request": published,
   "the pull request was closed": { ...published, integration: "closed" },

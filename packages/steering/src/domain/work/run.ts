@@ -1,18 +1,85 @@
 import type { Fact } from "../ticket/observation.ts";
 
-/** What Execution says of a stop. What is not read here is kept too, as it came. */
-export type Stop = {
-  readonly stop: string;
-  readonly causes: readonly {
-    readonly code: string;
-    readonly fact: Fact;
-    readonly acts: readonly string[];
-  }[];
-};
 export type Spent = {
   readonly seconds: number;
   readonly costMicroUsd: number;
   readonly unknownMessages: number;
+};
+/** Why a run stops, as Execution says it. One more there does not compile without one more here. */
+export type StopCode =
+  | "attempts-exhausted"
+  | "failed"
+  | "output-invalid"
+  | "preparation-blocked"
+  | "process-unreadable"
+  | "queue-exhausted"
+  | "access-blocked"
+  | "time-exhausted"
+  | "cost-exhausted"
+  | "reserve-exhausted"
+  | "not-preserved"
+  | "native-held"
+  | "native-refused"
+  | "native-unresolved"
+  | "internal-failure"
+  | "condition-without-value";
+/** What may be lost with a sandbox. `text`, in `atRisk`: a commit, ready to be shown. `dataMissing`: there may be more. */
+export type Risk = {
+  readonly cause: Fact;
+  /** A commit. null: nothing was saved yet. */
+  readonly safePoint: string | null;
+  readonly atRisk: readonly { readonly text: string }[];
+  readonly dataMissing: boolean;
+};
+type StopDetails =
+  /** The construction of the image failed. `minutes`: it did not finish in them. */
+  | { readonly kind: "build"; readonly output: string | null; readonly minutes: number | null }
+  /** The image lacks what the Factory needs. */
+  | {
+      readonly kind: "contract";
+      readonly items: readonly {
+        readonly id: string;
+        readonly state: "missing" | "outdated" | "failed";
+        readonly found: string | null;
+        readonly required: string;
+      }[];
+    }
+  | { readonly kind: "resource"; readonly type: "model" | "mcp-server"; readonly name: string }
+  /** `episode`: null when nobody can accept the loss. */
+  | { readonly kind: "risk"; readonly risk: Risk & { readonly episode: string | null } }
+  | {
+      readonly kind: "native";
+      readonly operation: "publish";
+      /** What GitHub wrote, as it came, or the name that is already taken there. */
+      readonly details:
+        | { readonly kind: "message"; readonly message: string }
+        | { readonly kind: "reference"; readonly reference: string }
+        | null;
+    }
+  | {
+      readonly kind: "operation";
+      readonly operation: "run-activity" | "accept-result" | "native-activity";
+      readonly times: number;
+    };
+export type StopCause = {
+  readonly code: StopCode;
+  readonly fact: Fact;
+  readonly acts: readonly string[];
+  readonly attempts: { readonly used: number } | null;
+  readonly spent: Spent | null;
+  readonly limits: {
+    readonly minutes: number | null;
+    readonly costMicroUsd: number | null;
+  } | null;
+  readonly profiles: readonly { readonly model: string; readonly reason: Fact }[];
+  readonly details: StopDetails | null;
+};
+/** What Execution says of a stop. What is not read here is kept too, as it came. */
+export type Stop = {
+  readonly stop: string;
+  /** The activity. null: the whole run. */
+  readonly step: string | null;
+  readonly causes: readonly StopCause[];
 };
 /** Of a run that goes on, as Execution said the last time that somebody asked. */
 export type Seen = {
@@ -34,10 +101,13 @@ export type RunRequest = {
   readonly allocation: string;
   readonly files: readonly { readonly path: string; readonly text: string }[];
 };
+/** What the process wants the team to see: the agent wrote it, and here it is as it came. */
+export type ShownItem =
+  | { readonly kind: "text"; readonly title: string; readonly text: string }
+  | { readonly kind: "alerts"; readonly alerts: readonly string[] };
 export type RunEnd = {
   readonly outcome: "complete" | "needsIntervention";
-  /** What the process wants the team to see, as it came. */
-  readonly show: readonly object[];
+  readonly show: readonly ShownItem[];
 };
 /** What could not be saved, in the sandbox that stays because of it. `episode`: null when Engineering still has to open one. */
 export type Retained = {

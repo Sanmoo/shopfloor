@@ -1,12 +1,13 @@
 import { delay, effectCheck } from "@factory/shared/retry";
-import { type Cancellation, cancellationText } from "../texts/cancellation.ts";
-import { type Claim, claimText } from "../texts/claim.ts";
-import { assembled } from "../texts/publication.ts";
+import type { Cancellation } from "../texts/cancellation.ts";
+import type { Claim } from "../texts/claim.ts";
 import { later, secondsAfter } from "../trouble.ts";
 
 /** What the Factory has to write in a ticket, with the facts of its text. */
 export type Intention =
   | ({ readonly type: "claim" } & Claim)
+  /** What it says is in the notice with the same identity. */
+  | { readonly type: "notice" }
   | { readonly type: "admission-label"; readonly label: string }
   | ({ readonly type: "cancellation" } & Cancellation)
   | { readonly type: "close" };
@@ -63,22 +64,7 @@ export const newEffect = (
 });
 
 export const isComment = ({ intention: { type } }: Effect): boolean =>
-  type === "claim" || type === "cancellation";
-
-/** null: it is not a comment. */
-export function bodyOf({ id, intention }: Effect): string | null {
-  switch (intention.type) {
-    case "claim":
-    case "cancellation": {
-      const { type, cycle, unit } = intention;
-      const text = type === "claim" ? claimText(intention) : cancellationText(intention);
-      return assembled({ type, id, number: `w${cycle}`, unit }, text);
-    }
-    case "admission-label":
-    case "close":
-      return null;
-  }
-}
+  type === "claim" || type === "notice" || type === "cancellation";
 
 /** A step ended. `notBefore`: GitHub asked for this wait. */
 export function stepped(effect: Effect, now: string, notBefore: string | null = null): Effect {

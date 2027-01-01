@@ -704,7 +704,7 @@ describe("a fall", () => {
     return falls;
   }
   const everyOne = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
-  const writesOfStory = 39;
+  const writesOfStory = 40;
   const callsOfStory = 19;
   const afterCalls = everyOne(callsOfStory).map((calls) => ({ calls }));
   const falls = [

@@ -150,8 +150,7 @@ export function createWork(deps: {
   /** Each one by its name: one that waits, or that failed, does not hold the one that takes its place. */
   function planDebts(place: string) {
     const [unit, receiver] = place.split("/") as [string, Receiver];
-    const next = debts.next(unit, receiver);
-    if (next === undefined) return { due: [] };
+    const next = debts.next(unit, receiver)!;
     // Something else of the same look may have put another one first: that one goes out by its own name, or the failures of this one would grow.
     const run = async (signal: AbortSignal) =>
       debts.next(unit, receiver) === next ? await debts.pay(unit, receiver, signal) : undefined;

@@ -1,0 +1,81 @@
+import { noticeSaid, type Place } from "../texts/notice.ts";
+import { effectOf, owing } from "./effects.ts";
+import { type About, closedAs, type Notice } from "./notice.ts";
+import { placeIn, type Ticket } from "./ticket.ts";
+
+/** What the ticket already says is what there is to say. */
+export const isToldOf = ({ notices }: Ticket, all: readonly About[]): boolean =>
+  JSON.stringify(notices.open.map(({ about }) => about)) === JSON.stringify(all);
+
+/** Whether the team may have read it. */
+const mayBeRead = (ticket: Ticket, { id }: Notice): boolean =>
+  effectOf(ticket, id)?.sending !== null;
+
+const takesCommand = ({ facts }: About, place: Omit<Place, "number">): boolean =>
+  noticeSaid(facts, { ...place, number: 0 }).acts.length > 0;
+
+/**
+ * Says all that there is to say of the open unit, and nothing else. A notice that says the same thing stays, with the facts of now. One that says
+ * another thing of the same is another notice, which takes its place. `isOver`: whether a run is.
+ */
+export function told(
+  ticket: Ticket,
+  all: readonly About[],
+  tools: {
+    readonly isOver: (run: string) => boolean;
+    readonly draw: () => string;
+    readonly now: string;
+  },
+): Ticket {
+  const { last, open, closed } = ticket.notices;
+  const place = placeIn(ticket);
+  const isSame = ({ number, about }: Notice, other: About) =>
+    about.key === other.key &&
+    about.facts.code === other.facts.code &&
+    (number !== null) === takesCommand(other, place);
+  const gone = open.filter((notice) => !all.some((about) => isSame(notice, about)));
+  const fresh = all.filter((about) => !open.some((notice) => isSame(notice, about)));
+  const owed = owing(
+    ticket,
+    fresh.map(() => ({ type: "notice" }) as const),
+    tools,
+  );
+
+  let number = last;
+  const opened = fresh.map((about, index) => {
+    const before = gone.find(
+      (each) =>
+        each.about.key === about.key ||
+        (each.about.stop !== null && each.about.stop === about.stop),
+    );
+    const name = before?.number ? `\`a${before.number}\`` : "anterior";
+    const notice: Notice = {
+      id: owed.effects[ticket.effects.length + index]!.id,
+      number: takesCommand(about, place) ? (number += 1) : null,
+      openedAt: tools.now,
+      replaces: before && mayBeRead(ticket, before) ? name : null,
+      about,
+    };
+    return { notice, before };
+  });
+  const left = gone.flatMap((notice) => {
+    const by = opened.find(({ before }) => before === notice);
+    if (by) return closedAs(notice, "replaced", by.notice.number);
+    const { run } = notice.about;
+    return closedAs(notice, run !== null && tools.isOver(run) ? "run-over" : "resolved");
+  });
+  const kept = open.filter((notice) => !gone.includes(notice));
+  return {
+    ...owed,
+    notices: {
+      last: number,
+      open: all.map((about) => {
+        const known = kept.find((notice) => notice.about.key === about.key);
+        return known
+          ? { ...known, about }
+          : opened.find(({ notice }) => notice.about === about)!.notice;
+      }),
+      closed: [...closed, ...left],
+    },
+  };
+}

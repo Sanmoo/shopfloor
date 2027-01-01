@@ -25,7 +25,7 @@ function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
     [status === "ending", "canceling"],
     [isRestricted(work, "interrupted"), "interrupted"],
     [isAtWork && notices.every(({ code }) => code !== "progress-at-risk"), "running"],
-    [notices.some(({ who }) => who !== "nobody"), "waits-person"],
+    [notices.length > 0, "waits-person"],
     [restrictions.length > 0, "waits-reading"],
     [doing === "waits-quota", "waits-quota"],
     [isRunDue(work) || needsSlot, "queued"],

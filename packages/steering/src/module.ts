@@ -11,6 +11,7 @@ import type { DefinitionContent } from "@factory/definition/api/definition-conte
 import type { LiveBindings } from "@factory/definition/api/live-bindings";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { ObservedIntegration } from "@factory/engineering/api/observed-integration";
+import type { PreservationRisk } from "@factory/engineering/api/preservation-risk";
 import type { PullRequestIntegration } from "@factory/engineering/api/pull-request-integration";
 import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { WorkAuthorization } from "@factory/engineering/api/work-authorization";
@@ -127,6 +128,7 @@ export type Deps = {
     workUnits: WorkUnits;
     changeSituation: ChangeSituation;
     readinessSituation: ReadinessSituation;
+    preservationRisk: PreservationRisk;
     pullRequestIntegration: PullRequestIntegration;
   };
 };
@@ -171,7 +173,6 @@ export async function createSteering(
     tracker,
     now,
   });
-  const send = createSend({ tickets, tracker, operatingCondition, now });
   const stopping = new AbortController();
   const within = deadlineOf(clock, stopping.signal);
   const ticketReading = createTicketReading({
@@ -201,6 +202,7 @@ export async function createSteering(
   });
   const enter = createEnter({ ...shared, ...definition, readPrevious, tracker, contents });
   const evaluate = createEvaluate(shared);
+  const send = createSend({ ...shared, tracker, isHeard: evaluate.isHeard });
   const contest = createContest({ ...shared, newId: randomUUID });
   const giveBirth = createBirth({ tickets, works, now });
   let loop: ReturnType<typeof startWorkLoop> | undefined;

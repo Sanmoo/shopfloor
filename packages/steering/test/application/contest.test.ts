@@ -297,6 +297,10 @@ test("a step that failed keeps its Work out of the queue until its time, also if
       ? { kind: "invalid", reason: "one" }
       : await implement(request);
   await rest(process);
+  // Enough for each of its runs.
+  const unit = unitOf(42);
+  const limits = { minutes: 1_000, costMicroUsd: 100_000_000 };
+  kept.works.set(unit, { ...workOf(42), limits });
   expect(workOf(41).failed).toMatchObject({ step: "start-run", retryAt: at("10:01:00") });
   expect(open()).toEqual([42]);
   await endRun(42);
@@ -315,7 +319,6 @@ test("a step that failed keeps its Work out of the queue until its time, also if
   expect(asked("request")).not.toContainEqual([41, "conflict"]);
 
   // The clock went back a day after a failure: the Work does not wait for the day.
-  const unit = unitOf(42);
   const failed = {
     step: "start-run",
     failures: 1,
@@ -324,8 +327,7 @@ test("a step that failed keeps its Work out of the queue until its time, also if
     code: null,
     reason: null,
   } as const;
-  const limits = { minutes: 1_000, costMicroUsd: 100_000_000 };
-  kept.works.set(unit, { ...workOf(42), failed, limits });
+  kept.works.set(unit, { ...workOf(42), failed });
   await endRun(41);
   kept.works.set(unitOf(41), { ...workOf(41), isAttended: true });
   await pass();

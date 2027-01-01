@@ -126,7 +126,7 @@ test("what is owed to each receiver is found after the records are opened again,
   works.update("u1", (work) => runEnded(work, { run: "r1", number: 1 }, over, {}));
   works.update("u2", (work) => paid(work, dueTo(work, "engineering")!));
   expect(found()).toEqual([
-    { unit: "u1", receivers: ["resources", "ticket"] },
+    { unit: "u1", receivers: ["resources"] },
     { unit: "u2", receivers: ["execution", "ticket"] },
   ]);
 });
