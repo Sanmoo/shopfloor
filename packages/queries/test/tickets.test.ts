@@ -156,7 +156,7 @@ describe("a ticket", () => {
           "2026-12-26 03:10 -03:00",
         ],
       ],
-      { next: [next] },
+      { main: "Título", next: [next] },
     );
   const whatToDo = { kind: "text", heading: "Aviso a1", text: notices[0]!.lines.join("\n") };
   const works = (...rows: string[][]) =>
@@ -261,7 +261,7 @@ describe("a ticket", () => {
           ["—", title, what, "ninguém, resolve-se sozinho", at],
           ["—", title, what, "quem cuida do Ticket", at],
         ],
-        { next: [null, acts] },
+        { main: "Título", next: [null, acts] },
       ),
       { ...whatToDo, heading: title },
       works(open),

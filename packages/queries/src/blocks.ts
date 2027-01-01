@@ -29,7 +29,7 @@ export const facts = (
 });
 
 /** A cell that is null is shown as absent. `empty`: null leaves out a table without rows. `next`: what is below each row, in the same
- *  order. null: that row has none. */
+ *  order. null: that row has none. `main`: as in `Block`. */
 export const table = (
   heading: string | null,
   columns: readonly string[],
@@ -37,11 +37,17 @@ export const table = (
   {
     empty = null,
     next = [],
-  }: { empty?: string | null; next?: readonly (string | readonly string[] | null)[] } = {},
+    main,
+  }: {
+    empty?: string | null;
+    next?: readonly (string | readonly string[] | null)[];
+    main?: string;
+  } = {},
 ): Block => ({
   kind: "table",
   heading,
   columns,
+  main,
   rows: rows.map((cells, index) => ({
     cells: cells.map((text) => cell(text ?? "—")),
     next: [next[index] ?? []].flat(),
