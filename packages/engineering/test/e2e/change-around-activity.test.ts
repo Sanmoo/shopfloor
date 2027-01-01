@@ -168,6 +168,7 @@ test("the repository that is gone comes back for who copies the code, also when 
   await rm(folderOf(777), { recursive: true });
   provider.trouble({ kind: "dropped" }, { bucket: "graphql", times: 1 });
   expect(await copy(commit, await folder())).toEqual({ kind: "inconclusive" });
+  expect(place.logged.splice(0)).toMatchObject([{ code: "github-not-read", reason: "network" }]);
   expect(await copy(commit, await folder())).toEqual({ kind: "copied" });
 
   await rm(folderOf(777), { recursive: true });

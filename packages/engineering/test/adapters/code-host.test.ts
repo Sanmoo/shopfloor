@@ -32,6 +32,7 @@ const limited: NotDone = {
   reason: "limited",
   retryAt: "2026-12-26T10:20:00.000Z",
 };
+const stopped: NotDone = { kind: "not-done", reason: "aborted", detail: "a parada" };
 const unsent: NotDone = { kind: "not-done", reason: "not-sent", detail: "sem rede" };
 
 const place = { databaseId: 777 };
@@ -255,6 +256,7 @@ const beforeSending: { what: string; answers: Answers; kind: string; logged?: ob
     what: "a name that nobody could look for",
     answers: { graphql: [inconclusive] },
     kind: "not-sent",
+    logged: [{ code: "github-not-read", repository: "acme/shop", reason: "timeout" }],
   },
   { what: "a window that closes in that look", answers: { graphql: [limited] }, kind: "limited" },
   {
@@ -377,14 +379,25 @@ const unread: { what: string; answers: Answers; kind: string; logged?: string[] 
     kind: "no-access",
   },
   { what: "an error in a part", answers: { graphql: [withError(null)] }, kind: "inconclusive" },
-  { what: "no answer", answers: { graphql: [inconclusive] }, kind: "inconclusive" },
+  {
+    what: "no answer",
+    answers: { graphql: [inconclusive] },
+    kind: "inconclusive",
+    logged: ["github-not-read"],
+  },
+  { what: "a stop", answers: { graphql: [stopped] }, kind: "inconclusive" },
   { what: "a closed window", answers: { graphql: [limited] }, kind: "limited" },
   {
     what: "a closed window, before the name of the App",
     answers: { self: limited },
     kind: "limited",
   },
-  { what: "nobody knows the name of the App", answers: { self: unsent }, kind: "inconclusive" },
+  {
+    what: "nobody knows the name of the App",
+    answers: { self: unsent },
+    kind: "inconclusive",
+    logged: ["github-not-read"],
+  },
   {
     what: "a next page that nobody can ask for",
     answers: {
