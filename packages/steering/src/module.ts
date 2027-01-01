@@ -38,6 +38,7 @@ import { readingRepository } from "./adapters/readings.ts";
 import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
 import { createTracker } from "./adapters/tracker.ts";
 import { worksIn } from "./adapters/works.ts";
+import { createAsk } from "./application/ask.ts";
 import { createAuthorization } from "./application/authorization.ts";
 import { createBirth } from "./application/birth.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
@@ -167,7 +168,7 @@ export async function createSteering(
     send,
     giveBirth: createBirth({ tickets, works }),
     control: createControl({ tickets, records, works, operatingCondition, newId: randomUUID, now }),
-    debts: createPay({ works, within, ...others }),
+    debts: createPay({ works, ask: createAsk(within), ...others }),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {

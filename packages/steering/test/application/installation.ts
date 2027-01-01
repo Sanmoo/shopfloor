@@ -8,6 +8,7 @@ import {
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import type { Plan } from "@factory/shared/work-loop";
+import { createAsk } from "../../src/application/ask.ts";
 import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
 import { createControl } from "../../src/application/control.ts";
@@ -119,7 +120,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const newId = () => `act${(ids += 1)}`;
     const control = createControl({ tickets, records, works, operatingCondition, newId, now });
     const within = deadlineOf(clock, stopping.signal);
-    const debts = createPay({ works, within, ...others });
+    const debts = createPay({ works, ask: createAsk(within), ...others });
     const work = createWork({
       tickets,
       records,
