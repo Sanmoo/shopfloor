@@ -1,11 +1,14 @@
 import type { AdministrationFailures } from "@factory/administration/api/administration-failures";
+import type { EngineeringFailures } from "@factory/engineering/api/engineering-failures";
 import type { ExecutionFailures } from "@factory/execution/api/execution-failures";
 import type { ResourceAttention } from "@factory/resources/api/resource-attention";
 import type { ResourceFailures } from "@factory/resources/api/resource-failures";
 import type { SteeringFailures } from "@factory/steering/api/steering-failures";
+import type { WorkSituation } from "@factory/steering/api/work-situation";
 import { damaged, note, table } from "./blocks.ts";
 import type { Common, Part } from "./screen.ts";
 import { effectTypes, steps } from "./tickets.ts";
+import { nameOf } from "./works.ts";
 
 /** What stopped, of each reading. null: it did not answer. */
 export type Found = readonly [
@@ -14,27 +17,51 @@ export type Found = readonly [
   administration: Awaited<ReturnType<AdministrationFailures["list"]>> | null,
   execution: Awaited<ReturnType<ExecutionFailures["list"]>> | null,
   steering: Awaited<ReturnType<SteeringFailures["list"]>> | null,
+  engineering: Awaited<ReturnType<EngineeringFailures["list"]>> | null,
 ];
+/** The Works that they cite, by their units. null: Steering did not answer. */
+export type Cited = ReadonlyMap<string, Awaited<ReturnType<WorkSituation["read"]>> | null>;
 
-const defectsIn = ([, resources, administration, execution, steering]: Found) =>
-  [
-    { context: "Administração", failures: administration?.failures ?? [] },
-    { context: "Recursos", failures: resources?.failures ?? [] },
-    { context: "Execução", failures: execution?.failures ?? [] },
-    { context: "Condução", failures: steering?.failures ?? [] },
-  ].flatMap(({ context, failures }) => failures.map((failure) => ({ context, ...failure })));
+const defectsIn = ([, resources, administration, execution, steering, engineering]: Found) =>
+  (
+    [
+      ["Administração", administration],
+      ["Recursos", resources],
+      ["Execução", execution],
+      ["Engenharia", engineering],
+      ["Condução", steering],
+    ] as const
+  ).flatMap(([context, answer]) =>
+    (answer?.failures ?? []).map((failure) => ({ context, ...failure })),
+  );
 
-/** The records that nobody can read. */
-const damagedIn = ([, resources, , execution, steering]: Found) => [
-  ...(resources?.unreadable ?? []),
-  ...(execution?.unreadable ?? []).map(({ run }) => ({ what: "a Execução do processo", id: run })),
+/** The records that nobody can read. `units`: of the Works that are left without them. */
+const damagedIn = ([, resources, , execution, steering, engineering]: Found) => [
+  ...(resources?.unreadable ?? []).map((one) => ({ ...one, units: [] })),
+  ...(execution?.unreadable ?? []).map(({ run, unit }) => ({
+    what: "a Execução do processo",
+    id: run,
+    units: [unit],
+  })),
+  ...(engineering?.unreadable ?? []).map((one) => ({ ...one, units: [one.id] })),
   ...(steering?.unreadable ?? []),
 ];
 
 /** What does not go on, in a ticket or in one of its Works. */
 const stoppedIn = ([, , , , steering]: Found) => [
   ...(steering?.steps ?? []).map(({ step, ...rest }) => ({ what: steps[step], ...rest })),
-  ...(steering?.effects ?? []).map(({ type, ...rest }) => ({ what: effectTypes[type], ...rest })),
+  ...(steering?.effects ?? []).map(({ type, ...rest }) => ({
+    what: effectTypes[type],
+    unit: null,
+    ...rest,
+  })),
+];
+
+/** The units of the Works that are cited. */
+export const unitsIn = (found: Found): readonly string[] => [
+  ...(found[0]?.issues ?? []).flatMap(({ owner }) => owner?.unit ?? []),
+  ...(found[3]?.unconfirmed ?? []).map(({ unit }) => unit),
+  ...(found[4]?.steps ?? []).map(({ unit }) => unit),
 ];
 
 /** How many wait for a person. The Factory still repeats a defect that is not exhausted. */
@@ -53,21 +80,33 @@ export const notAnswered = ([
   administration,
   execution,
   steering,
+  engineering,
 ]: Found): readonly Part[] => [
   ...(administration ? [] : ["Administração" as const]),
   ...(attention && resources ? [] : ["Recursos" as const]),
   ...(execution ? [] : ["Execução" as const]),
+  ...(engineering ? [] : ["Engenharia" as const]),
   ...(steering ? [] : ["Condução" as const]),
 ];
 
-export function problems(found: Found, { show }: Common): readonly Part[] {
+const unreadIn = (cited: Cited): readonly Part[] =>
+  [...cited.values()].includes(null) ? ["Condução"] : [];
+
+export function problems(
+  { found, cited }: { readonly found: Found; readonly cited: Cited },
+  { installation, show }: Common,
+): readonly Part[] {
+  const named = (unit: string) => {
+    const work = cited.get(unit);
+    return work?.kind === "known" ? nameOf(work) : unit;
+  };
   const [attention, , , execution] = found;
   const issues = attention?.issues ?? [];
   const unconfirmed = execution?.unconfirmed ?? [];
   const stopped = stoppedIn(found);
   const unreadable = damagedIn(found);
   const defects = defectsIn(found);
-  const missing = notAnswered(found);
+  const missing = [...notAnswered(found), ...unreadIn(cited)];
   const isEmpty = [issues, unconfirmed, stopped, unreadable, defects, missing].every(
     ({ length }) => length === 0,
   );
@@ -77,7 +116,7 @@ export function problems(found: Found, { show }: Common): readonly Part[] {
       ["O que houve", "De quem", "Desde", "O que fazer"],
       issues.map(({ message, owner, since, action }) => [
         message,
-        owner?.unit ?? null,
+        owner && named(owner.unit),
         show(since),
         action,
       ]),
@@ -86,23 +125,34 @@ export function problems(found: Found, { show }: Common): readonly Part[] {
     table(
       "Agentes sem fim confirmado",
       ["Invocação", "De quem", "O que fazer", "Desde"],
-      unconfirmed.map(({ invocation, unit, text, since }) => [invocation, unit, text, show(since)]),
+      unconfirmed.map(({ invocation, unit, text, since }) => [
+        invocation,
+        named(unit),
+        text,
+        show(since),
+      ]),
     ),
     table(
       "Tickets e Trabalhos",
       ["O quê", "O que parou", "Desde", "Motivo"],
-      stopped.map(({ ticket, what, since, fact }) => [
-        ticket.reference,
+      stopped.map(({ ticket, unit, what, since, fact }) => [
+        unit === null ? ticket.reference : named(unit),
         what,
         show(since),
         fact && fact.text,
       ]),
-      { next: stopped.map(({ ticket }) => `factory ticket '${ticket.reference}' check`) },
+      {
+        // Closed records refuse it.
+        next: installation?.closedAt
+          ? []
+          : stopped.map(({ ticket }) => `factory ticket '${ticket.reference}' check`),
+      },
     ),
     table(
       "Registros estragados",
       ["O quê", "Identidade"],
       unreadable.map(({ what, id }) => [what, id]),
+      { next: unreadable.map(({ units }) => units.map((unit) => `factory work ${unit}`)) },
     ),
     ...(unreadable.length === 0 ? [] : [damaged()]),
     table(

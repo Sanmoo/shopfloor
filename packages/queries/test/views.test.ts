@@ -25,6 +25,7 @@ const own = {
     ["administration-failures.list", "Administração"],
     ["execution-failures.list", "Execução"],
     ["steering-failures.list", "Condução"],
+    ["engineering-failures.list", "Engenharia"],
     ["ticket-situation.list", "Condução"],
     ["work-situation.list", "Condução"],
   ],
@@ -34,6 +35,7 @@ const own = {
     ["administration-failures.list", "Administração"],
     ["execution-failures.list", "Execução"],
     ["steering-failures.list", "Condução"],
+    ["engineering-failures.list", "Engenharia"],
   ],
   tickets: [["ticket-situation.list", "Condução"]],
   ticket: [["ticket-situation.read", "Condução"]],
@@ -184,7 +186,14 @@ describe("a reading that does not answer is told in its place, and never seems t
   test("without anything, it warns once of each context", async () => {
     const { logged, views } = installation();
     const { view } = await views(Object.assign({}, ...Object.values(failing))).status();
-    const contexts = ["Administração", "Definição", "Recursos", "Execução", "Condução"];
+    const contexts = [
+      "Administração",
+      "Definição",
+      "Recursos",
+      "Execução",
+      "Engenharia",
+      "Condução",
+    ];
     const blocks = contexts.map(unavailable);
     expect(view).toEqual({ complete: false, blocks });
     const ofStatus = own.status.map(([reading]) => reading);

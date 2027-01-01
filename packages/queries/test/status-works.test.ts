@@ -271,8 +271,8 @@ describe("nobody says that nothing waits", () => {
   });
 
   test("what did not answer is told before the ones that wait", async () => {
-    const { blocks } = (await gathered().views(failing["execution-failures.list"]).status()).view;
-    expect(blocks[1]).toEqual(unavailable("Execução"));
+    const { blocks } = (await gathered().views(failing["engineering-failures.list"]).status()).view;
+    expect(blocks[1]).toEqual(unavailable("Engenharia"));
     expect(blocks[2]).toMatchObject({ heading: "Espera uma pessoa" });
   });
 
