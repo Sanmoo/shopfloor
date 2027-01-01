@@ -41,6 +41,7 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "installation-control.stop",
     "resource-acts.verifyAgain",
     "run-sessions.copy",
+    "ticket-commands.give",
     "views.configuration",
     "views.configurationHistory",
     "views.definition",

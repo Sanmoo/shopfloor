@@ -8,6 +8,7 @@ import type { RunSessions } from "@factory/execution/api/run-sessions";
 import type { Block } from "@factory/queries/api/types";
 import type { Views } from "@factory/queries/api/views";
 import type { ResourceActs } from "@factory/resources/api/resource-acts";
+import type { TicketCommands } from "@factory/steering/api/ticket-commands";
 
 /** What a line asks of the Installation. The assembly checks it against the situation of the records, before opening a database. */
 export type Need = "read" | "act" | "records" | "check-configuration" | "apply-configuration";
@@ -20,6 +21,7 @@ export type Contracts = {
   readonly installationControl: InstallationControl;
   readonly resourceActs: ResourceActs;
   readonly runSessions: RunSessions;
+  readonly ticketCommands: TicketCommands;
 };
 
 export type Opened =

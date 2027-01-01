@@ -11,6 +11,7 @@ factory config      Mostra a Configuração vigente; as revisões dela; confere 
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
+factory ticket      Manda um comando a um Ticket. \`check\` tenta de novo o que parou
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -36,6 +37,23 @@ factory definition apply <commit>           Aplica um commit
 const ofResource =
   "factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox\n";
 const ofSession = "factory session <identidade> export <arquivo>  Grava a conversa de um agente\n";
+const ofTicket = `\
+factory ticket <referência> <texto>  Manda um comando a um Ticket. \`check\` tenta de novo o que parou
+
+O \`<texto>\` é um destes:
+
+interrupt                           Interrompe o Trabalho e guarda o que já foi feito
+resume                              Continua o Trabalho que foi interrompido
+cancel                              Encerra o Trabalho sem entregar. Não dá para desfazer
+limit minutes <n>                   Fixa o limite de tempo do Trabalho inteiro, em minutos
+limit cost <n>                      Fixa o limite de custo do Trabalho inteiro, em dólares
+aN resume [minutes <n>] [cost <n>]  Continua depois do Aviso aN, como a1, e fixa o limite de que ele fala
+aN limit minutes <n>                Só fixa o limite de tempo de que o Aviso fala
+aN limit cost <n>                   Só fixa o limite de custo de que o Aviso fala
+aN discard [código]                 Mostra o que não foi guardado; com o código, aceita a perda
+wN discard [código]                 O mesmo, num Trabalho que já terminou, como w1
+check                               Tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket
+`;
 const ofSetup = "factory setup  Cria o que falta na pasta da Instalação\n";
 const ofQuota = "factory quota  Mostra a cota do GitHub e as janelas fechadas\n";
 const ofStop = "factory stop  Manda o Controlador parar, guardando o progresso\n";
@@ -52,6 +70,7 @@ test.for([
   { line: "factory stop --help", out: ofStop },
   { line: "factory definition apply --help", out: ofDefinition },
   { line: "factory session export --help", out: ofSession },
+  { line: "factory ticket --help", out: ofTicket },
   { line: "factory --version", out: "0.1.0\n" },
 ])("`$line` only writes, and ends with 0", async ({ line, out }) => {
   const { asked, run } = installation();
@@ -68,6 +87,8 @@ test("`factory run` is of the assembly, and the CLI says nothing", async () => {
 const id = "1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11";
 const notALimit = (value: string) =>
   `\`${value}\` não é um número de 1 a 1000. Use um como \`50\`.`;
+const notATicket = (value: string) =>
+  `\`${value}\` não é um Ticket. Use a referência, como \`acme/app#41\`, ou o endereço da issue.`;
 const notAnIdentity = (value: string) =>
   `\`${value}\` não é a identidade de um comando. Use uma como \`${id}\`.`;
 
@@ -149,6 +170,18 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
       problem: "`-a` não vale aqui.",
       help: ofSession,
     },
+    { line: "factory ticket cancel", problem: notATicket("cancel"), help: ofTicket },
+    { line: "factory ticket #41 cancel", problem: notATicket("#41"), help: ofTicket },
+    {
+      line: "factory ticket acme/app#41x check",
+      problem: notATicket("acme/app#41x"),
+      help: ofTicket,
+    },
+    {
+      line: "factory ticket acme/app#41 a1 --now",
+      problem: "`--now` não vale aqui.",
+      help: ofTicket,
+    },
   ])("`$line`", async ({ line, problem, help }) => {
     const { asked, run } = installation();
     const err = `${problem}\n\n${help ?? (line.startsWith("factory definition") ? ofDefinition : general)}`;
@@ -161,6 +194,8 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: "factory resource", help: ofResource },
     { line: "factory resource 5c1e", help: ofResource },
     { line: "factory session 5b0c", help: ofSession },
+    { line: "factory ticket", help: ofTicket },
+    { line: "factory ticket acme/app#41", help: ofTicket },
     { line: `factory resource --id ${id} 5c1e`, help: ofResource },
     // Half of a line that the CLI wrote: another problem would hide what is missing.
     { line: `factory records --id ${id}`, help: ofRecords },

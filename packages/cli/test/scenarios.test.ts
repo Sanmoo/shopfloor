@@ -22,6 +22,7 @@ test.for([
   { line: "factory image", needs: "read" },
   { line: "factory resource 5c1e verify", needs: "act" },
   { line: "factory session 5b0c export a.jsonl", needs: "read" },
+  { line: "factory ticket acme/app#41 cancel", needs: "act" },
 ])("`$line` opens the Installation once, for `$needs`", async ({ line, needs, seconds = 30 }) => {
   const { asked, run } = installation();
   await run(line);
