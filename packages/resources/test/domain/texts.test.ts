@@ -1,8 +1,8 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { IssueCode } from "../../src/api/resource-attention.ts";
 import type { ReasonCode } from "../../src/api/types.ts";
 import type { Cause } from "../../src/domain/blocked.ts";
-import { blockedIssues, issuesOf } from "../../src/domain/issue.ts";
+import { blockedIssues, issuesOf, meanwhile } from "../../src/domain/issue.ts";
 import { beginLooks, beginLooksLater } from "../../src/domain/looks.ts";
 import { reasonOf, type Waiting } from "../../src/domain/reason.ts";
 import { born, type Resource } from "../../src/domain/resource.ts";
@@ -126,9 +126,34 @@ test.each(Object.entries(looked))(
   },
 );
 
+describe("what to do meanwhile, for whoever waits for its end", () => {
+  const ending = looked["sandbox-cessation-unconfirmed"]!;
+  const asked = { ...ending, ending: { ...ending.ending!, sendings: [since] } };
+  const more = "Passados 10 minutos, `factory problem` diz o que mais fazer.";
+  const lookNow = `A Factory lê o provedor de novo em 2026-12-28 22:00 UTC. Para ler agora, rode \`factory resource S1 verify\`. ${more}`;
+  test.for([
+    { name: "asked to stop", resource: asked, text: lookNow },
+    { name: "perhaps created", resource: uncertain, text: lookNow },
+    { name: "that does not answer", resource: created, text: lookNow },
+    {
+      name: "that nobody asked to stop yet, which no reading ends",
+      resource: ending,
+      text: `Falta mandar encerrar a Sandbox, e a Factory tenta de novo em 2026-12-28 22:00 UTC. ${more}`,
+    },
+  ])("one $name; with a problem of the key, what solves it", ({ resource, text }) => {
+    for (const waiting of [null, "provider-silent", "withheld", "provider-limit"] as const)
+      expect(meanwhile({ ...resource, waiting })).toBe(text);
+    for (const [waiting, { action }] of Object.entries(ofKey))
+      expect(meanwhile({ ...resource, waiting: waiting as Waiting })).toBe(action);
+  });
+});
+
 test("nothing is looked for in a sandbox that waits to be created, or that runs", () => {
   for (const resource of [requested, { ...created, looks: null }]) {
     expect(issuesOf(resource, later)).toEqual([]);
+    expect(meanwhile(resource)).toBe(
+      "A Factory continua sozinha. Se demorar, veja `factory problem`.",
+    );
   }
 });
 

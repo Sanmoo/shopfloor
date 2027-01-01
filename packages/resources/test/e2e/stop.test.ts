@@ -25,6 +25,11 @@ async function begin(t: TestContext) {
 type World = Awaited<ReturnType<typeof begin>>;
 
 const ofGrant = "o agente ainda pode usá-la";
+const goesOn = "A Factory continua sozinha. Se demorar, veja `factory problem`.";
+const verifying = (id: string): string =>
+  expect.stringContaining(`Para ler agora, rode \`factory resource ${id} verify\`.`);
+/** What only the provider can say. */
+const ofProvider = ["falta a prova de que ela parou", "ninguém sabe se ela foi criada"];
 const causes = new Map([
   ["Execução ainda a usa", reasonOf("use-open").text],
   ["o progresso não está guardado", reasonOf("preservation-open").text],
@@ -39,7 +44,7 @@ async function waitsFor({ module, resourceOfW1 }: World, rows: string[][]) {
   const items = [...Map.groupBy(rows, ([who]) => who).values()].map((all) => ({
     subject: all[0]![1] === ofGrant ? "Concessão g1" : `Recurso ${resourceOfW1()}`,
     cause: all.map(([, why]) => causes.get(why!)).join(" "),
-    action: "A Factory continua sozinha. Se demorar, veja `factory problem`.",
+    action: all.some(([, why]) => ofProvider.includes(why!)) ? verifying(resourceOfW1()) : goesOn,
   }));
   expect(await module.safeStop.check()).toEqual({ kind: "pending", items });
 }
@@ -95,8 +100,19 @@ scenarios(import.meta.filename, begin, {
     world.neighbors.operatingCondition.isStopping = false;
     world.module = await world.open();
   },
+  "o Provedor sai do ar": ({ world }) => {
+    world.isDown = true;
+  },
   "o Provedor volta": ({ world }) => {
     world.isDown = false;
+  },
+  "o time roda a linha que a parada mostra": async ({ module, clock }) => {
+    const answer = await module.safeStop.check();
+    const [item] = answer.kind === "pending" ? answer.items : [];
+    const [, resource] = /`factory resource (\S+) verify`/.exec(item!.action)!;
+    const command = { id: "1-c1", author: "ana" };
+    await module.resourceActs.verifyAgain({ command, resource: resource! });
+    await clock.advance(0);
   },
 
   "a parada espera por:": waitsFor,
@@ -125,6 +141,7 @@ scenarios(import.meta.filename, begin, {
     expect(world.world.ends).toHaveLength(1);
     await isConfirmed(world);
   },
+  "a parada é confirmada": isConfirmed,
   "nenhuma máquina roda na conta do Provedor": ({ world }) => {
     expect([...world.instances.values()].map(({ state }) => state)).toEqual(["deleted"]);
   },

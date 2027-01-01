@@ -11,6 +11,7 @@ import { forbiddenDestinations } from "./destinations.ts";
 import { mayAct } from "../domain/ending.ts";
 import { freeProvider } from "../domain/execution-capacity.ts";
 import type { Grant } from "../domain/grant.ts";
+import { goesOn, meanwhile } from "../domain/issue.ts";
 import type { Resource } from "../domain/resource.ts";
 import { missingIn } from "./readings.ts";
 import type {
@@ -24,10 +25,10 @@ import type { SlotEnd } from "./slot-end.ts";
 const resourceName = (id: string) => `Recurso ${id}`;
 const slotName = (id: string) => `Vaga ${id}`;
 
-const item = (subject: string, cause: string): Item => ({
+const item = (subject: string, cause: string, action = goesOn): Item => ({
   subject,
   cause,
-  action: "A Factory continua sozinha. Se demorar, veja `factory problem`.",
+  action,
 });
 /** The records are closed with the Controller stopped, and then nothing goes on by itself. */
 const withoutController = (one: Item): Item => ({
@@ -40,6 +41,7 @@ const itemOfResource = (found: Found<Resource>) =>
     missingIn(found)
       .map(({ text }) => text)
       .join(" "),
+    "damaged" in found ? goesOn : meanwhile(found.aggregate),
   );
 const itemOfGrant = ({ id }: Found<Grant>) =>
   item(`Concessão ${id}`, "Um processo de agente ainda pode usar credenciais.");

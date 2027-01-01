@@ -1,3 +1,4 @@
+import { showInstant } from "@factory/shared/display-time";
 import type { Issue, IssueCode } from "../api/resource-attention.ts";
 import type { Blocked, Cause } from "./blocked.ts";
 import { secondsSince } from "./preparation.ts";
@@ -36,7 +37,8 @@ const texts: Readonly<Record<IssueCode, Text>> = {
     action: checkTheAccount,
   },
 };
-const keyActions: Readonly<Record<Exclude<Cause, "provider-limit" | "provider-silent">, string>> = {
+type KeyCause = Exclude<Cause, "provider-limit" | "provider-silent">;
+const keyActions: Readonly<Record<KeyCause, string>> = {
   "key-missing": "Corrija o arquivo em `credentials/`. A Factory tenta de novo sozinha.",
   "other-account":
     "Volte à chave da conta que a Factory já usava. A Factory tenta de novo sozinha.",
@@ -62,6 +64,9 @@ function textOf(code: IssueCode, provider: string, waiting: Waiting | null, id =
   }
 }
 
+/** What only other modules end. */
+export const goesOn = "A Factory continua sozinha. Se demorar, veja `factory problem`.";
+
 const silent = (provider: string): Text => ({
   message: `O Provedor ${provider} não responde.`,
   action: "Veja se ele está fora do ar. A Factory tenta de novo sozinha.",
@@ -75,6 +80,20 @@ function lookedForIn(resource: Resource): { code: IssueCode; since: string } | n
   if (looks === null) return null;
   const code = isUncertain(resource) ? "sandbox-creation-uncertain" : "sandbox-state-unknown";
   return { code, since: looks.since };
+}
+
+/** What to do while the stop waits for this sandbox: for the first minutes, `factory problem` says nothing of it. */
+export function meanwhile(resource: Resource): string {
+  const { id, waiting, ending, looks } = resource;
+  if (lookedForIn(resource) === null) return goesOn;
+  if (waiting && Object.hasOwn(keyActions, waiting)) return keyActions[waiting as KeyCause];
+  const next = showInstant((ending?.looks ?? looks)!.nextAt, "UTC");
+  // A reading sends nothing: of one that nobody asked to stop yet, it only says that it still runs.
+  const how =
+    ending?.sendings.length === 0
+      ? `Falta mandar encerrar a Sandbox, e a Factory tenta de novo em ${next}.`
+      : `A Factory lê o provedor de novo em ${next}. Para ler agora, rode \`factory resource ${id} verify\`.`;
+  return `${how} Passados ${secondsAlone / 60} minutos, \`factory problem\` diz o que mais fazer.`;
 }
 
 /** What takes too long to be known of one sandbox. */
