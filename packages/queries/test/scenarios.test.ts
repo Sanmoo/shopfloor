@@ -1,5 +1,7 @@
+import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import { sampleUnit } from "@factory/steering/api-test/work-situation";
 import { expect, test } from "vitest";
-import { facts, installation } from "./queries.ts";
+import { facts, installation, stopped } from "./queries.ts";
 
 test("another time zone: the next view uses it, and what another context wrote stays", async () => {
   const { installationView, timeZone, views } = installation();
@@ -21,4 +23,20 @@ test("another time zone: the next view uses it, and what another context wrote s
   expect(JSON.stringify(after[1])).toContain(reason);
   // The last one says since when the Definition is applied.
   expect(after.slice(1, -1)).toEqual(before.slice(1, -1));
+});
+
+test("the Controller is stopped: the pull request goes with when it was read", async () => {
+  const { changeSituation, installationView, views } = installation();
+  changeSituation.kept.set(sampleUnit, sampleChange({ readAt: "2026-12-26T11:59:00.000Z" }));
+  installationView.controller = {
+    state: "stopped",
+    end: "confirmed",
+    at: "2026-12-26T12:00:00.000Z",
+  };
+  const answer = await views().work({ unit: sampleUnit });
+  if (answer.kind !== "read") throw new Error(answer.text);
+  const [first, start] = answer.view.blocks;
+  expect(first).toEqual(stopped);
+  const read = "#7, aberto, lido em 2026-12-26 08:59 -03:00";
+  expect(JSON.stringify(start)).toContain(`"PR","value":{"text":"${read}"`);
 });

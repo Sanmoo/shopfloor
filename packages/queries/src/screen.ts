@@ -6,7 +6,14 @@ import type { Block, Listed } from "./api/types.ts";
 import { note } from "./blocks.ts";
 
 /** A name: what would be here is of this context, which did not answer. */
-export type Part = Block | "Administração" | "Definição" | "Recursos" | "Execução" | "Condução";
+export type Part =
+  | Block
+  | "Administração"
+  | "Definição"
+  | "Recursos"
+  | "Execução"
+  | "Condução"
+  | "Engenharia";
 
 /** What every view knows, besides what it reads. */
 export type Common = {
