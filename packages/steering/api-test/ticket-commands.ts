@@ -149,7 +149,7 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           assert.deepEqual(await commands.give(request("limit minutes 0")), answer);
           assert.deepInclude(answer, {
             code: "value-out-of-range",
-            next: "factory ticket acme/a#41 limit minutes <n>",
+            next: "factory ticket 'acme/a#41' limit minutes <n>",
           });
           return answer;
         },
@@ -164,7 +164,7 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           const first = await give("w1 discard", "1-c1");
           assert.deepInclude(first, { kind: "refused", code: "discard-to-confirm" });
           const textOfNext = ({ next }: typeof first) =>
-            next!.replace(`factory ticket ${ticket} `, "");
+            next!.replace(`factory ticket '${ticket}' `, "");
           assert.match(textOfNext(first), /^w1 discard [0-9a-f]{6}$/);
           await retain();
           const second = await give(textOfNext(first), "1-c2");
@@ -193,7 +193,7 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           const answer = await commands.give(request("a1 resume minutes 120 cost 1"));
           assert.deepInclude(answer, {
             code: "no-balance",
-            next: "factory ticket acme/a#41 a1 resume minutes <n> cost <n>",
+            next: "factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>",
           });
           const other = await late(commands.give(request("a1 limit minutes 100", "1-c2")));
           assert.match(textOf(other)!, /de 90 para 100 minutos\./);
@@ -236,7 +236,7 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           const answer = await giveNothing(setup, request("cancel por favor"));
           const { forms } = answer as Extract<Answer, { kind: "malformed" }>;
           assert.isTrue(
-            forms.some((form) => form.startsWith(`factory ticket ${ticket} cancel — `)),
+            forms.some((form) => form.startsWith(`factory ticket '${ticket}' cancel — `)),
           );
           return answer;
         },

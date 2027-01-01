@@ -6,7 +6,7 @@ import { ticketsFor } from "./ticket-moments.ts";
 import { worksFor } from "./work-moments.ts";
 
 const ticket = "acme/app#41";
-const line = (form: string) => `factory ticket ${ticket} ${form}`;
+const line = (form: string) => `factory ticket '${ticket}' ${form}`;
 /** What a person may ask of any Work. */
 const all = ["interrupt", "resume", "cancel", "limit minutes <n>", "limit cost <n>"].map(line);
 

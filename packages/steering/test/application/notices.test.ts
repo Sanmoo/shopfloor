@@ -310,7 +310,7 @@ describe("the ticket was closed, and nobody knows what became of a pull request"
     await go(half);
     expect(titlesIn(place)).toHaveLength(1);
     // What it says to do works.
-    expect(issue.comments.at(-1)!.body).toContain("`factory ticket acme/a#41 cancel`");
+    expect(issue.comments.at(-1)!.body).toContain("`factory ticket 'acme/a#41' cancel`");
     await cancel();
     await go(half + 2);
     expect(w(1).status).toBe("ended");

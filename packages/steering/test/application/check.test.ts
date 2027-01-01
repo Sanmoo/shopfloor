@@ -9,7 +9,7 @@ import type { FailedStep, Work } from "../../src/domain/work/work.ts";
 import { label } from "./installation.ts";
 import { elsewhere, inconclusive, type Linked, linked, merged, undetermined } from "./linked.ts";
 
-const line = "factory ticket acme/a#41";
+const line = "factory ticket 'acme/a#41'";
 type Change = ReturnType<typeof sampleChange>;
 const instant = (minute: number) => `2026-12-26T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
@@ -496,7 +496,7 @@ describe("what the Factory says that stopped, and the line that it gives for it"
     const before = await told(place);
     expect(before.names).toHaveLength(2);
     expect(before.items).toHaveLength(1);
-    const text = /`factory ticket acme\/a#41 (.+)`/.exec(before.items[0]!.action)![1]!;
+    const text = /`factory ticket 'acme\/a#41' (.+)`/.exec(before.items[0]!.action)![1]!;
     const command = { id: "1-c", author: "ana" };
     await create({ mode: "cli" }).give({ command, ticket: "acme/a#41", text });
     const subjects = async () => (await told(place)).items.map(({ subject }) => subject);

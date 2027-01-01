@@ -235,8 +235,8 @@ A Factory não conseguiu guardar o progresso: o ambiente não responde. Em risco
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Corrija a causa. Depois, na CLI da Instalação, \`factory ticket acme/a#41 check\`: tenta guardar de novo.
-- Para aceitar a perda, na CLI da Instalação, \`factory ticket acme/a#41 w1 discard\`: mostra o que se perde e dá o código.`,
+- Corrija a causa. Depois, na CLI da Instalação, \`factory ticket 'acme/a#41' check\`: tenta guardar de novo.
+- Para aceitar a perda, na CLI da Instalação, \`factory ticket 'acme/a#41' w1 discard\`: mostra o que se perde e dá o código.`,
     ],
     [
       "nobody knows what",

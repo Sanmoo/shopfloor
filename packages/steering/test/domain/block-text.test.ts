@@ -7,7 +7,7 @@ const block = (notices: Block["notices"] = []): string =>
 const head = `**Trabalho w1** do Ticket acme/app#42 (pedido R1)
 
 **Estado:** parado, espera uma pessoa (desde 2026-12-26 10:00 UTC)`;
-const line = (number: number, act: string) => `factory ticket acme/app#42 a${number} ${act}`;
+const line = (number: number, act: string) => `factory ticket 'acme/app#42' a${number} ${act}`;
 const notice = {
   number: 3,
   url: "https://github.com/acme/app/issues/42#issuecomment-7",
@@ -36,10 +36,10 @@ test("each notice has its comment, who solves it and its commands", () => {
   expect(block(all)).toBe(`${head}
 
 - [a3](https://github.com/acme/app/issues/42#issuecomment-7): A atividade \`build\` falhou 3 vezes. Quem resolve: quem cuida deste Ticket.
-  \`factory ticket acme/app#42 a3 resume\`
+  \`factory ticket 'acme/app#42' a3 resume\`
 - a4: A atividade \`build\` falhou 3 vezes. Quem resolve: quem administra a Instalação da Factory.
-  \`factory ticket acme/app#42 a4 resume\`
-  \`factory ticket acme/app#42 a4 discard\`
+  \`factory ticket 'acme/app#42' a4 resume\`
+  \`factory ticket 'acme/app#42' a4 discard\`
 - [Aviso](https://github.com/acme/app/issues/42#issuecomment-7): O processo não tem como continuar. Quem resolve: quem cuida deste Ticket.
 - Aviso: A atividade \`build\` falhou 3 vezes. Quem resolve: quem cuida do repositório no GitHub.`);
 });

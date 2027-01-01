@@ -34,7 +34,7 @@ test("it says each state of the Work, and the notices with their comments, and n
   const [, comment] = place.issue.comments;
   const url = `https://github.com/acme/a#41#issuecomment-${comment!.id}`;
   expect(textOf(place)).toContain(`- [a1](${url}): A atividade \`build\` falhou 3 vezes.`);
-  expect(textOf(place)).toContain("  `factory ticket acme/a#41 a1 resume`");
+  expect(textOf(place)).toContain("  `factory ticket 'acme/a#41' a1 resume`");
   const informed = () =>
     place.calls.filter(({ name }) => name === "pullRequestActs.informWorkBlock").length;
   const before = informed();

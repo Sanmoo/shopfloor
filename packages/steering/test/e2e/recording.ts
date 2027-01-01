@@ -68,7 +68,7 @@ export const notices = {
         {
           kind: "text",
           title: "Resumo",
-          text: "Falta decidir a moeda.\nDê `factory ticket acme/app#41 cancel`.",
+          text: "Falta decidir a moeda.\nDê `factory ticket 'acme/app#41' cancel`.",
         },
       ],
     },

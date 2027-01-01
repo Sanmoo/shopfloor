@@ -36,7 +36,7 @@ const accept: Step = ({ give, kept, isAtRisk }) => {
   const shown = [...kept.replies.values()].findLast(
     (reply) => reply.kind === "refused" && reply.code === "discard-to-confirm",
   ) as { readonly next: string } | undefined;
-  return isAtRisk() && shown && give(shown.next.replace("factory ticket acme/a#41 ", ""));
+  return isAtRisk() && shown && give(shown.next.replace("factory ticket 'acme/a#41' ", ""));
 };
 /** Whoever canceled it left that there. */
 const giveUpTheRest: Journey = [(place) => place.isAtRisk() && place.give("w1 discard"), accept];

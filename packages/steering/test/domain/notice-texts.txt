@@ -6,7 +6,7 @@ A Factory tentou 3 vezes. A última falha: o ambiente sumiu.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta mais uma vez.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta mais uma vez.
 - Para desistir: retire a label `go`.
 
 #### attempts-exhausted: the publication, with what GitHub said
@@ -17,7 +17,7 @@ A Factory tentou 1 vez. A última falha: o GitHub recusou o envio.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta mais uma vez.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta mais uma vez.
 - Para desistir: retire a label `go`.
 
 O que o GitHub respondeu:
@@ -34,7 +34,7 @@ O pedido ao modelo foi recusado.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Corrija a causa. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta mais uma vez.
+- Corrija a causa. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta mais uma vez.
 - Para desistir: retire a label `go`.
 
 #### activity-failed: the code was refused
@@ -45,7 +45,7 @@ O código mudou numa atividade que só podia ler; esse código fica guardado e n
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Corrija a causa. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta mais uma vez.
+- Corrija a causa. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta mais uma vez.
 - Para desistir: retire a label `go`.
 
 #### profiles-exhausted: each model has its reason
@@ -56,7 +56,7 @@ O código mudou numa atividade que só podia ler; esse código fica guardado e n
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Espere o acesso voltar, ou regularize-o. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: recomeça a fila de modelos.
+- Espere o acesso voltar, ou regularize-o. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: recomeça a fila de modelos.
 - Mudar a fila na Definição e aplicá-la também libera, sem comando.
 - Para desistir: retire a label `go`.
 
@@ -68,7 +68,7 @@ O código mudou numa atividade que só podia ler; esse código fica guardado e n
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Espere o acesso voltar, ou regularize-o. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: recomeça a fila de modelos e tenta mais uma vez.
+- Espere o acesso voltar, ou regularize-o. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: recomeça a fila de modelos e tenta mais uma vez.
 - Mudar a fila na Definição e aplicá-la também libera, sem comando.
 - Para desistir: retire a label `go`.
 
@@ -81,7 +81,7 @@ A Definição aplicada não tem o agente revisor.
 **Quem resolve:** quem administra a Instalação da Factory
 
 - Devolva o agente à Definição e a aplique. A Factory confere de novo sozinha.
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: confere na hora.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: confere na hora.
 - Para desistir: retire a label `go`.
 
 #### activity-limit: time
@@ -92,7 +92,7 @@ Usou 91 de 90 minutos, e US$ 12,50 de US$ 20,00. 1 mensagem tem custo desconheci
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 91.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 91.
 - Para desistir: retire a label `go`.
 
 #### activity-limit: cost
@@ -103,7 +103,7 @@ Usou 1 de 90 minutos, e US$ 12,50 de US$ 12,50. 1 mensagem tem custo desconhecid
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume cost <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em dólares, maior que 12,50.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume cost <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em dólares, maior que 12,50.
 - Para desistir: retire a label `go`.
 
 #### activity-limit: cost, without a limit of time
@@ -114,7 +114,7 @@ Usou 1 minuto, e US$ 12,51 de US$ 12,50.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume cost <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em dólares, maior que 12,51.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume cost <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em dólares, maior que 12,51.
 - Para desistir: retire a label `go`.
 
 #### activity-limit: time, without a limit of cost
@@ -125,7 +125,7 @@ Usou 90 de 90 minutos, e US$ 3,20.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 90.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 90.
 - Para desistir: retire a label `go`.
 
 #### activity-limit: both, although only one of them stopped it
@@ -136,7 +136,7 @@ Usou 91 de 90 minutos, e US$ 12,50 de US$ 12,50. 2 mensagens têm custo desconhe
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n> cost <n>`: aumenta os dois limites desta atividade e continua. Os números são os novos limites totais dela: o primeiro, em minutos, maior que 91; o segundo, em dólares, maior que 12,50.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>`: aumenta os dois limites desta atividade e continua. Os números são os novos limites totais dela: o primeiro, em minutos, maior que 91; o segundo, em dólares, maior que 12,50.
 - Para desistir: retire a label `go`.
 
 #### activity-limit: both, as Execution says it, without a limit of cost
@@ -147,7 +147,7 @@ Usou 90 de 90 minutos, e US$ 3,20.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n> cost <n>`: aumenta os dois limites desta atividade e continua. Os números são os novos limites totais dela: o primeiro, em minutos, maior que 90; o segundo, em dólares, maior que 3,20.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>`: aumenta os dois limites desta atividade e continua. Os números são os novos limites totais dela: o primeiro, em minutos, maior que 90; o segundo, em dólares, maior que 3,20.
 - Para desistir: retire a label `go`.
 
 #### access-blocked: a server
@@ -158,7 +158,7 @@ A credencial não está configurada.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Regularize o acesso. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: verifica de novo.
+- Regularize o acesso. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: verifica de novo.
 - Para desistir: retire a label `go`.
 
 #### access-blocked: a model
@@ -169,7 +169,7 @@ A credencial não está configurada.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Regularize o acesso. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: verifica de novo.
+- Regularize o acesso. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: verifica de novo.
 - Para desistir: retire a label `go`.
 
 #### environment-failed: the construction failed, and its output has whatever it has
@@ -180,7 +180,7 @@ A construção da imagem falhou.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
+- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
 
 O que a construção escreveu:
@@ -200,7 +200,7 @@ A construção da imagem não terminou em 30 minutos.
 **Quem resolve:** quem administra a Instalação da Factory
 
 - Corrija `environments/node` na Definição e a aplique. Este Trabalho está preso à versão antiga: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
-- Se a falha foi passageira, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Se a falha foi passageira, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Para desistir: retire a label `go`.
 
 #### environment-failed: the image lacks something
@@ -216,7 +216,7 @@ A imagem foi construída, mas falta nela o que a Factory usa.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
+- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
 
 #### environment-failed: the Declaration has a name that calls somebody
@@ -227,7 +227,7 @@ A Declaração de ambiente é inválida: `a` @·acme/time` não é um arquivo co
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
+- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
 
 #### environment-failed: the Declaration is not there
@@ -238,7 +238,7 @@ A Declaração de ambiente não existe em `.factory/environment`.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
+- Corrija o ambiente em `main`. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo. Se o erro continuar igual, este Trabalho está preso à versão antiga do ambiente: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
 
 #### checkout-blocked: the branch is not there
@@ -249,7 +249,7 @@ A branch `main` não existe.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Crie a branch `main` no GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Crie a branch `main` no GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Se o destino certo é outro: corrija o alvo na Definição e a aplique. Este Trabalho está preso ao alvo antigo: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
 
@@ -261,7 +261,7 @@ A Factory não tem acesso ao repositório.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Devolva ao GitHub App o acesso ao repositório. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Devolva ao GitHub App o acesso ao repositório. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Para desistir: retire a label `go`.
 
 #### checkout-blocked: the disk is full
@@ -272,7 +272,7 @@ A Instalação está sem espaço.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Libere espaço no disco da Instalação. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Libere espaço no disco da Instalação. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Para desistir: retire a label `go`.
 
 #### checkout-blocked: Git refuses a name
@@ -283,7 +283,7 @@ O Git recusa o nome de um arquivo do commit `3f2a1b9`.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Corrija o nome do arquivo em `main`. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Corrija o nome do arquivo em `main`. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Para desistir: retire a label `go`.
 
 #### checkout-blocked: the version is damaged
@@ -294,7 +294,7 @@ A versão guardada não está íntegra.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Siga «Registro estragado», no guia de instalação. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Siga «Registro estragado», no guia de instalação. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Sem esse conserto, só resta desistir.
 - Para desistir: retire a label `go`.
 
@@ -306,7 +306,7 @@ Não foi possível copiar o repositório para a Instalação.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: prepara de novo.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: prepara de novo.
 - Para desistir: retire a label `go`.
 
 #### process-stuck: any
@@ -328,7 +328,7 @@ Um defeito da própria Factory a impediu de conduzir a atividade `build`. Ela te
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta de novo. Se o defeito continua, desista: uma versão nova da Factory não assume este Trabalho. Os commits guardados podem ser exportados pela CLI.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta de novo. Se o defeito continua, desista: uma versão nova da Factory não assume este Trabalho. Os commits guardados podem ser exportados pela CLI.
 - Para desistir: retire a label `go`.
 
 #### internal-failure: a result
@@ -339,7 +339,7 @@ Um defeito da própria Factory a impediu de aceitar o resultado da atividade `bu
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta de novo. Se o defeito continua, desista: uma versão nova da Factory não assume este Trabalho. Os commits guardados podem ser exportados pela CLI.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta de novo. Se o defeito continua, desista: uma versão nova da Factory não assume este Trabalho. Os commits guardados podem ser exportados pela CLI.
 - Para desistir: retire a label `go`.
 
 #### internal-failure: the publication
@@ -350,7 +350,7 @@ Um defeito da própria Factory a impediu de publicar a mudança. Ela tentou 6 ve
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta de novo. Se o defeito continua, desista: uma versão nova da Factory não assume este Trabalho. Os commits guardados podem ser exportados pela CLI.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta de novo. Se o defeito continua, desista: uma versão nova da Factory não assume este Trabalho. Os commits guardados podem ser exportados pela CLI.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: GitHub refused
@@ -361,7 +361,7 @@ O GitHub recusou o envio.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Ajuste a permissão ou a regra que a mensagem cita. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Ajuste a permissão ou a regra que a mensagem cita. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Se ela cita uma credencial falsa num commit: libere-a no GitHub, ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. Depois, use o mesmo comando.
 - Se a credencial é de verdade: troque-a no provedor dela. Depois, retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
@@ -380,7 +380,7 @@ Já existe uma referência com o nome da branch.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Apague ou renomeie `factory` no GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Apague ou renomeie `factory` no GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: GitHub refused, and nobody knows what was sent
@@ -391,7 +391,7 @@ O GitHub recusou o envio.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Ajuste a permissão ou a regra que a mensagem cita. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Ajuste a permissão ou a regra que a mensagem cita. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Se ela cita uma credencial falsa num commit: libere-a no GitHub, ou exporte os commits pela CLI e envie a branch, sem abrir o PR. Depois, use o mesmo comando.
 - Se a credencial é de verdade: troque-a no provedor dela. Depois, retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
@@ -404,7 +404,7 @@ Já existe uma referência com o nome da branch.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Apague ou renomeie essa referência no GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Apague ou renomeie essa referência no GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: several-pull-requests
@@ -415,7 +415,7 @@ Há mais de um PR com a marca deste Trabalho.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Retire a primeira linha da descrição do PR que não é deste Trabalho. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Retire a primeira linha da descrição do PR que não é deste Trabalho. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: foreign-pull-request
@@ -426,7 +426,7 @@ Já há um PR aberto para a branch, o #9, que a Factory não criou.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Feche esse PR. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Feche esse PR. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: other-repository
@@ -437,7 +437,7 @@ O repositório não é mais o mesmo.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- No GitHub, faça o nome do repositório levar de novo ao repositório em que o Trabalho começou. Mudar a Definição não resolve. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- No GitHub, faça o nome do repositório levar de novo ao repositório em que o Trabalho começou. Mudar a Definição não resolve. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Sem esse repositório, só resta desistir.
 - Para desistir: retire a label `go`.
 
@@ -449,7 +449,7 @@ A versão guardada não está íntegra.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Siga «Registro estragado», no guia de instalação. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Siga «Registro estragado», no guia de instalação. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Sem esse conserto, só resta desistir.
 - Para desistir: retire a label `go`.
 
@@ -483,7 +483,7 @@ A branch mudou no GitHub.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Desfaça a mudança no GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Desfaça a mudança no GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: pull-request-closed
@@ -494,7 +494,7 @@ O PR está fechado.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Desfaça a mudança no GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Desfaça a mudança no GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: target-changed
@@ -505,7 +505,7 @@ O destino do PR mudou para `release/2.x`.
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Desfaça a mudança no GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Desfaça a mudança no GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: no-answer
@@ -516,7 +516,7 @@ O GitHub não respondeu a tempo.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Confira o acesso ao GitHub. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Confira o acesso ao GitHub. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: no-access
@@ -527,7 +527,7 @@ A Factory não tem acesso ao repositório.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Devolva ao GitHub App o acesso ao repositório. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Devolva ao GitHub App o acesso ao repositório. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: workflow-not-allowed
@@ -538,7 +538,7 @@ Esta mudança altera `.github/workflows/ci.yml`, e este alvo não deixa a Factor
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Dê a permissão `Workflows` ao GitHub App e aceite-a na instalação dele; depois, ligue `changesWorkflows` no alvo, na Definição, e a aplique. Ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. A permissão vale para todos os repositórios do App. Só um alvo com `changesWorkflows` a usa para alterar workflows. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Dê a permissão `Workflows` ao GitHub App e aceite-a na instalação dele; depois, ligue `changesWorkflows` no alvo, na Definição, e a aplique. Ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. A permissão vale para todos os repositórios do App. Só um alvo com `changesWorkflows` a usa para alterar workflows. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: workflow-changed-here
@@ -549,7 +549,7 @@ Esta mudança altera `.github/workflows/ci.yml`, e o GitHub App não pode escrev
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Dê a permissão `Workflows` ao GitHub App e aceite-a na instalação dele. Ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. A permissão vale para todos os repositórios do App. Só um alvo com `changesWorkflows` a usa para alterar workflows. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Dê a permissão `Workflows` ao GitHub App e aceite-a na instalação dele. Ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. A permissão vale para todos os repositórios do App. Só um alvo com `changesWorkflows` a usa para alterar workflows. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: workflow-changed-on-target
@@ -560,7 +560,7 @@ A `main` mudou `.github/workflows/ci.yml` depois que este Trabalho começou, e o
 
 **Quem resolve:** quem cuida do repositório no GitHub
 
-- Dê a permissão `Workflows` ao GitHub App e aceite-a na instalação dele. Ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. A permissão vale para todos os repositórios do App. Só um alvo com `changesWorkflows` a usa para alterar workflows. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Dê a permissão `Workflows` ao GitHub App e aceite-a na instalação dele. Ou exporte os commits pela CLI e envie a branch `factory/41-0f9b6c1e`, no commit `3f2a1b9`, sem abrir o PR. A permissão vale para todos os repositórios do App. Só um alvo com `changesWorkflows` a usa para alterar workflows. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: definition-unreadable
@@ -571,7 +571,7 @@ A cópia guardada da Definição aplicada está estragada.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Conserte a Definição guardada, aplicando-a de novo. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Conserte a Definição guardada, aplicando-a de novo. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-blocked: something-new
@@ -582,7 +582,7 @@ Aconteceu algo novo.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta publicar de novo.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta publicar de novo.
 - Para desistir: retire a label `go`.
 
 #### publish-uncertain: any
@@ -593,7 +593,7 @@ O GitHub não respondeu, e as consultas acabaram.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Espere o GitHub voltar a responder. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: consulta de novo.
+- Espere o GitHub voltar a responder. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: consulta de novo.
 - Para desistir: retire a label `go`.
 
 #### records-unreadable: the request
@@ -604,7 +604,7 @@ O pedido guardado na Instalação está ilegível.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: verifica de novo.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: verifica de novo.
 - Se ele continua ilegível: retire a label `go`, espere o comentário de cancelamento e ponha-a de novo. A Factory lê o Ticket outra vez.
 - Para desistir: retire a label `go`.
 
@@ -616,7 +616,7 @@ A Definição guardada na Instalação está ilegível.
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Na CLI da Instalação, rode `factory definition check 1111111111111111111111111111111111111111`, que conserta a cópia. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: verifica de novo.
+- Na CLI da Instalação, rode `factory definition check 1111111111111111111111111111111111111111`, que conserta a cópia. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: verifica de novo.
 - Se ela não tem conserto: com outra versão da Definição aplicada, retire a label `go`, espere o comentário de cancelamento e ponha-a de novo.
 - Para desistir: retire a label `go`.
 
@@ -628,8 +628,8 @@ A Factory não conseguiu guardar o progresso: o ambiente não responde. Em risco
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Corrija a causa. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta guardar de novo.
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 discard`: mostra o que se perde e dá o código para aceitar a perda. Com ele, o Trabalho continua do último ponto guardado.
+- Corrija a causa. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta guardar de novo.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 discard`: mostra o que se perde e dá o código para aceitar a perda. Com ele, o Trabalho continua do último ponto guardado.
 - Para desistir: retire a label `go`.
 
 #### progress-at-risk: a list, and maybe more
@@ -640,8 +640,8 @@ A Factory não conseguiu guardar o progresso: o ambiente não responde. Em risco
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Corrija a causa. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta guardar de novo.
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 discard`: mostra o que se perde e dá o código para aceitar a perda. Com ele, o Trabalho continua do último ponto guardado.
+- Corrija a causa. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta guardar de novo.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 discard`: mostra o que se perde e dá o código para aceitar a perda. Com ele, o Trabalho continua do último ponto guardado.
 - Para desistir: retire a label `go`.
 
 #### progress-at-risk: without a list, nor an episode
@@ -652,8 +652,8 @@ A Factory não conseguiu guardar o progresso: o ambiente não responde. Em risco
 
 **Quem resolve:** quem administra a Instalação da Factory
 
-- Corrija a causa. Depois, na CLI da Instalação, `factory ticket acme/a#41 a1 resume`: tenta guardar de novo.
-- Para aceitar a perda: retire a label `go` e espere o comentário de cancelamento. Depois, na CLI da Instalação, `factory ticket acme/a#41 w1 discard`.
+- Corrija a causa. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume`: tenta guardar de novo.
+- Para aceitar a perda: retire a label `go` e espere o comentário de cancelamento. Depois, na CLI da Instalação, `factory ticket 'acme/a#41' w1 discard`.
 - Para desistir: retire a label `go`.
 
 #### work-limit: time
@@ -664,8 +664,8 @@ Usou 240 de 240 minutos, e US$ 22,32 de US$ 30,00.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n>`: aumenta o limite do Trabalho inteiro e continua. O número é o novo limite total dele, em minutos, maior que 240.
-- `factory ticket acme/a#41 limit minutes <n>` só muda o limite: o Trabalho continua parado até o comando acima.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n>`: aumenta o limite do Trabalho inteiro e continua. O número é o novo limite total dele, em minutos, maior que 240.
+- `factory ticket 'acme/a#41' limit minutes <n>` só muda o limite: o Trabalho continua parado até o comando acima.
 - Para desistir: retire a label `go`.
 
 #### work-limit: cost
@@ -676,8 +676,8 @@ Usou 1 de 240 minutos, e US$ 30,00 de US$ 30,00.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume cost <n>`: aumenta o limite do Trabalho inteiro e continua. O número é o novo limite total dele, em dólares, maior que 30,00.
-- `factory ticket acme/a#41 limit cost <n>` só muda o limite: o Trabalho continua parado até o comando acima.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume cost <n>`: aumenta o limite do Trabalho inteiro e continua. O número é o novo limite total dele, em dólares, maior que 30,00.
+- `factory ticket 'acme/a#41' limit cost <n>` só muda o limite: o Trabalho continua parado até o comando acima.
 - Para desistir: retire a label `go`.
 
 #### work-limit: both
@@ -688,8 +688,8 @@ Usou 240 de 240 minutos, e US$ 30,00 de US$ 30,00.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n> cost <n>`: aumenta os dois limites do Trabalho inteiro e continua. Os números são os novos limites totais dele: o primeiro, em minutos, maior que 240; o segundo, em dólares, maior que 30,00.
-- `factory ticket acme/a#41 limit minutes <n>` só muda o limite: o Trabalho continua parado até o comando acima.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>`: aumenta os dois limites do Trabalho inteiro e continua. Os números são os novos limites totais dele: o primeiro, em minutos, maior que 240; o segundo, em dólares, maior que 30,00.
+- `factory ticket 'acme/a#41' limit minutes <n>` só muda o limite: o Trabalho continua parado até o comando acima.
 - Para desistir: retire a label `go`.
 
 #### work-limit: raised before anybody was told
@@ -700,8 +700,8 @@ Usou 1 de 240 minutos, e US$ 30,00 de US$ 50,00.
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Na CLI da Instalação, `factory ticket acme/a#41 a1 resume minutes <n> cost <n>`: aumenta os dois limites do Trabalho inteiro e continua. Os números são os novos limites totais dele: o primeiro, em minutos, maior que 1; o segundo, em dólares, maior que 30,00.
-- `factory ticket acme/a#41 limit minutes <n>` só muda o limite: o Trabalho continua parado até o comando acima.
+- Na CLI da Instalação, `factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>`: aumenta os dois limites do Trabalho inteiro e continua. Os números são os novos limites totais dele: o primeiro, em minutos, maior que 1; o segundo, em dólares, maior que 30,00.
+- `factory ticket 'acme/a#41' limit minutes <n>` só muda o limite: o Trabalho continua parado até o comando acima.
 - Para desistir: retire a label `go`.
 
 #### needs-intervention: nothing changed, and nobody said anything
@@ -778,7 +778,7 @@ O commit do PR não apareceu em `main` até agora. Alguém pode ter reescrito ou
 
 **Quem resolve:** quem cuida deste Ticket
 
-- Confira se o código do PR está em `main`. Esteja ou não, para encerrar o Trabalho: na CLI da Instalação, `factory ticket acme/a#41 cancel`. Ele fica como cancelado.
+- Confira se o código do PR está em `main`. Esteja ou não, para encerrar o Trabalho: na CLI da Instalação, `factory ticket 'acme/a#41' cancel`. Ele fica como cancelado.
 - Sem a CLI: com o Ticket aberto, retire a label `go`.
 - Se falta acesso ao repositório, fale com quem administra a Instalação.
 - A Factory confere de novo sozinha.
@@ -792,4 +792,4 @@ O Trabalho está para encerrar, e antes ela precisa saber disso. Faz mais de 30 
 **Quem resolve:** quem administra a Instalação da Factory
 
 - Confira se o GitHub App ainda tem acesso ao repositório. A Factory confere de novo sozinha.
-- Para não esperar: na CLI da Instalação, `factory ticket acme/a#41 cancel`. Em até meia hora, o Trabalho fica como cancelado. Se o PR foi integrado, e a Factory conseguir lê-lo depois, o Ticket conta como entregue.
+- Para não esperar: na CLI da Instalação, `factory ticket 'acme/a#41' cancel`. Em até meia hora, o Trabalho fica como cancelado. Se o PR foi integrado, e a Factory conseguir lê-lo depois, o Ticket conta como entregue.

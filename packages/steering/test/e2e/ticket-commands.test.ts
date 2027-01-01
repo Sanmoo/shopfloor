@@ -59,7 +59,7 @@ ticketCommandsContractTests("stand-in", async () => {
     if (left === 0) return nothingAtRisk;
     const known = `00000${left}`;
     const loss = { commits: Array(left).fill("`c3d4e5f`"), dataMissing: false, safePoint: null };
-    const next = `factory ticket ${ticket} w1 discard ${known}`;
+    const next = `factory ticket '${ticket}' w1 discard ${known}`;
     if (code !== known) return toConfirm(loss, { line: next, code: known, goesOn: false });
     left = 0;
     return wasDiscardedAfterEnd(1, loss);
@@ -119,7 +119,7 @@ ticketCommandsContractTests("stand-in", async () => {
   commands.answerTo = (text) => {
     const reading = readCommand(text);
     if (reading.kind === "malformed")
-      return { kind: "malformed", forms: [`factory ticket ${ticket} cancel — one`] };
+      return { kind: "malformed", forms: [`factory ticket '${ticket}' cancel — one`] };
     return reading.kind === "read"
       ? answerTo(reading.act as Parameters<typeof answerTo>[0])
       : outOfRange(ticket, reading.limit, reading.form);

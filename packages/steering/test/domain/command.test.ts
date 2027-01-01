@@ -9,7 +9,7 @@ import {
 import { commandLine, formLines, outOfRangeTexts } from "../../src/domain/texts/command.ts";
 
 const ticket = "acme/app#41";
-const start = `factory ticket ${ticket} `;
+const start = `factory ticket '${ticket}' `;
 const minutes = (value: number): Limit => ({ limit: "minutes", value });
 const cost = (value: number): Limit => ({ limit: "cost", value });
 
@@ -167,7 +167,7 @@ test.for([
   "a1 reply 60",
   "constructor",
   // A whole line, also of another ticket.
-  "factory ticket acme/app#42 cancel",
+  "factory ticket 'acme/app#42' cancel",
   "/factory cancel",
 ])("%j is no command", (text) => {
   expect(readCommand(text)).toEqual({ kind: "malformed" });
@@ -196,22 +196,22 @@ test("the range comes out in the text", () => {
 test("who wrote no command gets each form, with what it does", () => {
   const lines = formLines(ticket);
   expect(lines.join("\n")).toBe(`\
-factory ticket acme/app#41 interrupt — interrompe o Trabalho da Factory neste Ticket e guarda o que já foi feito
-factory ticket acme/app#41 resume — continua o Trabalho que foi interrompido
-factory ticket acme/app#41 cancel — encerra o Trabalho sem entregar. Não dá para desfazer
-factory ticket acme/app#41 check — tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket. Não faz o que um Aviso pede
-factory ticket acme/app#41 limit minutes <n> — fixa o limite de tempo do Trabalho inteiro, em minutos: só o número, inteiro e sem ponto, como 1500. O que parou continua parado
-factory ticket acme/app#41 limit cost <n> — fixa o limite de custo do Trabalho inteiro, em dólares: só o número, sem separador de milhar, como 1500 ou 12,50. O que parou continua parado
-factory ticket acme/app#41 aN resume — continua depois de um Aviso, com o que ele pede já feito. No lugar de aN, ponha o número do Aviso, como a1
-factory ticket acme/app#41 aN resume minutes <n> — fixa o limite de tempo de que o Aviso fala, em minutos, como 1500, e continua
-factory ticket acme/app#41 aN resume cost <n> — fixa o limite de custo de que o Aviso fala, em dólares, como 1500 ou 12,50, e continua
-factory ticket acme/app#41 aN resume minutes <n> cost <n> — fixa os dois limites, em minutos, como 1500, e em dólares, como 12,50, e continua
-factory ticket acme/app#41 aN limit minutes <n> — fixa o limite de tempo de que o Aviso fala, em minutos, como 1500. O que parou continua parado
-factory ticket acme/app#41 aN limit cost <n> — fixa o limite de custo de que o Aviso fala, em dólares, como 1500 ou 12,50. O que parou continua parado
-factory ticket acme/app#41 aN discard — mostra o que a Factory não conseguiu guardar e dá o código para aceitar a perda. Nada se perde ainda
-factory ticket acme/app#41 aN discard <código> — aceita perder o que foi mostrado com esse código
-factory ticket acme/app#41 wN discard — o mesmo que aN discard, num Trabalho que já terminou. No lugar de wN, ponha o número dele, como w1
-factory ticket acme/app#41 wN discard <código> — aceita perder o que foi mostrado com esse código, num Trabalho que já terminou`);
+factory ticket 'acme/app#41' interrupt — interrompe o Trabalho da Factory neste Ticket e guarda o que já foi feito
+factory ticket 'acme/app#41' resume — continua o Trabalho que foi interrompido
+factory ticket 'acme/app#41' cancel — encerra o Trabalho sem entregar. Não dá para desfazer
+factory ticket 'acme/app#41' check — tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket. Não faz o que um Aviso pede
+factory ticket 'acme/app#41' limit minutes <n> — fixa o limite de tempo do Trabalho inteiro, em minutos: só o número, inteiro e sem ponto, como 1500. O que parou continua parado
+factory ticket 'acme/app#41' limit cost <n> — fixa o limite de custo do Trabalho inteiro, em dólares: só o número, sem separador de milhar, como 1500 ou 12,50. O que parou continua parado
+factory ticket 'acme/app#41' aN resume — continua depois de um Aviso, com o que ele pede já feito. No lugar de aN, ponha o número do Aviso, como a1
+factory ticket 'acme/app#41' aN resume minutes <n> — fixa o limite de tempo de que o Aviso fala, em minutos, como 1500, e continua
+factory ticket 'acme/app#41' aN resume cost <n> — fixa o limite de custo de que o Aviso fala, em dólares, como 1500 ou 12,50, e continua
+factory ticket 'acme/app#41' aN resume minutes <n> cost <n> — fixa os dois limites, em minutos, como 1500, e em dólares, como 12,50, e continua
+factory ticket 'acme/app#41' aN limit minutes <n> — fixa o limite de tempo de que o Aviso fala, em minutos, como 1500. O que parou continua parado
+factory ticket 'acme/app#41' aN limit cost <n> — fixa o limite de custo de que o Aviso fala, em dólares, como 1500 ou 12,50. O que parou continua parado
+factory ticket 'acme/app#41' aN discard — mostra o que a Factory não conseguiu guardar e dá o código para aceitar a perda. Nada se perde ainda
+factory ticket 'acme/app#41' aN discard <código> — aceita perder o que foi mostrado com esse código
+factory ticket 'acme/app#41' wN discard — o mesmo que aN discard, num Trabalho que já terminou. No lugar de wN, ponha o número dele, como w1
+factory ticket 'acme/app#41' wN discard <código> — aceita perder o que foi mostrado com esse código, num Trabalho que já terminou`);
   // Filled in and copied with its explanation: the shell finds nothing to act on, and it asks for nothing.
   for (const line of lines) {
     const text = line

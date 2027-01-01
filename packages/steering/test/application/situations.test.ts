@@ -70,7 +70,7 @@ describe("each line of a notice is taken, and the ones of the Work too", () => {
     const before = [new Map(kept.tickets), new Map(kept.works)] as const;
     const answers: [line: string, kind: string][] = [];
     for (const line of work.acts) {
-      const text = line.replace(`factory ticket ${ticket} `, "").replaceAll("<n>", "1000");
+      const text = line.replace(`factory ticket '${ticket}' `, "").replaceAll("<n>", "1000");
       answers.push([text, (await give(text)).kind]);
       for (const [id, one] of before[0]) kept.tickets.set(id, one);
       for (const [unit, one] of before[1]) kept.works.set(unit, one);
@@ -92,8 +92,8 @@ describe("each line of a notice is taken, and the ones of the Work too", () => {
     const place = await stopped("time-exhausted");
     await place.give("limit minutes 30");
     const { known, work, answers } = await giveAll(place);
-    expect(known.notices[0]!.acts).toEqual([`factory ticket ${ticket} a1 limit minutes <n>`]);
-    expect(work.acts).toContain(`factory ticket ${ticket} limit minutes <n>`);
+    expect(known.notices[0]!.acts).toEqual([`factory ticket '${ticket}' a1 limit minutes <n>`]);
+    expect(work.acts).toContain(`factory ticket '${ticket}' limit minutes <n>`);
     expect(answers.map(([, kind]) => kind)).not.toContain("refused");
     expect(await place.give("a1 resume minutes 1000")).toMatchObject({ code: "no-balance" });
   });
@@ -103,7 +103,7 @@ describe("each line of a notice is taken, and the ones of the Work too", () => {
     expect(known.notices).toMatchObject([
       {
         code: "activity-failed",
-        acts: ["resume", "limit"].map((act) => `factory ticket ${ticket} a1 ${act} minutes <n>`),
+        acts: ["resume", "limit"].map((act) => `factory ticket '${ticket}' a1 ${act} minutes <n>`),
       },
     ]);
     expect(answers[0]).toEqual(["a1 resume minutes 1000", "pending"]);
@@ -122,7 +122,7 @@ describe("each line of a notice is taken, and the ones of the Work too", () => {
     place.operatingCondition.isStopping = true;
     const { work, answers } = await giveAll(place);
     expect(work.acts).toEqual(
-      ["a1 resume", "a1 discard"].map((act) => `factory ticket ${ticket} ${act}`),
+      ["a1 resume", "a1 discard"].map((act) => `factory ticket '${ticket}' ${act}`),
     );
     expect(answers).toEqual([
       ["a1 resume", "pending"],
@@ -215,7 +215,7 @@ describe("the pull request", () => {
     };
     place.show(1, { kind: "closed" });
     const work = await expectAll("o PR está fechado; reabra-o, ou cancele o Trabalho");
-    expect(work.acts).toContain(`factory ticket ${ticket} cancel`);
+    expect(work.acts).toContain(`factory ticket '${ticket}' cancel`);
     await place.give("interrupt");
     expect((await shown(place)).work.status.text).toBe("interrompido");
     await place.give("resume");
@@ -304,7 +304,7 @@ describe("what an ended Work could not save", () => {
     const acts = async () => (await shown(place)).work.acts;
     say({ ...episode, openedAt: at("09:52:00") }, episode);
     expect(await since()).toBe(at("09:50:00"));
-    expect(await acts()).toEqual([`factory ticket ${ticket} w1 discard`]);
+    expect(await acts()).toEqual([`factory ticket '${ticket}' w1 discard`]);
     say();
     expect(await since()).toBeNull();
     expect(await acts()).toEqual([]);
@@ -318,7 +318,7 @@ describe("what an ended Work could not save", () => {
     await give("a1 discard");
     await go(1);
     const { next } = kept.replies.get("1-c1") as { readonly next: string };
-    await give(next.replace(`factory ticket ${ticket} `, ""));
+    await give(next.replace(`factory ticket '${ticket}' `, ""));
     await go(2);
     const lost = ["`c3d4e5f` `ajusta o parser`"];
     expect((await shown(place)).work.discards).toMatchObject([{ by: "ana", lost }]);
