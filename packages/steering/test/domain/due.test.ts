@@ -81,6 +81,9 @@ test("a run stopped by the reserve reached the limit, and a Work that only waits
     stopOpened(running, { run: "r1", number: 1 }, sampleStop(code));
   expect(isLimitReached(stopped("reserve-exhausted"))).toBe(true);
   expect(isLimitReached(stopped("time-exhausted"))).toBe(false);
+  const [time, reserve] = [sampleStop("time-exhausted"), sampleStop("reserve-exhausted")];
+  const both = { ...time, causes: [...time.causes, ...reserve.causes] };
+  expect(isLimitReached(stopOpened(running, { run: "r1", number: 1 }, both))).toBe(true);
   const all = spent(240, 0, 30);
   expect(isLimitReached(runOver(running, "r1", { outcome: "concluded", spent: all }))).toBe(false);
 });
@@ -99,6 +102,16 @@ test("another limit is the reserve of the current run, less what the ones before
   // The same numbers are not another version.
   const again = fix(300, 30, fix(300, 30));
   expect(again.currentRun!.reserve.version).toBe(2);
+  // Only one of them may change, and the limit does also when the reserve stays at zero.
+  expect(fix(301, 30, again).currentRun!.reserve).toMatchObject({ version: 3, minutes: 205 });
+  expect(fix(300, 31, again).currentRun!.reserve).toMatchObject({
+    version: 3,
+    costMicroUsd: 8_680_000,
+  });
+  expect(fix(50, 1, fix(60, 1))).toMatchObject({
+    limits: { minutes: 50 },
+    currentRun: { reserve: { version: 2 } },
+  });
   expect(fix(300, 30, after(spent(1, 0, 0)))).toMatchObject({
     limits: { minutes: 300, costMicroUsd: 30_000_000 },
     currentRun: null,
