@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { scenarios } from "@factory/shared/scenarios";
 import { beforeAll, expect, type TestContext } from "vitest";
 import { files, repositoryIn } from "./definition-repository.ts";
+import { withGitHub } from "./github.ts";
 import { fasterBy, installedFor, keepCompiled } from "./installed.ts";
 
 beforeAll(keepCompiled);
@@ -28,7 +29,9 @@ async function type(world: World, typed: string) {
   const line = typed.replace("c1", source.commit);
   // One line in a process of its own is enough to prove who signs there: the user of the machine.
   const isAlone = typed.startsWith("factory definition apply") && !controller;
-  const said = isAlone ? await world.run(line).ended() : await world.line(line);
+  const said = isAlone
+    ? await world.run(line, { before: withGitHub }).ended()
+    : await world.line(line);
   const { code, out } = said as { code: number | null; out: string };
   const shown = out.replaceAll(source.version, "repositório@c1").replaceAll(source.commit, "c1");
   world.answers.push({ typed, code, out: shown });
@@ -52,7 +55,7 @@ scenarios(import.meta.filename, begin, {
   },
   "que o `config.yaml` aponta para o repositório da Definição, em que o alvo só permite mandar dados para {code}":
     async (world, destination) => {
-      const target = "environment: { from: target }";
+      const target = "environment: { from: definition, name: node }";
       const forbidding = `${target}, allowedDestinations: [${destination}]`;
       const factory = files["factory.yaml"].replace(target, forbidding);
       world.source = await repositoryIn(world.root, { ...files, "factory.yaml": factory });
@@ -63,7 +66,7 @@ scenarios(import.meta.filename, begin, {
       world.source = await repositoryIn(world.root, { ...files, "factory.yaml": factory });
     },
   "que o Controlador partiu": async (world) => {
-    world.controller = world.run("factory run", { before: fasterBy(10) });
+    world.controller = world.run("factory run", { before: fasterBy(10) + withGitHub });
     await world.controller.hasSaid("controller-started");
   },
   "que a Configuração e a Definição, que cita a credencial {code}, estão aplicadas": async (

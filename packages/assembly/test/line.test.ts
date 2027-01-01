@@ -13,9 +13,8 @@ beforeAll(keepCompiled);
 test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);
   const answered: string[] = [];
-  const code = await live({}, async (administration, definition, resources, execution) => {
-    const views = viewsStandIn();
-    const contracts = { ...administration, ...definition, ...resources, ...execution, views };
+  const code = await live({}, async (...created) => {
+    const contracts = Object.assign({ views: viewsStandIn() }, ...created) as object;
     const all = Object.entries(contracts).flatMap(([subject, contract]) => {
       const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       return Object.keys(contract).map((operation) => `${words}.${operation}`);

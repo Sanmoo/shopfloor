@@ -1,16 +1,29 @@
+import { generateKeyPairSync } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { runGit } from "@factory/shared/command";
-import { assert } from "vitest";
+import { assert, vi } from "vitest";
+import { send } from "./github.ts";
 import { example } from "./installation.ts";
 
-/** A Definition that the Release accepts, without any warning. */
+const { privateKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
+/** The one of the App, in the place that `config.yaml` says. */
+export async function writeKey(root: string) {
+  await mkdir(join(root, "credentials"), { recursive: true });
+  await writeFile(join(root, "credentials/github-app.pem"), privateKey, { mode: 0o600 });
+}
+
+/** A Definition that the Release accepts, without any warning. The environment of the target is here: the one of a target comes by `git`, from GitHub. */
 export const files = {
   "factory.yaml": `version: 1
 profiles:
   sonnet: { harness: pi, provider: claude-bridge, model: claude-sonnet-5-6, reasoning: high, credential: claude-login }
 targets:
-  shop: { repository: acme/shop, base: main, implementation: standard, environment: { from: target } }
+  shop: { repository: acme/shop, base: main, implementation: standard, environment: { from: definition, name: node } }
 sources:
   issues: { tracker: github, target: shop, admissionLabel: ready-for-agent }
 `,
@@ -39,10 +52,13 @@ entries:
       outcome: complete
 `,
   "prompts/build.md": "Implemente o Ticket.\n",
+  "environments/node/Dockerfile": "FROM debian:13\n",
 };
 
-/** The team's repository, in the place that `config.yaml` says. */
+/** The team's repository, in the place that `config.yaml` says, and GitHub, which has the targets. */
 export async function repositoryIn(root: string, content: Record<string, string> = files) {
+  vi.stubGlobal("fetch", send);
+  await writeKey(root);
   const repository = join(root, "definition");
   const git = async (...args: string[]) => {
     const person = { GIT_AUTHOR_NAME: "Ana", GIT_AUTHOR_EMAIL: "ana@example.invalid" };

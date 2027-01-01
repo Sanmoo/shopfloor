@@ -76,6 +76,7 @@ function fallsIn(steps: readonly string[]) {
 const newRecords = [
   "administration/records.db",
   "definition/records.db",
+  "engineering/records.db",
   "execution/records.db",
   "resources/records.db",
   "state.json",
@@ -206,6 +207,8 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "sync records.new/resources",
     "create records.new/execution",
     "sync records.new/execution",
+    "create records.new/engineering",
+    "sync records.new/engineering",
     "write records.new/a copy",
     "move records.new/a copy records.new/state.json",
     "sync records.new",
@@ -219,6 +222,9 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "remove records/resources/transfers",
     "create records/resources/transfers",
     "remove records/execution/outgoing",
+    "remove records/engineering/incoming",
+    "create records/engineering/repositories",
+    "create records/engineering/incoming",
     "remove run/controller.sock",
   ]);
 });

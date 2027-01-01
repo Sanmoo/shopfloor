@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -77,14 +79,26 @@ test("the signal of the host leads to the confirmed stop, also when it is repeat
   expect(await ended()).toMatchObject({ code: 0, signal: null });
 });
 
-test("a fall does not keep the next process out", async (t) => {
-  const { socket, run } = await installedFor(t);
+test("a fall does not keep the next process out, which ends only the `git` that worked in its records", async (t) => {
+  const { root, socket, run } = await installedFor(t);
   const fallen = run("factory run");
   await fallen.hasSaid("controller-started");
   fallen.send("SIGKILL");
   await fallen.ended();
   expect(existsSync(socket)).toBe(true);
-  await run("factory run").hasSaid("controller-started");
+  // They wait for what nobody writes.
+  const [left, other] = [join(root, "records/engineering"), root].map((cwd) => {
+    const git = spawn("git", ["hash-object", "--stdin"], {
+      cwd,
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    t.onTestFinished(() => void git.kill("SIGKILL"));
+    return git;
+  });
+  const ended = once(left!, "exit");
+  await run("factory run", { before: fasterBy(10) }).hasSaid("controller-started");
+  expect(await ended).toEqual([null, "SIGKILL"]);
+  expect(other).toMatchObject({ exitCode: null, signalCode: null });
 });
 
 test("one process attends the CLI, and another is refused", async (t) => {
@@ -102,6 +116,7 @@ test("one process attends the CLI, and another is refused", async (t) => {
   expect(await readdir(join(root, "records"))).toEqual([
     "administration",
     "definition",
+    "engineering",
     "execution",
     "resources",
     "state.json",
