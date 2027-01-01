@@ -6,29 +6,13 @@ import type { StopActs } from "@factory/execution/api/stop-acts";
 import type { Slots } from "@factory/resources/api/slots";
 import type { Receiver } from "../domain/work/debts.ts";
 import { type Due, dueTo, keyOf, paid, runOver } from "../domain/work/work.ts";
+import type { Ask } from "./ask.ts";
 import type { WorkRepository } from "./ports.ts";
+import { readWork } from "./work-record.ts";
 
 /** The ones that somebody pays. What is owed to the ticket stays recorded: nobody writes it there yet. */
 export type Payable = Exclude<Receiver, "ticket">;
 export const isPayable = (receiver: Receiver): receiver is Payable => receiver !== "ticket";
-
-/** Each one answers from its own records, at once. Who takes this long does not answer, and may not hold an agent that has to stop. */
-const mostSeconds = 10;
-
-/** The answer, or nothing as soon as `signal` aborts: nobody waits for who does not answer. */
-async function unlessStopped<Answer>(
-  signal: AbortSignal,
-  call: () => Promise<Answer>,
-): Promise<Answer | undefined> {
-  const { promise, resolve } = Promise.withResolvers<undefined>();
-  const stop = () => resolve(undefined);
-  signal.addEventListener("abort", stop);
-  try {
-    return await Promise.race([call(), promise]);
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
 
 /** Tells each receiver what a Work owes to it, one thing at a time, until it answers. */
 export function createPay({
@@ -36,7 +20,7 @@ export function createPay({
   execution: { runControl, runReserve, stopActs, runUnits },
   engineering: { workUnits },
   resources: { slots },
-  within,
+  ask,
 }: {
   readonly works: WorkRepository;
   readonly execution: {
@@ -47,7 +31,7 @@ export function createPay({
   };
   readonly engineering: { readonly workUnits: WorkUnits };
   readonly resources: { readonly slots: Slots };
-  readonly within: <T>(seconds: number, work: (late: AbortSignal) => Promise<T>) => Promise<T>;
+  readonly ask: Ask;
 }) {
   type Told = Extract<Due, { readonly to: Payable }>;
 
@@ -70,12 +54,8 @@ export function createPay({
     }
   }
 
-  function next(unit: string, receiver: Payable): Told | undefined {
-    const work = works.find(unit);
-    if (work === undefined || work === "damaged")
-      throw new Error(`the Work ${unit} cannot be read`);
-    return dueTo(work, receiver);
-  }
+  const next = (unit: string, receiver: Payable): Told | undefined =>
+    dueTo(readWork(works, unit), receiver);
 
   return {
     /** What names the next thing to go out to a receiver. undefined: nothing is owed to it. */
@@ -98,12 +78,8 @@ export function createPay({
       };
       let answer: Awaited<ReturnType<typeof tell>> | undefined;
       try {
-        answer = await within(mostSeconds, (late) =>
-          unlessStopped(signal, () => unlessStopped(late, () => tell(unit, due))),
-        );
         // Asked again, it changes nothing: what was asked for before, and arrives after all, is an older version, or the same identity.
-        if (answer === undefined && !signal.aborted)
-          throw new Error(`${keyOf(due)} of the Work ${unit} had no answer in ${mostSeconds} s`);
+        answer = await ask(signal, `${keyOf(due)} of the Work ${unit}`, () => tell(unit, due));
       } catch (error) {
         // Something else took its place in the meantime, and goes out at once: nobody needs this one any more.
         if (!isStillDue()) return undefined;
