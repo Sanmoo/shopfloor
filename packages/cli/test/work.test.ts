@@ -121,7 +121,7 @@ ${loose}  avulso     não`;
 O arquivo parte do commit ${dependsOn}, que está no repositório. Para trazer os commits a um clone dele:
 
   git fetch origin
-  git fetch '${file}' 'refs/*:refs/factory-export/*'
+  git fetch --no-prune '${file}' 'refs/*:refs/factory-export/*'
 `;
 
   test("into a folder of who asks, with what to do with the file", async () => {
