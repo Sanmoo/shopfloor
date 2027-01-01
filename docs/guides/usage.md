@@ -411,9 +411,10 @@ factory status
 ```
 
 ```text
-Release      0.1.0
-Controlador  rodando desde 2026-12-30 01:06 UTC
-Vagas        0 de 1
+Release          0.1.0
+Controlador      rodando desde 2026-12-30 01:06 UTC
+Vagas            0 de 1
+Fontes lidas em  2026-12-30 11:03 UTC
 
 ESPERA UMA PESSOA
 Nada espera uma pessoa.
@@ -423,7 +424,9 @@ Configuração  revisão 1
 Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
 
-**Nesta Release, `factory status` e `factory problem` ainda não falam de Tickets.** Com um Trabalho parado num Aviso, a tela também diz «Nada espera uma pessoa.»: quem chama você é o comentário da Factory no Ticket.
+**«Fontes lidas em»** é a hora da última leitura dos Tickets no GitHub. Um Ticket que a Factory recusou sai em «Espera uma pessoa», com o motivo e como tentar de novo.
+
+**Nesta Release, `factory status` ainda não diz que um Trabalho espera você.** Quem chama é o comentário da Factory no Ticket, e `factory ticket 'ana/loja#41'` mostra o mesmo Aviso.
 
 Quando algo espera você, a linha que resolve ou explica vem logo abaixo, pronta para copiar. Aqui, alguém editou o `config.yaml` e ainda não o aplicou:
 
@@ -432,9 +435,10 @@ factory status
 ```
 
 ```text
-Release      0.1.0
-Controlador  rodando desde 2026-12-30 01:06 UTC
-Vagas        0 de 1
+Release          0.1.0
+Controlador      rodando desde 2026-12-30 01:06 UTC
+Vagas            0 de 1
+Fontes lidas em  2026-12-30 11:03 UTC
 
 ESPERA UMA PESSOA
 O quê         Situação                          Desde
@@ -448,7 +452,7 @@ Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b
 
 Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Com alguma ocupada, uma tabela diz por quem, desde quando e o que falta para soltá-la.
 
-Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3. Nesta Release, faltam duas: se o que não abre é `records/engineering/records.db` ou `records/steering/records.db`, a tela não avisa, e quem diz é `factory run`.
+Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3. Nesta Release, falta uma: se o que não abre é `records/engineering/records.db`, a tela não avisa, e quem diz é `factory run`.
 
 As horas saem no fuso de `timeZone`, do `config.yaml`.
 
@@ -470,7 +474,7 @@ factory config      Mostra a Configuração vigente; as revisões dela; confere 
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
-factory ticket      Manda um comando a um Ticket. `check` tenta de novo o que parou
+factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. `check` tenta de novo o que parou
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -605,13 +609,15 @@ Se o commit não existe mais no repositório, depois de um `push --force`, por e
 
 `factory definition --history` lista as 50 últimas aplicações. `--limit` muda esse número, de 1 a 1.000.
 
-**`ticket`** manda um comando a um Ticket que a Factory assumiu. Quando um Trabalho precisa de você, o Aviso no Ticket já traz a linha.
+**`ticket`** lista os Tickets, mostra um e lhe manda um comando. Quando um Trabalho precisa de você, o Aviso já traz a linha, no Ticket e aqui.
 
 ```sh
 factory help ticket
 ```
 
 ```text
+factory ticket [--source <fonte>]    Lista os Tickets
+factory ticket <referência>          Com a referência, mostra um
 factory ticket <referência> <texto>  Manda um comando a um Ticket. `check` tenta de novo o que parou
 
 O `<texto>` é um destes:
@@ -630,6 +636,56 @@ check                               Tenta de novo, uma vez, o que a Factory deix
 ```
 
 **Ponha a referência entre aspas:** `'ana/loja#41'`. Sem elas, o zsh com a opção `extendedglob` lê o `#` como parte de um padrão e recusa a linha, com «no matches found». O endereço da issue também serve. `a1` é o número de um Aviso, e `w1`, o de um Trabalho: os dois estão nos comentários da Factory no Ticket.
+
+A lista traz os Tickets com a label e os que têm um Trabalho aberto, e diz quando cada fonte foi lida. Um Ticket recusado traz o motivo.
+
+```sh
+factory ticket
+```
+
+```text
+FONTES
+Fonte  Lida em               Problema
+loja   2026-12-30 11:03 UTC  —
+
+TICKETS
+Ticket       Aberto  Recusas
+ana/loja#41  w1      —
+ana/loja#62  w1      —
+```
+
+Com a referência, a tela mostra o que espera alguém, o que já foi mandado, com o resultado, e o que a Factory ainda tem por escrever no Ticket:
+
+```sh
+factory ticket 'ana/loja#41'
+```
+
+```text
+Título    Somar o frete
+Endereço  https://github.com/ana/loja/issues/41
+Fonte     loja
+Leitura   autorizado, lido em 2026-12-30 11:03 UTC
+
+AVISOS
+Aviso  Título                                             Quem resolve          Desde
+a1     A atividade `implement` chegou ao limite de tempo  quem cuida do Ticket  2026-12-30 10:10 UTC
+  O que houve: Usou 240 de 240 minutos, e US$ 9,80 de US$ 25,00.
+  factory ticket 'ana/loja#41' a1 resume minutes <n>
+  factory ticket 'ana/loja#41' a1 limit minutes <n>
+
+AVISO A1
+  | Na CLI da Instalação, `factory ticket 'ana/loja#41' a1 resume minutes <n>`: aumenta o limite
+  | desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 240.
+  | Para desistir: retire a label `ready-for-agent`.
+
+TRABALHOS
+Trabalho  Desfecho   Fim
+w1        em aberto  —
+```
+
+O texto de um Aviso, e o que um agente ou o GitHub escreveu, saem depois de uma barra, `|`. Uma linha `factory …` fora dela é sempre da Factory.
+
+Para mandar um comando, ponha-o depois da referência:
 
 ```sh
 factory ticket 'ana/loja#41' a1 resume minutes 300
