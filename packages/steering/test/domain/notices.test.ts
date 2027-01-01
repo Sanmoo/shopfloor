@@ -136,10 +136,6 @@ test("the same work at risk is told once, by whoever says it, and also after the
     { key: `stop ${stop}`, stop, run: "r1", facts: { episode: null } },
   ]);
   expect(look(stoppedBy(defect), atRisk)).toMatchObject([{ ...known, stop }]);
-  // It is the same one that keeps the next sandbox from being prepared.
-  const blocked = stopWith(["preparation-blocked"], "no-access");
-  expect(look(stoppedBy(defect, blocked), atRisk)).toMatchObject([{ ...known, stop }]);
-  expect(look(stoppedBy(blocked), atRisk)).toMatchObject([{ ...known, stop: blocked.stop }]);
   // What Engineering says is newer than the stop. Without an answer, what the stop says stays.
   const heard = { ...unheard, causes: [{ ...cause!, details: { kind: "risk", risk } as const }] };
   const newer = { ...atRisk, risks: [{ ...risk, safePoint: "3".repeat(40) }] };

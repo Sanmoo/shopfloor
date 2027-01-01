@@ -64,12 +64,10 @@ function ofStop(
   const first = told.find(({ code }) => code === "profiles-exhausted") ?? told[0];
   if (first === undefined) return [];
   const { code, cause } = first;
-  const { risks, change } = found;
+  const { change } = found;
   const subject = { key: `stop ${stop}`, stop, run };
 
   if (code === "progress-at-risk") return [ofRisk(cause, subject, found)];
-  // What could not be saved before keeps the next sandbox from being prepared.
-  if (cause.code === "preparation-blocked" && risks[0]) return [atRisk(risks[0], stop)];
   if (code === "records-unreadable") return [{ ...subject, facts: { code, of: "definition" } }];
   const tip = change?.versions.at(-1)?.tip ?? null;
   const facts = { code, step, cause, causes: causes.map((each) => each.code) };
