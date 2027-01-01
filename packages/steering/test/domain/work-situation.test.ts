@@ -108,7 +108,10 @@ test("a damaged record in another module is asked for again in a minute, and unt
       failures: 31,
       since: at("09:30"),
       nextAt: at("10:01"),
-      fact: { code: "refused", text: "ler a Mudança foi recusado: unreadable" },
+      fact: {
+        code: "refused",
+        text: "ler a Mudança não deu: outro módulo não consegue ler o registro deste Trabalho",
+      },
     },
   ]);
   expect(queueOf(unread, { ...line, position: null })).toEqual({
