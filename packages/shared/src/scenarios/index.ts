@@ -22,6 +22,10 @@ type Values<Text> = Text extends `${string}{${infer Name extends keyof Parameter
   : Text extends `${string}:`
     ? [string[][]]
     : [];
+/** What each text runs, in the world of the scenario. */
+type Steps<World, Text extends string> = {
+  [T in Text]: (world: World, ...values: Values<T>) => void | Promise<void>;
+};
 type Step = ReturnType<typeof compile>[number]["steps"][number];
 
 const registry = new ParameterTypeRegistry();
@@ -98,20 +102,24 @@ function emptyIn(path: string, { groups, written, outline }: ReturnType<typeof r
  * Tests only. Runs, as tests, the scenarios of the `.feature` next to `file`, the `.test.ts` with
  * the same name. `begin` starts each one, and what it returns goes to every step. The text of a
  * step is a Cucumber expression, in which `(`, `{` and `/` need a `\\` before them. What would pass
- * without proving anything fails the whole file.
+ * without proving anything fails the whole file. `common`: steps of many files, of which this one
+ * may leave some out.
  */
-export function scenarios<World, const Text extends string>(
+export function scenarios<World, const Text extends string, const Common extends string = never>(
   file: string,
   begin: (t: TestContext) => Promise<World>,
-  steps: { [T in Text]: (world: World, ...values: Values<T>) => void | Promise<void> },
+  steps: Steps<World, Text>,
+  common?: Steps<World, Common>,
 ): void {
   const path = relative(process.cwd(), file.replace(/\.test\.ts$/, ".feature"));
   const feature = read(path);
   const problems = emptyIn(path, feature);
-  const known = Object.entries(
-    steps as unknown as Record<string, (world: World, ...values: never[]) => unknown>,
-  ).map(([text, run]) => ({ text, run, expression: new CucumberExpression(text, registry) }));
-  const unused = new Set(known.map(({ text }) => text));
+  const known = [steps, common ?? {}].flatMap((all) =>
+    Object.entries(all as Record<string, (world: World, ...values: never[]) => unknown>).map(
+      ([text, run]) => ({ text, run, expression: new CucumberExpression(text, registry) }),
+    ),
+  );
+  const unused = new Set(Object.keys(steps));
 
   const bind = ({ text, type, argument, astNodeIds }: Step) => {
     const place = `${text} (${path}:${feature.lines.get(astNodeIds[0]!)})`;
