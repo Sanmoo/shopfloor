@@ -10,6 +10,7 @@ import type { Clock } from "@factory/shared/clock";
 import { createGitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { openRateLimiter, readWindows } from "@factory/shared/rate-limiter";
+import * as steering from "@factory/steering/module";
 import type { ModuleRecords } from "./records.ts";
 
 /** What the assembly gives to every module, and what only some of them need. */
@@ -50,7 +51,7 @@ export type Modules = {
 };
 
 // A new module enters in three places: here, in the questions that it answers, and in `create`.
-const records = { administration, definition, resources, execution, engineering };
+const records = { administration, definition, resources, execution, engineering, steering };
 
 /** Compiled, beside `factory.mjs`. In a worktree it does not exist: only the construction of an image reads it. */
 const sandboxPrograms = join(import.meta.dirname, "../../../sandbox-program");
@@ -58,11 +59,12 @@ const sandboxPrograms = join(import.meta.dirname, "../../../sandbox-program");
 /** Who has to answer each question of Administration and of Definition. */
 type RequiredParticipant = {
   configurationValidation: "definition" | "resources";
-  installationChanges: "definition" | "resources" | "execution" | "engineering";
+  installationChanges: "definition" | "resources" | "execution" | "engineering" | "steering";
   safeStop: "resources" | "execution";
-  recordsClosure: "definition" | "resources" | "execution" | "engineering";
-  candidateValidation: "resources" | "execution" | "engineering";
-  liveBindings: never;
+  recordsClosure: "definition" | "resources" | "execution" | "engineering" | "steering";
+  candidateValidation: "resources" | "execution" | "engineering" | "steering";
+  /** With the name that it has in `candidateValidation`: Definition reads the revisions of who answers both before it asks anyone. */
+  liveBindings: "steering";
 };
 type Participants = {
   [Question in keyof RequiredParticipant]: Record<
@@ -70,13 +72,6 @@ type Participants = {
     (administration.Deps & definition.Deps)[Question][string]
   >;
 };
-
-/** In the place of a contract of a module that this Release does not have yet. It never answers: whatever is called in it throws.
- *  `module`: only those ones, so that none is forgotten when its module comes. */
-const missing = <Contract extends object>(module: "Steering") =>
-  new Proxy({} as Contract, {
-    get: () => () => Promise.reject(new Error(`this Release does not have ${module}`)),
-  });
 
 /** Of who has no database nor loop: nothing happens at any stage. */
 const withoutLife: administration.Lifecycle = {
@@ -105,6 +100,7 @@ export const modules = {
         resources: { changed: () => ofResources.installationChanges.changed() },
         execution: { changed: () => ofExecution.installationChanges.changed() },
         engineering: { changed: () => ofEngineering.installationChanges.changed() },
+        steering: { changed: () => ofSteering.installationChanges.changed() },
       },
       safeStop: {
         resources: { check: () => ofResources.safeStop.check() },
@@ -115,13 +111,17 @@ export const modules = {
         resources: { check: () => ofResources.recordsClosure.check() },
         execution: { check: () => ofExecution.recordsClosure.check() },
         engineering: { check: () => ofEngineering.recordsClosure.check() },
+        steering: { check: () => ofSteering.recordsClosure.check() },
       },
       candidateValidation: {
         resources: { validate: (asked) => ofResources.candidateValidation.validate(asked) },
         execution: { validate: (asked) => ofExecution.candidateValidation.validate(asked) },
         engineering: { validate: (asked) => ofEngineering.candidateValidation.validate(asked) },
+        steering: { validate: (asked) => ofSteering.candidateValidation.validate(asked) },
       },
-      liveBindings: {},
+      liveBindings: {
+        steering: { current: () => ofSteering.liveBindings.current() },
+      },
     };
     const resourceChanges: resources.Deps["resourceChanges"] = {
       execution: { changed: (asked) => ofExecution.resourceChanges.changed(asked) },
@@ -153,7 +153,10 @@ export const modules = {
         },
       },
       runEndings: {
-        steering: missing("Steering"),
+        steering: {
+          concluded: (asked) => ofSteering.runEndings.concluded(asked),
+          ended: (asked) => ofSteering.runEndings.ended(asked),
+        },
         engineering: {
           concluded: (asked) => ofEngineering.runEndings.concluded(asked),
           ended: (asked) => ofEngineering.runEndings.ended(asked),
@@ -203,7 +206,7 @@ export const modules = {
         reservedReferences: created.reservedReferences,
         epoch: created.epoch,
         definitionContent: ofDefinition.definitionContent,
-        slotChanges: missing("Steering"),
+        slotChanges: { changed: () => ofSteering.slotChanges.changed() },
         resourceChanges,
       }),
     );
@@ -221,9 +224,20 @@ export const modules = {
         sandboxOperation: ofResources.sandboxOperation,
         sandboxSituation: ofResources.sandboxSituation,
         accessGrants: ofResources.accessGrants,
-        advanceAuthorization: { steering: missing("Steering") },
-        ticketReading: { steering: missing("Steering") },
-        runEvents: { steering: missing("Steering") },
+        advanceAuthorization: {
+          steering: { check: (asked) => ofSteering.advanceAuthorization.check(asked) },
+        },
+        ticketReading: {
+          steering: { read: (asked) => ofSteering.ticketReading.read(asked) },
+        },
+        runEvents: {
+          steering: {
+            stopOpened: (asked) => ofSteering.runEvents.stopOpened(asked),
+            stopResolved: (asked) => ofSteering.runEvents.stopResolved(asked),
+            environmentNeeded: (asked) => ofSteering.runEvents.environmentNeeded(asked),
+            environmentReleased: (asked) => ofSteering.runEvents.environmentReleased(asked),
+          },
+        },
         ...aroundRuns,
       }),
     );
@@ -248,8 +262,51 @@ export const modules = {
         },
         execution: { nativeAnswers: ofExecution.nativeAnswers },
         steering: {
-          workAuthorization: missing("Steering"),
-          observedIntegration: missing("Steering"),
+          workAuthorization: {
+            forRunEffect: (asked) => ofSteering.workAuthorization.forRunEffect(asked),
+          },
+          observedIntegration: {
+            integrated: (fact) => ofSteering.observedIntegration.integrated(fact),
+            integratedElsewhere: (fact) => ofSteering.observedIntegration.integratedElsewhere(fact),
+          },
+        },
+      }),
+    );
+    // Every module before it asks it for something: without its type here, TypeScript would go round in circles.
+    const ofSteering: steering.Module & steering.Lifecycle = await open("steering", () =>
+      steering.createSteering({
+        directory: folderOf("steering"),
+        mode,
+        off: [],
+        clock,
+        log: logOf("steering"),
+        github: github.of("steering"),
+        administration: {
+          operatingCondition: created.operatingCondition,
+          pollingCadence: created.pollingCadence,
+          epoch: created.epoch,
+        },
+        definition: {
+          definitionContent: ofDefinition.definitionContent,
+          definitionBinding: ofDefinition.definitionBinding,
+        },
+        resources: { slots: ofResources.slots },
+        execution: {
+          workRuns: ofExecution.workRuns,
+          runControl: ofExecution.runControl,
+          runReserve: ofExecution.runReserve,
+          stopActs: ofExecution.stopActs,
+          runUnits: ofExecution.runUnits,
+          runSituation: ofExecution.runSituation,
+        },
+        engineering: {
+          workUnits: ofEngineering.workUnits,
+          changeActs: ofEngineering.changeActs,
+          changeSituation: ofEngineering.changeSituation,
+          readinessSituation: ofEngineering.readinessSituation,
+          preservationRisk: ofEngineering.preservationRisk,
+          pullRequestIntegration: ofEngineering.pullRequestIntegration,
+          pullRequestActs: ofEngineering.pullRequestActs,
         },
       }),
     );
@@ -281,6 +338,7 @@ export const modules = {
       resources: ofResources,
       execution: ofExecution,
       engineering: ofEngineering,
+      steering: ofSteering,
       queries,
     } satisfies Record<keyof typeof records | "queries", administration.Lifecycle>;
   },

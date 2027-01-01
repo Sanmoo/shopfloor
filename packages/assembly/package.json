@@ -16,7 +16,8 @@
     "@factory/execution": "*",
     "@factory/queries": "*",
     "@factory/resources": "*",
-    "@factory/shared": "*"
+    "@factory/shared": "*",
+    "@factory/steering": "*"
   },
   "devDependencies": {
     "vitest": "5.1.2"

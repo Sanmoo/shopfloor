@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type * as engineering from "@factory/engineering/module";
 import type * as execution from "@factory/execution/module";
 import type * as resources from "@factory/resources/module";
 import { openDatabase } from "@factory/shared/sqlite";
@@ -9,7 +10,10 @@ import { installationFor } from "./installation.ts";
 // `npm ci` installs it beside the tests, and never in the archive of a Release.
 const claudeCode = vi.hoisted(() => ({ isInstalled: true }));
 /** What the assembly gave to each one. */
-const given = vi.hoisted(() => ({}) as { execution: execution.Deps; resources: resources.Deps });
+const given = vi.hoisted(
+  () =>
+    ({}) as { execution: execution.Deps; resources: resources.Deps; engineering: engineering.Deps },
+);
 vi.mock("@factory/execution/module", async (importOriginal) => {
   const real = await importOriginal<typeof execution>();
   const hasClaudeCode = () => claudeCode.isInstalled;
@@ -26,6 +30,15 @@ vi.mock("@factory/resources/module", async (importOriginal) => {
     return real.createResources(deps);
   };
   return { ...real, createResources };
+});
+
+vi.mock("@factory/engineering/module", async (importOriginal) => {
+  const real = await importOriginal<typeof engineering>();
+  const createEngineering = (deps: engineering.Deps) => {
+    given.engineering = deps;
+    return real.createEngineering(deps);
+  };
+  return { ...real, createEngineering };
 });
 
 /** What a person reads, without what aligns the columns. */
@@ -72,9 +85,9 @@ test("the stop waits for Execution, and tells what is missing", async (t) => {
   expect(code).toBe(0);
 });
 
-test("a Definition that uses Claude Code: without it nobody starts, and with it no run goes on without who conducts it", async (t) => {
-  const { root, clock, line, live, logged } = await installationFor(t);
-  const { commit, version } = await repositoryIn(root);
+test("a Definition that uses Claude Code: without it, nobody starts", async (t) => {
+  const { root, line, live, logged } = await installationFor(t);
+  const { commit } = await repositoryIn(root);
   expect(await line("factory config apply")).toMatchObject({ code: 0 });
   claudeCode.isInstalled = false;
   t.onTestFinished(() => void (claudeCode.isInstalled = true));
@@ -82,29 +95,7 @@ test("a Definition that uses Claude Code: without it nobody starts, and with it 
 
   claudeCode.isInstalled = true;
   expect(await line(`factory definition apply ${commit}`)).toMatchObject({ code: 0 });
-  const code = await live({}, async (_administration, _definition, _resources, { workRuns }) => {
-    const accepted = await workRuns.implement({
-      run: "E1",
-      unit: "W1",
-      definition: version,
-      process: "standard",
-      targets: [{ repository: "acme/shop", name: "shop" }],
-      reserve: { minutes: 180, costMicroUsd: 20_000_000 },
-      allowedDestinations: [],
-      allocation: null,
-      files: [],
-    });
-    expect(accepted).toEqual({ kind: "accepted" });
-    await vi.waitFor(async () => {
-      const { out } = (await line("factory problem")) as { out: string };
-      expect(plain(out)).toMatch(/\nExecução .+ Error: this Release does not have Steering\n/);
-    });
-    expect(await line("factory status")).toMatchObject({
-      out: expect.stringMatching(/\nVagas +0 de 1\n/) as string,
-    });
-    await clock.advance(1000);
-  });
-  expect(code).toBe(0);
+  expect(await live()).toBe(0);
 
   claudeCode.isInstalled = false;
   expect(await live()).toBe(2);
@@ -123,39 +114,65 @@ test("a Definition that uses Claude Code: without it nobody starts, and with it 
   });
 });
 
-test("what Execution and Resources ask of Engineering gets to it, each thing in its place", async (t) => {
+test("what each module asks of one that is created after it gets there, each thing in its place", async (t) => {
   const { live } = await installationFor(t);
   const reached: string[] = [];
   type Functions = Record<string, () => Promise<unknown>>;
-  await live({}, async (...[, , , , engineering]) => {
-    const { changeAroundActivity, changeTools, publishActivity, runEndings } = given.execution;
+  await live({}, async (...[, , , , engineering, steering]) => {
+    const { execution: ofExecution, resources: ofResources, engineering: ofEngineering } = given;
     const contracts = {
-      changeAroundActivity: changeAroundActivity.engineering,
-      changeTools: changeTools.engineering,
-      publishActivity: publishActivity.engineering,
-      runEndings: runEndings.engineering,
-      resourceChanges: given.resources.resourceChanges.engineering,
+      changeAroundActivity: ofExecution.changeAroundActivity.engineering,
+      changeTools: ofExecution.changeTools.engineering,
+      publishActivity: ofExecution.publishActivity.engineering,
+      runEndings: ofExecution.runEndings.engineering,
+      resourceChanges: ofResources.resourceChanges.engineering,
     };
-    for (const name of Object.keys(contracts) as (keyof typeof contracts)[]) {
-      const asking = contracts[name] as unknown as Functions;
-      const answering = engineering[name] as unknown as Functions;
-      for (const operation of Object.keys(asking)) {
-        vi.spyOn(answering, operation).mockResolvedValue(operation);
-        if ((await asking[operation]!()) === operation) reached.push(`${name}.${operation}`);
+    const ofSteering = {
+      slotChanges: ofResources.slotChanges,
+      advanceAuthorization: ofExecution.advanceAuthorization.steering,
+      ticketReading: ofExecution.ticketReading.steering,
+      runEvents: ofExecution.runEvents.steering,
+      runEndings: ofExecution.runEndings.steering,
+      ...ofEngineering.steering,
+    };
+    const ask = async (owner: string, asked: object, answers: object) => {
+      for (const name of Object.keys(asked)) {
+        const asking = (asked as Record<string, Functions>)[name]!;
+        const answering = (answers as Record<string, Functions>)[name]!;
+        for (const operation of Object.keys(asking)) {
+          const spy = vi.spyOn(answering, operation).mockResolvedValue(operation);
+          if ((await asking[operation]!()) === operation)
+            reached.push(`${owner}: ${name}.${operation}`);
+          spy.mockRestore();
+        }
       }
-    }
+    };
+    await ask("engineering", contracts, engineering);
+    await ask("steering", ofSteering, steering);
   });
   expect(reached).toEqual([
-    "changeAroundActivity.effectiveDeclaration",
-    "changeAroundActivity.prepare",
-    "changeAroundActivity.copyCode",
-    "changeAroundActivity.inspect",
-    "changeAroundActivity.preserve",
-    "changeTools.requestPreservation",
-    "publishActivity.request",
-    "publishActivity.state",
-    "runEndings.concluded",
-    "runEndings.ended",
-    "resourceChanges.changed",
+    "engineering: changeAroundActivity.effectiveDeclaration",
+    "engineering: changeAroundActivity.prepare",
+    "engineering: changeAroundActivity.copyCode",
+    "engineering: changeAroundActivity.inspect",
+    "engineering: changeAroundActivity.preserve",
+    "engineering: changeTools.requestPreservation",
+    "engineering: publishActivity.request",
+    "engineering: publishActivity.state",
+    "engineering: runEndings.concluded",
+    "engineering: runEndings.ended",
+    "engineering: resourceChanges.changed",
+    "steering: slotChanges.changed",
+    "steering: advanceAuthorization.check",
+    "steering: ticketReading.read",
+    "steering: runEvents.stopOpened",
+    "steering: runEvents.stopResolved",
+    "steering: runEvents.environmentNeeded",
+    "steering: runEvents.environmentReleased",
+    "steering: runEndings.concluded",
+    "steering: runEndings.ended",
+    "steering: workAuthorization.forRunEffect",
+    "steering: observedIntegration.integrated",
+    "steering: observedIntegration.integratedElsewhere",
   ]);
 });

@@ -96,13 +96,10 @@ test("with a Controller, it answers each line, until the one that stops it", asy
   expect(stopped.out).toMatch(/^A parada começou\. /);
   const { code, out, lines } = await controller.ended();
   expect({ code, out }).toEqual({ code: 0, out: "" });
-  // Resources tells of the free slot, once of the Configuration and once of the stop, and nobody is there to receive it.
   const logged = lines.map((entry) => JSON.parse(entry) as { code: string; module: string });
   expect(logged.map(({ module, code }) => `${module} ${code}`)).toEqual([
     "assembly controller-starting",
     "assembly controller-started",
-    "resources slot-changes-failed",
-    "resources slot-changes-failed",
   ]);
   const after = (await line("factory status")) as { code: number; out: string };
   expect(after.code).toBe(0);

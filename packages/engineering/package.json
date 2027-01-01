@@ -6,7 +6,8 @@
   "exports": {
     "./api/*": "./src/api/*.ts",
     "./api-test/*": "./api-test/*.ts",
-    "./module": "./src/module.ts"
+    "./module": "./src/module.ts",
+    "./test/doubles/*": "./test/doubles/*.ts"
   },
   "scripts": {
     "types": "tsc -p . --pretty false",
