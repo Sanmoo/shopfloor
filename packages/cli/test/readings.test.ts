@@ -5,6 +5,8 @@ import { installation } from "./cli.ts";
 const lines = [
   { line: "factory status", name: "status" },
   { line: "factory problem", name: "problems" },
+  { line: "factory ticket", name: "tickets" },
+  { line: "factory ticket acme/app#41", name: "ticket" },
   { line: "factory image", name: "images" },
   { line: "factory config", name: "configuration" },
   { line: "factory config --history", name: "configurationHistory" },
@@ -74,4 +76,42 @@ test("the history of the Definition goes with the limit that was typed, or with 
     expect(await run(line, { contracts })).toMatchObject({ code: 0, err: "" });
   }
   expect(limits).toEqual([50, 1, 1000]);
+});
+
+test("the tickets of the source that was typed, or of all of them", async () => {
+  const { views, run } = installation();
+  const sources: (string | null)[] = [];
+  const contracts = {
+    views: {
+      ...views,
+      async tickets({ source }: { source: string | null }) {
+        sources.push(source);
+        return { kind: "read", view: { complete: true, blocks: [] } } as const;
+      },
+    },
+  };
+  for (const option of ["", " --source app", " --source=-x"]) {
+    expect(await run(`factory ticket${option}`, { contracts })).toMatchObject({ code: 0, err: "" });
+  }
+  expect(sources).toEqual([null, "app", "-x"]);
+});
+
+test("the ticket goes as it was typed, by the reference or by the address", async () => {
+  const { views, run } = installation();
+  const typed: string[] = [];
+  const contracts = {
+    views: {
+      ...views,
+      async ticket({ ticket }: { ticket: string }) {
+        typed.push(ticket);
+        return { kind: "unknown", text: `Nada de ${ticket}.` } as const;
+      },
+    },
+  };
+  for (const ticket of ["ACME/my.app_1#41", "https://github.com/acme/app/issues/41"]) {
+    const out = `Nada de ${ticket}.\n`;
+    const answer = await run(`factory ticket ${ticket}`, { contracts });
+    expect(answer).toEqual({ kind: "done", code: 2, out, err: "" });
+  }
+  expect(typed).toEqual(["ACME/my.app_1#41", "https://github.com/acme/app/issues/41"]);
 });

@@ -185,12 +185,13 @@ describe("an act over a commit", () => {
 });
 
 describe("a line that changes nothing", () => {
-  const failing = (line: string, error: Error) => {
+  const failing = (line: string | readonly string[], error: Error) => {
     const { configurationApplication, views, run } = installation();
     const fail = () => Promise.reject(error);
+    const ofViews = { status: fail, configurationHistory: fail, definitionHistory: fail };
     return run(line, {
       contracts: {
-        views: { ...views, status: fail, configurationHistory: fail, definitionHistory: fail },
+        views: { ...views, ...ofViews, tickets: fail, ticket: fail },
         configurationApplication: { ...configurationApplication, check: fail },
         runSessions: { copy: fail },
       },
@@ -216,6 +217,19 @@ describe("a line that changes nothing", () => {
     const error = new NoAnswer("other-release", "0.2.0");
     expect(await failing(`factory ${line}`, error)).toEqual(done);
   });
+
+  test.for([
+    { args: ["acme/app#41"], shown: "'acme/app#41'" },
+    { args: ["--source", "app"], shown: "--source=app" },
+    { args: ["--source=-a b"], shown: "--source='-a b'" },
+  ])(
+    "with what a shell would read in its own way between quotes: $shown",
+    async ({ args, shown }) => {
+      const done = { kind: "done", code: 2, out: "", err: otherRelease(`ticket ${shown}`) };
+      const error = new NoAnswer("other-release", "0.2.0");
+      expect(await failing(["ticket", ...args], error)).toEqual(done);
+    },
+  );
 
   test("the Controller does not know the function: it is a defect", async () => {
     const done = { kind: "done", code: 1, out: "", err: notExposed };

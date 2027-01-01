@@ -6,7 +6,7 @@ import type { InstallationControl } from "@factory/administration/api/installati
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Change, NotApplied, Problem, Waiting } from "@factory/administration/api/types";
 import type { RunSessions } from "@factory/execution/api/run-sessions";
-import type { Block, Listed } from "@factory/queries/api/types";
+import type { Block, Shown } from "@factory/queries/api/types";
 import type { ResourceActs } from "@factory/resources/api/resource-acts";
 import { argumentsOf } from "./ready-line.ts";
 import { linesToCopy, note } from "./terminal.ts";
@@ -65,10 +65,16 @@ const inConfiguration = ({ path, line }: Problem) =>
   path ?? (line === null ? null : `config.yaml:${line}`);
 
 /** 3: some part of it did not answer, and its place says so. */
-export const replyToView = ({ view: { complete, blocks } }: Listed): Reply => ({
-  code: complete ? 0 : 3,
-  blocks,
-});
+export function replyToView(answer: Shown): Reply {
+  switch (answer.kind) {
+    case "read": {
+      const { complete, blocks } = answer.view;
+      return { code: complete ? 0 : 3, blocks };
+    }
+    case "unknown":
+      return reply(2, answer.text);
+  }
+}
 
 export const rootTooLong = (socketBytes: number) =>
   `O caminho da Instalação é longo demais: o do socket teria ${socketBytes} bytes, e o limite é 107. Mova a Instalação.`;

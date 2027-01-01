@@ -11,7 +11,7 @@ factory config      Mostra a Configuração vigente; as revisões dela; confere 
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
-factory ticket      Manda um comando a um Ticket. \`check\` tenta de novo o que parou
+factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. \`check\` tenta de novo o que parou
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -38,6 +38,8 @@ const ofResource =
   "factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox\n";
 const ofSession = "factory session <identidade> export <arquivo>  Grava a conversa de um agente\n";
 const ofTicket = `\
+factory ticket [--source <fonte>]    Lista os Tickets
+factory ticket <referência>          Com a referência, mostra um
 factory ticket <referência> <texto>  Manda um comando a um Ticket. \`check\` tenta de novo o que parou
 
 O \`<texto>\` é um destes:
@@ -56,6 +58,8 @@ check                               Tenta de novo, uma vez, o que a Factory deix
 `;
 const ofSetup = "factory setup  Cria o que falta na pasta da Instalação\n";
 const ofQuota = "factory quota  Mostra a cota do GitHub e as janelas fechadas\n";
+const ofStatus =
+  "factory status  Mostra o que espera uma pessoa, o que anda e o que está na fila\n";
 const ofStop = "factory stop  Manda o Controlador parar, guardando o progresso\n";
 
 test.for([
@@ -70,7 +74,8 @@ test.for([
   { line: "factory stop --help", out: ofStop },
   { line: "factory definition apply --help", out: ofDefinition },
   { line: "factory session export --help", out: ofSession },
-  { line: "factory ticket --help", out: ofTicket },
+  { line: "factory help ticket", out: ofTicket },
+  { line: "factory ticket acme/app#41 --help", out: ofTicket },
   { line: "factory --version", out: "0.1.0\n" },
 ])("`$line` only writes, and ends with 0", async ({ line, out }) => {
   const { asked, run } = installation();
@@ -147,6 +152,28 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: "factory definition --history --limit 1001", problem: notALimit("1001") },
     { line: "factory definition --history --limit=-1", problem: notALimit("-1") },
     { line: "factory definition --history --limit 5x", problem: notALimit("5x") },
+    { line: "factory ticket --source", problem: "`--source` precisa de um valor.", help: ofTicket },
+    {
+      line: "factory ticket acme/app#41 --source app",
+      problem: "`--source` não vale aqui.",
+      help: ofTicket,
+    },
+    { line: "factory status --source app", problem: "`--source` não vale aqui.", help: ofStatus },
+    ...[
+      "41",
+      "#41",
+      "acme/app",
+      "app#41",
+      "acme/app#0",
+      "acme/app#41x",
+      "x/acme/app#41",
+      "https://github.com/acme/app/pull/41",
+      "https://example.com/acme/app/issues/41",
+    ].map((value) => ({
+      line: `factory ticket ${value}`,
+      problem: notATicket(value),
+      help: ofTicket,
+    })),
     {
       line: "factory resource verify",
       problem: "Falta a identidade do Recurso.",
@@ -194,8 +221,6 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
     { line: "factory resource", help: ofResource },
     { line: "factory resource 5c1e", help: ofResource },
     { line: "factory session 5b0c", help: ofSession },
-    { line: "factory ticket", help: ofTicket },
-    { line: "factory ticket acme/app#41", help: ofTicket },
     { line: `factory resource --id ${id} 5c1e`, help: ofResource },
     // Half of a line that the CLI wrote: another problem would hide what is missing.
     { line: `factory records --id ${id}`, help: ofRecords },
