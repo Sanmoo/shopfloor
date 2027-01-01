@@ -220,7 +220,9 @@ export async function createSteering(
   });
   const enter = createEnter({ ...shared, ...definition, readPrevious, tracker, contents });
   const evaluate = createEvaluate(shared);
-  const send = createSend({ ...shared, tracker, isHeard: evaluate.isHeard });
+  const tellOutcome = createTellOutcome(shared);
+  const { isAtRisk } = tellOutcome;
+  const send = createSend({ ...shared, tracker, isHeard: evaluate.isHeard, isAtRisk });
   const contest = createContest({ ...shared, newId: randomUUID });
   const giveBirth = createBirth({ tickets, works, now });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
@@ -248,7 +250,7 @@ export async function createSteering(
     newId: randomUUID,
     sha256,
   });
-  const debts = createPay({ ...shared, tellOutcome: createTellOutcome(shared) });
+  const debts = createPay({ ...shared, tellOutcome });
   const work = createWork({
     tickets,
     records,

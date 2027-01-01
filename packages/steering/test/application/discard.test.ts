@@ -415,6 +415,57 @@ describe("what a Work that is over still has", () => {
   });
 });
 
+describe("somebody merges the pull request while something is at risk", () => {
+  /** The run published, and what its agent did after that cannot be saved. */
+  const merged = async (isSaved = false, isNamed = true, isHeard = true) => {
+    const place = await linked();
+    place.label();
+    await place.go(2);
+    place.publish(false);
+    place.fail();
+    await place.go(1);
+    const cause = { code: "preservation-failed", text: "um defeito" };
+    const unnamed = { allocation: "act1", episode: null, cause };
+    if (!isNamed) place.endRun(place.openRun()!, "ended", unnamed);
+    const notNow = async () => ({ kind: "withheld" });
+    if (!isHeard) Object.assign(place.engineering.workUnits, { end: notNow });
+    const send = place.tracker.send.bind(place.tracker);
+    if (isSaved) place.tracker.send = async () => ({ kind: "withheld" });
+    place.merge();
+    await place.go(3);
+    if (isSaved) place.save();
+    place.tracker.send = send;
+    await place.go(3);
+    const said = place.issue.comments.filter(({ body }) => body.includes("ficou por guardar"));
+    return { ...place, said };
+  };
+
+  test("the team reads what was left, and how to solve it, and the slot is free only after that", async () => {
+    const { said, works, resources, give, go, kept } = await merged();
+    expect(works()[0]!.work.outcome).toMatchObject({ kind: "delivered" });
+    expect(said).toHaveLength(1);
+    expect(said[0]!.body).toContain("Em risco: `c3d4e5f` `ajusta o parser`.");
+    expect(resources.slots.held.size).toBe(1);
+    await give("w1 discard 64b23e");
+    await go(1);
+    expect(kept.replies.get("1-c1")).toMatchObject({ kind: "accepted" });
+    expect(resources.slots.held.size).toBe(0);
+  });
+
+  test("it was saved before the comment could go out: nobody reads it", async () => {
+    // Also when the run ended without the name of the episode.
+    for (const isNamed of [true, false]) {
+      const { said, issue } = await merged(true, isNamed);
+      expect([said, issue.isOpen]).toEqual([[], false]);
+    }
+  });
+
+  test("Engineering did not hear the end yet, and may still have to say what was left", async () => {
+    const { said } = await merged(true, false, false);
+    expect(said).toHaveLength(1);
+  });
+});
+
 test("without a Controller, it is recorded, and waits for the next start", async () => {
   const { create, heard, kept } = await failed();
   const command = { id: "1-cli", author: "ana" };

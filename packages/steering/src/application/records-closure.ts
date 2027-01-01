@@ -2,7 +2,8 @@ import type { RecordsClosure } from "@factory/administration/api/records-closure
 import type { Item } from "@factory/administration/api/types";
 import { commandLine } from "../domain/texts/command.ts";
 import { quoted } from "../domain/texts/parts.ts";
-import { undecided } from "../domain/ticket/commands.ts";
+import type { Given } from "../domain/commands/given.ts";
+import { carrying, undecided } from "../domain/ticket/commands.ts";
 import type { Effect } from "../domain/ticket/effect.ts";
 import { lastingEffects } from "../domain/ticket/effects.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
@@ -25,6 +26,8 @@ function nameOf({ notices }: Ticket, { id, intention }: Effect): string {
       return "Retirada da label";
     case "cancellation":
       return "Comentário de cancelamento";
+    case "left-at-risk":
+      return `Aviso do que w${intention.cycle} deixou por guardar`;
     case "close":
       return "Fechamento do Ticket";
   }
@@ -56,12 +59,18 @@ function missingInWork(
 /** `hasSource`: the Factory still reads its repository. */
 function missingInTicket(ticket: Ticket, hasSource: boolean): readonly Item[] {
   const { reference } = ticket.page;
+  const going = carrying(ticket);
+  const itemOf = ({ text }: Given, cause: string) => ({
+    subject: `Comando ${quoted(text)} em ${reference}`,
+    cause,
+    action: wait,
+  });
   return [
-    ...undecided(ticket).map(({ text }) => ({
-      subject: `Comando ${quoted(text)} em ${reference}`,
-      cause: "Ainda não foi decidido.",
-      action: wait,
-    })),
+    ...undecided(ticket).map((command) => itemOf(command, "Ainda não foi decidido.")),
+    // Some go on without an open unit: one may be a loss that the team accepted.
+    ...ticket.commands
+      .filter(({ id }) => going.includes(id))
+      .map((command) => itemOf(command, "Ainda não terminou.")),
     // What GitHub refused is over: to wait for it would keep the records open for good. So would what stopped in a repository that left the Definition.
     ...lastingEffects(ticket)
       .filter(({ refusal, nextAt }) => nextAt !== null || (refusal === null && hasSource))

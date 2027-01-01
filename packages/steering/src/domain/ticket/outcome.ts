@@ -1,4 +1,5 @@
 import type { Cancellation } from "../texts/cancellation.ts";
+import type { LeftAtRisk } from "../texts/left-at-risk.ts";
 import { alreadyCanceled, alreadyDelivered, wasCanceled, wasDelivered } from "../texts/reply.ts";
 import { concluded } from "./commands.ts";
 import type { Intention } from "./effect.ts";
@@ -10,12 +11,14 @@ import { type Ticket, unitEnded } from "./ticket.ts";
 type OwnCause = Exclude<Cancellation["cause"], { cycle: number }>["code"];
 
 /** How a Work of the ticket ended, with what its comment says. */
-export type Heard = Pick<Cancellation, "unit" | "cycle" | "code" | "isAtRisk" | "nextLabel"> & {
+export type Heard = Pick<Cancellation, "unit" | "cycle" | "code" | "nextLabel"> & {
   readonly kind: "delivered" | "canceled";
   readonly cause: Fact;
   readonly pullRequest:
     | (NonNullable<Cancellation["pullRequest"]> & { readonly url: string })
     | null;
+  /** What is still only in a sandbox. null: nothing. */
+  readonly risk: LeftAtRisk["risk"] | null;
 };
 
 const withDelivery = (ticket: Ticket, { unit, cycle, pullRequest }: Heard): Ticket => ({
@@ -33,7 +36,7 @@ const withDelivery = (ticket: Ticket, { unit, cycle, pullRequest }: Heard): Tick
 function cancellationOf(ticket: Ticket, heard: Heard, label: string): readonly Intention[] {
   const { delivered, observation, notices } = ticket;
   const { item } = observation;
-  const { unit, cycle, cause, pullRequest, code, isAtRisk, nextLabel } = heard;
+  const { unit, cycle, cause, pullRequest, code, risk, nextLabel } = heard;
   if (cause.code === "out-of-source") return [];
   // Whoever canceled it, with a delivery this is what matters from now on.
   const why: Cancellation["cause"] = delivered
@@ -49,12 +52,20 @@ function cancellationOf(ticket: Ticket, heard: Heard, label: string): readonly I
     isTicketClosed: item.kind === "found" && !item.isOpen,
     pullRequest,
     code,
-    isAtRisk,
+    isAtRisk: risk !== null,
     superseded: notices.open.flatMap((notice) =>
       notice.number !== null && mayBeRead(ticket, notice) ? `a${notice.number}` : [],
     ),
   };
   return [shown];
+}
+
+/** Nobody reads a comment of cancellation in a ticket that was delivered: this is who says it. Only the first time that the ticket hears of it. */
+function leftBehind({ open, delivered }: Ticket, heard: Heard): readonly Intention[] {
+  const { kind, unit, cycle, pullRequest, risk } = heard;
+  const isFirst = open?.unit === unit || delivered === null;
+  if (kind !== "delivered" || risk === null || !isFirst) return [];
+  return [{ type: "left-at-risk", unit, cycle, pullRequest: pullRequest!.number, risk }];
 }
 
 /**
@@ -70,10 +81,12 @@ export function outcomeHeard(
   const isDelivered = heard.kind === "delivered";
   const known = isDelivered ? withDelivery(ticket, heard) : ticket;
   const close: readonly Intention[] = known.delivered ? [{ type: "close" }] : [];
-  if (open?.unit !== heard.unit) return open === null ? owing(known, close, tools) : known;
+  const left = leftBehind(ticket, heard);
+  if (open?.unit !== heard.unit)
+    return owing(known, open === null ? [...left, ...close] : left, tools);
   const { label } = open.binding;
   const comment = isDelivered ? [] : cancellationOf(ticket, heard, label);
-  const intentions = [{ type: "admission-label", label } as const, ...comment, ...close];
+  const intentions = [{ type: "admission-label", label } as const, ...comment, ...left, ...close];
   const reply = isDelivered
     ? wasDelivered(heard.cycle, heard.pullRequest!.number)
     : wasCanceled(heard.cycle);

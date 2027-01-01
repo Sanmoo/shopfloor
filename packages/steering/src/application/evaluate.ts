@@ -1,9 +1,8 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
-import type { ChangeSituation, KnownChange } from "@factory/engineering/api/change-situation";
+import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { PreservationRisk } from "@factory/engineering/api/preservation-risk";
 import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { RunSituation } from "@factory/execution/api/run-situation";
-import { commitShown } from "../domain/texts/parts.ts";
 import { isToldOf, told as toldIn } from "../domain/ticket/notices.ts";
 import { evaluated, type Findings, unread } from "../domain/work/evaluation.ts";
 import { noticesOf } from "../domain/work/notices.ts";
@@ -11,6 +10,7 @@ import { knownRun, type Work } from "../domain/work/work.ts";
 import type { Ask } from "./ask.ts";
 import type { createControl } from "./control.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
+import { risksOf } from "./risks.ts";
 import { readTicket } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
 
@@ -31,7 +31,7 @@ export function createEvaluate(deps: {
   readonly now: () => string;
 }) {
   const { tickets, works, control } = deps;
-  const { changeSituation, readinessSituation, preservationRisk } = deps.engineering;
+  const { changeSituation, readinessSituation } = deps.engineering;
   /** By the unit, since this start: how many times somebody told something of it, and the mark of the last evaluation. */
   const told = new Map<string, number>();
   const done = new Map<string, string>();
@@ -46,18 +46,6 @@ export function createEvaluate(deps: {
   /** Another one too each time that a cycle ends. */
   const markOf = (unit: string, work: Work): string =>
     `${deps.records.cycle().endedAt} ${newsOf(unit, work)}`;
-
-  async function findRisks(unit: string, { episodes }: KnownChange): Promise<Findings["risks"]> {
-    const risks: Findings["risks"][number][] = [];
-    for (const { episode } of episodes) {
-      const risk = await preservationRisk.read({ unit, episode });
-      if (risk.kind !== "open") continue;
-      const { cause, safePoint, dataMissing } = risk;
-      const atRisk = risk.atRisk.map((commit) => ({ text: commitShown(commit) }));
-      risks.push({ episode, cause, safePoint, atRisk, dataMissing });
-    }
-    return risks;
-  }
 
   /** A merge that closed the ticket may be of any Work of it: until somebody knows, this one waits. */
   async function findUndetermined(
@@ -93,7 +81,7 @@ export function createEvaluate(deps: {
       change: change.kind === "known" ? change : null,
       integration: readiness.kind === "known" ? readiness.integration.kind : null,
       run: run?.kind === "known" ? run : null,
-      risks: change.kind === "known" ? await findRisks(unit, change) : [],
+      risks: change.kind === "known" ? await risksOf(deps.engineering, unit, change) : [],
       undetermined: await findUndetermined(unit, work),
     };
   }

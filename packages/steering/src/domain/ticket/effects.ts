@@ -1,5 +1,6 @@
 import { cancellationText } from "../texts/cancellation.ts";
 import { claimText } from "../texts/claim.ts";
+import { leftAtRiskText } from "../texts/left-at-risk.ts";
 import { noticeText } from "../texts/notice.ts";
 import { assembled } from "../texts/publication.ts";
 import { askedAgain, type Effect, type Intention, isComment, newEffect } from "./effect.ts";
@@ -12,7 +13,8 @@ const order: Readonly<Record<Intention["type"], number>> = {
   notice: 1,
   "admission-label": 2,
   cancellation: 3,
-  close: 4,
+  "left-at-risk": 4,
+  close: 5,
 };
 
 /** What a decision makes the Factory owe to the ticket. `draw`: another identity. The issue is closed only once in its whole life. */
@@ -91,6 +93,10 @@ export function bodyOf(ticket: Ticket, effect: Effect): string | null {
       const { type, cycle, unit } = intention;
       const text = type === "claim" ? claimText(intention) : cancellationText(intention);
       return assembled({ type, id, number: `w${cycle}`, unit }, text);
+    }
+    case "left-at-risk": {
+      const text = leftAtRiskText(intention, ticket.page.reference);
+      return assembled({ type: "notice", id, number: null, unit: null }, text);
     }
     case "notice": {
       const { number, replaces, about } = noticeOf(ticket, effect)!;

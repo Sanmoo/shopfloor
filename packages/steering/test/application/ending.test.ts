@@ -1,4 +1,5 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import { sampleRisk } from "@factory/engineering/api-test/preservation-risk";
 import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
 import { describe, expect, test } from "vitest";
 import { runEnded } from "../../src/domain/work/events.ts";
@@ -320,8 +321,9 @@ describe("the ticket is told how the Work ended", () => {
       const { unit, work } = place.works()[0]!;
       const { run } = work.currentRun!;
       place.execution.workRuns.final.add(run);
-      const { kept } = place.engineering.changeSituation;
-      kept.set(unit, sampleChange({ pullRequest: null, ...change }));
+      const { changeSituation, preservationRisk } = place.engineering;
+      changeSituation.kept.set(unit, sampleChange({ pullRequest: null, ...change }));
+      preservationRisk.episodes.set("e1", { unit, risk: sampleRisk(), isOpen: true });
       const retained = left && { allocation: "one", cause: silent, ...left };
       place.kept.works.set(unit, runEnded(work, { run, number: 3 }, over, { retained }));
       await place.unlabel();
