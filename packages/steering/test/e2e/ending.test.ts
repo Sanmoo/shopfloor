@@ -71,6 +71,11 @@ scenarios(import.meta.filename, begin, {
   "que o Trabalho tem um agente em curso, e o PR #7 aberto": ({ work }) => {
     expect(work().currentRun).not.toBeNull();
   },
+  "que o Ticket diz como cancelar, e que a resposta pode levar meia hora": ({ issue }) => {
+    expect(issue.comments[0]!.body.split("\n").at(-1)).toBe(
+      `- Para cancelar: retire a label \`ready-for-agent\` ou feche o Ticket. O comentário de cancelamento sai depois que o agente para; se o GitHub não disser o que houve com o PR, pode levar meia hora.`,
+    );
+  },
   "que o agente concluiu": ({ end }) => end("concluded"),
   "o agente para": ({ end }) => end("ended"),
   "alguém tira a label do Ticket": async ({ issue, pass }) => {

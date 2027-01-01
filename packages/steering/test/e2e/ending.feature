@@ -9,6 +9,7 @@ Funcionalidade: Cancelar, entregar e encerrar
     Dado que o Trabalho tem um agente em curso, e o PR #7 aberto
 
   Cenário: Alguém tira a label com o agente em curso
+    Dado que o Ticket diz como cancelar, e que a resposta pode levar meia hora
     Quando alguém tira a label do Ticket
     Então Execução sabe que o agente tem de parar
     E o Trabalho está: `cancelando`
