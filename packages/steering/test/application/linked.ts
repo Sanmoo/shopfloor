@@ -1,12 +1,13 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
 import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
 import { sampleSituation } from "@factory/execution/api-test/run-situation";
-import type { Stop } from "@factory/execution/api/types";
+import type { Stop, StopCode } from "@factory/execution/api/types";
 import { textOf } from "@factory/shared/clock";
 import { expect } from "vitest";
 import type { Work } from "../../src/domain/work/work.ts";
 import { factory } from "../doubles/github.ts";
 import { over, spent } from "../runs.ts";
+import type { Retained } from "../../src/domain/work/run.ts";
 import { at, idOf, installation, label, minute } from "./installation.ts";
 
 type Integration = ReturnType<typeof sampleReadiness>["integration"];
@@ -14,6 +15,8 @@ type Process = ReturnType<ReturnType<typeof installation>["create"]>;
 type Call = { readonly name: string; readonly request: Readonly<Record<string, unknown>> };
 /** What another module tells, again and again until it hears that it was recorded. */
 type Event = (process: Process) => Promise<unknown>;
+
+const nothingSpent = { seconds: 0, costMicroUsd: 0 };
 
 /** The ones that leave nothing behind: a fall after one of them is a fall before it. */
 const isReading = ({ name }: Call): boolean => name.startsWith("read") || name === "check";
@@ -26,7 +29,7 @@ export async function linked() {
   const place = installation({ "acme/a": label });
   const { world, kept, clock, writes, tracker, resources, execution, engineering } = place;
   const { slots } = resources;
-  const { workRuns, runControl, runSituation } = execution;
+  const { workRuns, runControl, runReserve, runSituation, stopActs } = execution;
   const { workUnits, changeSituation, readinessSituation, pullRequestIntegration } = engineering;
   const issue = world.open(world.create("acme/a", 1), 41);
   const id = idOf(issue);
@@ -89,18 +92,74 @@ export async function linked() {
   function keepStops(run: string, stops: readonly Stop[]) {
     runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops, native: [] });
   }
+  function openStop(run: string, stop: Stop) {
+    keepStops(run, [...stopsIn(run).filter((each) => each.stop !== stop.stop), stop]);
+    knowStops(run);
+    const head = headOf(run);
+    tell(run, ({ runEvents }) => runEvents.stopOpened({ ...head, stop }));
+  }
+  function resolveStop(run: string, stop: string) {
+    keepStops(
+      run,
+      stopsIn(run).filter((each) => each.stop !== stop),
+    );
+    knowStops(run);
+    const head = headOf(run);
+    tell(run, ({ runEvents }) => runEvents.stopResolved({ ...head, stop }));
+  }
+  /** What the acts count with. The limits of an activity are in its stop. */
+  function knowStops(run: string) {
+    const known = stopActs.runs.get(run);
+    const of = stopsIn(run)
+      .flatMap(({ causes }) => causes)
+      .findLast(({ spent }) => spent);
+    const most = { minutes: Number.POSITIVE_INFINITY, costMicroUsd: Number.POSITIVE_INFINITY };
+    const { seconds, costMicroUsd } = of?.spent ?? nothingSpent;
+    stopActs.runs.set(run, {
+      limits: { attempts: known?.limits.attempts ?? 3, ...most, ...of?.limits } as typeof most & {
+        attempts: number;
+      },
+      // Whoever changes it does not say so to the stops.
+      get reserve() {
+        return runReserve.reserves.get(run)!;
+      },
+      spent: { minutes: seconds / 60, costMicroUsd },
+      // One without causes is over.
+      stops: new Map<string, readonly StopCode[]>([
+        ...[...(known?.stops.keys() ?? [])].map((stop) => [stop, []] as const),
+        ...stopsIn(run).map(({ stop, causes }) => [stop, causes.map(({ code }) => code)] as const),
+      ]),
+    });
+  }
+  /** An act took causes away, or changed a limit. */
+  function followAct({ run, stop, limit, value }: Call["request"]) {
+    const before = stopsIn(run as string).find((each) => each.stop === stop);
+    if (!before) return;
+    const left = stopActs.runs.get(run as string)!.stops.get(before.stop) ?? [];
+    const key = limit === "cost" ? "costMicroUsd" : limit;
+    const causes = before.causes
+      .filter(({ code }) => left.includes(code))
+      .map(({ limits, ...cause }) => ({
+        ...cause,
+        limits: limits && (limit ? { ...limits, [key as string]: value } : limits),
+      }));
+    const after = { ...before, causes } as Stop;
+    if (causes.length === 0) resolveStop(run as string, before.stop);
+    else if (limit || causes.length < before.causes.length) openStop(run as string, after);
+  }
 
-  /** The run is over: its sandbox goes away, and then it says so. */
-  function endRun(run: string, outcome: "concluded" | "ended") {
+  /** The run is over: its sandbox goes away, and then it says so. `retained`: what could not be saved stays in one. */
+  function endRun(run: string, outcome: "concluded" | "ended", retained: Retained | null = null) {
     workRuns.final.add(run);
     runControl.finals.set(run, { kind: "final", ...over, outcome });
+    stopActs.finals.set(run, { kind: "final", ...over, outcome });
     release(run);
     const head = headOf(run);
     const end = { outcome: "complete", show: [] } as const;
     tell(run, ({ runEndings }) =>
       outcome === "concluded"
         ? runEndings.concluded({ ...head, end, spent })
-        : runEndings.ended({ ...head, retained: null, spent }),
+        : runEndings.ended({ ...head, retained, spent }),
     );
   }
 
@@ -139,6 +198,12 @@ export async function linked() {
       use(run, workRuns.runs.get(run)!.request.allocation!);
       runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops: [], native: [] });
     },
+    ...Object.fromEntries(
+      ["grantAttempt", "restartQueue", "checkAgain", "proceed", "setLimit"].map((act) => [
+        `stopActs.${act} done`,
+        followAct,
+      ]),
+    ),
     "pullRequestIntegration.read read": ({ units }) => {
       for (const unit of units as string[]) {
         unseen.get(unit)?.();
@@ -157,7 +222,7 @@ export async function linked() {
   for (const [subject, functions] of Object.entries(subjects))
     for (const [name, member] of Object.entries(functions)) {
       const isCall =
-        /^(read\w*|(request|end|register|implement|set(Level)?|check|provide\w+|inform\w+|send)$)/.test(
+        /^(read\w*|(request|end|register|implement|set(Level|Limit)?|check\w*|grant\w+|restart\w+|proceed|provide\w+|preserve\w+|inform\w+|send)$)/.test(
           name,
         );
       if (typeof member !== "function" || !isCall) continue;
@@ -263,22 +328,9 @@ export async function linked() {
     endRun,
     stops: () => stopsIn(openRun() ?? ""),
     /** Execution opens a stop in the run that is open, or says another thing of one that it opened. */
-    stop: (stop: Stop) => {
-      const run = openRun()!;
-      keepStops(run, [...stopsIn(run).filter((each) => each.stop !== stop.stop), stop]);
-      const head = headOf(run);
-      tell(run, ({ runEvents }) => runEvents.stopOpened({ ...head, stop }));
-    },
+    stop: (stop: Stop) => openStop(openRun()!, stop),
     /** It is resolved. */
-    resolve: (stop: string) => {
-      const run = openRun()!;
-      keepStops(
-        run,
-        stopsIn(run).filter((each) => each.stop !== stop),
-      );
-      const head = headOf(run);
-      tell(run, ({ runEvents }) => runEvents.stopResolved({ ...head, stop }));
-    },
+    resolve: (stop: string) => resolveStop(openRun()!, stop),
     /** `again`: the place of the one that is given once more. By the CLI, which never heard an answer if the process fell, and then asks the same again. */
     give: async (text: string, again?: number) => {
       const command = { id: `1-c${asked.length + 1}`, author: "ana" };

@@ -12,6 +12,7 @@ import type { Plan } from "@factory/shared/work-loop";
 import { createAsk } from "../../src/application/ask.ts";
 import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
+import { createCarryOut } from "../../src/application/carry-out.ts";
 import { createCommands } from "../../src/application/commands.ts";
 import { createContest } from "../../src/application/contest.ts";
 import { createControl } from "../../src/application/control.ts";
@@ -160,8 +161,17 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       pause: (signal) => clock.sleep(200, signal),
       onFailure: (_ticket, command, error) => void notDecided.push([command, String(error)]),
     });
+    const carryOut = createCarryOut({
+      ...shared,
+      contents,
+      evaluate,
+      epoch,
+      wake: evaluate.tell,
+      newId,
+    });
     const work = createWork({
       commands,
+      carryOut,
       tickets,
       records,
       works,

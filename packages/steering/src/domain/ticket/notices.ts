@@ -1,8 +1,18 @@
+import type { Reply } from "../commands/given.ts";
 import type { Block } from "../texts/block.ts";
 import { noticeSaid, type Place } from "../texts/notice.ts";
+import { closedNotice, unknownNotice } from "../texts/notice-reply.ts";
 import { effectOf, owing } from "./effects.ts";
 import { type About, closedAs, type Notice } from "./notice.ts";
 import { placeIn, type Ticket } from "./ticket.ts";
+
+export type Mentioned = {
+  readonly kind: "open";
+  readonly number: number;
+  readonly since: string;
+  readonly about: About;
+  readonly acts: readonly string[];
+};
 
 /** What the ticket already says is what there is to say. */
 export const isToldOf = ({ notices }: Ticket, all: readonly About[]): boolean =>
@@ -18,6 +28,20 @@ export const shownIn = (ticket: Ticket): Block["notices"] =>
       const url = comment === null ? null : `${ticket.page.url}#issuecomment-${comment}`;
       return { number, url, title, who, acts };
     });
+
+/** The one that a command mentions, and the lines that it takes. Without one that is open, what to answer. */
+export function mentionedIn(ticket: Ticket, number: number): Mentioned | Reply {
+  const { open, closed } = ticket.notices;
+  const notice = open.find((each) => each.number === number);
+  if (notice) {
+    const { acts } = noticeSaid(notice.about.facts, { ...placeIn(ticket), number });
+    return { kind: "open", number, since: notice.openedAt, about: notice.about, acts };
+  }
+  const over = closed.find((each) => each.number === number);
+  if (over === undefined) return unknownNotice(number, shownIn(ticket));
+  const isOpen = open.some((each) => each.number === over.by);
+  return closedNotice(over, isOpen ? over.by : null);
+}
 
 /** Whether the team may have read it. */
 export const mayBeRead = (ticket: Ticket, { id }: Notice): boolean =>

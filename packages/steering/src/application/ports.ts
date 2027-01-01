@@ -67,6 +67,8 @@ export type TicketRepository = {
   observedSources(): ReadonlySet<number>;
   /** The ones whose last observation is still to be followed, or with a command that nobody decided. Also the damaged ones. */
   owing(): readonly string[];
+  /** The commands that others still have to carry out. Without the ones of a damaged ticket, which tells by itself that it is. */
+  carrying(): readonly { readonly ticket: string; readonly command: string }[];
   /** The ones with an effect that has another step to come. Also the damaged ones. */
   withEffects(): readonly string[];
 };

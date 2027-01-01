@@ -55,3 +55,17 @@ export const amounts = {
     unit: () => "",
   },
 };
+
+/** In micro dollars. */
+export const cent = 10_000;
+/** Rounded up: with one more than this, there is enough to go on. */
+export const usedOf = ({
+  seconds,
+  costMicroUsd,
+}: {
+  readonly seconds: number;
+  readonly costMicroUsd: number;
+}) => ({
+  minutes: Math.ceil(seconds / 60),
+  cost: Math.ceil(costMicroUsd / cent) * cent,
+});

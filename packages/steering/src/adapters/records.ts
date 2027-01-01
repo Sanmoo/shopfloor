@@ -5,12 +5,12 @@ import { documentRepository } from "@factory/shared/document-repository";
 import { receiptsTable } from "@factory/shared/receipts";
 import type { Database, Row, Step } from "@factory/shared/sqlite";
 import { failuresTable } from "@factory/shared/work-loop";
-import { ofTicket } from "../application/objects.ts";
+import { ofCommand, ofTicket } from "../application/objects.ts";
 import type { CycleRecords, TicketRepository } from "../application/ports.ts";
 import type { Over } from "../domain/commands/given.ts";
 import { type Cycle, noCycle } from "../domain/cycle.ts";
 import type { Source } from "../domain/source.ts";
-import { undecided, withoutOver } from "../domain/ticket/commands.ts";
+import { carrying, undecided, withoutOver } from "../domain/ticket/commands.ts";
 import { nextEffectAt } from "../domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../domain/ticket/ticket.ts";
 import type { Trouble } from "../domain/trouble.ts";
@@ -21,7 +21,7 @@ import { readDigests } from "./readings.ts";
  * `source`: the number of the repository. `reference`: in lower case, because GitHub does not tell the case apart.
  * `definition`: the version that `open_unit` is bound to. `cycle`: its number, 1 of `w1`.
  * `observation`: the number of the last one that was recorded.
- * `owes`: the last observation is still to be followed, or nobody decided a command of it. `next_effect`: when the next step of an effect is, or null without any.
+ * `owes`: the last observation is still to be followed, or nobody decided a command of it. `is_carrying`: others still have to carry out a command of it. `next_effect`: when the next step of an effect is, or null without any.
  * `works.id`: the unit. `works.owes`: who still has to know something of it, with commas. Empty: nobody.
  * `works.request`: the digest of the content with its request. `works.awaits_reading`: its end waits for the pull requests of the ticket.
  * `works.sequence`: its place in the queue, where it is only while `is_contesting`. `works.starting`: the run that is on its way to Execution.
@@ -46,6 +46,7 @@ export const steps: readonly Step[] = [
      is_observed INTEGER NOT NULL,
      observation INTEGER NOT NULL,
      owes INTEGER NOT NULL,
+     is_carrying INTEGER NOT NULL,
      next_effect TEXT
    ) STRICT;
    CREATE TABLE commands (
@@ -124,6 +125,7 @@ export const columnsOf = (ticket: Ticket) => ({
   is_observed: Number(isObserved(ticket)),
   observation: ticket.observations,
   owes: Number(owesFollow(ticket) || undecided(ticket).length > 0),
+  is_carrying: Number(carrying(ticket).length > 0),
   next_effect: nextEffectAt(ticket),
 });
 
@@ -206,8 +208,12 @@ export function ticketsIn(
         ];
         // Without an open unit nobody follows it any more, and nobody decides a command again: what failed before is over too.
         const isOver = undecided(aggregate).length < undecided(current).length;
-        const forget = { kind: "forget", object: `${ofTicket}${id}` } as const;
-        return { aggregate, answer, records: aggregate.open && !isOver ? kept : [...kept, forget] };
+        const objects = [
+          ...over.map((command) => `${ofCommand}${command.id}`),
+          ...(aggregate.open && !isOver ? [] : [`${ofTicket}${id}`]),
+        ];
+        const forgotten = objects.map((object) => ({ kind: "forget", object }) as const);
+        return { aggregate, answer, records: [...kept, ...forgotten] };
       }),
     obey: (id, receipt, decide) => tickets.update(id, decide, receipt),
     hasObeyed: (command) =>
@@ -273,6 +279,14 @@ export function ticketsIn(
       database.read
         .all("SELECT id FROM tickets WHERE owes = 1 ORDER BY id")
         .map(({ id }) => String(id)),
+    carrying: () =>
+      tickets
+        .where("is_carrying = 1 ORDER BY id")
+        .flatMap((found) =>
+          "damaged" in found
+            ? []
+            : carrying(found.aggregate).map((command) => ({ ticket: found.id, command })),
+        ),
     withEffects: () =>
       database.read
         .all("SELECT id FROM tickets WHERE next_effect IS NOT NULL ORDER BY id")

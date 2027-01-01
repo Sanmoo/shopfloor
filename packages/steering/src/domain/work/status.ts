@@ -1,5 +1,8 @@
+import type { Block } from "../texts/block.ts";
+import { goingOnText } from "../texts/reply.ts";
 import { type StatusCode, statusText } from "../texts/status.ts";
-import { isRunDue, type Notice } from "./due.ts";
+import { isLimitReached, isRunDue, type Notice } from "./due.ts";
+import type { Seen } from "./run.ts";
 import { isRestricted, knownRun, type Work } from "./work.ts";
 
 /** What the current run is at. */
@@ -37,12 +40,6 @@ function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
   return rows.find(([holds]) => holds)?.[1] ?? "waits-review";
 }
 
-/** Of one that somebody told to go on. A run that gave its slot back to stop asks for another one first. */
-export const resumedText = (work: Work): string =>
-  work.shown.code === "running" && !doingOf(work).isAtWork
-    ? statusText("queued", null)
-    : work.shown.text;
-
 /** With what the team reads of it now. `work` itself when that does not change. */
 export function shownAs(work: Work, notices: readonly Notice[], now: string): Work {
   const code = codeOf(work, notices);
@@ -51,3 +48,24 @@ export function shownAs(work: Work, notices: readonly Notice[], now: string): Wo
   if (shown.code === code && shown.text === text) return work;
   return { ...work, shown: { code, text, since: shown.code === code ? shown.since : now } };
 }
+
+/** What one is at that somebody told to go on. The evaluation, which is who looks for it, may still be to come. */
+function stateAfter(work: Work, now: string): string {
+  // The notice of before is over, and the next one is still to come.
+  if (isLimitReached(work)) return statusText("waits-person", null);
+  const { currentRun } = work;
+  const isReleased =
+    currentRun?.seen.doing === "stopped" && knownRun(work, currentRun.run).stops.length === 0;
+  const seen = { ...currentRun?.seen, doing: "goes-on" } as Seen;
+  const next = isReleased ? { ...work, currentRun: { ...currentRun, seen } } : work;
+  const { shown } = shownAs(next, [], now);
+  // A run that gave its slot back asks for another one first.
+  const isQueued = shown.code === "running" && !doingOf(next).isAtWork;
+  return isQueued ? statusText("queued", null) : shown.text;
+}
+/** What still holds it or, without anything, what it is at. `notices`: the ones that are still open. `ticket`: its reference. */
+export const goingOn = (
+  work: Work,
+  notices: Block["notices"],
+  { ticket, now }: { readonly ticket: string; readonly now: string },
+): string => goingOnText(work.restrictions, notices, { ticket, state: stateAfter(work, now) });

@@ -2,7 +2,7 @@ import type { Form } from "../commands/command.ts";
 import type { Risk, ShownItem, Spent, StopCause, StopCode } from "../work/run.ts";
 import { type AgentText, alertsOf, harmless } from "./agent.ts";
 import { commandLine } from "./command.ts";
-import { amounts, inOneLine, listed, quoted, thirdParty } from "./parts.ts";
+import { amounts, cent, inOneLine, listed, quoted, thirdParty, usedOf } from "./parts.ts";
 
 /** The ones of a stop. */
 export type OfStop =
@@ -131,13 +131,6 @@ const failureOf = ({ fact }: StopCause): string =>
   refusedCode.has(fact.code)
     ? `${clauseOf(fact)}; esse código fica guardado e não será aproveitado`
     : clauseOf(fact);
-
-const cent = 10_000;
-/** Rounded up: with one more than this, there is enough to go on. */
-const usedOf = ({ seconds, costMicroUsd }: Spent) => ({
-  minutes: Math.ceil(seconds / 60),
-  cost: Math.ceil(costMicroUsd / cent) * cent,
-});
 
 type Limits = { readonly minutes: number | null; readonly costMicroUsd: number | null };
 /** `whose` and `its`: of what has the limits, and when it is spoken of again. */

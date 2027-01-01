@@ -4,6 +4,7 @@ import { runSituationStandIn } from "@factory/execution/api-test/run-situation";
 import { runUnitsStandIn } from "@factory/execution/api-test/run-units";
 import { stopActsStandIn } from "@factory/execution/api-test/stop-acts";
 import { workRunsStandIn } from "@factory/execution/api-test/work-runs";
+import { changeActsStandIn } from "@factory/engineering/api-test/change-acts";
 import {
   changeSituationStandIn,
   sampleChange,
@@ -64,6 +65,7 @@ function engineeringStandIn() {
   };
   return {
     workUnits,
+    changeActs: changeActsStandIn(),
     changeSituation,
     readinessSituation,
     pullRequestIntegration,

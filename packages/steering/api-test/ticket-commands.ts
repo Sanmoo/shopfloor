@@ -12,6 +12,8 @@ export type TicketCommandsSetup = {
   late: (answer: Promise<Answer>) => Promise<Answer>;
   /** The agent stops. */
   rest: () => Promise<void>;
+  /** Before `open`: the agent stopped, because its activity spent 90 of its 90 minutes. The ticket has the notice `a1`, which says so. */
+  exhaust: () => Promise<void>;
   /** Somebody merges the pull request of the Work, and nobody told the Factory yet. */
   merge: () => void;
   /** The record of the ticket cannot be read. */
@@ -82,6 +84,20 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           assert.match(textOf(answer)!, /conta como entregue/);
           return answer;
         },
+        "the limit that a notice speaks of: the same identity hears the same, and the notice takes no other":
+          async ({ open, late, exhaust }) => {
+            await exhaust();
+            const commands = await open();
+            const answer = await late(commands.give(request("a1 resume minutes 120")));
+            assert.match(
+              textOf(answer)!,
+              /^a1 resolvido: limite de tempo de 90 para 120 minutos\./,
+            );
+            assert.deepEqual(await commands.give(request("a1 resume minutes 120")), answer);
+            const again = await late(commands.give(request("a1 resume minutes 300", "1-c2")));
+            assert.deepInclude(again, { kind: "refused", code: "ref-closed" });
+            return answer;
+          },
         "by the address of the ticket, and in any case": async ({ open }) => {
           const commands = await open();
           const url = "https://github.com/acme/a/issues/41";
@@ -120,6 +136,27 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           });
           return answer;
         },
+        "a notice that does not exist": async ({ open }) => {
+          const answer = await (await open()).give(request("a9 resume"));
+          assert.deepInclude(answer, { kind: "refused", code: "unknown-ref", next: null });
+          return answer;
+        },
+        "one value of two is not enough: the other one does not count either": async ({
+          open,
+          late,
+          exhaust,
+        }) => {
+          await exhaust();
+          const commands = await open();
+          const answer = await commands.give(request("a1 resume minutes 120 cost 1"));
+          assert.deepInclude(answer, {
+            code: "no-balance",
+            next: "factory ticket acme/a#41 a1 resume minutes <n> cost <n>",
+          });
+          const other = await late(commands.give(request("a1 limit minutes 100", "1-c2")));
+          assert.match(textOf(other)!, /de 90 para 100 minutos\./);
+          return answer;
+        },
       },
       pending: {
         "the agent does not stop in 20 seconds: when it does, the same identity hears the result":
@@ -132,6 +169,17 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
             assert.deepEqual(await commands.give(request("cancel")), over);
             return answer;
           },
+        "what the run has to hear, without a Controller: it hears it in the next start": async ({
+          open,
+          late,
+          exhaust,
+        }) => {
+          await exhaust();
+          const answer = await (await open("cli")).give(request("a1 resume minutes 120"));
+          const over = await late((await open()).give(request("a1 resume minutes 120")));
+          assert.equal(over.kind, "accepted");
+          return answer;
+        },
         "canceled without a Controller: it goes on in the next start": async (setup) => {
           const { open, late, rest } = setup;
           await rest();

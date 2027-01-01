@@ -1,7 +1,8 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
 import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
+import { sampleStop } from "@factory/execution/api-test/run-events";
 import { textOf } from "@factory/shared/clock";
-import { expect, test, type TestContext } from "vitest";
+import { assert, expect, test, type TestContext } from "vitest";
 import {
   ticketCommandsContractTests,
   ticketCommandsStandIn,
@@ -9,6 +10,13 @@ import {
 import { cycleIn, ticketsIn } from "../../src/adapters/records.ts";
 import { readCommand } from "../../src/domain/commands/command.ts";
 import { noCycle } from "../../src/domain/cycle.ts";
+import {
+  closedNotice,
+  limitDone,
+  noBalance,
+  unknownNotice,
+  wasCarriedOut,
+} from "../../src/domain/texts/notice-reply.ts";
 import {
   alreadyInterrupted,
   notInterrupted,
@@ -20,7 +28,7 @@ import {
   wasLimited,
   wasResumed,
 } from "../../src/domain/texts/reply.ts";
-import type { WorkAct } from "../../src/domain/commands/given.ts";
+import type { NoticeAct, WorkAct } from "../../src/domain/commands/given.ts";
 import { admitted } from "../../src/domain/ticket/entry.ts";
 import { newTicket } from "../../src/domain/ticket/ticket.ts";
 import { registered, runAsked } from "../../src/domain/work/work.ts";
@@ -39,8 +47,33 @@ ticketCommandsContractTests("stand-in", async () => {
   let isMerged = false;
   let isInterrupted = false;
   const limits = { minutes: 240, cost: 30_000_000 };
+  /** null: there is no notice. */
+  let activity: { minutes: number; isResumed: boolean } | null = null;
+  const answerAbout = (act: NoticeAct) => {
+    const limits = act.type === "resume-notice" ? act.limits : [act.limit];
+    const value = limits.find(({ limit }) => limit === "minutes")?.value;
+    if (activity === null) return unknownNotice(act.notice, []);
+    if (activity.isResumed) return closedNotice({ number: 1, how: "resolved" }, null);
+    const spent = { seconds: 5400, costMicroUsd: 3_200_000, unknownMessages: 0 };
+    const before = { minutes: activity.minutes, costMicroUsd: 12_500_000 };
+    if (limits.some(({ limit, value: most }) => limit === "cost" && most <= spent.costMicroUsd))
+      return noBalance(
+        1,
+        { lacking: ["cost"], given: ["minutes"] },
+        { spent, limits: before },
+        ticket,
+      );
+    if (mode === "cli")
+      return { kind: "pending", text: pendingText("a1 resume", "controller") } as const;
+    const done = [limitDone("limite", "minutes", [activity.minutes, value!])];
+    activity = { minutes: value!, isResumed: act.type === "resume-notice" };
+    return wasCarriedOut({ notice: 1, hadEffect: true, done }, false, "Estado: em execução.");
+  };
   const answerTo = (act: WorkAct) => {
     switch (act.type) {
+      case "resume-notice":
+      case "limit-notice":
+        return answerAbout(act);
       case "limit": {
         const { limit, value } = act.limit;
         const before = limits[limit];
@@ -60,7 +93,7 @@ ticketCommandsContractTests("stand-in", async () => {
       case "resume": {
         const isAlready = !isInterrupted;
         isInterrupted = false;
-        return isAlready ? notInterrupted(1) : wasResumed(newWork(ticket), "na fila");
+        return isAlready ? notInterrupted(1) : wasResumed(1, "Estado: na fila.");
       }
     }
   };
@@ -80,6 +113,7 @@ ticketCommandsContractTests("stand-in", async () => {
     },
     late: (answer) => answer,
     rest: async () => void (agent = "still"),
+    exhaust: async () => void (activity = { minutes: 90, isResumed: false }),
     merge: () => void (isMerged = true),
     damage: () => void commands.tickets.set(ticket, "unreadable"),
     stop: () => void (commands.isStopping = true),
@@ -127,6 +161,7 @@ async function commandedFor(t: TestContext) {
 ticketCommandsContractTests("real", async (t) => {
   const place = await commandedFor(t);
   const { unit, module, restart, clock, engineering, operatingCondition, database, epoch } = place;
+  const { stopActs } = place.execution;
   return {
     async open(mode = "controller") {
       operatingCondition.isStopping = false;
@@ -149,6 +184,27 @@ ticketCommandsContractTests("real", async (t) => {
       const at = textOf(clock.now());
       const head = { unit, run: "r1", number: 1, at, spent };
       await module().runEndings.ended({ ...head, retained: null });
+    },
+    async exhaust() {
+      const stop = stopActs.stopRun("r1", ["time-exhausted"]);
+      stopActs.runs.get("r1")!.spent = { minutes: 90, costMicroUsd: 3_200_000 };
+      const head = { unit, run: "r1", at: textOf(clock.now()) };
+      const proceed = stopActs.proceed.bind(stopActs);
+      stopActs.proceed = async (request) => {
+        const answer = await proceed(request);
+        if (answer.kind === "done")
+          await module().runEvents.stopResolved({ ...head, number: 2, stop });
+        return answer;
+      };
+      (await restart()).start();
+      const { runEvents } = module();
+      const opened = { ...sampleStop("time-exhausted"), stop };
+      await runEvents.stopOpened({ ...head, number: 1, stop: opened });
+      const tickets = ticketsIn(database, clock);
+      await place.recorded(() => {
+        const ticket = tickets.find("github:1:41");
+        assert(typeof ticket === "object" && ticket.notices.open[0]?.number === 1);
+      });
     },
     merge() {
       const integration = { kind: "integrated" } as const;

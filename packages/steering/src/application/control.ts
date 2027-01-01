@@ -1,6 +1,7 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import { blockText } from "../domain/texts/block.ts";
 import { shownIn } from "../domain/ticket/notices.ts";
+import type { Ticket } from "../domain/ticket/ticket.ts";
 import { answerTo } from "../domain/work/authorization.ts";
 import type { Answer, WorkAct } from "../domain/commands/given.ts";
 import { answerIn, obeyed } from "../domain/work/commands.ts";
@@ -88,17 +89,19 @@ export function createControl(deps: {
     },
     /** Decides again, with what is recorded when it runs. */
     run: (unit: string): void => works.update(unit, (work) => decide(unit, work)),
-    /** A person asks for it. It is decided with what the ticket says now, and not with what the Work took on before. `ticket`: its reference. */
+    /** A person asks for it. It is decided with what the ticket says now, and not with what the Work took on before. `ticket`: where it was given. */
     obey(
       unit: string,
       command: { readonly id: string; readonly act: WorkAct },
-      ticket: string,
+      ticket: Ticket,
     ): Answer {
       const now = deps.now();
       const settle = (work: Work) => decide(unit, work);
       changeWork(works, unit, (work) => {
         if (answerIn(work, command.id)) return work;
-        return obeyed(follow(unit, work, now), command, { ticket, now, settle });
+        // Of the Epoch of the command: Engineering wants it in the identity of what it is asked for.
+        const newId = () => `${Number.parseInt(command.id, 10)}-${deps.newId()}`;
+        return obeyed(follow(unit, work, now), command, { ticket, now, settle, newId });
       });
       return answerIn(readWork(works, unit), command.id)!;
     },

@@ -1,3 +1,5 @@
+import type { Limit } from "../commands/command.ts";
+import { withLimits } from "./due.ts";
 import type { KnownRun, Over, RunEnd, Retained, Stop } from "./run.ts";
 import { knownRun, owing, runOver, type Work, withRun } from "./work.ts";
 
@@ -36,6 +38,26 @@ export const stopResolved = (work: Work, head: EventHead, stop: string): Work =>
   hearCurrent(work, head, (next, known) =>
     withRun(next, { ...known, stops: known.stops.filter((each) => each.stop.stop !== stop) }),
   );
+
+/** Execution fixed another limit in the stop. It tells so too, but whoever gives a command before that counts with it. */
+export function limitFixed(
+  work: Work,
+  { run, stop }: { readonly run: string; readonly stop: string },
+  limit: Limit,
+): Work {
+  const known = knownRun(work, run);
+  const causesOf = ({ causes }: Stop) =>
+    causes.map(({ limits, ...cause }) => ({
+      ...cause,
+      limits: limits && withLimits(limits, [limit]),
+    }));
+  const stops = known.stops.map((each) =>
+    each.stop.stop === stop
+      ? { ...each, stop: { ...each.stop, causes: causesOf(each.stop) } }
+      : each,
+  );
+  return withRun(work, { ...known, stops });
+}
 
 export const environmentNeeded = (work: Work, head: EventHead, need: string): Work =>
   hearCurrent(work, head, (next, known) => withRun(next, { ...known, need }));

@@ -25,7 +25,7 @@ export type Notice = {
 };
 
 /** `by`: the number of the one that took its place, if it has one. */
-type Closed = {
+export type Closed = {
   readonly number: number;
   readonly how: "resolved" | "replaced" | "run-over" | "work-over";
   readonly by: number | null;
