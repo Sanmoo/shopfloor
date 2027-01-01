@@ -15,6 +15,7 @@ const options = {
   help: { type: "boolean" },
   version: { type: "boolean" },
   history: { type: "boolean" },
+  ended: { type: "boolean" },
   id: { type: "string" },
   limit: { type: "string" },
   source: { type: "string" },
@@ -114,7 +115,7 @@ function wrongOption(found: readonly Option[], allowed: readonly string[]): stri
 /** The option that has a value, in a line that takes one: `limit`, of `[--limit <n>]`. */
 const optionIn = (line: Line | undefined) => /^\[--(\w+)/.exec(line?.takes ?? "")?.[1];
 
-/** What is left of the words, in a line that takes a commit, a file or a text. One that takes an option has no act, and so no more words. */
+/** What is left of the words, in a line that takes a commit, a file, a folder or a text. One that takes an option has no act, and so no more words. */
 function valueIn(words: readonly string[], line: Line | undefined): readonly string[] {
   if (line?.takes === "<texto>") return words;
   return line?.takes ? words.slice(1, 2) : [];
@@ -186,14 +187,17 @@ function splitReference(
 ): readonly [reference: string | null, words: readonly string[]] {
   if (!ofNoun.some(({ reference }) => reference)) return [null, typed];
   const [reference = null, ...words] = typed;
-  return [reference, words];
+  const hasCycle = ofNoun.some((line) => line.reference?.name === "<trabalho>");
+  return hasCycle && /^w[1-9]\d*$/.test(words[0] ?? "")
+    ? [`${reference} ${words[0]}`, words.slice(1)]
+    : [reference, words];
 }
 
 /** What is wrong with what comes before the act. */
 function wrongReference(ofNoun: readonly Line[], typed: string | null): string | undefined {
   const expected = ofNoun.find(({ reference }) => reference)?.reference;
   if (typed === null || !expected) return undefined;
-  if (expected.name === "<referência>") {
+  if (expected.name !== "<identidade>") {
     return expected.form.test(typed) ? undefined : `\`${typed}\` não é ${expected.what}`;
   }
   // The act is in its place.
@@ -204,6 +208,7 @@ function wrongReference(ofNoun: readonly Line[], typed: string | null): string |
 function lackingValue(line: Line | undefined, value: string | null): string | undefined {
   if (value !== null) return undefined;
   if (line?.takes === "<commit>") return "Falta o commit.";
+  if (line?.takes === "<pasta>") return "Falta a pasta.";
   return line?.takes === "<arquivo>" ? "Falta o arquivo." : undefined;
 }
 

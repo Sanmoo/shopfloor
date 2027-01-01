@@ -119,6 +119,9 @@ async function answered(
 
 /** '<subject>.<function>' of everything the CLI calls after `open`. The server of the socket exposes only these. */
 export const usedFunctions: readonly string[] = [
-  "epoch.current",
-  ...lines.flatMap((line) => ("function" in line ? [line.function] : [])),
+  ...new Set([
+    "epoch.current",
+    "unit-reference.work",
+    ...lines.flatMap((line) => ("function" in line ? [line.function] : [])),
+  ]),
 ];

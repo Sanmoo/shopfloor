@@ -4,8 +4,10 @@ import type { InstallationControl } from "@factory/administration/api/installati
 import type { InstallationPreparation } from "@factory/administration/api/installation-preparation";
 import type { Problem } from "@factory/administration/api/types";
 import type { DefinitionApplication } from "@factory/definition/api/definition-application";
+import type { ChangeExport } from "@factory/engineering/api/change-export";
 import type { RunSessions } from "@factory/execution/api/run-sessions";
 import type { Block } from "@factory/queries/api/types";
+import type { UnitReference } from "@factory/queries/api/unit-reference";
 import type { Views } from "@factory/queries/api/views";
 import type { ResourceActs } from "@factory/resources/api/resource-acts";
 import type { TicketCommands } from "@factory/steering/api/ticket-commands";
@@ -15,6 +17,7 @@ export type Need = "read" | "act" | "records" | "check-configuration" | "apply-c
 
 export type Contracts = {
   readonly views: Views;
+  readonly unitReference: UnitReference;
   readonly epoch: Epoch;
   readonly configurationApplication: ConfigurationApplication;
   readonly definitionApplication: DefinitionApplication;
@@ -22,6 +25,7 @@ export type Contracts = {
   readonly resourceActs: ResourceActs;
   readonly runSessions: RunSessions;
   readonly ticketCommands: TicketCommands;
+  readonly changeExport: ChangeExport;
 };
 
 export type Opened =
