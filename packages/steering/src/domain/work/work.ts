@@ -1,3 +1,4 @@
+import type { Answer } from "../commands/given.ts";
 import { type StatusCode, statusText } from "../texts/status.ts";
 import type { Fact } from "../ticket/observation.ts";
 import {
@@ -119,6 +120,8 @@ export type Work = {
   readonly silentSince: string | null;
   /** Since when it cannot be evaluated, because another module has a damaged record of it. */
   readonly unreadSince: string | null;
+  /** What was answered to each command that it decided. shortcut: none ever leaves; nobody gives thousands of them to one Work. */
+  readonly commands: readonly { readonly id: string; readonly answer: Answer }[];
   /** What the team reads of it. `since`: when it became so. */
   readonly shown: Fact & { readonly code: StatusCode; readonly since: string };
 };
@@ -160,6 +163,7 @@ export const born = (
   requestLostSince: null,
   silentSince: null,
   unreadSince: null,
+  commands: [],
   shown: { code: "queued", text: statusText("queued", null), since: now },
 });
 

@@ -16,5 +16,12 @@ const texts = {
 } as const satisfies Readonly<Record<string, (until: string) => string>>;
 export type StatusCode = keyof typeof texts;
 
+/** What holds a Work that somebody would expect to go on. */
+export const restrictionTexts = {
+  interrupted: "uma pessoa interrompeu o Trabalho",
+  "authorization-inconclusive": "a Factory não consegue ler o Ticket",
+  "checking-integration": "a Factory confere se o PR já foi integrado",
+};
+
 export const statusText = (code: StatusCode, until: string | null): string =>
   texts[code](until ?? "");

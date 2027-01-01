@@ -1,3 +1,4 @@
+import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
 import { definitionBindingStandIn } from "@factory/definition/api-test/definition-binding";
@@ -11,6 +12,7 @@ import type { Plan } from "@factory/shared/work-loop";
 import { createAsk } from "../../src/application/ask.ts";
 import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
+import { createCommands } from "../../src/application/commands.ts";
 import { createContest } from "../../src/application/contest.ts";
 import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
@@ -79,6 +81,9 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   pollingCadence.values = { seconds: 60 };
   const definitionContent = definitionContentStandIn();
   const definitionBinding = definitionBindingStandIn();
+  const epoch = epochStandIn();
+  /** Each time that a command could not be decided, and why. */
+  const notDecided: [command: string, why: string][] = [];
   const files = new Map<string, string>();
   const others = neighbors();
   let ids = 0;
@@ -97,8 +102,14 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   };
   apply("1", labels);
 
-  /** Another process, over the same records. */
-  function create() {
+  /**
+   * Another process, over the same records. `isPatient`: who gives a command waits for what comes of it, as the clock goes on. Otherwise the 20
+   * seconds are over at once.
+   */
+  function create({
+    mode = "controller",
+    isPatient = false,
+  }: { readonly mode?: "controller" | "cli"; readonly isPatient?: boolean } = {}) {
     const stopping = new AbortController();
     const tickets = ticketsInMemory(kept, writes);
     const records = cycleInMemory(kept, writes);
@@ -139,7 +150,18 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       definitionContent,
       definitionBinding,
     });
+    const commands = createCommands({
+      ...shared,
+      mode,
+      giveBirth,
+      wake: evaluate.tell,
+      epoch,
+      within: isPatient ? within : (_seconds, work) => work(AbortSignal.abort()),
+      pause: (signal) => clock.sleep(200, signal),
+      onFailure: (_ticket, command, error) => void notDecided.push([command, String(error)]),
+    });
     const work = createWork({
+      commands,
       tickets,
       records,
       works,
@@ -194,7 +216,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       },
       giveBirth,
       controlNow: control.run,
-      cancel: control.cancel,
+      ...commands.ticketCommands,
       tell: evaluate.tell,
       /** What the loop does in one look at the pull requests for the end of a Work. Answers with what it did. */
       readPullRequests: () => doAll("integration/"),
@@ -273,6 +295,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     pollingCadence,
     definitionContent,
     definitionBinding,
+    epoch,
+    notDecided,
     files,
     notRead,
     ...others,

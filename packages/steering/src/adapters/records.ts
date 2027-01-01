@@ -2,12 +2,15 @@ import { randomInt, randomUUID } from "node:crypto";
 import type { DefinitionVersion } from "@factory/definition/api/types";
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
+import { receiptsTable } from "@factory/shared/receipts";
 import type { Database, Row, Step } from "@factory/shared/sqlite";
 import { failuresTable } from "@factory/shared/work-loop";
 import { ofTicket } from "../application/objects.ts";
 import type { CycleRecords, TicketRepository } from "../application/ports.ts";
+import type { Over } from "../domain/commands/given.ts";
 import { type Cycle, noCycle } from "../domain/cycle.ts";
 import type { Source } from "../domain/source.ts";
+import { undecided, withoutOver } from "../domain/ticket/commands.ts";
 import { nextEffectAt } from "../domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../domain/ticket/ticket.ts";
 import type { Trouble } from "../domain/trouble.ts";
@@ -18,18 +21,20 @@ import { readDigests } from "./readings.ts";
  * `source`: the number of the repository. `reference`: in lower case, because GitHub does not tell the case apart.
  * `definition`: the version that `open_unit` is bound to. `cycle`: its number, 1 of `w1`.
  * `observation`: the number of the last one that was recorded.
- * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
+ * `owes`: the last observation is still to be followed, or nobody decided a command of it. `next_effect`: when the next step of an effect is, or null without any.
  * `works.id`: the unit. `works.owes`: who still has to know something of it, with commas. Empty: nobody.
  * `works.request`: the digest of the content with its request. `works.awaits_reading`: its end waits for the pull requests of the ticket.
  * `works.sequence`: its place in the queue, where it is only while `is_contesting`. `works.starting`: the run that is on its way to Execution.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
+ * `commands`: the ones that are over. `command`: in JSON. The order in which they came is the one of `receipts`.
  * `tracker_readings.id`: the unit. `tracker_calls.outcome`: in JSON.
  * `sources.name`: in the Definition, or null after it left. `declared`: the repository as the Definition writes it.
  * `sources.trouble`, `cycle.trouble` and `cycle.unread`: in JSON.
  */
 export const steps: readonly Step[] = [
   `${failuresTable}
+   ${receiptsTable}
    CREATE TABLE tickets (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
@@ -42,6 +47,11 @@ export const steps: readonly Step[] = [
      observation INTEGER NOT NULL,
      owes INTEGER NOT NULL,
      next_effect TEXT
+   ) STRICT;
+   CREATE TABLE commands (
+     id TEXT PRIMARY KEY,
+     ticket TEXT NOT NULL,
+     command TEXT NOT NULL
    ) STRICT;
    CREATE TABLE tracker_readings (
      id TEXT PRIMARY KEY,
@@ -113,7 +123,7 @@ export const columnsOf = (ticket: Ticket) => ({
   cycle: ticket.open && ticket.open.cycle,
   is_observed: Number(isObserved(ticket)),
   observation: ticket.observations,
-  owes: Number(owesFollow(ticket)),
+  owes: Number(owesFollow(ticket) || undecided(ticket).length > 0),
   next_effect: nextEffectAt(ticket),
 });
 
@@ -132,15 +142,19 @@ export function ticketsIn(
   random: () => string = randomMarker,
   randomUnit: () => string = randomUUID,
 ): TicketRepository {
-  const tickets = documentRepository<Ticket, Drawn | { readonly kind: "admission" }>({
+  type Own = Drawn | { readonly kind: "admission" } | { readonly kind: "over"; command: Over };
+  const tickets = documentRepository<Ticket, Own>({
     database,
     clock,
     table: "tickets",
     columns: columnsOf,
-    apply(db, record) {
+    apply(db, record, id) {
       if (record.kind === "drawn")
         db.run("INSERT INTO identities VALUES (?, ?)", record.type, record.text);
-      else db.run("UPDATE counters SET admissions = admissions + 1, bindings = bindings + 1");
+      else if (record.kind === "over") {
+        const { command } = record;
+        db.run("INSERT INTO commands VALUES (?, ?, ?)", command.id, id, JSON.stringify(command));
+      } else db.run("UPDATE counters SET admissions = admissions + 1, bindings = bindings + 1");
     },
   });
   const isTaken = (type: Drawn["type"], text: string) =>
@@ -174,15 +188,34 @@ export function ticketsIn(
 
   return {
     find,
+    named(reference) {
+      // Another repository may have taken the name of one that nobody reads any more. A ticket with a unit is read, and then the newest one counts.
+      const sql =
+        "SELECT id FROM tickets WHERE reference = ? ORDER BY open_unit IS NULL, rowid DESC";
+      const row = database.read.one(sql, reference.toLowerCase());
+      return row && String(row["id"]);
+    },
     create: (id, aggregate) => void tickets.create(id, { aggregate, answer }),
     update: (id, decide) =>
       void tickets.update(id, (current) => {
         const { records, marker } = lottery();
-        const aggregate = decide(current, marker);
-        // Without an open unit nobody follows it any more: what failed before is over too.
+        const { ticket: aggregate, over } = withoutOver(decide(current, marker));
+        const kept: Own[] = [
+          ...records,
+          ...over.map((command) => ({ kind: "over", command }) as const),
+        ];
+        // Without an open unit nobody follows it any more, and nobody decides a command again: what failed before is over too.
+        const isOver = undecided(aggregate).length < undecided(current).length;
         const forget = { kind: "forget", object: `${ofTicket}${id}` } as const;
-        return { aggregate, answer, records: aggregate.open ? records : [...records, forget] };
+        return { aggregate, answer, records: aggregate.open && !isOver ? kept : [...kept, forget] };
       }),
+    obey: (id, receipt, decide) => tickets.update(id, decide, receipt),
+    hasObeyed: (command) =>
+      database.read.one("SELECT 1 FROM receipts WHERE id = ?", command) !== undefined,
+    replyTo(command) {
+      const row = database.read.one("SELECT command FROM commands WHERE id = ?", command);
+      return row && (JSON.parse(String(row["command"])) as Over).answer;
+    },
     admit: (id, decide) =>
       void tickets.update(id, (current) => {
         const { records, marker, unit } = lottery();
@@ -238,8 +271,8 @@ export function ticketsIn(
       ),
     owing: () =>
       database.read
-        .all("SELECT id, observation FROM tickets WHERE owes = 1 ORDER BY id")
-        .map(({ id, observation }) => ({ id: String(id), observations: Number(observation) })),
+        .all("SELECT id FROM tickets WHERE owes = 1 ORDER BY id")
+        .map(({ id }) => String(id)),
     withEffects: () =>
       database.read
         .all("SELECT id FROM tickets WHERE next_effect IS NOT NULL ORDER BY id")

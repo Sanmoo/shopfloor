@@ -28,7 +28,7 @@ async function expectDelivered(place: Place) {
 test("nobody knows where the pull request was merged when the first Work ended: a label hears it, until somebody finds out", async () => {
   const place = await published();
   place.show(1, undetermined);
-  place.cancel();
+  await place.cancel();
   await place.go(31);
   expect(place.w(1)).toMatchObject({ status: "ended", outcome: { kind: "canceled" } });
   place.label();

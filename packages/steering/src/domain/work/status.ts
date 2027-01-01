@@ -37,6 +37,12 @@ function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
   return rows.find(([holds]) => holds)?.[1] ?? "waits-review";
 }
 
+/** Of one that somebody told to go on. A run that gave its slot back to stop asks for another one first. */
+export const resumedText = (work: Work): string =>
+  work.shown.code === "running" && !doingOf(work).isAtWork
+    ? statusText("queued", null)
+    : work.shown.text;
+
 /** With what the team reads of it now. `work` itself when that does not change. */
 export function shownAs(work: Work, notices: readonly Notice[], now: string): Work {
   const code = codeOf(work, notices);

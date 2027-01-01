@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { label } from "./installation.ts";
 import { type Linked, linked } from "./linked.ts";
 
 type Step = (place: Linked) => unknown;
@@ -13,6 +14,27 @@ const fromEndToEnd: Journey = [
   (place) => place.publish(),
   (place) => place.merge(),
 ];
+/** Stopped in the middle, and resumed: the slot goes back, and it asks for another one. */
+const stoppedAndResumed: Journey = [
+  (place) => place.label(),
+  (place) => place.give("interrupt"),
+  (place) => place.give("resume"),
+  (place) => place.publish(),
+  (place) => place.merge(),
+];
+/** The first Work is canceled with its pull request open. The label comes back, and another Work only begins when somebody closes it. */
+const secondCycle: Journey = [
+  (place) => place.label(),
+  (place) => place.publish(),
+  (place) => place.cancel(),
+  (place) => place.label(),
+  // Whoever merged it, or canceled another one, was faster.
+  (place) => {
+    if (place.works().length === 1 && place.merged.size === 0) place.show(1, { kind: "closed" });
+  },
+  (place) => place.publish(),
+  (place) => place.merge(),
+];
 
 type Fall = { readonly writes: number } | { readonly call: number };
 type Change = {
@@ -24,9 +46,11 @@ type Change = {
   readonly act?: { readonly call: number; readonly does: Step };
   /** GitHub shows each comment only in the third reading. */
   readonly isSlow?: boolean;
+  /** The ones that the ticket has in the end. */
+  readonly labels?: readonly string[];
 };
 
-async function tell(journey: Journey, { fall, afterFall, act, isSlow }: Change = {}) {
+async function tell(journey: Journey, { fall, afterFall, act, isSlow, labels = [] }: Change = {}) {
   const place = await linked();
   const { calls, during, writes, tracker } = place;
   const allOf = Number.POSITIVE_INFINITY;
@@ -41,35 +65,60 @@ async function tell(journey: Journey, { fall, afterFall, act, isSlow }: Change =
     await act.does(place);
     await place.rest();
   };
+  /** How many writes and calls there were before each step, and in all. */
+  const before = [];
   for (const step of journey) {
+    before.push({ writes: writes.done, calls: calls.length });
     await step(place);
-    await place.go(minutesBetween, () => void afterFall?.(place));
+    await place.go(minutesBetween, () => afterFall?.(place));
     place.expectSound();
   }
   // What GitHub does not show yet is looked for again.
   for (let minutes = 0; minutes < 12 && place.isWaiting(); minutes += 1) await place.go(1);
   await place.expectOver();
-  expect(place.issue.labels).toEqual([]);
-  return place;
+  expect(place.issue.labels).toEqual(labels);
+  before.push({ writes: writes.done, calls: calls.length });
+  return { ...place, before };
 }
 
-const upTo = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
-/** Where each technique strikes, as the journey is when nothing goes wrong. */
-async function pointsOf(journey: Journey) {
-  const { calls, writes, isReading } = await tell(journey);
-  const all = upTo(calls.length);
+const between = (first: number, last: number) =>
+  Array.from({ length: last - first }, (_, index) => first + index + 1);
+/** Where each technique strikes, as the journey is when nothing goes wrong: in these steps, if the others are the ones of another journey. */
+async function pointsOf(journey: Journey, [first, last] = [0, journey.length]) {
+  const { calls, before, isReading } = await tell(journey);
+  const [from, to] = [before[first]!, before[last]!];
+  const all = between(from.calls, to.calls);
   return {
-    writes: upTo(writes.done).map((count): Fall => ({ writes: count - 1 })),
+    writes: between(from.writes, to.writes).map((count): Fall => ({ writes: count - 1 })),
     acting: all.filter((call) => !isReading(calls[call - 1]!)).map((call): Fall => ({ call })),
     calls: all.map((call) => ({ call, name: calls[call - 1]!.name })),
   };
 }
 
+const outcomesOf = ({ works }: Linked) => works().map(({ work }) => work.outcome!.kind);
+
+/** No run of the unit begins after it was recorded, and the one that goes on is told to end. */
+const cancel: Step = async ({ cancel: give, works, execution, during, calls }) => {
+  const before = new Set(execution.workRuns.runs.keys());
+  const from = calls.length;
+  const { kind } = await give();
+  if (kind !== "accepted" && kind !== "pending") return;
+  const { unit } = works().at(-1)!;
+  const { after } = during;
+  during.after = async (call) => {
+    await after(call);
+    const begun = [...execution.workRuns.runs].filter(
+      ([run, { request }]) => !before.has(run) && request.unit === unit,
+    );
+    // The one that was asked for before the cancellation may still get there.
+    if (calls.length > from) expect(begun.length).toBeLessThanOrEqual(0);
+  };
+};
+
 describe("from the label to the closed issue", async () => {
   const journey = fromEndToEnd;
   const { writes, acting, calls } = await pointsOf(journey);
   const falls = [...writes, ...acting];
-  const outcomesOf = ({ works }: Linked) => works().map(({ work }) => work.outcome!.kind);
 
   test("nothing goes wrong: the team reads the claim, and nothing else", async () => {
     const place = await tell(journey);
@@ -88,21 +137,6 @@ describe("from the label to the closed issue", async () => {
   test.for(acting)("a fall after %o, and a comment that takes long to appear", async (fall) => {
     expect(outcomesOf(await tell(journey, { fall, isSlow: true }))).toEqual(["delivered"]);
   });
-
-  /** No run of the unit begins after it was recorded, and the one that goes on is told to end. */
-  const cancel: Step = ({ cancel: give, execution, during, calls: asked }) => {
-    const before = new Set(execution.workRuns.runs.keys());
-    const from = asked.length;
-    const unit = give();
-    if (unit === undefined) return;
-    const { after } = during;
-    during.after = async (call) => {
-      await after(call);
-      const begun = [...execution.workRuns.runs].filter(([run]) => !before.has(run));
-      // The one that was asked for before the cancellation may still get there.
-      if (asked.length > from) expect(begun.length).toBeLessThanOrEqual(0);
-    };
-  };
 
   test.for(falls)("a fall after %o, and the team cancels before the next start", async (fall) => {
     const place = await tell(journey, { fall, afterFall: cancel });
@@ -123,4 +157,53 @@ describe("from the label to the closed issue", async () => {
     // Without a label, nobody enters. With one that came back, nobody put it again.
     expect(outcomesOf(place).length).toBeLessThanOrEqual(1);
   });
+});
+
+describe("stopped in the middle, and resumed", async () => {
+  const journey = stoppedAndResumed;
+  const { writes, acting, calls } = await pointsOf(journey, [1, 3]);
+
+  test.for([{}, ...[...writes, ...acting].map((fall) => ({ fall }))])(
+    "one run, which goes on with another slot, and is delivered: %o",
+    async (change) => {
+      const place = await tell(journey, change);
+      expect(outcomesOf(place)).toEqual(["delivered"]);
+      expect(place.execution.workRuns.runs.size).toBe(1);
+      const slots = place.calls.filter(({ name }) => name === "slots.request");
+      expect(new Set(slots.map(({ request }) => request["id"])).size).toBe(2);
+    },
+  );
+
+  test.for(calls)("the team cancels during the call $call, of $name", async ({ call }) => {
+    const place = await tell(journey, { act: { call, does: cancel } });
+    expect(outcomesOf(place)).toHaveLength(1);
+  });
+});
+
+describe("canceled, and with the label again", async () => {
+  const journey = secondCycle;
+  const { writes, acting, calls } = await pointsOf(journey, [2, 5]);
+  const { calls: untilClosed } = await pointsOf(journey, [2, 4]);
+
+  test.for([{}, ...[...writes, ...acting].map((fall) => ({ fall }))])(
+    "another Work begins only when the first pull request is closed: %o",
+    async (change) => {
+      expect(outcomesOf(await tell(journey, change))).toEqual(["canceled", "delivered"]);
+    },
+  );
+
+  test.for(calls)("the team cancels during the call $call, of $name", async ({ call }) => {
+    const place = await tell(journey, { act: { call, does: cancel } });
+    expect(outcomesOf(place).length).toBeGreaterThan(0);
+  });
+
+  test.for(untilClosed)(
+    "somebody merges the first one during the call $call, of $name",
+    async ({ call }) => {
+      // The label that came back stays: the ticket was already delivered.
+      const act = { call, does: (place: Linked) => place.merge() };
+      const place = await tell(journey, { act, labels: [label] });
+      expect(outcomesOf(place)).toEqual(["delivered"]);
+    },
+  );
 });

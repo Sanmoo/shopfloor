@@ -1,11 +1,13 @@
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { memoryDatabase } from "@factory/shared/sqlite";
-import { expect, test, type TestContext } from "vitest";
+import { failures } from "@factory/shared/work-loop";
+import { describe, expect, test, type TestContext } from "vitest";
 import { cycleIn, steps, ticketsIn } from "../../src/adapters/records.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import type { Source } from "../../src/domain/source.ts";
-import { admitted } from "../../src/domain/ticket/entry.ts";
-import { newTicket, unitEnded } from "../../src/domain/ticket/ticket.ts";
+import { answered, given } from "../../src/domain/ticket/commands.ts";
+import { admitted, type Drawn } from "../../src/domain/ticket/entry.ts";
+import { followed, newTicket, type Ticket, unitEnded } from "../../src/domain/ticket/ticket.ts";
 import { openUnit } from "../open-unit.ts";
 
 // The tables are the ones that refuse: no value that the module writes breaks only one of them.
@@ -99,3 +101,62 @@ test.for([
     expect(tickets.bindings()).toBe(2);
   },
 );
+
+describe("what the team gives to a ticket", () => {
+  const now = "2026-12-26T10:00:00.000Z";
+  const observation = { kind: "observed", sentAt: now, item: { kind: "gone" } } as const;
+  const page = { title: "", url: "", editedAt: null, foreignPullRequest: null };
+  const ticketAt = (number: number, reference: string) =>
+    newTicket(
+      { source: 1, node: `I_${number}`, number, createdAt: now },
+      { observation, page: { ...page, reference } },
+      null,
+    );
+  const { binding, request } = openUnit("any");
+  const admission = { observation, page: { ...page, reference: "acme/a#41" }, binding, request };
+  const entered = (ticket: Ticket, drawn: Drawn) =>
+    admitted(ticket, { ...admission, readTo: null }, drawn, now);
+  const asks = { kind: "read", act: { type: "interrupt" } } as const;
+  const interrupt = (id: string) => ({ id, by: "ana", at: now, text: "interrupt", asks });
+  const reply = { kind: "accepted", text: "one" } as const;
+
+  test("a name that another repository took is of the newest ticket, or of the one that still has a unit", (t) => {
+    const { database } = databaseFor(t);
+    const tickets = ticketsIn(database, controlledClock(now));
+    tickets.create("old", ticketAt(41, "Acme/A#41"));
+    expect(tickets.named("acme/a#41")).toBe("old");
+    tickets.create("new", ticketAt(41, "acme/a#41"));
+    expect(tickets.named("ACME/a#41")).toBe("new");
+    tickets.admit("old", entered);
+    expect(tickets.named("acme/a#41")).toBe("old");
+    expect(tickets.named("acme/a#4")).toBeUndefined();
+  });
+
+  test("one that nobody decided is found in the column, and what failed with it is over when somebody does", (t) => {
+    const { database } = databaseFor(t);
+    const tickets = ticketsIn(database, controlledClock(now));
+    tickets.create("41", ticketAt(41, "acme/a#41"));
+    tickets.admit("41", entered);
+    tickets.update("41", followed);
+    expect(tickets.owing()).toEqual([]);
+    tickets.update("41", (ticket) => given(given(ticket, interrupt("1-a")), interrupt("1-b")));
+    expect(tickets.owing()).toEqual(["41"]);
+    database.transaction((db) =>
+      db.run(
+        "INSERT INTO failures (object, operation, times, first_at, next_at, message) VALUES ('ticket/41', 'decide 1-a', 1, ?, ?, 'one')",
+        now,
+        now,
+      ),
+    );
+    tickets.update("41", (ticket) => ticket);
+    expect(failures(database)).toHaveLength(1);
+    tickets.update("41", (ticket) => answered(ticket, "1-a", reply));
+    expect(failures(database)).toEqual([]);
+    expect([tickets.replyTo("1-a"), tickets.replyTo("1-b")]).toEqual([reply, undefined]);
+    tickets.update("41", (ticket) => answered(ticket, "1-b", "pending"));
+    expect(tickets.owing()).toEqual([]);
+    expect(tickets.replyTo("1-b")).toBeUndefined();
+    tickets.update("41", (ticket) => answered(ticket, "1-b", reply));
+    expect(tickets.find("41")).toMatchObject({ commands: [] });
+  });
+});

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { answered, given } from "../../src/domain/ticket/commands.ts";
 import { withEffect } from "../../src/domain/ticket/effects.ts";
 import { attempted } from "../../src/domain/ticket/effect.ts";
 import { evaluated, nothingToEvaluate } from "../../src/domain/ticket/entry.ts";
@@ -132,4 +133,23 @@ test("the first one is delivered during the second: the issue is closed once, wh
   // The second one is merged too.
   const both = hear({ ...last, effects: [] }, { ...delivered, ...second });
   expect(both).toMatchObject({ delivered: { cycle: 1 }, effects: [] });
+});
+
+test.for([
+  [canceled, "O Trabalho w1 foi cancelado."],
+  [delivered, "O PR #7 foi integrado, e o Trabalho w1 conta como entregue."],
+] as const)("who canceled the Work hears how it ended: $0.kind", ([heard, text]) => {
+  const asks = { kind: "read", act: { type: "cancel" } } as const;
+  const cancel = (id: string) => ({ id, by: "ana", at: now, text: "cancel", asks });
+  const waiting = answered(given(first, cancel("1-a")), "1-a", "pending");
+  const next = hear(given(waiting, cancel("1-b")), heard);
+  expect(next.commands.map(({ answer }) => answer)).toEqual([
+    { kind: "accepted", text },
+    // Nobody decided this one yet.
+    null,
+  ]);
+  // The end of another unit is not what they wait for.
+  expect(hear(given(waiting, cancel("1-b")), { ...heard, unit: "u0" }).commands[0]!.answer).toBe(
+    "pending",
+  );
 });
