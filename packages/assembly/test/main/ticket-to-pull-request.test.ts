@@ -1,6 +1,7 @@
 import { git } from "@factory/engineering/test/doubles/git";
 import { scenarios } from "@factory/shared/scenarios";
 import { expect } from "vitest";
+import { modelDefinition } from "../definition-repository.ts";
 import { solutionFor } from "../solution.ts";
 import { common } from "../steps.ts";
 
@@ -93,5 +94,12 @@ scenarios(
       expect(codes).toEqual(["controller-starting", "controller-started"]);
     },
   },
-  common,
+  {
+    ...common,
+    // This one never receives a copy: to prepare it is part of what it proves.
+    "uma Instalação nova, com a Definição modelo, uma Vaga e nenhuma Imagem": async (solution) => {
+      await solution.prepare(await modelDefinition());
+      await solution.run();
+    },
+  },
 );

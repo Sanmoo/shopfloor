@@ -64,6 +64,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 6. **Um agente chamado sem roteiro no cenário derruba o cenário.** Não há resposta padrão para o agente.
 7. **O relógio só anda quando nada mais anda:** nem um programa, nem um arquivo, nem um pedido. Assim, o que acontece em cada instante não depende da velocidade da máquina. Um passo espera com `until`, e nunca com `advance`.
 8. Há um cenário principal por fluxo de ponta a ponta, em `packages/assembly/test/main/`. Só o ticket que o nomeia o põe ali ou o tira. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo.
+9. Cada cenário começa com uma cópia da Instalação pronta, que é preparada uma vez por processo. Só «Do Ticket ao PR» prepara a própria, porque a preparação é parte do que ele prova.
 
 **Cenários em Gherkin.** Cada cenário numerado em «E2E do módulo», na spec, e cada cenário da solução é escrito em português, num `.feature`. Quem o lê é o parser do Cucumber, e quem o roda é o Vitest, como um teste comum, que conta para a cobertura da parte. O motivo está na [ADR 0015](../adr/0015-the-scenarios-are-in-gherkin-and-run-in-vitest.md).
 
