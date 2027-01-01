@@ -2,6 +2,7 @@ import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/t
 import type {
   AnswerRecords,
   ChangeRepository,
+  CommentRepository,
   CycleRecords,
   Inspected,
   InspectionRequest,
@@ -13,6 +14,7 @@ import type {
 } from "../../src/application/ports.ts";
 import type { Cycle } from "../../src/domain/cycle.ts";
 import type { Change, Outcome } from "../../src/domain/change.ts";
+import type { Comment } from "../../src/domain/comment.ts";
 import { isOwing } from "../../src/domain/episode.ts";
 import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
 import {
@@ -153,6 +155,37 @@ export function pullRequestsInMemory(
       return [...kept]
         .filter(([, { linked }]) => linked?.merge?.isTold === false)
         .map(([id]) => id);
+    },
+  };
+}
+
+/** `kept`, `pullRequests` and `changes`: by the unit. */
+export function commentsInMemory(
+  kept: Map<string, Comment>,
+  pullRequests: ReadonlyMap<string, OwnPullRequest>,
+  changes: ReadonlyMap<string, Change>,
+  writes: Writes,
+): Omit<CommentRepository, "damaged"> {
+  function find(unit: string) {
+    reach(writes);
+    return kept.get(unit);
+  }
+  return {
+    find,
+    read: find,
+    save(unit, comment) {
+      reach(writes);
+      kept.set(unit, comment);
+      writes.done += 1;
+    },
+    unsettled() {
+      reach(writes);
+      return [...pullRequests].flatMap(([unit, { linked }]) => {
+        const comment = kept.get(unit);
+        const isNew = comment?.rest === "without-outcome" && linked?.merge?.outcome;
+        const isOpen = changes.get(unit)!.endedAt === null || comment?.rest === null || isNew;
+        return linked && isOpen ? [unit] : [];
+      });
     },
   };
 }

@@ -22,6 +22,8 @@ export type ReadinessSituationSetup = {
   publish: () => Promise<void>;
   /** Somebody merged it, and this is what the Factory knows of where. */
   merge: (known: Merged) => Promise<void>;
+  /** What became of the comment of that pull request: it says all that there is to say, or somebody deleted it. */
+  comment: (known: "current" | "blocked") => Promise<void>;
 };
 
 const merged = [
@@ -49,11 +51,18 @@ export const readinessSituationContractTests = contractTests<
   read: {
     known: {
       "there is no pull request": (setup) => withoutPullRequest(setup, setup.unit),
-      "it is open, and nobody wrote in it yet": async (setup) => {
+      "it is open, and the comment is to be written, is there, or was deleted": async (setup) => {
+        const { unit } = setup;
         await setup.publish();
-        const answer = await (await setup.open()).read({ unit: setup.unit });
-        const open = sampleReadiness({ comment: { state: "none", cause: null } });
-        assert.deepEqual(answer, { kind: "known", ...open });
+        const waiting = sampleReadiness({ comment: { state: "waiting", cause: null } });
+        assert.deepEqual(await (await setup.open()).read({ unit }), { kind: "known", ...waiting });
+        await setup.comment("current");
+        const answer = await (await setup.open()).read({ unit });
+        assert.deepEqual(answer, { kind: "known", ...sampleReadiness() });
+        await setup.comment("blocked");
+        const cause = { code: "comment-removed", text: "o comentário foi apagado" };
+        const blocked = sampleReadiness({ comment: { state: "blocked", cause } });
+        assert.deepEqual(await (await setup.open()).read({ unit }), { kind: "known", ...blocked });
         await withoutPullRequest(setup, setup.other);
         return answer;
       },
@@ -65,7 +74,7 @@ export const readinessSituationContractTests = contractTests<
         for (const integration of merged) {
           await setup.merge(integration);
           const answer = await (await setup.open()).read({ unit: setup.unit });
-          const comment = { state: "none", cause: null } as const;
+          const comment = { state: "waiting", cause: null } as const;
           assert.deepEqual(answer, { kind: "known", state: "integrated", integration, comment });
           answers.push(answer);
         }

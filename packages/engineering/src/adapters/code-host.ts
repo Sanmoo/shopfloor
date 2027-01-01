@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { CodeHost } from "../application/ports.ts";
 import type { Repository } from "../domain/repository.ts";
 import { readBranch, refOf } from "./branch-query.ts";
+import { readComment } from "./comment-query.ts";
 import { commandIn, createGit } from "./git.ts";
 import { endOfPush } from "./push-output.ts";
 import { addressOf, folderIn } from "./repositories.ts";
@@ -21,6 +22,12 @@ const created = z.object({
   number: z.int().positive(),
   node_id: z.string().min(1),
   html_url: z.string().min(1),
+});
+/** Of a comment that was created or changed. */
+const written = z.object({
+  id: z.int().positive(),
+  node_id: z.string().min(1),
+  body: z.string(),
 });
 /** Each error says what is wrong in words, or only where it is. */
 const refusal = z.object({
@@ -117,16 +124,44 @@ export function createCodeHost(deps: {
     return { kind: "refused", message: messages.join("\n") } as const;
   }
 
+  /** With the name of the App, which tells what the Factory wrote. */
+  async function readAs<Answer extends { readonly kind: string }>(
+    { number }: Pick<Place, "number">,
+    read: (slug: string) => Promise<Answer>,
+  ) {
+    await renewAccess({ number });
+    const self = await github.self();
+    if (self.kind === "not-done" && self.reason === "limited") return { kind: "limited" } as const;
+    if (self.kind !== "known") return { kind: "inconclusive" } as const;
+    const answer = await read(self.slug);
+    if (answer.kind === "no-access") refused.add(number);
+    return answer;
+  }
+
+  function writtenBy(reply: Answered, { number, name }: Place, isNew: boolean) {
+    const { status, body } = reply;
+    if (status < 300) {
+      const { data, error } = written.safeParse(body);
+      if (data) {
+        const { id, node_id: node, body: text } = data;
+        return { kind: "written", written: { node, number: String(id), body: text } } as const;
+      }
+      log({ code: "unexpected-answer", repository: name, error });
+      return { kind: "uncertain" } as const;
+    }
+    // The repository has just received another name. The next reading brings it.
+    if (status < 400) return { kind: "not-sent" } as const;
+    refused.add(number);
+    // Somebody has just deleted it. The next reading says so.
+    if (status === 404 && !isNew) return { kind: "not-sent" } as const;
+    const message = messagesOf(reply).join("\n");
+    log({ code: "comment-refused", repository: name, status, reason: message });
+    return { kind: "refused", message } as const;
+  }
+
   return {
-    async read(from) {
-      await renewAccess(from.repository);
-      const self = await github.self();
-      if (self.kind === "not-done" && self.reason === "limited") return { kind: "limited" };
-      if (self.kind !== "known") return { kind: "inconclusive" };
-      const answer = await readBranch(deps, { ...from, slug: self.slug });
-      if (answer.kind === "no-access") refused.add(from.repository.number);
-      return answer;
-    },
+    read: (from) => readAs(from.repository, (slug) => readBranch(deps, { ...from, slug })),
+    readComment: (from) => readAs(from.repository, (slug) => readComment(deps, { ...from, slug })),
 
     async push(what) {
       const { repository, branch, commit, expected, confirm, signal } = what;
@@ -163,6 +198,25 @@ export function createCodeHost(deps: {
       if (reply.kind === "not-done") return notSent(reply);
       const { reason } = reply;
       log({ code: "pull-request-uncertain", repository: repository.name, branch, reason });
+      return { kind: "uncertain" };
+    },
+
+    async writeComment({ repository, pullRequest, comment, body, confirm, signal }) {
+      await renewAccess(repository);
+      const isNew = comment === null;
+      const place = isNew ? `${pullRequest}/comments` : `comments/${comment}`;
+      const reply = await github.rest({
+        purpose: "effect",
+        confirm,
+        method: isNew ? "POST" : "PATCH",
+        path: `/repos/${repository.name}/issues/${place}`,
+        body: { body },
+        signal,
+      });
+      if (reply.kind === "answered") return writtenBy(reply, repository, isNew);
+      if (reply.kind === "not-done") return notSent(reply);
+      const { reason } = reply;
+      log({ code: "comment-uncertain", repository: repository.name, pullRequest, reason });
       return { kind: "uncertain" };
     },
   };

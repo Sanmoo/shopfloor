@@ -5,11 +5,13 @@ import { failures } from "@factory/shared/work-loop";
 import {
   answersIn,
   changesIn,
+  commentsIn,
   cycleIn,
   publicationsIn,
   pullRequestsIn,
   steps,
 } from "../../src/adapters/records.ts";
+import { type Comment, noComment } from "../../src/domain/comment.ts";
 import { newMerge } from "../../src/domain/merge.ts";
 import {
   attempted,
@@ -281,6 +283,82 @@ test("once Steering knows the outcome, nothing of the merge is left to do, nor i
   };
   expect(save(false)).toEqual([["w1"], 1]);
   expect(save(true)).toEqual([[], 0]);
+});
+
+test("the comments to look at are of a unit that goes on, or that ended and did not rest with what is known now", (t) => {
+  const database = databaseFor(t);
+  const clock = controlledClock("2026-12-26T10:00:00.000Z");
+  const [changes, pullRequests, comments] = [
+    changesIn(database, clock),
+    pullRequestsIn(database, clock),
+    commentsIn(database, clock),
+  ];
+  const at = "2026-12-26T09:00:00.000Z";
+  const over = { endedAt: at } as const;
+  const without = { rest: "without-outcome" } as const;
+  const known = { outcome: "integrated" } as const;
+  const units: Record<string, { work?: object; merge?: object; comment?: Partial<Comment> }> = {
+    "goes on, and nothing was written": {},
+    "goes on": { comment: {} },
+    "ended, and nobody kept its end": { work: over },
+    "ended, and something is left": { work: over, comment: {} },
+    "ended, and rests": { work: over, comment: without },
+    "ended, and was merged somewhere": { work: over, merge: {}, comment: without },
+    "ended, and the outcome came after": { work: over, merge: known, comment: without },
+    "ended, and the outcome was told": {
+      work: over,
+      merge: { ...known, isTold: true },
+      comment: without,
+    },
+    "rests with the outcome": { work: over, merge: known, comment: { rest: "with-outcome" } },
+    "its comment is damaged": { comment: {} },
+    "its pull request is damaged": {},
+    "its Change is damaged": {},
+  };
+  for (const [unit, { work, merge, comment }] of Object.entries(units)) {
+    changes.create(unit, { ...change, branch: unit, ...work });
+    const seen = merge ? { ...newMerge(at), ...merge } : null;
+    const state = merge ? "merged" : "open";
+    const linked = { number: 1, node: unit, url: "x", readAt: null, state, merge: seen } as const;
+    pullRequests.save(unit, { tip: "c1", linked });
+    if (comment) comments.save(unit, { ...noComment, ...comment });
+  }
+  changes.create("without a pull request", { ...change, branch: "x" });
+  comments.save("without a pull request", noComment);
+  database.transaction((db) => {
+    for (const [table, unit] of [
+      ["comments", "its comment is damaged"],
+      ["pull_requests", "its pull request is damaged"],
+      ["changes", "its Change is damaged"],
+    ])
+      db.run(`UPDATE ${table} SET document = 'x' WHERE id = ?`, unit!);
+  });
+  expect(comments.unsettled().toSorted()).toEqual([
+    "ended, and something is left",
+    "ended, and the outcome came after",
+    "ended, and the outcome was told",
+    "goes on",
+    "goes on, and nothing was written",
+  ]);
+  expect(comments.damaged()).toEqual(["its comment is damaged"]);
+  expect(comments.read("its comment is damaged")).toBe("damaged");
+  expect(comments.read("goes on")).toEqual(noComment);
+  expect(comments.read("nobody")).toBeUndefined();
+});
+
+test("a comment that rests takes its failures with it", (t) => {
+  const database = databaseFor(t);
+  const comments = commentsIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
+  database.transaction((db) =>
+    db.run(
+      `INSERT INTO failures (object, operation, times, first_at, next_at, message)
+       VALUES ('comment/w1', 'write', 1, 'x', '2026-12-26T10:00:00Z', 'x')`,
+    ),
+  );
+  comments.save("w1", noComment);
+  expect(failures(database)).toHaveLength(1);
+  comments.save("w1", { ...noComment, rest: "with-outcome" });
+  expect(failures(database)).toEqual([]);
 });
 
 test("the last cycle, with what failed in it", (t) => {

@@ -226,6 +226,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
         "changes",
         "publications",
         "pull_requests",
+        "comments",
         "cycle",
         "repositories",
         "answers",

@@ -7,6 +7,7 @@ import type {
   Answered,
   AnswerRecords,
   ChangeRepository,
+  CommentRepository,
   CycleRecords,
   DeclarationRequest,
   Inspected,
@@ -20,6 +21,7 @@ import type {
 } from "../application/ports.ts";
 import { type Cycle, type Followed, noCycle } from "../domain/cycle.ts";
 import type { Change, Outcome } from "../domain/change.ts";
+import { type Comment, objectOf as commentOf } from "../domain/comment.ts";
 import { isOwing } from "../domain/episode.ts";
 import { type Merge, objectOf as mergeOf } from "../domain/merge.ts";
 import type { OwnPullRequest } from "../domain/own-pull-request.ts";
@@ -39,6 +41,7 @@ import type { PendingCopy } from "../domain/repository.ts";
  * `publications.is_owing`: 1 while Execution still has to be told an answer.
  * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch.
  * `pull_requests.integration`: null while nobody merged it. Then, `undetermined`, `untold` or `told`.
+ * `comments.id`: the unit. `comments.rest`: null while there may be something to write, even after the end of the unit. Then, `with-outcome` or `without-outcome`, of the merge.
  * `cycle`: at most one line. `trouble`, `apart` and `division`: in JSON.
  * `repositories.pending`: the first copy, in JSON, while it is still to be done.
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
@@ -67,6 +70,11 @@ export const steps: readonly Step[] = [
      document TEXT NOT NULL,
      node TEXT UNIQUE,
      integration TEXT
+   ) STRICT;
+   CREATE TABLE comments (
+     id TEXT PRIMARY KEY,
+     document TEXT NOT NULL,
+     rest TEXT
    ) STRICT;
    CREATE TABLE cycle (
      id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -199,6 +207,7 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
     apply: forget,
   });
   const find = (id: string) => publications.find(id);
+  const ofUnit = "unit = ? ORDER BY rowid";
   return {
     find,
     create: (aggregate) =>
@@ -211,9 +220,9 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
         const isOver = !isGoingOn(aggregate) && !owesAnswer(aggregate);
         return { aggregate, answer, records: isOver ? [over] : [] };
       }),
-    ofUnit: (unit) => publications.where("unit = ?", unit).map(({ id }) => find(id)!),
+    ofUnit: (unit) => publications.where(ofUnit, unit).map(({ id }) => find(id)!),
     readOfUnit(unit) {
-      const found = publications.where("unit = ?", unit);
+      const found = publications.where(ofUnit, unit);
       const readable = found.flatMap((each) => ("damaged" in each ? [] : [each.aggregate]));
       return readable.length === found.length ? readable : "damaged";
     },
@@ -277,6 +286,47 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
         .map(({ id }) => String(id)),
     damaged: () =>
       pullRequests
+        .where("TRUE")
+        .filter((found) => "damaged" in found)
+        .map(({ id }) => id),
+  };
+}
+
+export function commentsIn(database: Database, clock: Clock): CommentRepository {
+  const comments = documentRepository<Comment, never>({
+    database,
+    clock,
+    table: "comments",
+    columns: ({ rest }) => ({ rest }),
+    apply: forget,
+  });
+  return {
+    find: (unit) => comments.find(unit),
+    read(unit) {
+      const [found] = comments.where("id = ?", unit);
+      return found && ("damaged" in found ? "damaged" : found.aggregate);
+    },
+    save(unit, aggregate) {
+      // A fall right after this would leave the failures of what is over.
+      const over = { kind: "forget", object: commentOf(unit) } as const;
+      const decision = { aggregate, answer, records: aggregate.rest ? [over] : [] };
+      if (comments.find(unit)) comments.update(unit, () => decision);
+      else comments.create(unit, decision);
+    },
+    unsettled: () =>
+      database.read
+        .all(
+          `SELECT pull_requests.id FROM pull_requests
+             JOIN changes ON changes.id = pull_requests.id
+             LEFT JOIN comments ON comments.id = pull_requests.id
+            WHERE node IS NOT NULL AND json_valid(pull_requests.document)
+              AND json_valid(changes.document) AND json_valid(ifnull(comments.document, '{}'))
+              AND (ended_at IS NULL OR (comments.id IS NOT NULL AND
+                (rest IS NULL OR (rest = 'without-outcome' AND integration IN ('untold', 'told')))))`,
+        )
+        .map(({ id }) => String(id)),
+    damaged: () =>
+      comments
         .where("TRUE")
         .filter((found) => "damaged" in found)
         .map(({ id }) => id),

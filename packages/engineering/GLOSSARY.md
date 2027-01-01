@@ -57,6 +57,8 @@ _Avoid_: checkpoint
 
 **Comentário operacional** (`comment`): O único comentário de conversa que a Factory mantém no PR próprio, sempre substituído inteiro.
 
+**Bloco do Trabalho** (`WorkBlock`): O texto que Condução informa a Engenharia para mostrar no comentário operacional: estado do Trabalho e Avisos.
+
 **Escrita impedida** (`blocked`): Uma escrita do comentário operacional que terminou sem acontecer e que a Factory não refaz sozinha. Só um pedido de nova verificação libera outra.
 
 **Integração observada** (`integrated`): O fato de o provedor mostrar o PR próprio integrado, com o destino determinado: no destino vinculado ou fora dele.

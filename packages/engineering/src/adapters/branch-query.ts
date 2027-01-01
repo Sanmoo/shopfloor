@@ -32,6 +32,11 @@ const queryOf = (folders: readonly string[]) => `
   }`;
 
 export const stateOf = { OPEN: "open", CLOSED: "closed", MERGED: "merged" } as const;
+/** null: it was deleted. */
+export const account = z.object({ __typename: z.string(), login: z.string() }).nullable();
+/** `slug`: the name of the App. In one of its two interfaces, GitHub writes `[bot]` after it. */
+export const isFactory = (author: z.infer<typeof account>, slug: string): boolean =>
+  author?.__typename === "Bot" && author.login.replace(/\[bot\]$/, "") === slug;
 const pullRequest = z.object({
   number: z.int().positive(),
   id: z.string().min(1),
@@ -40,8 +45,7 @@ const pullRequest = z.object({
   baseRefName: z.string(),
   body: z.string(),
   isCrossRepository: z.boolean(),
-  // null: the account was deleted.
-  author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
+  author: account,
 });
 /** With the `above<n>`, which depend on the branch. */
 const repository = z.looseObject({
@@ -59,7 +63,6 @@ const repository = z.looseObject({
   }),
 });
 
-/** `slug`: the name of the App. In one of its two interfaces, GitHub writes `[bot]` after it. */
 const pullRequestOf = (
   { number, url, author, body, ...found }: z.infer<typeof pullRequest>,
   slug: string,
@@ -71,7 +74,7 @@ const pullRequestOf = (
   base: found.baseRefName,
   // Who edits it in a browser leaves `\r\n`.
   firstLine: body.split(/\r?\n/, 1)[0]!,
-  isByFactory: author?.__typename === "Bot" && author.login.replace(/\[bot\]$/, "") === slug,
+  isByFactory: isFactory(author, slug),
   isFromFork: found.isCrossRepository,
 });
 

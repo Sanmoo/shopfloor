@@ -51,6 +51,8 @@ export type ChangeSituationSetup = {
   }>;
   /** Somebody merged the pull request, and nobody knows where yet. Answers when it was seen, and when the Factory reads it again. */
   merge: () => Promise<{ readonly since: string; readonly nextAt: string }>;
+  /** GitHub no longer takes what the Factory writes in the pull request. Answers when it refused it. */
+  refuse: () => Promise<string>;
   /** The agent stopped with a commit, a stash and a Git repository inside the code, and nothing could be saved. */
   fail: () => Promise<{ readonly episode: string; readonly commit: Commit }>;
   /** Somebody tries again, later, and it fails again. */
@@ -124,6 +126,19 @@ export const changeSituationContractTests = contractTests<ChangeSituation, Chang
           ];
           assert.isNotEmpty(effect);
           assert.deepEqual(pending, { type: "integration", since, nextAt, lastCheckedAt: since });
+          assert.isEmpty(others);
+          return answer;
+        },
+        "GitHub refuses the comment of the pull request: nobody tries again": async (setup) => {
+          await setup.accept();
+          await setup.publish();
+          const since = await setup.refuse();
+          const answer = await known(setup, setup.unit);
+          const [{ effect, ...pending }, ...others] = answer.effects as [
+            (typeof answer.effects)[0],
+          ];
+          assert.isNotEmpty(effect);
+          assert.deepEqual(pending, { type: "comment", since, nextAt: null, lastCheckedAt: since });
           assert.isEmpty(others);
           return answer;
         },

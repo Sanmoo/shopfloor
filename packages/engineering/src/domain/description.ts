@@ -8,7 +8,7 @@ export const titleOf = (title: string): string =>
   harmless(title).slice(0, longestTitle).toWellFormed();
 
 /** Who reads it takes what comes before for what the Factory knows. */
-const notChecked =
+export const notChecked =
   "_Daqui em diante, quem escreve é o agente. A Factory não conferiu o que ele diz._";
 
 /**

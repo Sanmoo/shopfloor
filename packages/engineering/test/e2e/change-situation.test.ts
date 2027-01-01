@@ -53,6 +53,11 @@ changeSituationContractTests("stand-in", async () => {
       change({ readAt: since, effects: [{ ...effect, lastCheckedAt: since }] });
       return { since, nextAt };
     },
+    async refuse() {
+      const effect = { effect: "u1/comment", type: "comment", since: later, nextAt: null } as const;
+      change({ effects: [{ ...effect, lastCheckedAt: later }] });
+      return later;
+    },
     async fail() {
       failed(at);
       return { episode, commit };
@@ -140,6 +145,22 @@ changeSituationContractTests("real", async (t) => {
         },
         { timeout: 9_000, interval: 5 },
       );
+    },
+    async refuse() {
+      place.state.repositories[0]!.pullRequests[0]!.isLocked = true;
+      const { pullRequestActs, readinessSituation } = place.module();
+      await pullRequestActs.informWorkBlock({ unit: w1, version: 1, text: "x" });
+      await vi.waitFor(
+        async () => {
+          const readiness = await readinessSituation.read({ unit: w1 });
+          const isBlocked = readiness.kind === "known" && readiness.comment.state === "blocked";
+          if (!isBlocked) await place.clock.advance(10_000);
+          assert(isBlocked);
+        },
+        { timeout: 9_000, interval: 5 },
+      );
+      const [row] = database.read.all("SELECT document ->> '$.blocked.at' AS at FROM comments");
+      return String(row!["at"]);
     },
     async fail() {
       const { commit, inside } = await working();

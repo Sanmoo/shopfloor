@@ -15,6 +15,7 @@ import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createAdvance } from "../../src/application/advance.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createChangeExport } from "../../src/application/change-export.ts";
+import { createComment } from "../../src/application/comment.ts";
 import { createCopies } from "../../src/application/copies.ts";
 import { createDebts } from "../../src/application/debts.ts";
 import { createDetermine } from "../../src/application/determine.ts";
@@ -41,6 +42,7 @@ import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
+import type { Comment } from "../../src/domain/comment.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
 import type { Publication } from "../../src/domain/publication.ts";
@@ -56,6 +58,7 @@ import {
   answersInMemory,
   type AnswerState,
   changesInMemory,
+  commentsInMemory,
   cycleInMemory,
   publicationsInMemory,
   pullRequestsInMemory,
@@ -104,6 +107,7 @@ export function installation() {
     fates: [],
     sent: [],
     opened: [],
+    commented: [],
     asked: [],
     halves: new Set(),
     breaking: new Set(),
@@ -171,6 +175,7 @@ export function installation() {
   const workAuthorization = workAuthorizationStandIn();
   const publications = new Map<string, Publication>();
   const pullRequests = new Map<string, OwnPullRequest>();
+  const comments = new Map<string, Comment>();
   const kept: { cycle: Cycle } = { cycle: noCycle };
   /** The ceiling of each cycle that ended. */
   const ceilings: (number | null)[] = [];
@@ -193,6 +198,7 @@ export function installation() {
       changes: changesInMemory(changes, answers, writes),
       publications: publicationsInMemory(publications, writes),
       pullRequests: pullRequestsInMemory(pullRequests, changes, writes),
+      comments: commentsInMemory(comments, pullRequests, changes, writes),
       records: repositoriesInMemory(records, writes),
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
@@ -283,6 +289,15 @@ export function installation() {
       observedIntegration,
       wake: (object) => void woken.push(object),
     });
+    const comment = createComment({
+      ...doubles,
+      codeHost,
+      operatingCondition,
+      pollingCadence,
+      newMarker: () => "k3v9x2m7q1ab",
+      now,
+      wake: (object) => void woken.push(object),
+    });
     const settle = createSettle(doubles);
     const publishing = { ...doubles, settle, now };
     const publish = createPublishActivity({
@@ -325,7 +340,7 @@ export function installation() {
       preserve,
       requestPreservation,
       ...createPreservationRisk(around),
-      ...createSituations({ ...doubles, nextCycleAt: cycles.nextAt }),
+      ...createSituations({ ...doubles, nextCycleAt: cycles.nextAt, now }),
       /** Whether each pull request was integrated, read now. */
       integration: createPullRequestIntegration({
         ...doubles,
@@ -358,6 +373,17 @@ export function installation() {
       determine: async () => {
         const due = determine.objects().flatMap((object) => determine.plan(object).due);
         return await Promise.all(due.map(({ run }) => run(stopping.signal)));
+      },
+      ...comment,
+      /** What the loop does in one look at the comments. Answers what each operation did, or when the next one is. */
+      comment: async () => {
+        const answers: unknown[] = [];
+        for (const object of comment.objects()) {
+          const { due, next } = comment.plan(object);
+          for (const { run } of due) answers.push(await run(stopping.signal));
+          if (next) answers.push(next.toString());
+        }
+        return answers;
       },
       /** What the loop compares to know whether an operation on the merges did anything. */
       marks: () =>
@@ -399,6 +425,7 @@ export function installation() {
     workAuthorization,
     publications,
     pullRequests,
+    comments,
     kept,
     ceilings,
     pollingCadence,

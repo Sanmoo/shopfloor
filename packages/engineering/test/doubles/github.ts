@@ -1,5 +1,6 @@
 import type { World } from "@factory/shared/github-fake";
 import type { CodeHost, PullRequestReadings, Targets } from "../../src/application/ports.ts";
+import { ownAmong } from "../../src/domain/posted-comment.ts";
 import type { PullRequest } from "../../src/domain/pull-request.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -7,6 +8,12 @@ type Account = { readonly __typename: string; readonly login: string };
 /** The account of the Factory, as `github-fake` names it. */
 export const factory: Account = { __typename: "Bot", login: "factory" };
 
+/** `number`: larger than an `Int` of GraphQL, as on GitHub. */
+export type CommentState = {
+  readonly number: number;
+  readonly author: Account | null;
+  body: string;
+};
 export type PullRequestState = {
   readonly number: number;
   readonly node: string;
@@ -21,6 +28,10 @@ export type PullRequestState = {
   state: PullRequest["state"];
   /** What GitHub says that brought it. null, or without it: GitHub does not say. */
   mergeCommit?: string | null;
+  /** From the oldest to the newest. A person deletes one by taking it out. */
+  readonly comments: CommentState[];
+  /** It takes no more comments. */
+  isLocked?: boolean;
 };
 type RepositoryState = {
   number: number;
@@ -35,9 +46,9 @@ type RepositoryState = {
 };
 /**
  * What happens to what the Factory sends. `lost`: it is there, and the answer does not come. `vanished`: neither. The others leave
- * nothing there. `limited`: before the last question.
+ * nothing there. `limited`: before the last question. `closed`: the same, after it.
  */
-export type Fate = "answered" | "lost" | "vanished" | "refused" | "not-sent" | "limited";
+export type Fate = "answered" | "lost" | "vanished" | "refused" | "not-sent" | "limited" | "closed";
 /** What GitHub has. A test acts on it as who acts there: it renames a repository, moves or deletes a branch, closes a pull request. */
 export type GitHubState = {
   repositories: RepositoryState[];
@@ -49,6 +60,16 @@ export type GitHubState = {
   readonly sent?: string[];
   /** What each pull request that left for GitHub has. The same. */
   readonly opened?: Asked[];
+  /** The body of each comment that left for GitHub. The same. */
+  readonly commented?: string[];
+  /** What GitHub keeps of a comment. Without it, all, as it came. */
+  keeps?: (body: string) => string;
+  /** A reading of the comments of a pull request does not show what is there. */
+  areCommentsLate?: boolean;
+  /** No reading of a comment leaves. */
+  isLimited?: boolean;
+  /** What happens while the comment is read. */
+  whileReading?: (() => unknown) | undefined;
   /** What a reading shows, while GitHub does not show what happened since. */
   stale?: Pick<RepositoryState, "branches" | "pullRequests"> | undefined;
   /** The pull requests of each reading of many of them, in order, by the node. */
@@ -90,11 +111,36 @@ export function addPullRequest(
     base: "main",
     body: "",
     state: "open",
+    comments: [],
     ...given,
   };
   pullRequests.push(created);
   return created;
 }
+let comments = 8_200_613_102;
+/** Somebody writes it, also when GitHub would not let. */
+export function addComment(
+  { comments: all }: PullRequestState,
+  body: string,
+  author: Account | null = { __typename: "User", login: "ana" },
+): CommentState {
+  const created = { number: (comments += 1), author, body };
+  all.push(created);
+  return created;
+}
+const nodeOf = ({ number }: CommentState) => `IC_${number}`;
+const writtenOf = (comment: CommentState) => ({
+  node: nodeOf(comment),
+  number: String(comment.number),
+  body: comment.body,
+});
+const allIn = (state: GitHubState) =>
+  state.repositories.flatMap((repository) =>
+    repository.pullRequests.flatMap((pullRequest) =>
+      pullRequest.comments.map((comment) => ({ repository, pullRequest, comment })),
+    ),
+  );
+
 const urlOf = ({ name }: RepositoryState, { number }: PullRequestState) =>
   `https://github.com/${name}/pull/${number}`;
 
@@ -163,7 +209,8 @@ export function codeHostIn(
     if (problem) return problem;
     if (!(await confirm())) return { kind: "withheld" } as const;
     reach(writes);
-    if (fate === "not-sent") return { kind: "not-sent" } as const;
+    const late = { "not-sent": "not-sent", closed: "limited" } as const;
+    if (fate in late) return { kind: late[fate as keyof typeof late] };
     if (fate === "refused") return { kind: "refused", message: "the words of GitHub" } as const;
     const answer = fate === "vanished" ? null : perform();
     writes.done += 1;
@@ -246,6 +293,45 @@ export function codeHostIn(
         return { kind: "created", pullRequest } as const;
       });
     },
+
+    async readComment({ repository, unit, pullRequest: node, comment, signal }) {
+      reach(writes);
+      await state.whileReading?.();
+      if (state.isLimited) return { kind: "limited" };
+      if (state.isDown || signal.aborted) return { kind: "inconclusive" };
+      const found = byNode(state, repository.node);
+      const one = found?.pullRequests.find((each) => each.node === node);
+      if (!found || !one) return { kind: "no-access" };
+      const { name } = found;
+      const linked = one.comments.find((each) => nodeOf(each) === comment);
+      if (linked) return { kind: "read", name, linked: writtenOf(linked), others: [] };
+      const posted = (state.areCommentsLate ? [] : one.comments).map((each) => ({
+        ...writtenOf(each),
+        isByFactory: each.author === factory,
+      }));
+      return { kind: "read", name, linked: null, others: ownAmong(posted, unit) };
+    },
+
+    async writeComment({ repository: { name }, pullRequest, comment, body, confirm, signal }) {
+      await state.meanwhile?.(signal);
+      const leave = async () => {
+        const mayLeave = await confirm();
+        if (mayLeave) state.commented?.push(body);
+        return mayLeave;
+      };
+      return await send(leave, () => {
+        const one = byName(state, name)?.pullRequests.find(({ number }) => number === pullRequest);
+        if (!one || one.isLocked)
+          return { kind: "refused", message: "the words of GitHub" } as const;
+        const text = state.keeps?.(body) ?? body;
+        if (comment === null)
+          return { kind: "written", written: writtenOf(addComment(one, text, factory)) } as const;
+        const known = one.comments.find(({ number }) => String(number) === comment);
+        if (!known) return { kind: "not-sent" } as const;
+        known.body = text;
+        return { kind: "written", written: writtenOf(known) } as const;
+      });
+    },
   };
 }
 
@@ -307,7 +393,27 @@ export function worldOf(state: GitHubState): World {
     mergedAt: one.state === "merged" ? "2026-12-26T10:00:00Z" : null,
     mergeCommit: one.state === "merged" && one.mergeCommit ? { oid: one.mergeCommit } : null,
     repository: { databaseId: repository.number, nameWithOwner: repository.name },
+    comments: ({ first, after }: { first: number; after?: string | null }) => {
+      const start = Number(after ?? 0);
+      const end = start + first;
+      return {
+        nodes: one.comments.slice(start, end).map((each) => commentOf(repository, each)),
+        pageInfo: { hasNextPage: end < one.comments.length, endCursor: String(end) },
+      };
+    },
   });
+  const commentOf = ({ name: nameWithOwner }: RepositoryState, comment: CommentState) => ({
+    __typename: "IssueComment",
+    id: nodeOf(comment),
+    fullDatabaseId: String(comment.number),
+    body: comment.body,
+    author: comment.author,
+    repository: { nameWithOwner },
+  });
+  const commented = (node: string) =>
+    allIn(state)
+      .filter(({ comment }) => nodeOf(comment) === node)
+      .map(({ repository, comment }) => commentOf(repository, comment))[0];
   const followed = (node: string) =>
     state.repositories.flatMap((repository) =>
       repository.pullRequests
@@ -355,6 +461,31 @@ export function worldOf(state: GitHubState): World {
     return { status: 201, body: { number, node_id, html_url: urlOf(found, one) } };
   }
 
+  function created(path: string, body: string) {
+    const [, name = "", number] = /^\/repos\/(.+)\/issues\/(\d+)\/comments$/.exec(path) ?? [];
+    const one = byName(state, name)?.pullRequests.find((each) => String(each.number) === number);
+    return one && { one, write: () => addComment(one, body, factory), status: 201 };
+  }
+  function edited(path: string, body: string) {
+    const id = path.split("/issues/comments/")[1];
+    const known = allIn(state).find(({ comment }) => String(comment.number) === id);
+    if (!known) return undefined;
+    const { pullRequest: one, comment } = known;
+    return { one, write: () => Object.assign(comment, { body }), status: 200 };
+  }
+  /** The request that creates a comment, or changes one. */
+  function write(method: string, path: string, { body }: { body: string }) {
+    const found = method === "POST" ? created(path, body) : edited(path, body);
+    if (!found) return { status: 404, body: { message: "Not Found" } };
+    const locked = "Unable to create comment because issue is locked.";
+    if (found.one.isLocked) return { status: 403, body: { message: locked } };
+    const comment = found.write();
+    return {
+      status: found.status,
+      body: { id: comment.number, node_id: nodeOf(comment), body: comment.body },
+    };
+  }
+
   return {
     rest({ method, path, body }) {
       if (path === "/installation/repositories?per_page=100") {
@@ -362,6 +493,8 @@ export function worldOf(state: GitHubState): World {
         const repositories = installed.map(({ number }) => ({ id: number }));
         return { status: 200, body: { total_count: installed.length, repositories } };
       }
+      if (/\/issues\/(?:comments\/\d+|\d+\/comments)$/.test(path))
+        return write(method, path, body as { body: string });
       if (method !== "POST" || !path.endsWith("/pulls")) throw new Error(`${method} ${path}`);
       const { draft: isDraft, ...asked } = body as Omit<Asked, "isDraft"> & { draft: boolean };
       return create(path, { ...asked, isDraft });
@@ -370,7 +503,8 @@ export function worldOf(state: GitHubState): World {
       query: {
         repository: ({ owner, name }: { owner: string; name: string }) =>
           answer(byName(state, `${owner}/${name}`)),
-        node: ({ id }: { id: string }) => answer(byNode(state, id)) ?? followed(id),
+        node: ({ id }: { id: string }) =>
+          answer(byNode(state, id)) ?? followed(id) ?? commented(id),
       },
       mutation: {},
     },

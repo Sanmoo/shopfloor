@@ -7,9 +7,12 @@ import type { ChangeRepository } from "./ports.ts";
 export function createWorkUnits({
   definitionContent,
   changes,
+  keepEnd,
 }: {
   readonly definitionContent: DefinitionContent;
   readonly changes: ChangeRepository;
+  /** Of the comment of its pull request. */
+  readonly keepEnd: (unit: string) => void;
 }): WorkUnits {
   return {
     async register({ unit, definition, target, ticketSlug, footer }) {
@@ -31,6 +34,8 @@ export function createWorkUnits({
       return { kind: "registered", branch: change.branch };
     },
     async end({ unit, endedAt }) {
+      // A fall between the two leaves a unit that goes on, and who ends it repeats it.
+      keepEnd(unit);
       changes.update(unit, (current) => ended(current, endedAt));
       return { kind: "recorded" };
     },
