@@ -1,5 +1,6 @@
 import type { ControllerState } from "@factory/administration/api/installation-view";
 import type { Declared } from "@factory/administration/api/configuration-view";
+import { failureMoments } from "@factory/steering/api-test/steering-failures";
 import { describe, expect, test } from "vitest";
 import {
   c1,
@@ -307,6 +308,16 @@ describe("Resources", () => {
       said: null,
     },
     {
+      name: "a step that a defect holds, which is one of the defects",
+      given: ({ steeringFailures }) =>
+        (steeringFailures.kept = {
+          ...steeringFailures.kept,
+          ...failureMoments["something broke five times, and a Work waits for it"],
+          failures: [defect],
+        }),
+      said: "1 problema na Instalação",
+    },
+    {
       name: "all of them, also with the records closed",
       given(contracts) {
         const { administrationFailures, resourceAttention, resourceFailures } = contracts;
@@ -319,8 +330,14 @@ describe("Resources", () => {
           unreadable: [{ run: "r1", unit: "W1" }],
         };
         resourceFailures.kept = { failures: [defect, { ...defect, exhausted: false }], unreadable };
+        contracts.steeringFailures.kept = {
+          failures: [defect],
+          ...failureMoments["a step stopped"],
+          effects: [{ ...failureMoments["GitHub refused an effect"].effects[0]!, fact: null }],
+          ...failureMoments["the ticket is damaged"],
+        };
       },
-      said: "7 problemas na Instalação",
+      said: "11 problemas na Instalação",
     },
   ])("the problems: $name", async ({ given, said }) => {
     const contracts = installation();

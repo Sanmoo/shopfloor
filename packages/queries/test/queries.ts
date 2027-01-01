@@ -9,6 +9,7 @@ import { imageListStandIn } from "@factory/resources/api-test/image-list";
 import { resourceAttentionStandIn } from "@factory/resources/api-test/resource-attention";
 import { resourceFailuresStandIn } from "@factory/resources/api-test/resource-failures";
 import { slotOccupationStandIn } from "@factory/resources/api-test/slot-occupation";
+import { steeringFailuresStandIn } from "@factory/steering/api-test/steering-failures";
 import { sampleTicket, ticketSituationStandIn } from "@factory/steering/api-test/ticket-situation";
 import type { Block, Cell } from "../src/api/types.ts";
 import { createQueries } from "../src/module.ts";
@@ -32,6 +33,7 @@ export function installation() {
     resourceAttention: resourceAttentionStandIn(),
     resourceFailures: resourceFailuresStandIn(),
     executionFailures: executionFailuresStandIn(),
+    steeringFailures: steeringFailuresStandIn(),
     ticketSituation: ticketSituationStandIn(),
   };
   contracts.ticketSituation.tickets = [sampleTicket({ openUnit: null })];
@@ -87,6 +89,7 @@ export const failing = {
   "resource-attention.list": { resourceAttention: { list: fail } },
   "resource-failures.list": { resourceFailures: { list: fail } },
   "execution-failures.list": { executionFailures: { list: fail } },
+  "steering-failures.list": { steeringFailures: { list: fail } },
   "ticket-situation.list": { ticketSituation: { read: fail, list: fail } },
   "ticket-situation.read": { ticketSituation: { read: fail, list: fail } },
 } satisfies Record<string, Partial<Deps>>;
