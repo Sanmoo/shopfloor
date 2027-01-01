@@ -450,7 +450,7 @@ Configuração  revisão 1
 Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
 
-Com Trabalhos, a tela diz também o que anda, o que está na fila e os 10 últimos que acabaram:
+Com Trabalhos, a tela diz também o que anda, o que está na fila e os 3 últimos que acabaram:
 
 ```sh
 factory status
@@ -481,10 +481,6 @@ ENCERRADOS
 O quê           Desfecho  Fim
 ana/loja#39 w1  entregue  2026-12-29 15:00 UTC
 
-VAGAS OCUPADAS
-Para quem       Provedor  Situação  Desde                 O que falta para soltar
-ana/loja#60 w1  main      em uso    2026-12-30 10:48 UTC  —
-
 INSTALAÇÃO
 Configuração  revisão 1
 Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
@@ -492,10 +488,10 @@ Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b
 
 - **`ana/loja#41 w1`** é o primeiro Trabalho daquele Ticket. Para ver tudo sobre ele: `factory work 'ana/loja#41' w1`.
 - **Um Ticket que a Factory recusou** sai também em «Espera uma pessoa», com o motivo e como tentar de novo.
-- **Da fila, saem só os 10 primeiros.** `factory work` lista todos.
+- **Da fila, saem só os 10 primeiros; dos encerrados, os 3 últimos.** `factory work` e `factory work --ended` listam os outros.
 - **«Nada espera uma pessoa.» só aparece quando a Factory conseguiu ler tudo.** Sem essa frase e sem a lista, olhe a linha que começa com «Atenção».
 
-Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Com alguma ocupada, uma tabela diz por quem, desde quando e o que falta para soltá-la.
+Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Se um Trabalho que não está em andamento ocupa uma, uma tabela diz qual, desde quando e o que falta para soltá-la.
 
 Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3.
 

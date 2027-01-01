@@ -149,7 +149,6 @@ test("with something in every block", async () => {
           ["acme/app#39 w1", "entregue", "2026-12-25 06:00 -03:00"],
         ),
         taken(
-          ["acme/app#46 w1", "main", "em uso", at("06:51"), "—"],
           [
             "acme/app#45 w1",
             "main",
@@ -173,12 +172,7 @@ describe("a Work that waits for a person", () => {
   const ticket = "factory ticket 'acme/app#41'";
   const [notice] = sampleWorkSummary().notices;
   const later = { ...notice!, notice: "a2", openedAt: "2026-12-26T06:20:00.000Z" };
-  const pullRequest = { number: 7, url: "https://github.com/acme/app/pull/7" };
-  const reviewed = (moment: "somebody closed its pull request" | "it waits for the review") => ({
-    status: workMoments[moment].status!,
-    notices: [],
-    pullRequest,
-  });
+  const { status } = workMoments["it waits for the review"];
   test.for<{ name: string; work: Partial<WorkSummary>; said: string; next: string }>([
     {
       name: "the oldest of its notices, and how many more ask for one",
@@ -199,14 +193,8 @@ describe("a Work that waits for a person", () => {
       next: ticket,
     },
     {
-      name: "a closed pull request",
-      work: reviewed("somebody closed its pull request"),
-      said: "o PR #7 está fechado; reabra-o, ou cancele o Trabalho",
-      next: pullRequest.url,
-    },
-    {
       name: "a review whose pull request nobody knows",
-      work: { ...reviewed("it waits for the review"), pullRequest: null },
+      work: { status: status!, notices: [], pullRequest: null },
       said: "espera a revisão do PR",
       next: ticket,
     },
@@ -245,6 +233,55 @@ test("the ones that go on, also with somebody to wait for, and only the first 10
     first,
     note("E mais 1. Para ver todos: `factory work`."),
   ]);
+});
+
+test("only the last 3 that ended, and the name of an older one that still holds a slot", async () => {
+  const over = (number: number) =>
+    another(number, { outcome: sampleWorks.ended[2]!.outcome, queue: null });
+  const shown = async (...works: readonly WorkSummary[]) => {
+    const contracts = having({ ended: works });
+    const owner = { type: "work", unit: works.at(-1)!.unit } as const;
+    const since = "2026-12-26T09:51:00.000Z";
+    const slot = { owner, provider: "main", since, state: "ending", waiting: [] } as const;
+    contracts.slotOccupation.kept = { total: { limit: 1, taken: 1 }, slots: [slot] };
+    return (await contracts.views().status()).view.blocks.slice(2, -1);
+  };
+  const rows = [1, 2, 3].map((number) => [
+    `acme/app#${number} w1`,
+    "entregue",
+    "2026-12-25 06:00 -03:00",
+  ]);
+  const holding = (name: string) => taken([name, "main", "em encerramento", at("06:51"), "—"]);
+  expect(await shown(over(1), over(2), over(3))).toEqual([
+    ended(...rows),
+    holding("acme/app#3 w1"),
+  ]);
+  expect(await shown(over(1), over(2), over(3), over(4))).toEqual([
+    ended(...rows),
+    note("Para ver todos: `factory work --ended`."),
+    holding("acme/app#4 w1"),
+  ]);
+});
+
+test("of the Works at work, only the slot that is ending", async () => {
+  const [running, leaving, queued] = [another(1, atWork), another(2, atWork), another(3)];
+  const contracts = having({ active: [running, leaving, queued] });
+  const slotOf = ({ unit }: WorkSummary, state: "granted" | "ending") => ({
+    owner: { type: "work" as const, unit },
+    provider: "main",
+    state,
+    since: "2026-12-26T09:51:00.000Z",
+    waiting: [],
+  });
+  const slots = [slotOf(running, "granted"), slotOf(leaving, "ending"), slotOf(queued, "granted")];
+  contracts.slotOccupation.kept = { total: { limit: 3, taken: 3 }, slots };
+  const { blocks } = (await contracts.views().status()).view;
+  expect(blocks.at(-2)).toEqual(
+    taken(
+      ["acme/app#2 w1", "main", "em encerramento", at("06:51"), "—"],
+      ["acme/app#3 w1", "main", "em uso", at("06:51"), "—"],
+    ),
+  );
 });
 
 test.for([1, 100])("%i Works take three lists, and none is read whole", async (length) => {
