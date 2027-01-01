@@ -55,6 +55,12 @@ export const table = (
   empty,
 });
 
+/** At the end of a list with one more than `limit`. */
+export const onlyNewest = (limit: number): Block =>
+  note(
+    `${limit === 1 ? "Só o mais recente." : `Só os ${limit} mais recentes.`} Para ver mais: \`--limit\`.`,
+  );
+
 export const tableOfChanges = (changes: readonly Change[]) =>
   table(
     null,
