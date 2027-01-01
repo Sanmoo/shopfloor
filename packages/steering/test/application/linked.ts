@@ -1,5 +1,7 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import { sampleRisk } from "@factory/engineering/api-test/preservation-risk";
 import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
+import { sampleStop } from "@factory/execution/api-test/run-events";
 import { sampleSituation } from "@factory/execution/api-test/run-situation";
 import type { Stop, StopCode } from "@factory/execution/api/types";
 import { textOf } from "@factory/shared/clock";
@@ -31,6 +33,7 @@ export async function linked() {
   const { slots } = resources;
   const { workRuns, runControl, runReserve, runSituation, stopActs } = execution;
   const { workUnits, changeSituation, readinessSituation, pullRequestIntegration } = engineering;
+  const { preservationRisk } = engineering;
   const issue = world.open(world.create("acme/a", 1), 41);
   const id = idOf(issue);
   let process = place.create();
@@ -61,10 +64,12 @@ export async function linked() {
     return { unit: workRuns.runs.get(run)!.request.unit, run, at: at("10:00:00"), number };
   }
 
+  /** By the run: the episode of what its agent did, and nobody could save. */
+  const atRisk = new Map<string, { readonly episode: string; readonly allocation: string }>();
   /** The agent stopped, and what it did is kept: the sandbox goes away. */
   function release(run: string) {
     const allocation = inUse.get(run);
-    if (allocation === undefined) return;
+    if (allocation === undefined || atRisk.has(run)) return;
     inUse.delete(run);
     slots.held.delete(allocation);
     const head = headOf(run);
@@ -148,8 +153,61 @@ export async function linked() {
     else if (limit || causes.length < before.causes.length) openStop(run as string, after);
   }
 
+  const changeOf = (unit: string) =>
+    changeSituation.kept.get(unit) as ReturnType<typeof sampleChange>;
+  /** What the agent of the open run did cannot be saved. It stops, and Engineering opens an episode. */
+  function fail(risk: Parameters<typeof sampleRisk>[0] = {}) {
+    const run = openRun()!;
+    const { unit } = workRuns.runs.get(run)!.request;
+    const episode = `e${preservationRisk.episodes.size + 1}`;
+    const known = sampleRisk(risk);
+    const openedAt = textOf(clock.now());
+    preservationRisk.episodes.set(episode, { unit, risk: known, isOpen: true });
+    engineering.changeActs.episodes.set(episode, { unit, state: "run-still-open" });
+    atRisk.set(run, { episode, allocation: inUse.get(run)! });
+    const { cause } = known;
+    const change = changeOf(unit);
+    const episodes = [...change.episodes, { episode, openedAt, cause, lastTriedAt: openedAt }];
+    changeSituation.kept.set(unit, { ...change, episodes });
+    const stop = sampleStop("not-preserved");
+    const causes = stop.causes.map((each) => ({
+      ...each,
+      details: { kind: "risk" as const, risk: { ...known, atRisk: [], episode } },
+    }));
+    openStop(run, { ...stop, stop: `stop ${episode}`, causes });
+    return episode;
+  }
+  /** It was saved, or the team gave it up: nothing keeps the sandbox any more. */
+  function closeEpisode(episode: string, isLost: boolean) {
+    const known = preservationRisk.episodes.get(episode)!;
+    const { unit, risk } = known;
+    const change = changeOf(unit);
+    if (change.episodes.every((each) => each.episode !== episode)) return;
+    known.isOpen = false;
+    engineering.changeActs.episodes.set(episode, { unit, state: "closed" });
+    const { atRisk: lost, dataMissing } = risk;
+    const cause = { code: "discarded", text: "o time aceitou a perda" };
+    const loss = { at: textOf(clock.now()), cause, lost, dataMissing };
+    changeSituation.kept.set(unit, {
+      ...change,
+      episodes: change.episodes.filter((each) => each.episode !== episode),
+      losses: isLost ? [...change.losses, loss] : change.losses,
+    });
+    const left = [...atRisk].find(([, each]) => each.episode === episode);
+    if (left === undefined) return;
+    const [run, { allocation }] = left;
+    atRisk.delete(run);
+    if (!workRuns.final.has(run)) return;
+    slots.held.delete(allocation);
+    process.slotMayBeFree();
+  }
+
   /** The run is over: its sandbox goes away, and then it says so. `retained`: what could not be saved stays in one. */
-  function endRun(run: string, outcome: "concluded" | "ended", retained: Retained | null = null) {
+  function endRun(
+    run: string,
+    outcome: "concluded" | "ended",
+    retained: Retained | null = retainedIn(run),
+  ) {
     workRuns.final.add(run);
     runControl.finals.set(run, { kind: "final", ...over, outcome });
     stopActs.finals.set(run, { kind: "final", ...over, outcome });
@@ -161,6 +219,16 @@ export async function linked() {
         ? runEndings.concluded({ ...head, end, spent })
         : runEndings.ended({ ...head, retained, spent }),
     );
+  }
+
+  function retainedIn(run: string): Retained | null {
+    const left = atRisk.get(run);
+    if (left === undefined) return null;
+    engineering.changeActs.episodes.set(left.episode, {
+      unit: workRuns.runs.get(run)!.request.unit,
+      state: "open",
+    });
+    return { ...left, cause: preservationRisk.episodes.get(left.episode)!.risk.cause };
   }
 
   function tellMerge(unit: string) {
@@ -204,6 +272,13 @@ export async function linked() {
         followAct,
       ]),
     ),
+    "stopActs.continueFromSafePoint done": (request) => {
+      followAct(request);
+      const run = request["run"] as string;
+      release(run);
+      askForEnvironment(run);
+    },
+    "preservationRisk.discarded recorded": ({ episode }) => closeEpisode(episode as string, true),
     "pullRequestIntegration.read read": ({ units }) => {
       for (const unit of units as string[]) {
         unseen.get(unit)?.();
@@ -222,7 +297,7 @@ export async function linked() {
   for (const [subject, functions] of Object.entries(subjects))
     for (const [name, member] of Object.entries(functions)) {
       const isCall =
-        /^(read\w*|(request|end|register|implement|set(Level|Limit)?|check\w*|grant\w+|restart\w+|proceed|provide\w+|preserve\w+|inform\w+|send)$)/.test(
+        /^(read\w*|(request|end|register|implement|set(Level|Limit)?|check\w*|grant\w+|restart\w+|proceed|continue\w+|discarded|provide\w+|preserve\w+|inform\w+|send)$)/.test(
           name,
         );
       if (typeof member !== "function" || !isCall) continue;
@@ -327,6 +402,12 @@ export async function linked() {
     process: () => process,
     endRun,
     stops: () => stopsIn(openRun() ?? ""),
+    fail,
+    isAtRisk: () => atRisk.size > 0,
+    /** Everything that could not be saved now is. */
+    save: () => {
+      for (const { episode } of atRisk.values()) closeEpisode(episode, false);
+    },
     /** Execution opens a stop in the run that is open, or says another thing of one that it opened. */
     stop: (stop: Stop) => openStop(openRun()!, stop),
     /** It is resolved. */
@@ -363,7 +444,8 @@ export async function linked() {
       const { unit } = workRuns.runs.get(run)!.request;
       const native = [{ operation: "publish", answer: "done" }] as const;
       runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops: [], native });
-      changeSituation.kept.set(unit, sampleChange());
+      const { episodes, losses } = changeOf(unit);
+      changeSituation.kept.set(unit, { ...sampleChange(), episodes, losses });
       readinessSituation.kept.set(unit, sampleReadiness());
       pullRequestIntegration.kept.set(unit, { kind: "open" });
       if (isConcluded) endRun(run, "concluded");

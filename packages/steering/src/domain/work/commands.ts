@@ -72,7 +72,8 @@ function taken(work: Work, act: WorkAct, around: Around): Obeyed {
       return { next, answer: wasLimited(cycle, limit, change, resumingLimit(next, ticket)) };
     }
     case "resume-notice":
-    case "limit-notice": {
+    case "limit-notice":
+    case "discard-notice": {
       const mentioned = mentionedIn(ticket, act.notice);
       return mentioned.kind === "open"
         ? askedOf(work, act, mentioned, around)

@@ -1,4 +1,4 @@
-import type { Answer } from "../commands/given.ts";
+import type { Answer, Discard } from "../commands/given.ts";
 import { type StatusCode, statusText } from "../texts/status.ts";
 import type { Fact } from "../ticket/observation.ts";
 import {
@@ -125,6 +125,8 @@ export type Work = {
   readonly silentSince: string | null;
   /** Since when it cannot be evaluated, because another module has a damaged record of it. */
   readonly unreadSince: string | null;
+  /** What somebody accepted to lose of it. */
+  readonly discards: readonly Discard[];
   /** What was answered to each command that it decided. shortcut: none ever leaves; nobody gives thousands of them to one Work. */
   readonly commands: readonly { readonly id: string; readonly answer: Answer }[];
   /** What the comment of its pull request says of it, or is about to. null: Engineering does not have the unit yet. */
@@ -172,6 +174,7 @@ export const born = (
   requestLostSince: null,
   silentSince: null,
   unreadSince: null,
+  discards: [],
   commands: [],
   block: null,
   shown: { code: "queued", text: statusText("queued", null), since: now },

@@ -79,5 +79,5 @@ export function outcomeHeard(
     : wasCanceled(heard.cycle);
   // The comment is still to go out.
   const over = isDelivered ? alreadyDelivered(heard.cycle) : alreadyCanceled(heard.cycle, false);
-  return owing(concluded(unitEnded(known), reply, over), intentions, tools);
+  return owing(concluded(unitEnded(known), heard, { reply, over }), intentions, tools);
 }

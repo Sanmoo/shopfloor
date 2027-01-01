@@ -90,6 +90,48 @@ const ofCause = {
   "internal-failure": ["checkAgain"],
 } satisfies Record<Exclude<StopCode, "condition-without-value">, readonly unknown[]>;
 
+describe("what `a1 discard` asks for", () => {
+  const cause = { code: "sandbox-silent", text: "o ambiente não responde" };
+  const open = { episode: "e1", cause, safePoint: null, atRisk: [], dataMissing: true };
+  const found: Findings = { ...nothingFound, risks: [open] };
+  /** What the run that stopped says of it. */
+  const stopOf = (episode: string | null): Stop => ({
+    ...sampleStop("not-preserved"),
+    causes: sampleStop("not-preserved").causes.map((each) => ({
+      ...each,
+      details: { kind: "risk", risk: { ...open, episode } },
+    })),
+  });
+  const discard = { kind: "discard", episode: "e1", code: "64b23e" };
+
+  test.for<readonly [what: string, Work, readonly unknown[]]>([
+    ["the run stopped because of it", stopped(stopOf("e1")), [discard, "continueFromSafePoint"]],
+    [
+      "the run stopped before Engineering could say which one it was",
+      stopped(stopOf(null)),
+      [discard, "continueFromSafePoint"],
+    ],
+    ["no run goes on", waiting, [discard]],
+  ])("%s", ([, work, expected]) => {
+    expect(tasksOf(give("a1 discard 64b23e", work, saying(work, found)).answer)).toEqual(expected);
+  });
+
+  test("it waits for what was not saved to leave the stop, and not for another cause of it", () => {
+    const [cause] = sampleStop("access-blocked").causes;
+    const both = { ...stopOf("e1"), causes: [...stopOf("e1").causes, cause!] };
+    const work = stopped(both);
+    const { answer } = give("a1 discard 64b23e", work, saying(work, found));
+    expect(answer).toMatchObject({ on: { causes: ["not-preserved"] } });
+  });
+
+  test("nobody can accept the loss of what has no episode, nor of what is not at risk", () => {
+    for (const work of [stopped(stopOf(null)), stopped(stopBy("failed"))]) {
+      const next = line("a1 resume");
+      expect(give("a1 discard", work).answer).toMatchObject({ code: "act-not-accepted", next });
+    }
+  });
+});
+
 describe("what `a1 resume` asks for", () => {
   test.for(Object.entries(ofCause))("of a run that stops by %s: %o", ([cause, expected]) => {
     const code = cause as StopCode;

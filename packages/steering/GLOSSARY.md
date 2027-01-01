@@ -69,6 +69,8 @@ _Avoid_: notificação, mensagem
 
 **Causa de um Aviso**: Cada coisa que precisa ser resolvida para o Aviso fechar.
 
+**Descarte de progresso** (`discard`): Ato do time que aceita perder o progresso em risco de um episódio. Vale para aquele episódio e para o que a Factory mostrou, e nunca para outro. Não dispensa a cessação.
+
 **Comando** (`command`): Pedido estruturado de uma pessoa sobre um Trabalho. Nunca é inferido de texto livre. Não é o Comando de um processo, que é de Definição.
 
 **Ato**: O que o comando pede. Cada ato tem uma palavra.

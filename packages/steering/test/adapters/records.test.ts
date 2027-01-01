@@ -129,6 +129,7 @@ describe("what the team gives to a ticket", () => {
     tasks: [{ id: "1-x", kind: "read-request" }],
     before: null,
     hadEffect: false,
+    loss: null,
     done: [],
   };
 

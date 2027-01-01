@@ -1,12 +1,15 @@
 import type { Epoch } from "@factory/administration/api/epoch";
 import type { ChangeActs } from "@factory/engineering/api/change-acts";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
+import type { PreservationRisk } from "@factory/engineering/api/preservation-risk";
 import type { StopActs } from "@factory/execution/api/stop-acts";
 import { stillUnreadable, tasksDone } from "../domain/texts/notice-reply.ts";
 import { errandIn } from "../domain/ticket/commands.ts";
+import type { Sha256 } from "../domain/work/discard.ts";
 import { carriedOut, holds } from "../domain/work/errand.ts";
 import type { Ask } from "./ask.ts";
 import { createAskStop } from "./ask-stop.ts";
+import { createDiscard } from "./discard.ts";
 import { createSteps, type Place, type Waited } from "./errand-steps.ts";
 import type { createEvaluate } from "./evaluate.ts";
 import type { Contents, TicketRepository, WorkRepository } from "./ports.ts";
@@ -24,17 +27,20 @@ export function createCarryOut(deps: {
   readonly engineering: {
     readonly changeActs: ChangeActs;
     readonly changeSituation: ChangeSituation;
+    readonly preservationRisk: PreservationRisk;
   };
   readonly epoch: Epoch;
   /** Somebody has something new to do for the Work. */
   readonly wake: (unit: string) => void;
   readonly ask: Ask;
   readonly newId: () => string;
+  readonly sha256: Sha256;
   readonly now: () => string;
 }) {
   const { tickets, works, wake, now } = deps;
   const steps = createSteps(deps);
   const askStop = createAskStop({ ...deps, steps });
+  const discard = createDiscard({ ...deps, steps });
   const tryOnceMore = createTryOnceMore({ ...deps, steps, askStop });
 
   async function readRequest(place: Place): Promise<Waited> {
@@ -71,13 +77,23 @@ export function createCarryOut(deps: {
     return { id, unit, errand, command: ticket.commands.find((each) => each.id === command)! };
   }
 
+  /** Of a Work that is over, and not of the unit that is open. */
+  function findDiscard(id: string, command: string) {
+    const given = readTicket(tickets, id).commands.find((each) => each.id === command)!;
+    const { answer } = given;
+    return typeof answer === "object" && answer?.kind === "discard-work" ? { given, answer } : null;
+  }
+
   return {
     /** What names the next thing to do. null: nothing. */
     pending(id: string, command: string): string | null {
+      if (findDiscard(id, command)) return "discard";
       const errand = find(id, command)?.errand;
       return errand ? [errand.tasks.length, errand.before?.askedAt].join() : null;
     },
     async run(id: string, command: string, signal: AbortSignal): Promise<Waited> {
+      const ofWork = findDiscard(id, command);
+      if (ofWork) return discard.ofWork(id, ofWork.given, ofWork.answer, signal);
       const place = find(id, command);
       if (place === null) return undefined;
       const [task] = place.errand.tasks;
@@ -90,11 +106,14 @@ export function createCarryOut(deps: {
         case "save-after-run":
         case "look-again":
           return tryOnceMore(place, task, signal);
+        case "discard":
+          return discard.ofNotice(place, task, signal);
         case "grantAttempt":
         case "restartQueue":
         case "checkAgain":
         case "proceed":
         case "setLimit":
+        case "continueFromSafePoint":
           return askStop(place, task, signal);
       }
     },

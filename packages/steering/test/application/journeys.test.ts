@@ -31,6 +31,33 @@ const limitReached: Journey = [
   (place) => place.publish(),
   (place) => place.merge(),
 ];
+/** With the code that the team read, if there is still something to give up. */
+const accept: Step = ({ give, kept, isAtRisk }) => {
+  const shown = [...kept.replies.values()].findLast(
+    (reply) => reply.kind === "refused" && reply.code === "discard-to-confirm",
+  ) as { readonly next: string } | undefined;
+  return isAtRisk() && shown && give(shown.next.replace("factory ticket acme/a#41 ", ""));
+};
+/** Whoever canceled it left that there. */
+const giveUpTheRest: Journey = [(place) => place.isAtRisk() && place.give("w1 discard"), accept];
+/** What its agent did cannot be saved, and the team gives it up: after the end, and before it. */
+const givenUpAfterEnd: Journey = [
+  (place) => place.label(),
+  (place) => place.openRun() && place.fail(),
+  (place) => place.cancel(),
+  (place) => place.give("w1 discard"),
+  accept,
+  ...giveUpTheRest,
+];
+const givenUp: Journey = [
+  (place) => place.label(),
+  (place) => place.openRun() && place.fail(),
+  (place) => place.give("a1 discard"),
+  accept,
+  ...giveUpTheRest,
+  (place) => place.publish(),
+  (place) => place.merge(),
+];
 /** The first Work is canceled with its pull request open. The label comes back, and another Work only begins when somebody closes it. */
 const secondCycle: Journey = [
   (place) => place.label(),
@@ -218,6 +245,47 @@ describe("stopped by a limit, and resumed with another one", async () => {
   test.for(calls)("the team cancels during the call $call, of $name", async ({ call }) => {
     const place = await tell(journey, { act: { call, does: cancel } });
     expect(outcomesOf(place)).toHaveLength(1);
+  });
+});
+
+describe("what its agent did could not be saved", async () => {
+  const lossesOf = ({ engineering, works }: Linked) => {
+    const change = engineering.changeSituation.kept.get(works()[0]!.unit);
+    return change === "unreadable" ? [] : (change?.losses ?? []);
+  };
+  const stages = [
+    { how: "after the end", journey: givenUpAfterEnd, steps: [3, 5], outcome: "canceled" },
+    { how: "before it", journey: givenUp, steps: [2, 4], outcome: "delivered" },
+  ] as const;
+  const all = await Promise.all(
+    stages.map(async ({ steps, ...stage }) => ({
+      ...stage,
+      points: await pointsOf(stage.journey, [...steps]),
+    })),
+  );
+
+  test.for(
+    all.flatMap(({ points: { writes, acting }, ...stage }) =>
+      [{}, ...[...writes, ...acting].map((fall) => ({ fall }))].map((change) => ({
+        ...stage,
+        change,
+      })),
+    ),
+  )("given up $how, it is lost once, and nothing keeps the slot: $change", async (stage) => {
+    const { journey, change, outcome } = stage;
+    const place = await tell(journey, change);
+    expect(outcomesOf(place)).toEqual([outcome]);
+    expect(lossesOf(place)).toHaveLength(1);
+    const replies = [...place.kept.replies.values()].map(({ text }) => text);
+    expect(replies.filter((text) => text.includes("Perda aceita"))).toHaveLength(1);
+    expect(place.works()[0]!.work.discards).toMatchObject([{ by: "ana", episode: "e1" }]);
+  });
+
+  const { calls } = all.find(({ how }) => how === "before it")!.points;
+  test.for(calls)("given up, and the team cancels during the call $call, of $name", async (on) => {
+    const place = await tell(givenUp, { act: { call: on.call, does: cancel } });
+    expect(outcomesOf(place)).toHaveLength(1);
+    expect(lossesOf(place)).toHaveLength(place.works()[0]!.work.discards.length);
   });
 });
 

@@ -33,6 +33,7 @@ import { createTellOutcome } from "../../src/application/tell-outcome.ts";
 import { createTicketReading } from "../../src/application/ticket-reading.ts";
 import { createTicketSituation } from "../../src/application/ticket-situation.ts";
 import { createWorkSituation } from "../../src/application/work-situation.ts";
+import { sha256 } from "../../src/adapters/contents.ts";
 import { deadlineOf } from "../../src/adapters/deadline.ts";
 import { createWork } from "../../src/application/work.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
@@ -176,6 +177,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       epoch,
       wake: evaluate.tell,
       newId,
+      sha256,
     });
     const work = createWork({
       commands,

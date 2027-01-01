@@ -293,12 +293,30 @@ describe("what an ended Work could not save", () => {
     };
   }
 
-  test("since the oldest one that is still there, and until nothing is", async () => {
-    const { say, since } = await retaining();
+  test("since the oldest one that is still there, and until nothing is: until then, it can be given up", async () => {
+    const place = await retaining();
+    const { say, since } = place;
+    const acts = async () => (await shown(place)).work.acts;
     say({ ...episode, openedAt: at("09:52:00") }, episode);
     expect(await since()).toBe(at("09:50:00"));
+    expect(await acts()).toEqual([`factory ticket ${ticket} w1 discard`]);
     say();
     expect(await since()).toBeNull();
+    expect(await acts()).toEqual([]);
+  });
+
+  test("what the team gave up stays there, with who did it", async () => {
+    const place = await begun();
+    const { fail, go, give, kept } = place;
+    fail();
+    await go(1);
+    await give("a1 discard");
+    await go(1);
+    const { next } = kept.replies.get("1-c1") as { readonly next: string };
+    await give(next.replace(`factory ticket ${ticket} `, ""));
+    await go(2);
+    const lost = ["`c3d4e5f` `ajusta o parser`"];
+    expect((await shown(place)).work.discards).toMatchObject([{ by: "ana", lost }]);
   });
 
   test("as far as anybody knows: Engineering does not answer, or did not hear yet of the end", async () => {

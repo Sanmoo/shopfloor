@@ -1,9 +1,10 @@
-import type { Answer, Errand, Given, Over, Reply } from "../commands/given.ts";
+import type { Answer, Errand, Given, Over, Reply, WorkDiscard } from "../commands/given.ts";
+import { lossText } from "../texts/discard.ts";
 import { closedAs, type Notice } from "./notice.ts";
 import type { Ticket } from "./ticket.ts";
 
-const isOver = ({ answer }: Given): boolean =>
-  answer !== null && answer !== "pending" && answer.kind !== "errand";
+export const isReply = (answer: Given["answer"]): answer is Reply =>
+  typeof answer === "object" && (answer?.kind === "accepted" || answer?.kind === "refused");
 
 /** After the ones that came before. */
 export const given = (ticket: Ticket, command: Omit<Given, "answer">): Ticket => ({
@@ -41,13 +42,32 @@ export const errandIn = ({ commands }: Ticket, id: string): Errand | undefined =
   return typeof answer === "object" && answer?.kind === "errand" ? answer : undefined;
 };
 /** The ones that somebody else has to carry out. */
-export const carrying = (ticket: Ticket): readonly string[] =>
-  ticket.commands.flatMap(({ id }) => (errandIn(ticket, id) ? id : []));
+export const carrying = ({ commands }: Ticket): readonly string[] =>
+  commands.flatMap(({ id, answer }) =>
+    answer === null || answer === "pending" || isReply(answer) ? [] : id,
+  );
 
-/** The unit ended. Who canceled it waited for that: `reply`. Whatever somebody was still to do is not done any more: `over`. */
-export const concluded = (ticket: Ticket, reply: Reply, over: Reply): Ticket =>
+/** What becomes of it when its Work ends: nothing more is done for it. Only a loss that the team accepted still holds: it is about what stays there. */
+function endedWith(
+  { tasks: [task], loss }: Errand,
+  { unit, cycle }: Pick<WorkDiscard, "unit" | "cycle">,
+  over: Reply,
+): Answer {
+  if (task?.kind === "discard" && task.code !== null) {
+    const { episode, code } = task;
+    return { kind: "discard-work", unit, cycle, episode, code };
+  }
+  return loss ? { ...over, text: `${over.text} ${lossText(loss)}` } : over;
+}
+/** The unit ended. Who canceled it waited for that: `reply`. `over`: for who asked for something else. */
+export const concluded = (
+  ticket: Ticket,
+  of: Pick<WorkDiscard, "unit" | "cycle">,
+  { reply, over }: Record<"reply" | "over", Reply>,
+): Ticket =>
   withAnswers(ticket, ({ id, answer }) => {
-    if (errandIn(ticket, id)) return over;
+    const errand = errandIn(ticket, id);
+    if (errand) return endedWith(errand, of, over);
     return answer === "pending" ? reply : answer;
   });
 
@@ -55,6 +75,6 @@ export const concluded = (ticket: Ticket, reply: Reply, over: Reply): Ticket =>
 export const withoutOver = (
   ticket: Ticket,
 ): { readonly ticket: Ticket; readonly over: readonly Over[] } => ({
-  ticket: { ...ticket, commands: ticket.commands.filter((command) => !isOver(command)) },
-  over: ticket.commands.filter((command): command is Over => isOver(command)),
+  ticket: { ...ticket, commands: ticket.commands.filter(({ answer }) => !isReply(answer)) },
+  over: ticket.commands.filter((command): command is Over => isReply(command.answer)),
 });

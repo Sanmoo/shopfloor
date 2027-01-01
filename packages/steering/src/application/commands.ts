@@ -2,11 +2,13 @@ import type { Epoch } from "@factory/administration/api/epoch";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { TicketCommands } from "../api/ticket-commands.ts";
 import { type Reading, readCommand } from "../domain/commands/command.ts";
-import type { Answer, Errand, Given, NoticeAct } from "../domain/commands/given.ts";
+import type { Answer, Errand, Given, NoticeAct, WorkDiscardAct } from "../domain/commands/given.ts";
 import { formLines } from "../domain/texts/command.ts";
+import { notOver, unknownWork } from "../domain/texts/discard.ts";
 import { noWork, outOfRange, pendingText, type Wait } from "../domain/texts/reply.ts";
 import { answered, errandIn, given, undecided } from "../domain/ticket/commands.ts";
 import { isCancellationShown } from "../domain/ticket/effects.ts";
+import { shownIn } from "../domain/ticket/notices.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
 import { alreadyOver } from "../domain/work/commands.ts";
 import { isStill } from "../domain/work/outcome.ts";
@@ -33,10 +35,10 @@ function asksOf(reading: Exclude<Reading, { readonly kind: "malformed" }>): Asks
     case "limit":
     case "resume-notice":
     case "limit-notice":
-      return { kind: "read", act };
-    case "check":
     case "discard-notice":
     case "discard-work":
+      return { kind: "read", act };
+    case "check":
       throw new Error(`this Release does not do ${act.type} yet`);
   }
 }
@@ -111,9 +113,33 @@ export function createCommands(deps: {
     );
   }
 
+  /** The one of each cycle, in order. undefined: there was none, or it is still to be born. */
+  const workOf = (id: string, cycle: number) => works.ofTicket(id)[cycle - 1];
+  const isOfDamaged = (id: string, asks: Asks): boolean =>
+    asks.kind === "read" &&
+    asks.act.type === "discard-work" &&
+    workOf(id, asks.act.cycle)?.work === "damaged";
+
+  function discardIn(id: string, ticket: Ticket, { cycle, code }: WorkDiscardAct): Answer {
+    const { cycles } = ticket;
+    if (cycles === 0) return noWork;
+    if (cycle > cycles) return unknownWork(cycle, cycles);
+    const unit = workOf(id, cycle)?.unit;
+    const status = unit && readWork(works, unit).status;
+    if (unit && status === "ended")
+      return { kind: "discard-work", unit, cycle, episode: null, code };
+    const notices = status === "active" ? shownIn(ticket) : [];
+    const acts = notices.flatMap((notice) => notice.acts);
+    return notOver(
+      cycle,
+      acts.filter((line) => line.endsWith(" discard")),
+    );
+  }
+
   function answerTo(id: string, ticket: Ticket, { id: command, asks }: Given): Answer {
     const { page, open } = ticket;
     if (asks.kind === "out-of-range") return outOfRange(page.reference, asks.limit, asks.form);
+    if (asks.act.type === "discard-work") return discardIn(id, ticket, asks.act);
     const unit = unitOf(id, ticket);
     if (unit === undefined) return noWork;
     // The last one is over: it takes nothing more, and there is nothing to record in it.
@@ -129,7 +155,8 @@ export function createCommands(deps: {
     if (found === undefined) return;
     const answer = answerTo(id, ticket, found);
     tickets.update(id, (current) => answered(current, command, answer));
-    if (ticket.open) deps.wake(ticket.open.unit);
+    const unit = unitOf(id, ticket);
+    if (unit !== undefined) deps.wake(unit);
   }
 
   /** In the order in which they came. One with a defect does not hold the others. */
@@ -146,8 +173,9 @@ export function createCommands(deps: {
   function waitOf(id: string, command: string, isStopping: boolean): Wait {
     if (mode === "cli") return "controller";
     const ticket = readTicket(tickets, id);
-    if (undecided(ticket).some((each) => each.id === command))
-      return isStopping ? "controller" : "defect";
+    const { answer } = ticket.commands.find((each) => each.id === command)!;
+    if (answer === null) return isStopping ? "controller" : "defect";
+    if (answer !== "pending" && answer.kind === "discard-work") return "others";
     const work = readWork(works, ticket.open!.unit);
     const errand = errandIn(ticket, command);
     if (errand && work.status === "active") return waitOfErrand(errand, isStopping);
@@ -180,6 +208,7 @@ export function createCommands(deps: {
       const asks = asksOf(reading);
       const isHeld = isStopping && !isTakenInStop(readTicket(tickets, id), asks);
       if (isHeld && !tickets.hasObeyed(request.command.id)) return { kind: "not-now" };
+      if (isOfDamaged(id, asks)) return { kind: "unreadable" };
       const taken = take(id, request, asks, epoch);
       if (taken.kind !== "taken") return taken;
       decideAll(id, isStopping);

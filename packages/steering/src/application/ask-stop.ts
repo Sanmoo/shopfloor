@@ -13,7 +13,7 @@ import { readWork } from "./work-record.ts";
 /** What Execution does about a stop. */
 type OnStop = Exclude<
   Task,
-  Extract<Task, { readonly kind: "save-after-run" | "look-again" | "read-request" }>
+  Extract<Task, { readonly kind: "save-after-run" | "look-again" | "read-request" | "discard" }>
 >;
 type Done = Extract<ActAnswer, { readonly kind: "done" }>;
 
@@ -50,6 +50,7 @@ export function createAskStop({
       case "restartQueue":
       case "checkAgain":
       case "proceed":
+      case "continueFromSafePoint":
         return await stopActs[task.kind](on);
     }
   }
@@ -71,6 +72,7 @@ export function createAskStop({
         if (!remaining.includes("not-preserved")) return finish(place, tasksDone.checkAgain);
         return askedNow(place);
       case "proceed":
+      case "continueFromSafePoint":
         return finish(place, null);
       case "grantAttempt":
       case "restartQueue":
@@ -100,7 +102,8 @@ export function createAskStop({
         const { outcome, spent } = answer;
         works.update(unit, (work) => runOver(work, on.run, { outcome, spent }));
         wake(unit);
-        return refuse(place, runIsOver(errand.notice));
+        // What was given up is lost anyway.
+        return errand.loss ? pass(place) : refuse(place, runIsOver(errand.notice));
       }
       case "no-balance": {
         const ticket = readTicket(tickets, id);

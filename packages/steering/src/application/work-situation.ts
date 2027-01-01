@@ -166,6 +166,8 @@ export function createWorkSituation(deps: {
       const takes = takesOf(control, found, seen.isHeld);
       const merge = isMerged(found.work) ? (integration as Merge) : null;
       const { pullRequest, branch } = merge ?? { pullRequest: 0, branch: null };
+      const change = await changeOf(found);
+      const isAtRisk = retainedSince(found, change) !== null;
       return {
         kind: "known",
         ticket: refOf(found.work.ticket, ticket),
@@ -181,12 +183,14 @@ export function createWorkSituation(deps: {
           ({ step, failures, nextAt, fact }) => ({ step, failures, nextAt, fact }),
         ),
         strayIntegration: branch === null ? null : { pullRequest, branch },
-        discards: [],
+        discards: found.work.discards.map(({ by, at, loss }) => ({ by, at, lost: loss.commits })),
         acts: [
           ...noticesOf(found, takes).flatMap(({ acts }) => acts),
           ...workForms.filter((form) => takes(form)).map((form) => commandLine(reference, form)),
+          // The ticket decides this one: the Work is over, and another may be open.
+          ...(isAtRisk ? [commandLine(reference, `w${cycle} discard`)] : []),
         ],
-        status: statusOf(found, await changeOf(found), seen),
+        status: statusOf(found, change, seen),
       };
     },
 

@@ -12,6 +12,7 @@ import {
   wasCarriedOut,
   wasOnlyLimited,
 } from "../texts/notice-reply.ts";
+import { wasDiscarded } from "../texts/discard.ts";
 import { wasLimited } from "../texts/reply.ts";
 import { type Mentioned, shownIn } from "../ticket/notices.ts";
 import type { Ticket } from "../ticket/ticket.ts";
@@ -137,6 +138,7 @@ const errandOf = (work: Work, { number, since, resumes }: Asked, stop?: Stop): E
   before: null,
   hadEffect: false,
   done: [],
+  loss: null,
 });
 
 /** A limit that the notice does not speak of, or not any more. null: it speaks of all of them. */
@@ -200,8 +202,29 @@ function answerTo(work: Work, limits: readonly Limit[], asked: Asked, around: Ar
   );
 }
 
+/** To give up what could not be saved and then, if a run waits for that, to let it go on. */
+function discardFor(work: Work, code: string | null, asked: Asked, { newId }: Around): Answer {
+  const { number, about, acts: lines } = asked;
+  const { facts } = about;
+  if (facts.code !== "progress-at-risk" || facts.episode === null) return notTaken(number, lines);
+  const stop = stopsOf(work).find((each) => each.stop === about.stop);
+  const errand = errandOf(work, asked, stop);
+  const discard = { id: newId(), kind: "discard", episode: facts.episode, code } as const;
+  if (stop === undefined) return { ...errand, tasks: [discard] };
+  return {
+    ...errand,
+    // Another cause of the same stop is not about this.
+    on: { ...errand.on!, causes: ["not-preserved"] },
+    tasks: [discard, { id: newId(), kind: "continueFromSafePoint" }],
+  };
+}
+
 /** What comes of an act about a notice that is open. */
 export function askedOf(work: Work, act: NoticeAct, mentioned: Mentioned, around: Around): Obeyed {
+  if (act.type === "discard-notice") {
+    const asked = { ...mentioned, resumes: true };
+    return { next: around.settle(work), answer: discardFor(work, act.code, asked, around) };
+  }
   const resumes = act.type === "resume-notice";
   const limits = act.type === "resume-notice" ? act.limits : [act.limit];
   const asked = { ...mentioned, resumes };
@@ -246,8 +269,15 @@ export function carriedOut(
     return wasOnlyLimited(errand, lines);
   }
   const others = shownIn(ticket).filter(({ number }) => isOpen || number !== notice);
-  return wasCarriedOut(errand, isOpen, goingOn(work, others, { ticket: reference, now }));
+  const rest = goingOn(work, others, { ticket: reference, now });
+  return errand.loss
+    ? wasDiscarded(notice, errand.loss, goesOnAfter(work, errand), rest)
+    : wasCarriedOut(errand, isOpen, rest);
 }
+
+/** Whether the run that stopped because of what was not saved goes on without it. */
+export const goesOnAfter = (work: Work, { on }: Errand): boolean =>
+  on !== null && knownRun(work, on.run).over === null;
 
 /** Whether one of these causes is still in the stop, as far as Execution told. */
 export const holds = (work: Work, on: Errand["on"], codes: readonly string[]): boolean =>
