@@ -62,7 +62,6 @@ export function installation() {
   contracts.ticketSituation.tickets = [sampleTicket({ openUnit: null })];
   contracts.workSituation.kept.set(sampleUnit, sampleWork());
   contracts.runHistory.kept.set(sampleUnit, [sampleHistory[0]!]);
-  Object.assign(contracts.workSituation.lists, sampleWorks);
   contracts.changeSituation.kept.set(sampleUnit, sampleChange());
   contracts.readinessSituation.kept.set(sampleUnit, sampleReadiness());
   contracts.installationView.controller = {
@@ -98,6 +97,13 @@ export function installation() {
   const queries = (broken: Partial<Deps> = {}) => createQueries({ log, ...contracts, ...broken });
   const views = (broken?: Partial<Deps>) => queries(broken).views;
   return { ...contracts, logged, queries, views };
+}
+
+/** The same one, with the Works of the sample. */
+export function gathered() {
+  const contracts = installation();
+  Object.assign(contracts.workSituation.lists, sampleWorks);
+  return contracts;
 }
 
 export const cause = new Error("broken");

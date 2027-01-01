@@ -26,6 +26,7 @@ const own = {
     ["execution-failures.list", "Execução"],
     ["steering-failures.list", "Condução"],
     ["ticket-situation.list", "Condução"],
+    ["work-situation.list", "Condução"],
   ],
   problems: [
     ["resource-attention.list", "Recursos"],
@@ -114,6 +115,11 @@ describe("a reading that does not answer is told in its place, and never seems t
     Controlador: "rodando desde 2026-12-25 22:12 -03:00",
   };
   const slots = { Vagas: "0 de 1" };
+  /** With something unread, nobody knows that nothing waits. */
+  const unsure = (blocks: readonly Block[]) => {
+    const nothing = JSON.stringify(nothingWaits);
+    return blocks.filter((block) => JSON.stringify(block) !== nothing);
+  };
 
   // Neither «Nada parou.» nor «Nenhuma Imagem.»: something may be in what did not answer.
   test.for(readings.filter(({ name }) => name !== "status" && name !== "work"))(
@@ -145,13 +151,12 @@ describe("a reading that does not answer is told in its place, and never seems t
       const { logged, views } = installation();
       const { view } = await views(failing[reading]).status();
       const rest = shown[reading] ?? [facts("Instalação", whole.rest)];
-      // Only without the slots it may say that nothing waits.
-      const blocks =
-        reading === "slot-occupation.read"
-          ? [facts(null, start), nothingWaits, unavailable(context), ...rest]
-          : [whole.start, unavailable(context), ...rest];
+      const begin = reading === "slot-occupation.read" ? facts(null, start) : whole.start;
+      const blocks = [begin, unavailable(context), ...rest];
       expect(view).toEqual({ complete: false, blocks });
-      expect(logged).toEqual([inLog(reading)]);
+      // There are three lists of Works.
+      const times = reading === "work-situation.list" ? 3 : 1;
+      expect(logged).toEqual(Array.from({ length: times }, () => inLog(reading)));
     },
   );
 
@@ -159,7 +164,10 @@ describe("a reading that does not answer is told in its place, and never seems t
     const { logged, views } = installation();
     const { view: whole } = await ask(views(), name);
     const { view } = await ask(views(failing["time-zone.current"]), name);
-    expect(view).toEqual({ complete: false, blocks: [unavailable(), ...inUtc(whole.blocks)] });
+    expect(view).toEqual({
+      complete: false,
+      blocks: [unavailable(), ...unsure(inUtc(whole.blocks))],
+    });
     expect(logged).toEqual([inLog("time-zone.current")]);
   });
 
@@ -169,7 +177,7 @@ describe("a reading that does not answer is told in its place, and never seems t
     installationView.controller = { state: "stopped", end: null, at: null };
     const { view } = await ask(views(failing["installation-view.view"]), name);
     const rest = name === "status" ? [facts(null, slots), ...whole.blocks.slice(1)] : whole.blocks;
-    expect(view).toEqual({ complete: false, blocks: [unavailable(), ...rest] });
+    expect(view).toEqual({ complete: false, blocks: [unavailable(), ...unsure(rest)] });
     expect(logged).toEqual([inLog("installation-view.view")]);
   });
 
@@ -180,7 +188,8 @@ describe("a reading that does not answer is told in its place, and never seems t
     const blocks = contexts.map(unavailable);
     expect(view).toEqual({ complete: false, blocks });
     const ofStatus = own.status.map(([reading]) => reading);
-    const all = ["installation-view.view", "time-zone.current", ...ofStatus];
+    const lists = ["work-situation.list", "work-situation.list"];
+    const all = ["installation-view.view", "time-zone.current", ...ofStatus, ...lists];
     expect(logged).toEqual(all.map(inLog));
   });
 });
