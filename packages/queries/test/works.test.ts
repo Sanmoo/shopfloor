@@ -26,7 +26,13 @@ const ofActive = [
   cost!,
 ]);
 const ofEnded = [
-  ["acme/app#45 w1", "Apagar a conta", "cancelado", "2026-12-26 02:00 -03:00", spent],
+  [
+    "acme/app#45 w1",
+    "Apagar a conta",
+    "cancelado, com progresso por guardar",
+    "2026-12-26 02:00 -03:00",
+    spent,
+  ],
   ["acme/app#41 w1", "Somar dois números", "cancelado", "2026-12-25 12:00 -03:00", spent],
   ["acme/app#39 w1", "Mudar a senha", "entregue", "2026-12-25 06:00 -03:00", spent],
 ];
