@@ -343,7 +343,10 @@ describe("an invocation ends once, and only when proved", () => {
 test("what it left: the conversations, the calls and the cost of what nobody had counted", () => {
   const ended = { to: now, outcome: "failed", profile: null } as const;
   const delegations = [delegation(), delegation({ id: "d2", ...ended })];
-  const run = runWith({ spent }, [{ ...gone({ at, cause: "level" }), delegations }]);
+  const [turn] = invocation().turns;
+  const to = "2026-12-30T10:04:00.000Z";
+  const left = { turns: [{ ...turn!, to }], delegations };
+  const run = runWith({ spent }, [{ ...gone({ at, cause: "level" }), ...left }]);
   const after = endInvocation(
     run,
     "i1",
@@ -361,8 +364,8 @@ test("what it left: the conversations, the calls and the cost of what nobody had
   expect(after.invocations[0]).toMatchObject({
     session: "a",
     delegations: [
-      // Nobody ended it: it stopped with the process.
-      delegation({ to: at, outcome: "interrupted", session: { session: "b", digest: "bb" } }),
+      // Nobody ended it: it stopped with the turn, and not when the process was found gone.
+      delegation({ to, outcome: "interrupted", session: { session: "b", digest: "bb" } }),
       delegation({ id: "d2", ...ended }),
     ],
     calls: [

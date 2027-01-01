@@ -211,7 +211,7 @@ export function countsOf(calls: Left["calls"]): Invocation["calls"] {
 export function endInvocation(run: Run, id: string, left: Left, moment: Moment): Run {
   const invocation = invocationOf(run, id);
   if (!invocation?.end || invocation.goneAt === null || invocation.endedAt !== null) return run;
-  const { position, end, goneAt } = invocation;
+  const { position, end, turns } = invocation;
   const activity = left.sessions.findLast(({ delegation }) => delegation === null);
   const ended = changeInvocation(run, id, (each) => ({
     ...each,
@@ -221,8 +221,8 @@ export function endInvocation(run: Run, id: string, left: Left, moment: Moment):
       const kept = left.sessions.findLast((one) => one.delegation === delegation.id);
       return {
         ...delegation,
-        // One that nobody ended stopped with the process.
-        to: delegation.to ?? goneAt,
+        // One that nobody ended stopped with the turn. After a fall, `goneAt` is only when the Controller came back.
+        to: delegation.to ?? turns.at(-1)!.to,
         outcome: delegation.outcome ?? "interrupted",
         session: kept ? { session: kept.session, digest: kept.digest } : null,
       };
