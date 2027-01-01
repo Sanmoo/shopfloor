@@ -45,7 +45,10 @@ function doingOf({ occurrences, stops }: RunReading): Pick<Seen, "doing" | "unti
   const until = null;
   if (occurrences.some(({ state }) => state === "in-progress"))
     return { doing: "in-progress", until };
-  const quota = occurrences.find(({ delay }) => delay?.reason.code === "model-quota");
+  // One that something stopped too does not go on when the quota comes back.
+  const quota = occurrences.find(
+    ({ state, delay }) => state === "waiting" && delay?.reason.code === "model-quota",
+  );
   if (quota) return { doing: "waits-quota", until: quota.delay!.until };
   const left = occurrences.filter(({ state }) => state === "due" || state === "waiting");
   if (left.length === 0) return { doing: stops.length > 0 ? "stopped" : "goes-on", until };

@@ -97,6 +97,7 @@ const table: Readonly<Record<StatusCode, readonly [text: string, ...rows: readon
   running: [
     "em execução",
     ["it has a slot, and nobody knows of the run yet", starting],
+    ["it gave its slot back, and nobody asked how it is since then", withoutSlot],
     ["who publishes needs none", outside([done, activity("in-progress")])],
     ["a notice waits for a person", inSlot([]), [person]],
     ["a ticket without a reading lets it end what it does", unread(starting)],
@@ -112,6 +113,7 @@ const table: Readonly<Record<StatusCode, readonly [text: string, ...rows: readon
     ["the slot only keeps what may be lost", starting, [atRisk]],
     ["the ticket has no reading either", unread(withoutSlot), [person]],
     ["it stopped, and the notice is still to come", outside([activity("stopped")], [stop])],
+    ["a limit ended while it waited for the quota", outside([quotaAndStop], [stop])],
   ],
   "waits-reading": [
     "espera uma leitura do Ticket ou do PR",
@@ -124,7 +126,6 @@ const table: Readonly<Record<StatusCode, readonly [text: string, ...rows: readon
     "espera a cota do modelo até 2026-12-26 15:00 UTC",
     ["an activity has no model", outside([quota])],
     ["the notice asks nothing of anybody", outside([quota]), [nobody]],
-    ["a limit ended while it waited", outside([quotaAndStop], [stop])],
     ["it asks for a slot too", need(outside([quota]))],
   ],
   queued: [

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { isRunDue } from "../../src/domain/work/due.ts";
 import { evaluated, type Findings, unread } from "../../src/domain/work/evaluation.ts";
-import { runEnded } from "../../src/domain/work/events.ts";
+import { environmentNeeded, runEnded } from "../../src/domain/work/events.ts";
 import {
   canceled,
   controlled,
@@ -121,7 +121,11 @@ describe.for(cases)("$name", ({ work, findings, isDue, isSilent }) => {
       expect(look(told, { ...findings, integration }).integration).toBe(told.integration);
       expect(decided(look(told, findings))).toEqual([false, false, null]);
     }
-    expect(decided(look(canceled(work, cause), findings))).toEqual([false, false, null]);
+    const ending = canceled(work, cause);
+    expect(decided(look(ending, findings))).toEqual([false, false, null]);
+    // Who ends it has to know that it may have been delivered.
+    const mayBeDelivered = look(ending, { ...findings, integration: "integrated" });
+    expect(mayBeDelivered).toMatchObject({ integration: "undetermined", restrictions: [] });
   });
 
   test("nothing begins while nobody knows whether it was merged, and who has to know is told", () => {
@@ -129,6 +133,22 @@ describe.for(cases)("$name", ({ work, findings, isDue, isSilent }) => {
     expect(decided(next)).toEqual([isDue, isSilent, null]);
     expect(next.integration).toBeNull();
   });
+});
+
+test("who asks for a person is the last run, and not one before it", () => {
+  const again = runEnded(
+    runAsked(ended, asked("r2")),
+    { run: "r2", number: 1 },
+    { outcome: "concluded", spent },
+    { end: { outcome: "needsIntervention", show: [] } },
+  );
+  expect(look(again, published).silentSince).toBe(now);
+});
+
+test("a run that goes on asks for no environment while nobody knows whether it was merged", () => {
+  const needing = environmentNeeded(running, head, "need-1");
+  expect(look(needing, published).seeks).toBe("environment");
+  expect(look(needing, { ...published, integration: "inconclusive" }).seeks).toBeNull();
 });
 
 test("what was asked for stays attended, whatever is read later", () => {
@@ -158,4 +178,6 @@ test("with a damaged record nothing is decided, and nothing begins, until it can
   expect(next).toEqual({ ...before, seeks: null, unreadSince: now });
   expect(unread(next, later)).toEqual(next);
   expect(look(next, nothingFound, later)).toEqual(before);
+  // Who was told is not told again because of it.
+  expect(unread(look(concluded("complete"), nothingFound), later).silentSince).toBe(now);
 });
