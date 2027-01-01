@@ -257,6 +257,16 @@ test.for([1, 100])("%i Works take three lists, and none is read whole", async (l
   expect(list).toHaveBeenCalledTimes(3);
 });
 
+test("while the Controller stops, an interrupted one has no line that it refuses", async () => {
+  const [, interrupted] = sampleWorks["needs-person"];
+  const { installationView, views } = having({ "needs-person": [interrupted!] });
+  const since = "2026-12-26T12:00:00.000Z";
+  installationView.controller = { state: "stopping", since, waiting: [] };
+  const { view } = await views().status();
+  const row = ["acme/app#42 w1", "interrompido", at("02:30")];
+  expect(view.blocks).toContainEqual(waits([row, "factory ticket 'acme/app#42'"]));
+});
+
 describe("nobody says that nothing waits", () => {
   test.for(["active", "ended", "needs-person"] as const)("without the list %s", async (broken) => {
     const { views, workSituation } = installation();
