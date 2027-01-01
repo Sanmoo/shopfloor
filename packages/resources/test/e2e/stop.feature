@@ -41,3 +41,16 @@ Funcionalidade: A parada espera as Sandboxes
     Quando o Provedor volta
     Então em até 60 minutos a Factory acha a Sandbox, a encerra, e a parada é confirmada
     E nenhuma máquina roda na conta do Provedor
+
+  Cenário: O Provedor fica fora durante a parada, e o time não espera a próxima consulta
+    Dado que W1 usa uma Sandbox, e um agente dele tem acesso a uma credencial
+    Quando às 10:05:00 o time manda parar
+    E o agente termina, e Execução deixa a Sandbox
+    E às 10:06:00 Engenharia acaba de guardar o progresso
+    E o Provedor sai do ar
+    Então às 10:09:00 a parada ainda espera por:
+      | a Sandbox de W1 | falta a prova de que ela parou |
+    Quando o Provedor volta
+    E o time roda a linha que a parada mostra
+    Então a parada é confirmada
+    E nenhuma máquina roda na conta do Provedor

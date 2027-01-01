@@ -539,7 +539,7 @@ Não é preciso reiniciar nada. Corrigida a chave ou a cota, a Factory percebe e
 | -------------------------------------------------------- | ------------------------------------------------------------ |
 | Execução ainda usa a Sandbox.                            | O agente terminar o que está no meio                         |
 | O progresso ainda não está guardado.                     | A Factory guardar os commits do Trabalho                     |
-| O provedor não confirmou se a Sandbox foi criada.        | A Lizard responder. Se demorar, siga `factory problem`       |
+| O provedor não confirmou se a Sandbox foi criada.        | A Lizard responder. Siga a coluna «O que fazer»              |
 | O provedor não confirmou o fim da Sandbox.               | O mesmo                                                      |
 | Um processo de agente ainda pode usar credenciais.       | O processo do agente terminar                                |
 | O processo do agente ainda não terminou.                 | O mesmo. Se demorar, encerre-o na máquina                    |
