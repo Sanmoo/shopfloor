@@ -1,5 +1,7 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { commitOnly } from "@factory/engineering/test/doubles/git";
 import { runHere } from "@factory/engineering/test/doubles/sandbox";
 import { agentMachine, diskFiles } from "@factory/execution/test/doubles/agent-machine";
 import type { AgentTurn, Move } from "@factory/execution/test/doubles/agent-script";
@@ -11,7 +13,7 @@ import {
 } from "@factory/resources/test/doubles/provider-world";
 import { textOf } from "@factory/shared/clock";
 import { expect, type TestContext } from "vitest";
-import { repositoryIn } from "./definition-repository.ts";
+import { writeKey } from "./definition-repository.ts";
 import { gitHubWorld } from "./github-world.ts";
 import { installationFor, sandboxProgramsFor } from "./installation.ts";
 import { quietOf } from "./time.ts";
@@ -22,6 +24,9 @@ type Part = {
   readonly moves: Move[];
   turn?: AgentTurn;
 };
+
+/** What `prepare` leaves in its folder, by the commit of the Definition. In memory, because nobody would delete a folder of the whole process. */
+const prepared = new Map<string, Buffer>();
 
 /**
  * The six modules of the Release, over databases in files and the real `git`. Of the test are only GitHub, the provider of sandboxes, the agents
@@ -99,6 +104,13 @@ export async function solutionFor(t: TestContext) {
     return await until(typed, () => said);
   }
 
+  /** The repository that `config.yaml` says, with this Definition. Answers its commit, which is the same one for the same content. */
+  async function publish(definition: Record<string, string>): Promise<string> {
+    const path = await github.provider.repository("acme/factory-definition");
+    t.onTestFinished(() => rm(path, { recursive: true }));
+    return await commitOnly(path, "refs/heads/main", definition);
+  }
+
   // It runs after the Controller stopped.
   t.onTestFinished(() => {
     check();
@@ -110,6 +122,8 @@ export async function solutionFor(t: TestContext) {
   });
 
   return {
+    /** The folder of the Installation. */
+    root,
     clock,
     github,
     lizard,
@@ -141,15 +155,29 @@ export async function solutionFor(t: TestContext) {
       };
     },
     /** What a person does in a new one, until this Definition is the applied one. */
-    async install(definition: Record<string, string>) {
+    async prepare(definition: Record<string, string>) {
+      const commit = await publish(definition);
       expect(await type("factory setup")).toMatchObject({ code: 0 });
-      const { commit } = await repositoryIn(root, definition);
       const login = join(root, "credentials/claude-login");
+      // Only in the folder that `setup` created: `writeKey` would create it.
       await mkdir(login, { mode: 0o700 });
+      await writeKey(root);
       await writeFile(join(login, ".credentials.json"), "{}", { mode: 0o600 });
       await writeFile(join(root, "credentials/lizard-key"), markedKey, { mode: 0o600 });
       expect(await type("factory config apply")).toMatchObject({ code: 0 });
       expect(await type(`factory definition apply ${commit}`)).toMatchObject({ code: 0 });
+    },
+    /** A copy of what `prepare` leaves, which another Factory does once in each process: to do it is a quarter of a scenario. */
+    async install(definition: Record<string, string>) {
+      const commit = await publish(definition);
+      let copy = prepared.get(commit);
+      if (copy === undefined) {
+        const other = await solutionFor(t);
+        await other.prepare(definition);
+        copy = execFileSync("tar", ["-cC", other.root, "."], { maxBuffer: Infinity });
+        prepared.set(commit, copy);
+      }
+      execFileSync("tar", ["-xpC", root], { input: copy });
     },
     /** A Controller over what is there, which already attends. At the end of the test, the team stops it. */
     async run() {
