@@ -26,7 +26,7 @@ _Avoid_: ambiente, sozinho; container; confinamento
 
 **Conta de origem**: A conta, organização ou projeto do provedor em que um Recurso foi criado, com a região quando ela faz parte do endereço.
 
-**Proteção** (`protection`): Condição que impede destruir uma Sandbox. Há duas, que nascem com ela: **uso** (`use`), que Execução retira, e **preservação** (`preservation`), que Engenharia retira, ou Recursos, quando o time autoriza o descarte. Uma retirada não volta. Só sem as duas a Factory encerra a Sandbox.
+**Proteção** (`protection`): Condição que impede destruir uma Sandbox. Há duas, que nascem com ela: **uso** (`use`), que Execução retira, e **preservação** (`preservation`), que Engenharia retira. Uma retirada não volta. Só sem as duas a Factory encerra a Sandbox.
 
 **Encerrar a Sandbox**: Fazer a instância deixar de poder agir. É cessação, mesmo quando o provedor apaga a instância no mesmo ato.
 

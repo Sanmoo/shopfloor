@@ -43,8 +43,6 @@ export type Resource = {
   readonly openProtections: readonly ("use" | "preservation")[];
   /** The failures to preserve its progress. At most one is open. */
   readonly episodes: { readonly open: string | null; readonly closed: readonly string[] };
-  /** Each act of the team that gave up the progress of an episode. */
-  readonly discards: readonly { readonly episode: string; readonly act: string }[];
   /**
    * The creation that was sent, and the account it went to, which is the one of the instance. Without an instance,
    * nobody knows whether there is one, and so it is never sent again. Only a conclusive refusal takes it back.
@@ -252,7 +250,6 @@ export function born(
     provider,
     openProtections: ["use", "preservation"],
     episodes: { open: null, closed: [] },
-    discards: [],
     creation: null,
     instance: null,
     isUsed: false,

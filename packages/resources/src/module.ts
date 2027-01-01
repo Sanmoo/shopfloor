@@ -39,7 +39,6 @@ import { transfersIn } from "./adapters/transfers.ts";
 import { createWithin } from "./adapters/within.ts";
 import type { AccessGrants } from "./api/access-grants.ts";
 import type { DeclarationCheck } from "./api/declaration-check.ts";
-import type { PreservationDiscard } from "./api/preservation-discard.ts";
 import type { ImageList } from "./api/image-list.ts";
 import type { Images } from "./api/images.ts";
 import type { OwnerResources } from "./api/owner-resources.ts";
@@ -58,7 +57,6 @@ import { createAccessGrants } from "./application/access-grants.ts";
 import type { CredentialFiles } from "./application/credential-files.ts";
 import { declarationCheck } from "./application/declaration-check.ts";
 import { createParticipation } from "./application/participation.ts";
-import { createPreservationDiscard } from "./application/preservation-discard.ts";
 import { createReadObject } from "./application/image-object.ts";
 import {
   createCarried,
@@ -132,7 +130,6 @@ export type Adapters = {
 export type ResourcesModule = {
   accessGrants: AccessGrants;
   declarationCheck: DeclarationCheck;
-  preservationDiscard: PreservationDiscard;
   imageList: ImageList;
   images: Images;
   ownerResources: OwnerResources;
@@ -244,7 +241,6 @@ export async function createResources(
       }),
     },
     declarationCheck,
-    preservationDiscard: createPreservationDiscard({ ...records, now, wake }),
     images: createImages({ ...shared, now, sha256, wake: (id) => loop?.wake(objectOfImage(id)) }),
     sandboxes: createSandboxes({ ...deps, ...records, newId: randomUUID, now, wake }),
     sandboxOperation: createSandboxOperation({

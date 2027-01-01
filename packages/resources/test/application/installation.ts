@@ -5,7 +5,6 @@ import { expect, onTestFinished, vi } from "vitest";
 import type { ResourceChanges } from "../../src/api/resource-changes.ts";
 import { transfersIn } from "../../src/adapters/transfers.ts";
 import { createWithin } from "../../src/adapters/within.ts";
-import { createPreservationDiscard } from "../../src/application/preservation-discard.ts";
 import { endOfText } from "../../src/adapters/end-of-text.ts";
 import { sha256 } from "../../src/adapters/construction-files.ts";
 import { createReadObject } from "../../src/application/image-object.ts";
@@ -182,7 +181,6 @@ export function installation() {
         reportSilence,
       }),
       preservation: createSandboxPreservation({ ...deps, now, wake }),
-      discards: createPreservationDiscard({ ...deps, now, wake }),
       situation: createSandboxSituation({ ...deps, look: work.look, wake }),
       recover: work.beginReadings,
       acts: createResourceActs({

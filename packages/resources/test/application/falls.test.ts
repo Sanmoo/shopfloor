@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Resource } from "../../src/domain/resource.ts";
 import { endless } from "../doubles/writes.ts";
-import { c1, installation, owner, type Place, r1, s1 } from "./installation.ts";
+import { c1, installation, type Place, r1, s1 } from "./installation.ts";
 
 const S1 = { resource: "S1" };
 type Process = ReturnType<Place["create"]>;
@@ -70,18 +70,13 @@ const stop = ({ world }: Place) => {
 const nothing = () => {};
 /** A command runs there: there is progress inside. */
 const use: Meanwhile = (_place, { operation }) => operation.run(c1);
-/** Engineering cannot keep the progress, and the team gives it up. What was already confirmed is not asked again. */
-const giveUp: Meanwhile = async (place, process) => {
+/** Engineering cannot keep the progress, and then records its loss. What was already confirmed is not asked again. */
+const lose: Meanwhile = async (place, process) => {
   await use(place, process);
   const { isOffered, episodes } = place.kept.get("S1")!;
   if (!isOffered || episodes.closed.length > 0) return;
   const e1 = { ...S1, episode: "e1" };
   await process.preservation.openEpisode(e1);
-  const answer = await process.discards.discard({ owner, episode: "e1", act: "a1" });
-  expect(answer).toEqual({ kind: "released" });
-  const { openProtections, discards } = place.kept.get("S1")!;
-  expect(openProtections).not.toContain("preservation");
-  expect(discards).toEqual([{ episode: "e1", act: "a1" }]);
   await process.preservation.closeEpisode(e1);
 };
 
@@ -144,9 +139,9 @@ describe.each<{
     outcome: "vanished",
   },
   {
-    history: "used, its progress cannot be kept, and the team gives it up",
+    history: "used, its progress cannot be kept, and its loss is recorded",
     begins: nothing,
-    meanwhile: giveUp,
+    meanwhile: lose,
     outcome: "vanished",
   },
 ])("a fall, and the account ends empty: $history", ({ begins, meanwhile, outcome }) => {
