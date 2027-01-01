@@ -603,8 +603,8 @@ Vale para Condução e Engenharia, que leem o GitHub em ciclos. A Factory não r
 | ----------------------------- | ---------------------------- | ----------------------------------------------- | ---------------- |
 | E0                            | 0; 0; 1                      | 1; 60                                           | 0; 0             |
 | E1                            | 3; 3; 1, com 20 Tickets      | 2; 120                                          | 2; 120           |
-| E2                            | 34; 17; 11, com 44 Tickets   | 2; 120                                          | 3; 500           |
-| E3                            | 100; 50; 25, com 110 Tickets | 4; 360                                          | 6; 1.000         |
+| E2                            | 34; 17; 11, com 44 Tickets   | 2; 120                                          | 2; 120           |
+| E3                            | 100; 50; 25, com 110 Tickets | 4; 360                                          | 4; 240           |
 
 São médias em 10 ciclos sem mudança. Cada módulo prova os seus com `github-fake`. Um teto que não se alcança volta ao usuário.
 

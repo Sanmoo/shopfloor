@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { PublishAnswer } from "@factory/execution/api/publish-activity";
-import { toCheck } from "../../src/domain/publication.ts";
+import { type Publication, toCheck } from "../../src/domain/publication.ts";
 import { addPullRequest, factory } from "../doubles/github.ts";
 import { minute, w1 } from "./installation.ts";
 import {
@@ -61,7 +61,7 @@ test("the pull request of a version: how it is born, and who knows of it", async
     { unit: w1, run: "r1", position: "1", attempt: 1, answer: { ...done, number: 2 } },
   ]);
   const { number, url } = done.pullRequest;
-  const linked = { number, url, node: "PR_777_1", state: "open" };
+  const linked = { number, url, node: "PR_777_1", state: "open", readAt: null };
   expect([...place.pullRequests]).toEqual([[w1, { tip: "c1", linked }]]);
   expect(await situationsOf(place)).toMatchObject({
     publishedVersion: 1,
@@ -78,6 +78,24 @@ test("a fall before the unit has what its publication confirmed: who asks alread
   const before = await situationsOf(place);
   place.pullRequests.clear();
   expect(await situationsOf(place)).toEqual(before);
+});
+
+test("a fall before the unit has it, and nobody asks to publish again: a cycle reads it all the same", async () => {
+  const place = await sent();
+  await place.create().send();
+  // The publication has it, and Execution was not told yet.
+  const [[id, publication]] = [...place.publications] as [[string, Publication]];
+  const untold = publication.answers.filter(({ answer }) => answer.kind === "done");
+  place.publications.set(id, { ...publication, untold });
+  place.pullRequests.set(w1, { tip: "c1", linked: null });
+  // Nor can it be.
+  place.nativeAnswers.published = async () => {
+    throw new Error("broken");
+  };
+  await expect(place.create().inform()).rejects.toThrow("broken");
+  place.app.pullRequests[0]!.state = "merged";
+  await place.create().observe();
+  expect(await situationsOf(place)).toMatchObject({ state: "integrated" });
 });
 
 test("the target has another branch, and asks for one that is ready, and the title would close an issue", async () => {

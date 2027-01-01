@@ -1,4 +1,4 @@
-import type { ChangeSituation, KnownChange } from "../api/change-situation.ts";
+import type { ChangeSituation } from "../api/change-situation.ts";
 import type { KnownReadiness, ReadinessSituation } from "../api/readiness-situation.ts";
 import type { Change } from "../domain/change.ts";
 import { noPullRequest, type OwnPullRequest, settledWith } from "../domain/own-pull-request.ts";
@@ -37,10 +37,9 @@ export function createSituations({
     };
   return {
     changeSituation: {
-      read: reading(({ change, own, publications }): KnownChange & { readonly readAt: null } => ({
+      read: reading(({ change, own, publications }) => ({
         ...changeNow(change, own),
-        // Nobody reads the pull request again yet.
-        readAt: null,
+        readAt: own.linked?.readAt ?? null,
         effects: publications.flatMap((each) => pendingIn(each) ?? []),
       })),
     },

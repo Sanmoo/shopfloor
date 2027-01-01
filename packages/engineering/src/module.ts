@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import type { PollingCadence } from "@factory/administration/api/polling-cadence";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
@@ -36,11 +37,13 @@ import { createDefinitionFiles } from "./adapters/definition-files.ts";
 import {
   answersIn,
   changesIn,
+  cycleIn,
   publicationsIn,
   pullRequestsIn,
   repositoriesIn,
   steps,
 } from "./adapters/records.ts";
+import { createPullRequestReadings } from "./adapters/pull-request-readings.ts";
 import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
@@ -64,6 +67,7 @@ import { createEpisodes } from "./application/episodes.ts";
 import { createFindWhatCame } from "./application/find-what-came.ts";
 import { createInTurn } from "./application/in-turn.ts";
 import { createInspect } from "./application/inspect.ts";
+import { createObserve } from "./application/observe.ts";
 import { createOpenPullRequest } from "./application/open-pull-request.ts";
 import { createPrepare } from "./application/prepare.ts";
 import { createPreservationRisk } from "./application/preservation-risk.ts";
@@ -112,7 +116,7 @@ export type Deps = {
   log: Log;
   /** `of("engineering")`. */
   github: GitHub;
-  administration: { operatingCondition: OperatingCondition };
+  administration: { operatingCondition: OperatingCondition; pollingCadence: PollingCadence };
   definition: { definitionContent: DefinitionContent };
   resources: {
     declarationCheck: DeclarationCheck;
@@ -227,6 +231,14 @@ export async function createEngineering(
     }),
     wake: (object) => loop?.wake(object),
   });
+  const cycles = createObserve({
+    ...administration,
+    pullRequests,
+    cycles: cycleIn(database),
+    readings: createPullRequestReadings({ github, log }),
+    onFailure: (unit, error) => log({ code: "pull-request-not-recorded", unit, error }),
+    now,
+  });
   const around = {
     ...resources,
     changes,
@@ -317,8 +329,14 @@ export async function createEngineering(
     },
     start() {
       loop = startWorkLoop({
-        objects: () => [...copies.objects(), ...debts.objects(), ...publishActivity.objects()],
+        objects: () => [
+          ...cycles.objects(),
+          ...copies.objects(),
+          ...debts.objects(),
+          ...publishActivity.objects(),
+        ],
         plan(object, instant) {
+          if (cycles.isOf(object)) return cycles.plan();
           if (debts.isOf(object)) return debts.plan(object);
           return publishActivity.isOf(object)
             ? publishActivity.plan(object, instant)

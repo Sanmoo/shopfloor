@@ -1,4 +1,5 @@
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
 import {
   definitionContentStandIn,
   sampleDefinition,
@@ -22,6 +23,7 @@ import { createInspect } from "../../src/application/inspect.ts";
 import { createPrepare } from "../../src/application/prepare.ts";
 import { createPreservationRisk } from "../../src/application/preservation-risk.ts";
 import { createPreserve } from "../../src/application/preserve.ts";
+import { createObserve } from "../../src/application/observe.ts";
 import { createOpenPullRequest } from "../../src/application/open-pull-request.ts";
 import { createReceiving } from "../../src/application/receiving.ts";
 import { createPublishActivity } from "../../src/application/publish-activity.ts";
@@ -35,6 +37,7 @@ import { createThreeSteps } from "../../src/application/three-steps.ts";
 import { createEffectiveDeclaration } from "../../src/application/effective-declaration.ts";
 import type { DeclarationRequest } from "../../src/application/ports.ts";
 import type { Change } from "../../src/domain/change.ts";
+import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
 import type { Publication } from "../../src/domain/publication.ts";
 import type { Repository } from "../../src/domain/repository.ts";
@@ -44,11 +47,12 @@ import {
   definitionFilesInMemory,
   type DefinitionState,
 } from "../doubles/files.ts";
-import { codeHostIn, type GitHubState, targetsIn } from "../doubles/github.ts";
+import { codeHostIn, type GitHubState, readingsIn, targetsIn } from "../doubles/github.ts";
 import {
   answersInMemory,
   type AnswerState,
   changesInMemory,
+  cycleInMemory,
   publicationsInMemory,
   pullRequestsInMemory,
   repositoriesInMemory,
@@ -96,6 +100,9 @@ export function installation() {
     fates: [],
     sent: [],
     opened: [],
+    asked: [],
+    halves: new Set(),
+    breaking: new Set(),
   };
   const change: Change = {
     asked: {
@@ -160,6 +167,11 @@ export function installation() {
   const workAuthorization = workAuthorizationStandIn();
   const publications = new Map<string, Publication>();
   const pullRequests = new Map<string, OwnPullRequest>();
+  const kept: { cycle: Cycle } = { cycle: noCycle };
+  /** The ceiling of each cycle that ended. */
+  const ceilings: (number | null)[] = [];
+  const pollingCadence = pollingCadenceStandIn();
+  pollingCadence.values = { seconds: 60 };
   const nativeAnswers = nativeAnswersStandIn();
   /** What the team has now. The units began with another one. */
   const applied = definitionContentStandIn();
@@ -173,7 +185,7 @@ export function installation() {
     const doubles = {
       changes: changesInMemory(changes, answers, writes),
       publications: publicationsInMemory(publications, writes),
-      pullRequests: pullRequestsInMemory(pullRequests, writes),
+      pullRequests: pullRequestsInMemory(pullRequests, changes, writes),
       records: repositoriesInMemory(records, writes),
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
@@ -240,6 +252,18 @@ export function installation() {
       newId: () => `command-${(ids += 1)}`,
     });
     const codeHost = codeHostIn(github, graph, writes);
+    const cycles = createObserve({
+      ...doubles,
+      cycles: cycleInMemory(kept, writes),
+      readings: {
+        ...readingsIn(github, now, writes),
+        cycleEnded: ({ hourlyCeiling }) => void ceilings.push(hourlyCeiling),
+      },
+      operatingCondition,
+      pollingCadence,
+      onFailure: (unit, error) => void logged.push({ unit, error }),
+      now,
+    });
     const publishing = { ...doubles, settle: createSettle(doubles), now };
     const publish = createPublishActivity({
       ...publishing,
@@ -297,6 +321,8 @@ export function installation() {
         for (const { run } of due) await run();
       },
       publish,
+      /** What the loop does in one look, for the cycle. Answers what its operation did. */
+      observe: async () => await cycles.plan().due[0]!.run(stopping.signal),
       /** What the loop does in one look at the publications. Answers what each operation did, or when the next one is. */
       send: async () => {
         const waits: unknown[] = [];
@@ -334,6 +360,9 @@ export function installation() {
     workAuthorization,
     publications,
     pullRequests,
+    kept,
+    ceilings,
+    pollingCadence,
     nativeAnswers,
     applied,
     logged,

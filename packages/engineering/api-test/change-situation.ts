@@ -43,8 +43,12 @@ export type ChangeSituationSetup = {
   save: () => Promise<string>;
   /** The delivery of the agent, with one more commit, is accepted. Answers its commit. */
   accept: () => Promise<string>;
-  /** The version is on GitHub, with its pull request. Answers it. */
-  publish: () => Promise<{ readonly number: number; readonly url: string }>;
+  /** The version is on GitHub, with its pull request, which was read there again. Answers it, and when it was read. */
+  publish: () => Promise<{
+    readonly number: number;
+    readonly url: string;
+    readonly readAt: string;
+  }>;
   /** The agent stopped with a commit, a stash and a Git repository inside the code, and nothing could be saved. */
   fail: () => Promise<{ readonly episode: string; readonly commit: Commit }>;
   /** Somebody tries again, later, and it fails again. */
@@ -96,15 +100,14 @@ export const changeSituationContractTests = contractTests<ChangeSituation, Chang
           const saved = await setup.save();
           const tip = await setup.accept();
           const { versions } = await known(setup, unit);
-          const pullRequest = await setup.publish();
+          const { readAt, ...pullRequest } = await setup.publish();
           const answer = await known(setup, unit);
           const { promotedAt } = versions[0]!;
           const published = sampleChange({
             versions: [{ number: 1, tip, promotedAt }],
             points: [saved, tip],
             pullRequest,
-            // Nobody reads the pull request again yet.
-            readAt: null,
+            readAt,
           });
           assert.deepEqual(answer, { kind: "known", ...published });
           return answer;

@@ -55,6 +55,8 @@ export function createPublishActivity(deps: {
   /** One at a time, in order. Execution ignores one that it already knows. */
   async function inform(id: string): Promise<void> {
     const { unit, run, position, untold } = publications.find(id)!;
+    // After a fall, nobody else would take to the pull request of the unit what this answer says. First, because Execution may not answer.
+    settle(unit);
     await nativeAnswers.published({ unit, run, position, ...untold[0]! });
     publications.update(id, told);
   }

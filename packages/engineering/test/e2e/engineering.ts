@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
+import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
 import {
   definitionContentStandIn,
   sampleDefinition,
@@ -57,6 +58,8 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const database = memory.open();
   const definitionContent = definitionContentStandIn();
   const operatingCondition = operatingConditionStandIn();
+  const pollingCadence = pollingCadenceStandIn();
+  pollingCadence.values = { seconds: 60 };
   const workAuthorization = workAuthorizationStandIn();
   const nativeAnswers = nativeAnswersStandIn();
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
@@ -84,7 +87,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     clock,
     log,
     github,
-    administration: { operatingCondition },
+    administration: { operatingCondition, pollingCadence },
     definition: { definitionContent },
     resources: {
       declarationCheck: declarationCheckStandIn(),
@@ -130,6 +133,8 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     database,
     definitionContent,
     operatingCondition,
+    pollingCadence,
+    limiter,
     workAuthorization,
     nativeAnswers,
     sandboxOperation,
@@ -218,6 +223,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
         "changes",
         "publications",
         "pull_requests",
+        "cycle",
         "repositories",
         "answers",
         "failures",

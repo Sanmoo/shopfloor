@@ -7,6 +7,7 @@ import type {
   Answered,
   AnswerRecords,
   ChangeRepository,
+  CycleRecords,
   DeclarationRequest,
   Inspected,
   InspectionRequest,
@@ -17,6 +18,7 @@ import type {
   Ready,
   RepositoryRecords,
 } from "../application/ports.ts";
+import { type Cycle, type Followed, noCycle } from "../domain/cycle.ts";
 import type { Change, Outcome } from "../domain/change.ts";
 import { isOwing } from "../domain/episode.ts";
 import type { OwnPullRequest } from "../domain/own-pull-request.ts";
@@ -34,7 +36,8 @@ import type { PendingCopy } from "../domain/repository.ts";
  * `changes.is_owing`: 1 while another module still has to be told something.
  * `publications.is_open`: 1 while GitHub still has to receive something, or to say whether it did.
  * `publications.is_owing`: 1 while Execution still has to be told an answer.
- * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch.
+ * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch. `pull_requests.is_merged`: as it was last seen.
+ * `cycle`: at most one line. `trouble`, `apart` and `division`: in JSON.
  * `repositories.pending`: the first copy, in JSON, while it is still to be done.
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
  */
@@ -60,7 +63,15 @@ export const steps: readonly Step[] = [
    CREATE TABLE pull_requests (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
-     node TEXT UNIQUE
+     node TEXT UNIQUE,
+     is_merged INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE cycle (
+     id INTEGER PRIMARY KEY CHECK (id = 1),
+     started_at TEXT,
+     trouble TEXT NOT NULL,
+     apart TEXT NOT NULL,
+     division TEXT NOT NULL
    ) STRICT;
    CREATE TABLE repositories (
      number INTEGER PRIMARY KEY,
@@ -222,7 +233,10 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
     database,
     clock,
     table: "pull_requests",
-    columns: ({ linked }) => ({ node: linked?.node ?? null }),
+    columns: ({ linked }) => ({
+      node: linked?.node ?? null,
+      is_merged: Number(linked?.state === "merged"),
+    }),
     apply: forget,
   });
   return {
@@ -236,11 +250,43 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
       if (pullRequests.find(unit)) pullRequests.update(unit, () => decision);
       else pullRequests.create(unit, decision);
     },
+    // Over the columns: the units that ended only grow in number, and nobody needs their documents.
+    followed: () =>
+      database.read.all(
+        `SELECT pull_requests.id AS unit, node, repository
+           FROM pull_requests JOIN changes ON changes.id = pull_requests.id
+          WHERE node IS NOT NULL AND (ended_at IS NULL OR is_merged) AND json_valid(pull_requests.document)
+          ORDER BY repository, unit`,
+      ) as Followed[],
     damaged: () =>
       pullRequests
         .where("TRUE")
         .filter((found) => "damaged" in found)
         .map(({ id }) => id),
+  };
+}
+
+export function cycleIn(database: Database): CycleRecords {
+  return {
+    find() {
+      const row = database.read.one("SELECT * FROM cycle");
+      if (row === undefined) return noCycle;
+      const [trouble, apart, division] = [row["trouble"], row["apart"], row["division"]].map(
+        (each) => JSON.parse(String(each)),
+      );
+      return { startedAt: row["started_at"], trouble, apart, division } as Cycle;
+    },
+    save({ startedAt, trouble, apart, division }) {
+      database.transaction((db) =>
+        db.run(
+          "INSERT OR REPLACE INTO cycle VALUES (1, ?, ?, ?, ?)",
+          startedAt,
+          JSON.stringify(trouble),
+          JSON.stringify(apart),
+          JSON.stringify(division),
+        ),
+      );
+    },
   };
 }
 

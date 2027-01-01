@@ -72,7 +72,10 @@ const notReadIn = (ran: Exclude<Ran, { kind: "done" }>): NotRead =>
     : silent;
 
 /** undefined: the signal came first. */
-async function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+export async function unlessAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T | undefined> {
   const { promise, resolve } = Promise.withResolvers<undefined>();
   signal.addEventListener("abort", () => resolve(undefined));
   if (signal.aborted) resolve(undefined);

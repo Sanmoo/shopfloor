@@ -1,4 +1,4 @@
-import { assert } from "vitest";
+import { assert, vi } from "vitest";
 import {
   changeSituationContractTests,
   changeSituationStandIn,
@@ -44,8 +44,8 @@ changeSituationContractTests("stand-in", async () => {
     },
     async publish() {
       const pullRequest = { number: 7, url: "https://github.com/acme/shop/pull/7" };
-      change({ publishedVersion: 1, pullRequest });
-      return pullRequest;
+      change({ publishedVersion: 1, pullRequest, readAt: later });
+      return { ...pullRequest, readAt: later };
     },
     async fail() {
       failed(at);
@@ -103,7 +103,19 @@ changeSituationContractTests("real", async (t) => {
       assert.equal((await inspect(1)).kind, "acceptable");
       return tip;
     },
-    publish: async () => (await working()).publish(),
+    async publish() {
+      const pullRequest = await (await working()).publish();
+      // Until the next cycle.
+      await place.clock.advance(60_000);
+      return await vi.waitFor(
+        async () => {
+          const answer = await place.module().changeSituation.read({ unit: w1 });
+          assert(answer.kind === "known" && answer.readAt !== null);
+          return { ...pullRequest, readAt: answer.readAt };
+        },
+        { timeout: 9_000, interval: 5 },
+      );
+    },
     async fail() {
       const { commit, inside } = await working();
       const made = await commit("c1");

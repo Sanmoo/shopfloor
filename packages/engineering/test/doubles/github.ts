@@ -1,5 +1,5 @@
 import type { World } from "@factory/shared/github-fake";
-import type { CodeHost, Targets } from "../../src/application/ports.ts";
+import type { CodeHost, PullRequestReadings, Targets } from "../../src/application/ports.ts";
 import type { PullRequest } from "../../src/domain/pull-request.ts";
 import { reach, type Writes } from "./writes.ts";
 
@@ -49,6 +49,18 @@ export type GitHubState = {
   readonly opened?: Asked[];
   /** What a reading shows, while GitHub does not show what happened since. */
   stale?: Pick<RepositoryState, "branches" | "pullRequests"> | undefined;
+  /** The pull requests of each reading of many of them, in order, by the node. */
+  readonly asked?: (readonly string[])[];
+  /** Of the pull requests that come by halves in such a reading, by the node. */
+  readonly halves?: Set<string>;
+  /** Of the ones that make fail each reading that asks for them. The same. */
+  readonly breaking?: Set<string>;
+  /** A reading of more than these fails. */
+  most?: number | undefined;
+  /** The limit of use is over, until this instant. */
+  limitedUntil?: string | undefined;
+  /** What happens after GitHub answers such a reading, and before the answer arrives. */
+  onTheWay?: (() => unknown) | undefined;
   /** Why GitHub does not take the next branch, when it leaves. */
   refusal?: Awaited<ReturnType<CodeHost["push"]>> | undefined;
   /** What happens in the world while the next sending is prepared, before its last question. */
@@ -235,6 +247,37 @@ export function codeHostIn(
   };
 }
 
+/** As the application sees the pull requests that it follows. */
+export function readingsIn(
+  state: GitHubState,
+  now: () => string,
+  writes: Writes,
+): Omit<PullRequestReadings, "cycleEnded"> {
+  return {
+    async read(nodes, signal) {
+      reach(writes);
+      state.asked!.push(nodes);
+      if (signal.aborted) return { kind: "not-done", notBefore: null };
+      if (state.limitedUntil !== undefined && now() < state.limitedUntil)
+        return { kind: "limited", until: state.limitedUntil };
+      const isTooMuch = nodes.length > (state.most ?? nodes.length);
+      const isBroken = state.isDown || isTooMuch || nodes.some((node) => state.breaking!.has(node));
+      const sentAt = now();
+      const found = state.repositories.flatMap((repository) =>
+        (state.stale ?? repository).pullRequests
+          .filter(({ node }) => nodes.includes(node) && !state.halves!.has(node))
+          .map(
+            (one) => [one.node, { sentAt, url: urlOf(repository, one), state: one.state }] as const,
+          ),
+      );
+      await state.onTheWay?.();
+      return isBroken
+        ? { kind: "failed", notBefore: null }
+        : { kind: "read", found: new Map(found) };
+    },
+  };
+}
+
 /** As it answers over HTTP. Of the fates, it only knows `refused`: the others are troubles of `github-fake`. */
 export function worldOf(state: GitHubState): World {
   const refIn = ({ branches }: RepositoryState, name: string) =>
@@ -247,6 +290,7 @@ export function worldOf(state: GitHubState): World {
         }
       : null;
   const pullRequestOf = (repository: RepositoryState, one: PullRequestState) => ({
+    __typename: "PullRequest",
     id: one.node,
     number: one.number,
     url: urlOf(repository, one),
@@ -255,7 +299,16 @@ export function worldOf(state: GitHubState): World {
     body: one.body,
     isCrossRepository: one.isFromFork,
     author: one.author,
+    mergedAt: one.state === "merged" ? "2026-12-26T10:00:00Z" : null,
+    mergeCommit: null,
+    repository: { databaseId: repository.number, nameWithOwner: repository.name },
   });
+  const followed = (node: string) =>
+    state.repositories.flatMap((repository) =>
+      repository.pullRequests
+        .filter((one) => one.node === node)
+        .map((one) => pullRequestOf(repository, one)),
+    )[0];
   type Page = { first: number; after?: string | null; headRefName: string };
   const answer = (found: RepositoryState | undefined) =>
     found && {
@@ -312,7 +365,7 @@ export function worldOf(state: GitHubState): World {
       query: {
         repository: ({ owner, name }: { owner: string; name: string }) =>
           answer(byName(state, `${owner}/${name}`)),
-        node: ({ id }: { id: string }) => answer(byNode(state, id)),
+        node: ({ id }: { id: string }) => answer(byNode(state, id)) ?? followed(id),
       },
       mutation: {},
     },
