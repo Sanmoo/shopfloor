@@ -42,7 +42,7 @@ test("each scenario is a test, and a failure says the step, its line and the dif
       state: "failed",
       message: "o total é 8 (scenarios.feature:19)\nexpected 7 to be 8 // Object.is equality",
       difference: ["8", "7"],
-      line: "scenarios.ts:19",
+      line: "scenarios.ts:22",
     },
     {
       name: "Contar > Não confere nada",
@@ -145,6 +145,12 @@ test.for<[name: string, body: string | null, problem: string]>([
     "outro (x.feature:5): 0 steps match",
   ],
   ["a step that two match", `${scenario}    E o 2\n`, "o 2 (x.feature:6): 2 steps match"],
+  ["a step that is also common", `${scenario}    E de novo\n`, "de novo (x.feature:6): 2 steps"],
+  [
+    "a common code that ignores the value of its text",
+    `${scenario}    E deixa 3\n`,
+    "deixa 3 (x.feature:6): its code ignores a value",
+  ],
   ["a step left over", "  Cenário: a\n    Então o dia\n", "x.feature: no scenario uses «algo»"],
   [
     "a table without «:»",
@@ -162,13 +168,16 @@ test.for<[name: string, body: string | null, problem: string]>([
 
   let refusal = "";
   try {
-    scenarios(join(folder, "x.test.ts"), async () => null, {
+    const own = {
       algo: () => {},
       "o {int}": () => {},
       "o {word}": () => {},
-      "o dia:": (_world, _rows) => {},
+      "o dia:": (_world: null, _rows: string[][]) => {},
       "ignora {int}": () => {},
-    });
+      "de novo": () => {},
+    };
+    const common = { "de novo": () => {}, "deixa {int}": () => {} };
+    scenarios(join(folder, "x.test.ts"), async () => null, own, common);
   } catch (error) {
     refusal = String(error).replaceAll(/[^\s(]*\/x\.feature/g, "x.feature");
   }
