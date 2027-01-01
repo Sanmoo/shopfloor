@@ -336,6 +336,7 @@ export const modules = {
         ownerResources: ofResources.ownerResources,
         changeSituation: ofEngineering.changeSituation,
         readinessSituation: ofEngineering.readinessSituation,
+        engineeringFailures: ofEngineering.engineeringFailures,
         steeringFailures: ofSteering.steeringFailures,
         ticketSituation: ofSteering.ticketSituation,
         workSituation: ofSteering.workSituation,

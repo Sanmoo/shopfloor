@@ -437,19 +437,27 @@ test.for([
   });
 });
 
-test("a view over a database that does not open tells the cause, and is not whole", async (t) => {
-  const installation = await installationFor(t);
-  await recordsOf(installation, {}, modules);
-  await writeFile(join(installation.root, "records/administration/records.db"), "not a database");
-  installation.lines.length = 0;
-  expect(await installation.line("factory status")).toMatchObject({ code: 3, err: "" });
-  const causes = installation.logged().map(({ code, module, error }) => {
-    expect(error).toContain(`records/administration/records.db: ${damaged}`);
-    return `${String(module)} ${String(code)}`;
-  });
-  // The slots also depend on the Configuration.
-  expect(causes).toEqual(Array.from({ length: 5 }, () => "queries reading-failed"));
-});
+test.for([
+  // The slots and the Works also depend on it.
+  { module: "administration", readings: 8 },
+  { module: "engineering", readings: 1 },
+  { module: "steering", readings: 5 },
+])(
+  "without the database of $module, the status tells the cause, and is not whole",
+  async ({ module, readings }, t) => {
+    const installation = await installationFor(t);
+    await recordsOf(installation, {}, modules);
+    const file = `records/${module}/records.db`;
+    await writeFile(join(installation.root, file), "not a database");
+    installation.lines.length = 0;
+    expect(await installation.line("factory status")).toMatchObject({ code: 3, err: "" });
+    const causes = installation.logged().map(({ code, module, error }) => {
+      expect(error).toContain(`${file}: ${damaged}`);
+      return `${String(module)} ${String(code)}`;
+    });
+    expect(causes).toEqual(Array.from({ length: readings }, () => "queries reading-failed"));
+  },
+);
 
 test("who receives the contracts of a module that does not open is created, and only its calls throw", async (t) => {
   const installation = await installationFor(t);
