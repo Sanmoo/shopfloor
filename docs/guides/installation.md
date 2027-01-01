@@ -675,6 +675,8 @@ Só para quem usa a assinatura da Anthropic, que é o caso da [Definição model
 
 **A assinatura é de quem instala a Factory.** Use a sua, e não a de outra pessoa. Com ela, a sua Factory atende os Tickets de todo o time, também os que outra pessoa escreveu.
 
+**A máquina tem de alcançar a Anthropic sem proxy.** Um proxy dado por variável de ambiente, como `HTTPS_PROXY`, não chega aos agentes.
+
 Escolha um dos dois jeitos de entrar:
 
 | Jeito               | A favor                           | Contra                             |
