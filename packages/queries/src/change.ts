@@ -44,6 +44,16 @@ export function pullRequestOf(
   };
 }
 
+/** null: nothing is. The last point is the newest one, or one that stayed aside. */
+export function keptOf({ versions, publishedVersion, points }: KnownChange): string | null {
+  const last = [versions.at(-1)?.tip, points.at(-1)].filter((commit) => commit !== undefined);
+  if (last.length === 0) return null;
+  const published = versions.find(({ number }) => number === publishedVersion)?.tip;
+  return last.every((commit) => commit === published)
+    ? "guardado nesta Instalação"
+    : "guardado nesta Instalação, com commits não publicados";
+}
+
 export const commentOf = ({ comment: { state, cause } }: KnownReadiness): readonly Block[] =>
   state === "none"
     ? []

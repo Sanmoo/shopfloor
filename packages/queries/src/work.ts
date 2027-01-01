@@ -8,6 +8,7 @@ import {
   type Change,
   codeOf,
   commentOf,
+  keptOf,
   onlyByCheck,
   pullRequestOf,
   type Readiness,
@@ -76,7 +77,8 @@ function rowsOfTicket(answer: WorkAnswers["ticket"], show: Common["show"]): Rows
 /** What was made of the code. Before Steering registers the Work in Engineering, `change` is `unknown-unit`. */
 function rowsOfCode({ unit, work, change, readiness }: WorkAnswers, show: Common["show"]): Rows {
   const known = knownIn(work);
-  const none = known?.outcome ? "nenhum" : "ainda não";
+  // Without Steering, nobody knows whether it is over.
+  const none = known && !known.outcome ? "ainda não" : "nenhum";
   const nothing: Rows = [
     ["PR", none],
     ["Código", none],
@@ -85,12 +87,10 @@ function rowsOfCode({ unit, work, change, readiness }: WorkAnswers, show: Common
   const ofChange = knownIn(change);
   if (!ofChange) return [];
   const named = known ? `'${known.ticket.reference}' w${known.cycle}` : unit;
-  const isKept = ofChange.versions.length + ofChange.points.length > 0;
+  const kept = keptOf(ofChange);
   return [
     ["PR", pullRequestOf(ofChange, knownIn(readiness), show) ?? none],
-    isKept
-      ? ["Código", "guardado nesta Instalação", [`factory work ${named} export <pasta>`]]
-      : ["Código", none],
+    kept === null ? ["Código", none] : ["Código", kept, [`factory work ${named} export <pasta>`]],
   ];
 }
 
