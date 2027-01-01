@@ -34,6 +34,8 @@ const mayTakeBacktick = (line: string): boolean =>
   [...line.matchAll(codeOrLink)].some(([, inAddress, inLink]) => inAddress || inLink);
 /** What may begin HTML. An address between `<` and `>` does not. */
 const tag = /<(?!https?:)/;
+/** A footnote, or a mention of one. GitHub shows it after everything else, wherever it was written. */
+const footnote = /\[(?=\^)/;
 /** HTML that goes on after an empty line, and a fence that is not at the margin. */
 const unclear = /<(?:[!?]|pre|script|style|textarea)|^[\s>*+\-\d.)]*(?:`{3}|~{3})/i;
 
@@ -43,7 +45,7 @@ const silencing = (source: string) => ({
   outsideCode: new RegExp(`\`+[^\`]+\`+|${source}`, "gi"),
 });
 const mentions = silencing(mention.source);
-const mentionsAndHtml = silencing(`${mention.source}|${tag.source}`);
+const mentionsHtmlAndFootnotes = silencing(`${mention.source}|${tag.source}|${footnote.source}`);
 
 /**
  * Notifies nobody. GitHub looks for no mention in code, and who copies a command from there needs it as it was written: what is surely code
@@ -85,10 +87,11 @@ const without = (what: typeof mentions) => (text: string) =>
 export const harmless = without(mentions);
 
 /**
- * The same, without HTML: a tag is shown as it was written. In a list item or in a quote, nothing that the text leaves open gets out of there:
- * Markdown closes its own blocks at the end of it, but a comment or an attribute of HTML would hide all that comes after.
+ * The same, without HTML or footnotes: both are shown as they were written. In a list item or in a quote, nothing of the text gets out of there:
+ * Markdown closes its own blocks at the end of it, but a comment or an attribute of HTML would hide all that comes after, and a footnote would
+ * look like something that the Factory says.
  */
-const harmlessWithoutHtml = without(mentionsAndHtml);
+const harmlessWithoutHtml = without(mentionsHtmlAndFootnotes);
 const indentedBy = (mark: string, text: string) => text.replaceAll("\n", `\n${mark}`);
 /** The item has what its first line has: an empty one would end it. With more hyphens after its own, the line would be a rule, and no item. */
 export const listItemOf = (text: string): string =>

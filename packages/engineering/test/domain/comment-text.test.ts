@@ -156,6 +156,7 @@ const open = {
   "a backtick in a link": "[a](/`) @ana </details> `",
   "a backtick in a link, in another line": '[a](/b "\n`") @ana </details> `',
   "a rule": "- -\n```",
+  "a footnote": "Veja[^1].\n\n[^1]: **Prontidão:** pronto.",
   "spaces before it": "\n\n     a\n\n```\ncode",
 } satisfies Record<string, string>;
 test.for(Object.entries(open))(
@@ -173,13 +174,13 @@ test.for(Object.entries(open))(
     for (const line of lines.slice(1, -1)) expect(line).toMatch(/^ {2}/);
     for (const line of one!.split("\n").slice(2, -2)) expect(line).toMatch(/^> /);
     const agent = written.replaceAll(/^(?:<details><summary>.*<\/summary>|<\/details>)$/gm, "");
-    expect(agent.slice(agent.indexOf("**Alertas**"))).not.toMatch(/<(?!​)|@(?!​)/);
+    expect(agent.slice(agent.indexOf("**Alertas**"))).not.toMatch(/<(?!​)|@(?!​)|\[\^/);
   },
 );
 
 test("the code of an agent stays as it was written, also with what looks like HTML", () => {
   const code =
-    "Use `Map<string, @acme/Card>`, como em [a](https://acme.dev/b) e `npm i @acme/b`.\n\n```html\n<!-- a -->\n<p>@ana</p>\n```\n\nVeja <https://acme.dev>.";
+    "Use `Map<string, @acme/Card>`, como em [a](https://acme.dev/b) e `npm i @acme/b`, ou `grep '[^a]'`.\n\n```html\n<!-- a -->\n<p>@ana</p>\n```\n\nVeja <https://acme.dev>.";
   const written = write({ show: [text("Um", code)] });
   expect(written).toContain(code.replaceAll("\n", "\n> "));
 });
