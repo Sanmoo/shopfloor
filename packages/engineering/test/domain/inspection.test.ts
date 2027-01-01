@@ -5,6 +5,7 @@ import {
   type CheckoutState,
   judged,
   reasonsIn,
+  reasonsInMessages,
   type Received,
 } from "../../src/domain/inspection.ts";
 
@@ -64,6 +65,19 @@ test.for<{ code: string; state: Partial<CheckoutState>; text: string; toReader?:
   const told = (mayModify: boolean) => reasonsIn({ ...clean, ...state }, "factory/42", mayModify);
   expect(told(true)).toEqual([{ code, text }]);
   expect(told(false)).toEqual([{ code, text: toReader }]);
+});
+
+test("the agent reads which commits would close an issue, and how to write their messages again", () => {
+  const closings = [
+    { commit: "1111111aaaa", text: "Fixes #12" },
+    { commit: "2222222bbbb", text: "closes\n#3" },
+  ];
+  expect(reasonsInMessages(closings, "3333333cccc")).toEqual([
+    {
+      code: "closes-issue",
+      text: "When your work is merged, GitHub would close an issue or a pull request because of the messages of these commits: 1111111 says `Fixes #12`, 2222222 says `closes #3`. Change only these messages, and keep the rest of what each one says: take out the form of `close`, `fix` or `resolve` that comes right before the issue, as in `For #12`. Do it also if it is the issue of your task: the pull request closes it. Use `git commit --amend` with `--message` for the last commit. For an earlier one, use `git rebase --interactive --rebase-merges`, with `GIT_SEQUENCE_EDITOR` set to a command that adds a line `break` after the line of each of these commits, also of a `merge`, and amend each one where it stops. Right after that, `git diff 3333333 HEAD` must show nothing.",
+    },
+  ]);
 });
 
 const builder = { run: "r1", position: "0" };

@@ -1,4 +1,5 @@
 import type { Change, Look, Unsaved } from "../domain/change.ts";
+import { closingsIn } from "../domain/agent-text.ts";
 import type { StartedChange } from "../domain/delivery.ts";
 import {
   type Came,
@@ -48,7 +49,7 @@ export function createReceiving(deps: {
   readonly bringTarget: BringTarget;
   readonly repositories: Pick<
     LocalRepositories,
-    "has" | "check" | "keepWhole" | "receive" | "commitsIn" | "faultsIn"
+    "has" | "check" | "keepWhole" | "receive" | "commitsIn" | "faultsIn" | "messagesIn"
   >;
   readonly workspace: Pick<SandboxWorkspace, "take">;
   readonly threeSteps: ThreeSteps;
@@ -120,6 +121,16 @@ export function createReceiving(deps: {
         : { commit: other, isRelated: (await commitsIn(number, other, startCommit)).isRelated };
     const { emergencies, largeFiles } = faults;
     return { commit, isRelated, own, emergencies, largeFiles, aside };
+  }
+
+  /** What the agent wrote in the commits of a delivery that would close an issue. */
+  async function closingsOf({ identity, startCommit }: StartedChange, commit: string) {
+    const range = { number: identity!.number, commit, without: startCommit };
+    const read = await repositories.messagesIn(range);
+    if (read.kind === "failed") throw new Error(`the messages of ${commit} cannot be read`);
+    return read.messages.flatMap((each) =>
+      closingsIn(each.message).map((text) => ({ commit: each.commit, text })),
+    );
   }
 
   /** Without what came with the code, and the agent only looked at. */
@@ -223,6 +234,6 @@ export function createReceiving(deps: {
     };
   }
 
-  return { receive, study, madeIn, applied, remembered };
+  return { receive, study, closingsOf, madeIn, applied, remembered };
 }
 export type Receiving = ReturnType<typeof createReceiving>;

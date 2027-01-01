@@ -11,6 +11,8 @@ export type Graph = ReadonlyMap<
     readonly files: Readonly<Record<string, string | null>>;
     readonly isEmergency?: true;
     readonly largeFiles?: readonly string[];
+    /** Only of a commit of the agent. */
+    readonly message?: string;
   }
 >;
 
@@ -38,7 +40,7 @@ export type LocalState = {
   /** What every delivery that arrives answers, and every reading of commits. null: it works. */
   receiving: "damaged" | "full" | "failed" | null;
   /** What of the commits cannot be read. */
-  studying: "commits" | "files" | "workflows" | null;
+  studying: "commits" | "files" | "messages" | "workflows" | null;
 };
 
 /** The commit, and all that comes before it. */
@@ -157,6 +159,15 @@ export function localRepositoriesInMemory(
       const emergencies = commits.filter((each) => graph.get(each)!.isEmergency);
       const largeFiles = commits.flatMap((each) => graph.get(each)!.largeFiles ?? []);
       return { kind: "read", emergencies, largeFiles };
+    },
+    async messagesIn({ commit, without }) {
+      reach(writes);
+      if (state.studying === "messages") return { kind: "failed" };
+      const messages = between(commit, [without]).flatMap((each) => {
+        const { message } = graph.get(each)!;
+        return message === undefined ? [] : [{ commit: each, message }];
+      });
+      return { kind: "read", messages };
     },
     async workflowsIn({ commit, without }) {
       reach(writes);

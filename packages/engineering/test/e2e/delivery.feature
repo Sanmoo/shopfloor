@@ -28,6 +28,27 @@ Funcionalidade: Conferir o que o agente entregou
     Então a Factory aceita a entrega
     E o último commit dele é a versão vigente de W1, com `src/new.ts` e sem `.cache`
 
+  Cenário: As mensagens de alguns commits fechariam uma issue no GitHub
+    Dado que ele fez um commit com cada um destes textos no corpo da mensagem:
+      | Fixes #12 |
+      | Card payments, closes: GH-12 |
+      | Resolved acme/api#12 |
+      | fix https://github.com/acme/shop/issues/12 |
+      | fix: soma o total, como pede #12 |
+    E que a `main` ganhou um commit com a mensagem `Closes #7`, e ele o trouxe num merge que diz `Merge main, fixes #13`
+    Quando ele entrega
+    Então a Factory devolve a entrega, e diz quais commits são, e o trecho de cada um:
+      | Fixes #12 | Fixes #12 |
+      | Card payments, closes: GH-12 | closes: GH-12 |
+      | Resolved acme/api#12 | Resolved acme/api#12 |
+      | fix https://github.com/acme/shop/issues/12 | fix https://github.com/acme/shop/issues/12 |
+      | Merge main, fixes #13 | fixes #13 |
+    E W1 ainda não tem versão
+    Quando ele refaz só essas mensagens, do jeito que a Factory disse
+    E entrega de novo
+    Então a Factory aceita a entrega
+    E o código é o mesmo de antes
+
   Esquema do Cenário: O agente esconde uma alteração do próprio `git`: <como>
     Dado que <como>
     E que o `git status` dele diz que não falta nada

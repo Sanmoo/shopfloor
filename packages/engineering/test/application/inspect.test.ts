@@ -187,6 +187,23 @@ test.for<
     points: ["e2"],
   },
   {
+    when: "a message closes an issue, and something is wrong in the folder",
+    begin: ({ leave }) => leave("f1", { hasStash: true }),
+    expected: correctable("stash-pending", "closes-issue"),
+    points: ["f1"],
+  },
+  {
+    when: "it may only read what another one left, whose message closes an issue",
+    mayModify: false,
+    begin({ leave, changes, changeOf }) {
+      leave("f1");
+      const [sandbox] = changeOf().sandboxes;
+      changes.set(w1, { ...changeOf(), sandboxes: [{ ...sandbox!, commit: "f1" } as never] });
+    },
+    expected: acceptable("f1"),
+    points: ["f1"],
+  },
+  {
     when: "a commit that is already here cannot be kept, and something is wrong in the folder",
     begin({ leave, local }) {
       leave("a1", dirty);
@@ -340,6 +357,7 @@ test.for<
 test.each([
   ["commits", "the commits of c1 cannot be read"],
   ["files", "the files of c1 cannot be read"],
+  ["messages", "the messages of c1 cannot be read"],
 ] as const)("nobody knows, and it is said: `git` does not read the %s", async (what, expected) => {
   const { leave, local, inspect, answers, changeOf } = await begin();
   leave("c1");

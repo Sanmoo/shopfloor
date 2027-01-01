@@ -60,7 +60,7 @@ import { endless } from "../doubles/writes.ts";
 
 const dockerfile = (tag: number) => ({ ".factory/Dockerfile": `FROM debian:${tag}\n` });
 export const graph: Graph = new Map([
-  ["a1", { parents: [], files: dockerfile(1) }],
+  ["a1", { parents: [], files: dockerfile(1), message: "Fixes #1" }],
   ["a2", { parents: ["a1"], files: dockerfile(2) }],
   ["empty", { parents: ["a1"], files: { "code.txt": "x" } }],
   ["wrong", { parents: ["a1"], files: { ".factory/link": null, ".factory/setup.sh": "x" } }],
@@ -73,6 +73,7 @@ export const graph: Graph = new Map([
   ["e1", { parents: ["c1"], files: { "pay.ts": "e" }, isEmergency: true }],
   ["e2", { parents: ["e1"], files: { "pay.ts": "e2" }, largeFiles: ["big.bin"] }],
   ["e3", { parents: ["c2"], files: { "pay.ts": "e3" }, isEmergency: true }],
+  ["f1", { parents: ["c1"], files: { "pay.ts": "f" }, message: "Pay by card\n\nFixes #12" }],
   // It changes a workflow.
   ["w1", { parents: ["a1"], files: { ".github/workflows/ci.yml": "x" } }],
   // The history of the target was written again.
