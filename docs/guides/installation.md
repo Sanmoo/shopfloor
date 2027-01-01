@@ -743,7 +743,7 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 ### Antes, veja se não é outra coisa
 
 - **Disco cheio não é registro estragado.** Nada se perdeu. A mensagem é «A CLI não conseguiu ler ou gravar na pasta da Instalação», ou o registro do Controlador tem uma linha `storage-failed`. Olhe o `reason` dela. Com `malformed` ou `not a database`, o banco está estragado: siga este capítulo. Com outro texto, os registros estão inteiros. Quase sempre é o disco cheio, que também aparece como `disk I/O error`: confira com `df -h ~/factory`, libere espaço e inicie de novo. Se o systemd desistiu, rode antes `systemctl --user reset-failed factory.service`.
-- **A cópia de um repositório do GitHub, antes de um agente entregar código.** A mensagem é «a versão guardada não está íntegra». Os commits dos agentes só existem nessa cópia, e nenhum comando mostra se há algum. Se um agente já trabalhou naquele repositório, ou na dúvida, não a apague, e siga este capítulo. Se nenhum trabalhou, nada se perdeu: pare o Controlador, apague a pasta `records/engineering/repositories/<número>.git`, em que o número é o do repositório no GitHub, e inicie de novo. A Factory copia tudo outra vez.
+- **A cópia de um repositório do GitHub, antes de um agente entregar código.** A mensagem é «a versão guardada não está íntegra». Os commits dos agentes só existem nessa cópia, e `factory work <trabalho>` diz, na linha «Código», se há algum. Se um agente já trabalhou naquele repositório, ou na dúvida, não a apague, e siga este capítulo. Se nenhum trabalhou, nada se perdeu: pare o Controlador, apague a pasta `records/engineering/repositories/<número>.git`, em que o número é o do repositório no GitHub, e inicie de novo. A Factory copia tudo outra vez.
 - **Um Ticket ou um Trabalho só.** Se é isso que não pode ser lido, o resto continua a andar. Siga este capítulo só para trocar de Release ou aplicar outra Definição. Antes, espere os outros Trabalhos terminarem: na Instalação nova, um Ticket que já teve trabalho pede um Ticket novo. Se o Trabalho estragado ocupa a única Vaga, nada mais anda: siga já.
 - **Uma cópia estragada da Definição também não é.** `factory status` a mostra, com a linha que a conserta.
 
@@ -763,7 +763,15 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 
    Se o registro estragado é o de uma Sandbox, o de uma Concessão ou o de uma Execução do processo com um agente sem fim confirmado, a parada começa e nunca termina. Force a saída: com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s; sem ele, feche o terminal em que a Factory roda.
 
-2. Exporte os commits que interessam. Ainda não está nesta Release.
+2. Exporte os commits que interessam, para uma pasta fora da Instalação. `factory work` e `factory work --ended` dão os Trabalhos, e a tela de cada um mostra, na linha «Código», o comando que os exporta.
+
+   ```sh
+   factory work --ended --limit 1000
+   factory work 'acme/app#41' export ~/exportados
+   ```
+
+   Se o banco que não abre é o de Condução, `records/steering/records.db`, ou o de Administração, `records/administration/records.db`, as duas listas não saem, e só serve o UUID do Trabalho. Ele está no comentário em que a Factory assumiu o Ticket, numa linha que o GitHub esconde, como `<!-- factory:claim:… w1 7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77 -->`: abra o comentário para editar, copie o código depois de `w1` e saia sem salvar. Se é o de Engenharia, `records/engineering/records.db`, não há como exportar: o que já foi publicado está no GitHub. O que fazer com o arquivo está em [O código do Trabalho](usage.md#o-código-do-trabalho).
+
 3. Copie, pela Lizard, o que só existe numa Sandbox, ou aceite perdê-lo.
 4. Em todos os alvos, tire dos Tickets abertos a label que os põe na fila da Factory.
 5. No painel da Lizard, encerre as Sandboxes do projeto desta Instalação.
