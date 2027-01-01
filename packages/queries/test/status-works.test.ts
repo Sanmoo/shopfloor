@@ -153,7 +153,7 @@ test("with something in every block", async () => {
                 "a1: A atividade `implement` chegou ao limite de tempo",
                 at("03:10"),
               ],
-              "factory ticket acme/app#41 a1 resume minutes <n>",
+              "factory ticket 'acme/app#41' a1 resume minutes <n>",
             ],
           ),
           empty: null,

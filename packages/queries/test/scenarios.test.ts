@@ -65,7 +65,7 @@ test("an activity reached its limit: its Work waits for a person, with the line 
       {
         main: "Situação",
         empty: "Nada espera uma pessoa.",
-        next: ["factory ticket acme/app#41 a1 resume minutes <n>"],
+        next: ["factory ticket 'acme/app#41' a1 resume minutes <n>"],
       },
     ),
   ]);

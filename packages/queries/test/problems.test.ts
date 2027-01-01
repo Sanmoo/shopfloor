@@ -283,7 +283,10 @@ test.for<{
     name: "a damaged Change, which its Work cannot read",
     given: ({ engineeringFailures, steeringFailures }) => {
       const { kept } = steeringFailures;
-      const fact = { code: "refused", text: "ler a Mudança foi recusado: unreadable" };
+      const fact = {
+        code: "refused",
+        text: "ler a Mudança não deu: outro módulo não consegue ler o registro deste Trabalho",
+      };
       steeringFailures.kept = { ...kept, steps: [{ ...broken.steps[0]!, fact }] };
       const unreadable = [{ what: "a Mudança", id: sampleUnit }];
       engineeringFailures.kept = { failures: [], unreadable };
