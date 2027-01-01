@@ -1,3 +1,4 @@
+import { sampleTicket } from "@factory/steering/api-test/ticket-situation";
 import { expect, test } from "vitest";
 import { NoAnswer } from "../src/module.ts";
 import { installation } from "./cli.ts";
@@ -158,4 +159,22 @@ test("what is lost is shown first, and only the second line, with the code of th
   expect(await run(`factory ticket ${ticket} a3 discard`)).toMatchObject(shown);
   expect(await run(next)).toMatchObject({ code: 0, out: "a3 resolvido.\n" });
   expect(await run(`factory ticket ${ticket} a3 discard`)).toMatchObject(shown);
+});
+
+test("every line that a notice gives to copy is a command, as the shell reads it", async () => {
+  const { given, run, contracts } = place();
+  const copied = sampleTicket().notices.flatMap(({ lines, acts }) => [
+    ...acts,
+    ...[...lines.join("\n").matchAll(/`(factory [^`]+)`/g)].map(([, line]) => line!),
+  ]);
+  for (const line of copied) {
+    const typed = line.replaceAll("'", "").replace("<n>", "300");
+    expect(await run(typed, { contracts })).toMatchObject({ code: 0 });
+  }
+  const more = { ticket, text: "a1 resume minutes 300" };
+  expect(given.map(({ ticket, text }) => ({ ticket, text }))).toEqual([
+    more,
+    { ticket, text: "a1 limit minutes 300" },
+    more,
+  ]);
 });
