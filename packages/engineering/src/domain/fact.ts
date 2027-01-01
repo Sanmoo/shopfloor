@@ -195,3 +195,11 @@ export function nestedLost({ total, names }: Listed): Fact {
       : `o repositório Git ${all}, dentro do código, não foi guardado`;
   return { code: "nested-repository", text };
 }
+
+/** Why the Factory no longer writes the comment of a pull request. */
+export const commentFacts = {
+  "comment-refused": "o GitHub recusou a escrita",
+  "comment-removed": "o comentário foi apagado",
+  "comment-duplicated": "há mais de um comentário da Factory",
+  "comment-no-answer": "o GitHub não respondeu a tempo",
+} as const;

@@ -83,21 +83,30 @@ test("a damaged record holds only its own unit, and a Change keeps its name", as
   expect(await workUnits.register(w2)).toEqual(registered);
   const w3 = { ...w1, unit: "0c1d2e3f-0000-4000-8000-000000000000", ticketSlug: "44" };
   await workUnits.register(w3);
+  const w4 = { ...w1, unit: "0d1e2f3a-0000-4000-8000-000000000000", ticketSlug: "45" };
+  await workUnits.register(w4);
   database.transaction((db) => {
     db.run(
       "INSERT INTO publications (id, document, unit, is_open, is_owing) VALUES (?, 'x', ?, 1, 0)",
       `${w2.unit}/r1/1`,
       w2.unit,
     );
+    db.run("INSERT INTO comments (id, document) VALUES (?, 'x')", w4.unit);
     db.run("INSERT INTO pull_requests (id, document, node) VALUES (?, 'x', 'PR_1')", w3.unit);
   });
   expect((await engineeringFailures.list()).unreadable).toEqual([
     { what: "a Mudança", id: w1.unit },
     { what: "a Publicação", id: w2.unit },
     { what: "o PR", id: w3.unit },
+    { what: "o comentário", id: w4.unit },
   ]);
   const { changeSituation, readinessSituation } = module();
-  for (const { unit } of [w1, w2, w3])
+  for (const { unit } of [w1, w2, w3, w4])
     for (const situation of [changeSituation, readinessSituation])
       expect(await situation.read({ unit })).toEqual({ kind: "unreadable" });
+  // Who ends one, whatever is damaged beside its Change, is not held by it.
+  for (const { unit } of [w2, w3, w4])
+    expect(await workUnits.end({ unit, endedAt: "2026-12-26T10:00:00.000Z" })).toEqual({
+      kind: "recorded",
+    });
 });

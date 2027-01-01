@@ -2,6 +2,7 @@ import type { Around, ChangeAroundActivity } from "@factory/execution/api/change
 import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change, Outcome } from "../domain/change.ts";
+import type { Comment, Seen, Written } from "../domain/comment.ts";
 import type { Cycle, Followed, Reading } from "../domain/cycle.ts";
 import type { CheckoutState, Faults, TipsRead } from "../domain/inspection.ts";
 import type { OwnPullRequest, Sighting } from "../domain/own-pull-request.ts";
@@ -36,6 +37,7 @@ export type PublicationRepository = {
   create(publication: Publication): void;
   /** One transaction. Throws if it does not exist. */
   update(id: string, decide: (current: Publication) => Publication): void;
+  /** From the oldest to the newest. */
   ofUnit(unit: string): readonly Publication[];
   /** The same, and never throws because of a damaged record. */
   readOfUnit(unit: string): readonly Publication[] | "damaged";
@@ -56,6 +58,23 @@ export type OwnPullRequestRepository = {
   /** The ones that a cycle reads: of a unit that goes on, or merged. Not after the outcome of the merge. By the repository. Without the ones whose record cannot be read. */
   followed(): readonly Followed[];
   /** The units where somebody still has to find out the outcome of a merge, or to tell it. The same. */
+  unsettled(): readonly string[];
+  /** The units whose record cannot be read. */
+  damaged(): readonly string[];
+};
+
+/** By the unit. */
+export type CommentRepository = {
+  /** undefined: there was never anything to say. Throws when the record is damaged. */
+  find(unit: string): Comment | undefined;
+  /** The same, and never throws because of a damaged record. */
+  read(unit: string): Comment | "damaged" | undefined;
+  /** Creates it, or takes the place of what was there. */
+  save(unit: string, comment: Comment): void;
+  /**
+   * The units with a pull request where something may have to be written: the ones that go on, and the ones that ended and did not rest yet,
+   * or rested before the outcome of the merge. Without the ones whose record cannot be read.
+   */
   unsettled(): readonly string[];
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
@@ -199,6 +218,39 @@ export type CodeHost = {
     | { readonly kind: "refused"; readonly message: string }
     | NotSent
     /** Nobody knows whether it was created. */
+    | { readonly kind: "uncertain" }
+  >;
+  /**
+   * The comment that the Factory keeps in the pull request of the unit. `comment`: the one that it knows. Only when that one is no longer there
+   * does it look for another, in all that the pull request has.
+   */
+  readComment(from: {
+    readonly repository: RepositoryIdentity;
+    readonly unit: string;
+    /** The nodes. */
+    readonly pullRequest: string;
+    readonly comment: string | null;
+    readonly purpose: "verification" | "reconciliation";
+    readonly signal: AbortSignal;
+  }): Promise<
+    /** `name`: the one that the repository has now. */
+    | ({ readonly kind: "read"; readonly name: string } & Seen)
+    | { readonly kind: "no-access" | "limited" | "inconclusive" }
+  >;
+  /** Creates it, or takes the place of all that it says. It may also answer that nothing was sent after `confirm` said yes. */
+  writeComment(
+    what: Omit<Sending, "branch"> & {
+      readonly pullRequest: number;
+      /** null: there is none yet. */
+      readonly comment: string | null;
+      readonly body: string;
+    },
+  ): Promise<
+    | { readonly kind: "written"; readonly written: Written }
+    /** The pull request does not take comments, or the App may not write there. */
+    | { readonly kind: "refused"; readonly message: string }
+    /** `not-sent`: also when the comment is no longer there. */
+    | NotSent
     | { readonly kind: "uncertain" }
   >;
 };

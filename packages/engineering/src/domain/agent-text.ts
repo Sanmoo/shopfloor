@@ -27,15 +27,24 @@ const direction = /[\u202A-\u202E\u2066-\u2069]/g;
 
 /** A line where each code begins and ends, and nothing else could change where: no HTML, table, formula or escape. */
 const plainLine = /^(?:[^`<|\\$]|(`+)(?!`)[^`|]+\1(?!`))*$/;
-const codeOrMention = new RegExp(`\`+[^\`]+\`+|${mention.source}`, "gi");
+/** What may begin HTML. An address between `<` and `>` does not. */
+const tag = /<(?!https?:)/;
 /** HTML that goes on after an empty line, and a fence that is not at the margin. */
 const unclear = /<(?:[!?]|pre|script|style|textarea)|^[\s>*+\-\d.)]*(?:`{3}|~{3})/i;
+
+/** What is silenced, and the same with the code of a plain line, which stays. */
+const silencing = (source: string) => ({
+  everywhere: new RegExp(source, "gi"),
+  outsideCode: new RegExp(`\`+[^\`]+\`+|${source}`, "gi"),
+});
+const mentions = silencing(mention.source);
+const mentionsAndHtml = silencing(`${mention.source}|${tag.source}`);
 
 /**
  * Notifies nobody. GitHub looks for no mention in code, and who copies a command from there needs it as it was written: what is surely code
  * stays as it is. In doubt, it is not code.
  */
-function withoutMentions(text: string): string {
+function silenced(text: string, { everywhere, outsideCode }: typeof mentions): string {
   let fence = "";
   let isClear = true;
   /** Of the paragraph. */
@@ -43,6 +52,8 @@ function withoutMentions(text: string): string {
   function isInBlock(line: string): boolean {
     if (fence === "") return (fence = isPlain ? fenceIn(line) : "") !== "";
     if (isClosedBy(line, fence)) fence = "";
+    // Inside a list or a quote, a tab is narrower: nobody knows whether this one closes it.
+    if (/^ *\t[ \t]*[`~]{3}/.test(line)) [fence, isClear, isPlain] = ["", false, false];
     return true;
   }
   function silence(line: string): string {
@@ -50,7 +61,7 @@ function withoutMentions(text: string): string {
     if (/^[ \t]*$/.test(line)) isPlain = true;
     isClear &&= !unclear.test(line);
     isPlain &&= isClear && plainLine.test(line);
-    return line.replaceAll(isPlain ? codeOrMention : mention, (found) =>
+    return line.replaceAll(isPlain ? outsideCode : everywhere, (found) =>
       found.startsWith("`") ? found : found + invisible,
     );
   }
@@ -60,12 +71,24 @@ function withoutMentions(text: string): string {
     .join("\n");
 }
 
-/** What an agent wrote, as it wrote it: it looks the same, but it notifies nobody and closes no issue. */
-export const harmless = (text: string): string =>
-  withoutMentions(text.replaceAll(direction, "")).replaceAll(
+const without = (what: typeof mentions) => (text: string) =>
+  silenced(text.replaceAll(direction, ""), what).replaceAll(
     maybeClosing,
     (word) => word.slice(0, 1) + invisible + word.slice(1),
   );
+/** What an agent wrote, as it wrote it: it looks the same, but it notifies nobody and closes no issue. */
+export const harmless = without(mentions);
+
+/**
+ * The same, without HTML: a tag is shown as it was written. In a list item or in a quote, nothing that the text leaves open gets out of there:
+ * Markdown closes its own blocks at the end of it, but a comment or an attribute of HTML would hide all that comes after.
+ */
+const harmlessWithoutHtml = without(mentionsAndHtml);
+const indentedBy = (mark: string, text: string) => text.replaceAll("\n", `\n${mark}`);
+/** The item has what its first line has: an empty one would end it. With more hyphens after its own, the line would be a rule, and no item. */
+export const listItemOf = (text: string): string =>
+  `- ${indentedBy("  ", harmlessWithoutHtml(text).trim().replace(/^-/, `${invisible}-`))}`;
+export const quoteOf = (text: string): string => `> ${indentedBy("> ", harmlessWithoutHtml(text))}`;
 
 /** Each place of the message of a commit that closes an issue, or a pull request, when the commit gets into the main branch. */
 export const closingsIn = (message: string): readonly string[] => message.match(closing) ?? [];

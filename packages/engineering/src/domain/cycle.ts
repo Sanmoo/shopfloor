@@ -30,7 +30,7 @@ export type Reading =
   | { readonly kind: "failed" | "not-done"; readonly notBefore: string | null };
 export type Asked = { readonly group: Group; readonly reading: Reading };
 
-const secondsAfter = (instant: string, seconds: number): string =>
+export const secondsAfter = (instant: string, seconds: number): string =>
   Temporal.Instant.from(instant).add({ seconds }).toString({ fractionalSecondDigits: 3 });
 /** The order of the text of an instant is the order of time. */
 const latest = (first: string, ...others: readonly (string | null)[]): string =>

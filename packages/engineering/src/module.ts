@@ -37,6 +37,7 @@ import { createDefinitionFiles } from "./adapters/definition-files.ts";
 import {
   answersIn,
   changesIn,
+  commentsIn,
   cycleIn,
   publicationsIn,
   pullRequestsIn,
@@ -52,6 +53,7 @@ import type { ChangeExport } from "./api/change-export.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
 import type { ObservedIntegration } from "./api/observed-integration.ts";
 import type { PreservationRisk } from "./api/preservation-risk.ts";
+import type { PullRequestActs } from "./api/pull-request-acts.ts";
 import type { PullRequestIntegration } from "./api/pull-request-integration.ts";
 import type { WorkAuthorization } from "./api/work-authorization.ts";
 import type { ReadinessSituation } from "./api/readiness-situation.ts";
@@ -61,6 +63,7 @@ import { createAdvance } from "./application/advance.ts";
 import { createBringTarget } from "./application/bring-target.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createChangeExport } from "./application/change-export.ts";
+import { createComment } from "./application/comment.ts";
 import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
 import { createDebts } from "./application/debts.ts";
@@ -152,6 +155,7 @@ export type Module = {
   runEndings: RunEndings;
   resourceChanges: ResourceChanges;
   publishActivity: PublishActivity;
+  pullRequestActs: PullRequestActs;
   pullRequestIntegration: PullRequestIntegration;
 };
 
@@ -165,6 +169,7 @@ export async function createEngineering(
   const changes = changesIn(database, clock);
   const publications = publicationsIn(database, clock);
   const pullRequests = pullRequestsIn(database, clock);
+  const comments = commentsIn(database, clock);
   const records = repositoriesIn(database);
   const repositories = createLocalRepositories({ directory, github, log, runGit: run });
   const stopping = new AbortController();
@@ -218,6 +223,19 @@ export async function createEngineering(
   const codeHost = createCodeHost({ directory, github, log, runGit: run });
   const settle = createSettle({ changes, publications, pullRequests });
   const publishing = { publications, changes, settle, now };
+  const newMarker = () => randomUUID().slice(-12);
+  const wake = (object: string) => loop?.wake(object);
+  const comment = createComment({
+    ...administration,
+    changes,
+    publications,
+    pullRequests,
+    comments,
+    codeHost,
+    newMarker,
+    now,
+    wake,
+  });
   const publishActivity = createPublishActivity({
     ...publishing,
     ...deps.execution,
@@ -231,7 +249,7 @@ export async function createEngineering(
       sendBranch: createSendBranch(codeHost),
       openPullRequest: createOpenPullRequest({
         codeHost,
-        newMarker: () => randomUUID().slice(-12),
+        newMarker,
         now,
       }),
     }),
@@ -278,7 +296,11 @@ export async function createEngineering(
     stopping: stopping.signal,
   };
   return {
-    workUnits: createWorkUnits({ ...definition, changes }),
+    workUnits: createWorkUnits({
+      ...definition,
+      changes,
+      keepEnd: (unit) => comment.keepEnd(unit),
+    }),
     engineeringFailures: {
       list: async () => ({
         kind: "read",
@@ -287,6 +309,7 @@ export async function createEngineering(
           ...changes.damaged().map((id) => ({ what: "a Mudança", id })),
           ...publications.damaged().map((id) => ({ what: "a Publicação", id })),
           ...pullRequests.damaged().map((id) => ({ what: "o PR", id })),
+          ...comments.damaged().map((id) => ({ what: "o comentário", id })),
         ],
       }),
     },
@@ -336,7 +359,9 @@ export async function createEngineering(
       changes,
       publications,
       pullRequests,
+      comments,
       nextCycleAt: cycles.nextAt,
+      now,
     }),
     changeExport: createChangeExport({
       changes,
@@ -351,6 +376,7 @@ export async function createEngineering(
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
     publishActivity,
+    pullRequestActs: comment.acts,
     pullRequestIntegration: createPullRequestIntegration({
       ...administration,
       changes,
@@ -372,6 +398,7 @@ export async function createEngineering(
         objects: () => [
           ...cycles.objects(),
           ...determine.objects(),
+          ...comment.objects(),
           ...copies.objects(),
           ...debts.objects(),
           ...publishActivity.objects(),
@@ -379,6 +406,7 @@ export async function createEngineering(
         plan(object, instant) {
           if (cycles.isOf(object)) return cycles.plan();
           if (determine.isOf(object)) return determine.plan(object);
+          if (comment.isOf(object)) return comment.plan(object);
           if (debts.isOf(object)) return debts.plan(object);
           return publishActivity.isOf(object)
             ? publishActivity.plan(object, instant)

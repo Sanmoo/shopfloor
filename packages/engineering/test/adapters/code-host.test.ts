@@ -543,3 +543,184 @@ test.for(refusals)(
     expect(github.permissions).toHaveBeenCalledOnce();
   },
 );
+
+const posted = {
+  id: "IC_7",
+  // As on GitHub: it does not fit in an `Int`.
+  fullDatabaseId: "8200613102",
+  body: "<!-- factory:status:k3v9x2m7q1ab w1 -->\ntext",
+  author: { __typename: "Bot", login: "factory" },
+};
+const atAcme = { repository: { nameWithOwner: "acme/store" } };
+const pageOf = (nodes: readonly object[], endCursor: string | null = null) =>
+  answered(200, {
+    data: {
+      found: {
+        ...atAcme,
+        comments: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes },
+      },
+    },
+  });
+const ofComment = {
+  repository: { number: 777, node: "R_777" },
+  unit: "w1",
+  pullRequest: "PR_7",
+  comment: null,
+  purpose: "verification",
+  signal,
+} as const;
+const own = { node: "IC_7", number: "8200613102", body: posted.body };
+
+test("the comment that the Factory knows is read by its identity, whatever it says now", async () => {
+  const changed = { ...posted, ...atAcme, body: "nada disso" };
+  const { codeHost, github } = codeHostFor({
+    graphql: [answered(200, { data: { found: changed } })],
+  });
+  const answer = await codeHost.readComment({ ...ofComment, comment: "IC_7" });
+  const linked = { ...own, body: "nada disso" };
+  expect(answer).toEqual({ kind: "read", name: "acme/store", linked, others: [] });
+  expect(github.graphql.mock.calls).toMatchObject([
+    [{ purpose: "verification", variables: { node: "IC_7" }, signal }],
+  ]);
+});
+
+test("it is no longer there: all the comments of the pull request are looked at, and only the ones of the Factory count", async () => {
+  const gone = answered(200, sample("graphql-missing-item").body);
+  const others = [
+    { ...posted, id: "IC_1", author: { __typename: "User", login: "factory" } },
+    { ...posted, id: "IC_2", author: null },
+    { ...posted, id: "IC_3", body: "sem a marca" },
+    { ...posted, id: "IC_4", body: posted.body.replace(" w1 ", " w2 ") },
+  ];
+  const last = { ...posted, author: { __typename: "Bot", login: "factory[bot]" } };
+  const { codeHost, github } = codeHostFor({
+    graphql: [gone, pageOf(others, "c1"), pageOf([last])],
+  });
+  const answer = await codeHost.readComment({ ...ofComment, comment: "IC_0" });
+  expect(answer).toEqual({ kind: "read", name: "acme/store", linked: null, others: [own] });
+  expect(github.graphql.mock.calls.map(([{ variables }]) => variables)).toEqual([
+    { node: "IC_0" },
+    { node: "PR_7", after: null },
+    { node: "PR_7", after: "c1" },
+  ]);
+});
+
+const commentUnread: { what: string; answers: Answers; kind: string }[] = [
+  {
+    what: "the App no longer sees the repository, and it is not a comment that was deleted",
+    answers: { graphql: [1, 2].map(() => answered(200, sample("graphql-missing-item").body)) },
+    kind: "no-access",
+  },
+  { what: "no answer", answers: { graphql: [inconclusive] }, kind: "inconclusive" },
+  { what: "a closed window", answers: { graphql: [limited] }, kind: "limited" },
+  {
+    what: "no answer to the second page",
+    answers: {
+      graphql: [
+        answered(200, sample("graphql-missing-item").body),
+        pageOf([posted], "c1"),
+        inconclusive,
+      ],
+    },
+    kind: "inconclusive",
+  },
+];
+test.for(commentUnread)("nobody knows which comment is there: $what", async ({ answers, kind }) => {
+  const { codeHost } = codeHostFor(answers);
+  expect(await codeHost.readComment({ ...ofComment, comment: "IC_0" })).toEqual({ kind });
+});
+
+const writing = {
+  repository,
+  pullRequest: 4,
+  comment: null,
+  body: "Prova",
+  confirm,
+  signal,
+};
+test("real: a comment is created, changed, and no longer there", async () => {
+  const [created, edited, deleted, missing] = ["created", "edited", "deleted", "missing"].map(
+    (name) => sample(`comment-${name}`),
+  );
+  const written = { node: created.body.node_id, number: String(created.body.id) };
+  const write = async (reply: typeof created, comment: string | null, body: string) => {
+    const { codeHost, github } = codeHostFor({ rest: answered(reply.status, reply.body) });
+    const answer = await codeHost.writeComment({ ...writing, comment, body });
+    const { request } = reply;
+    expect(github.rest).toHaveBeenCalledExactlyOnceWith({
+      purpose: "effect",
+      confirm,
+      signal,
+      ...request,
+      path: request.path.replace("Sanmoo/shopfloor-proofs", repository.name),
+    });
+    return answer;
+  };
+  const text = "Prova editada";
+  expect(await write(created, null, "Prova")).toEqual({
+    kind: "written",
+    written: { ...written, body: "Prova" },
+  });
+  expect(await write(edited, written.number, text)).toEqual({
+    kind: "written",
+    written: { ...written, body: text },
+  });
+  // Another look says that somebody deleted it.
+  expect(deleted.request.path).toBe(missing.request.path);
+  expect(await write(missing, written.number, text)).toEqual({ kind: "not-sent" });
+});
+
+const notWritten: { what: string; rest: Reply; answer: object; codes?: string[] }[] = [
+  {
+    what: "the conversation is locked",
+    rest: answered(403, { message: "Unable to create comment because issue is locked." }),
+    answer: { kind: "refused", message: "Unable to create comment because issue is locked." },
+    codes: ["comment-refused"],
+  },
+  {
+    what: "the pull request is not there for the App",
+    rest: answered(404, { message: "Not Found" }),
+    answer: { kind: "refused", message: "Not Found" },
+    codes: ["comment-refused"],
+  },
+  {
+    what: "the repository has just received another name",
+    rest: answered(301, null),
+    answer: { kind: "not-sent" },
+  },
+  {
+    what: "it is there, and the answer does not say which",
+    rest: answered(201, {}),
+    answer: { kind: "uncertain" },
+    codes: ["unexpected-answer"],
+  },
+  {
+    what: "no answer",
+    rest: inconclusive,
+    answer: { kind: "uncertain" },
+    codes: ["comment-uncertain"],
+  },
+  { what: "a closed window", rest: limited, answer: { kind: "limited" } },
+  {
+    what: "no network",
+    rest: unsent,
+    answer: { kind: "not-sent" },
+    codes: ["github-access-failed"],
+  },
+];
+test.for(notWritten)("the comment is not written: $what", async (given) => {
+  const { rest, answer, codes = [] } = given;
+  const { codeHost, logged } = codeHostFor({ rest });
+  expect(await codeHost.writeComment(writing)).toEqual(answer);
+  expect(logged.map(({ code }) => code)).toEqual(codes);
+});
+
+test("after a refusal, the next request leaves with another token: the team may have given the permission back", async () => {
+  const { codeHost, github } = codeHostFor({
+    rest: answered(403, { message: "Resource not accessible by integration" }),
+  });
+  await codeHost.writeComment(writing);
+  expect(github.permissions).not.toHaveBeenCalled();
+  await codeHost.writeComment(writing);
+  expect(github.permissions).toHaveBeenCalledOnce();
+});

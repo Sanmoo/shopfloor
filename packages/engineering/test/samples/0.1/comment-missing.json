@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/repos/Sanmoo/shopfloor-proofs/issues/comments/8200613102",
+    "body": {
+      "body": "Prova editada"
+    }
+  },
+  "status": 404,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4990",
+    "x-ratelimit-reset": "1798583274",
+    "x-ratelimit-resource": "core",
+    "x-ratelimit-used": "10"
+  },
+  "body": {
+    "message": "Not Found",
+    "documentation_url": "https://docs.github.com/rest/issues/comments#update-an-issue-comment",
+    "status": "404"
+  }
+}

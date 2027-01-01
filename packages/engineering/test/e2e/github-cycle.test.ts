@@ -1,6 +1,7 @@
 import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { expect, test, type TestContext, vi } from "vitest";
-import { pullRequestsIn } from "../../src/adapters/records.ts";
+import { commentsIn, pullRequestsIn } from "../../src/adapters/records.ts";
+import { noComment } from "../../src/domain/comment.ts";
 import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
 import { addPullRequest, type PullRequestState } from "../doubles/github.ts";
 import { engineeringFor } from "./engineering.ts";
@@ -25,6 +26,7 @@ async function following(t: TestContext, count: number, repositories: number) {
   const definition = sampleDefinition({ targets });
   definitionContent.keep(definition);
   const pullRequests = pullRequestsIn(database, clock);
+  const comments = commentsIn(database, clock);
   const open: { readonly unit: string; readonly one: PullRequestState }[] = [];
   for (let index = 0; index < count; index += 1) {
     const repository = state.repositories[index % repositories]!;
@@ -39,6 +41,9 @@ async function following(t: TestContext, count: number, repositories: number) {
       tip: null,
       linked: { number, node, url, state: "open", readAt: null, merge: null },
     });
+    // Only the cycles ask for something here: nobody writes in these any more.
+    const blocked = { at: "2026-12-26T09:00:00.000Z", code: "comment-refused" } as const;
+    comments.save(unit, { ...noComment, blocked });
     open.push({ unit, one });
   }
   const ownOf = (unit: string) => pullRequests.find(unit)!.linked!;
