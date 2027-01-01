@@ -24,6 +24,7 @@ Decide everything else yourself, and say the choice in the commit message.
 ## While you build
 
 - Commit each green slice of the `tdd` loop on the current branch, and call `requestPreservation` right after the commit.
+- In a commit message, never write `close`, `fix`, `resolve` or a form of them right before an issue, not even the one of the Ticket: GitHub would close it, and the Factory sends the delivery back. Write `For #12`, and not `Fixes #12`. The PR closes the Ticket.
 - When the Ticket reports a bug whose cause is not evident, use `diagnosing-bugs` before you fix it.
 - The environment of this repository is ready as declared. Do not replace its versions or runtimes. If something is missing, or gets in the way of a test, say it in `alerts`.
 - Write `<REDACTED>` in place of every secret, in commit messages and in everything you hand over.
