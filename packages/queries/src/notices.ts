@@ -14,9 +14,13 @@ const whoSolves: Record<Who, string> = {
 type Notice = KnownTicket["notices"][number];
 
 /** What is too long for the table. */
-const textsOf = ({ notice, title, lines }: Notice): readonly Block[] => {
+const textsOf = ({ notice, title, lines, quoted }: Notice): readonly Block[] => {
   const heading = notice ? `Aviso ${notice}` : title;
-  return lines.length === 0 ? [] : [{ kind: "text", heading, text: lines.join("\n") }];
+  return [
+    ...(lines.length === 0 ? [] : [{ heading, text: lines.join("\n") }]),
+    // Apart: what somebody else wrote may look like an exit that the Factory offers.
+    ...quoted.map(({ from, text }) => ({ heading: `${heading}: ${from}`, text })),
+  ].map((block) => ({ kind: "text", ...block }));
 };
 
 /** What each open notice of a ticket says, whole. */

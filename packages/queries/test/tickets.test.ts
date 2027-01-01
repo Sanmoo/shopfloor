@@ -158,6 +158,7 @@ describe("a ticket", () => {
       ],
       { main: "Título", next: [next] },
     );
+  const [asked] = ticketMoments["an agent asked for a person"].notices;
   const whatToDo = { kind: "text", heading: "Aviso a1", text: notices[0]!.lines.join("\n") };
   const works = (...rows: string[][]) =>
     table(
@@ -226,6 +227,23 @@ describe("a ticket", () => {
         ["ana", "2026-12-26 04:00 -03:00", "cancel", "em andamento", "—"],
         ["bia", "2026-12-26 04:01 -03:00", "limit cost 60", "recebido", "—"],
       ),
+    ],
+    "an agent asked for a person": [
+      start(authorized),
+      table(
+        "Avisos",
+        ["Aviso", "Título", "O que houve", "Quem resolve", "Desde"],
+        [["—", asked.title, asked.what, "quem cuida do Ticket", "2026-12-26 03:10 -03:00"]],
+        { main: "Título" },
+      ),
+      { kind: "text", heading: asked.title, text: asked.lines.join("\n") },
+      {
+        kind: "text",
+        heading: `${asked.title}: O que o agente escreveu em «Resumo»`,
+        text: asked.quoted[0].text,
+      },
+      works(open),
+      given(),
     ],
     "an effect that is due": [
       ...whole,
