@@ -59,7 +59,7 @@ async function stopped(stop: Stop, change: Partial<Change> = {}) {
 }
 const pendingFor = (text: string, wait: string) => ({
   kind: "pending",
-  text: `\`${text}\`: ${wait}. O resultado aparece na consulta deste Ticket.`,
+  text: `\`${text}\`: ${wait}.`,
 });
 const notYet = "a Factory ainda não terminou de cumprir o comando";
 const superseded = {

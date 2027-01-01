@@ -41,7 +41,7 @@ test("a command with a defect does not hold the next one, and is decided later, 
   };
   expect(await place.give("resume")).toEqual({
     kind: "pending",
-    text: "`resume`: um defeito da Factory impediu o comando, e ela vai tentar de novo. O resultado aparece na consulta deste Ticket.",
+    text: "`resume`: um defeito da Factory impediu o comando, e ela vai tentar de novo.",
   });
   expect(await place.give("cancel")).toMatchObject({ kind: "pending" });
   expect(place.works()[0]!.work).toMatchObject({ status: "ending" });
@@ -63,7 +63,7 @@ describe("a cancellation ends when the Work does", () => {
     expect(first).toEqual({
       answer: {
         kind: "pending",
-        text: "`cancel`: a Factory ainda espera a atividade parar. O resultado aparece na consulta deste Ticket.",
+        text: "`cancel`: a Factory ainda espera a atividade parar.",
       },
       seconds: 20,
     });
@@ -88,7 +88,7 @@ describe("a cancellation ends when the Work does", () => {
     const { command, ticket, text } = place.asked[0]!;
     expect(await place.create({ mode }).give({ command, ticket, text })).toEqual({
       kind: "pending",
-      text: `\`cancel\`: a Factory ainda espera ${wait}. O resultado aparece na consulta deste Ticket.`,
+      text: `\`cancel\`: a Factory ainda espera ${wait}.`,
     });
   });
 });
@@ -118,7 +118,7 @@ describe("a command that a fall left without a decision", () => {
     });
     expect(answer).toEqual({
       kind: "pending",
-      text: "`interrupt`: a Factory ainda espera o Controlador ser iniciado. O resultado aparece na consulta deste Ticket.",
+      text: "`interrupt`: a Factory ainda espera o Controlador ser iniciado.",
     });
     await place.go(1);
     expect(kept.replies.has("1-before")).toBe(false);
