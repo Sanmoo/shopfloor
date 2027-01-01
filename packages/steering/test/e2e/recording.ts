@@ -168,7 +168,7 @@ export async function recordingFor(t: TestContext) {
     records,
     cycleEnded,
     /** An issue with the label. `open`: with this unit. Answers its identity. */
-    ticket(number: number, title: string, open: Partial<OpenUnit> | null, change = {}) {
+    ticket: (number: number, title: string, open: Partial<OpenUnit> | null, change = {}) => {
       const [repository, source] = number === 7 ? ["site", 2] : ["app", 1];
       const id = `github:${source}:${number}`;
       const page = {

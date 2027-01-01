@@ -160,6 +160,11 @@ test("a canceled Work never goes back, and keeps its first cause", () => {
   for (const step of steps) expect(step(last)).toBe(last);
 });
 
+test("nobody evaluates a Work that ended: what could not be read of it does not matter any more", () => {
+  const work = finished(canceled(running, { code: "one", text: "one" }));
+  expect(ended({ ...work, unreadSince: first }, later).unreadSince).toBeNull();
+});
+
 test("a restriction keeps the instant when it began, and the same facts change nothing", () => {
   const held = after([says(unread), interrupt]);
   for (const step of [says(unread, later), (work: Work) => interrupted(work, later)])

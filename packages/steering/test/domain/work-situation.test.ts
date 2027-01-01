@@ -76,6 +76,7 @@ test.each<[string, Partial<FailedStep>, code: string, text: string]>([
   expect(step).toEqual({
     step: change.step ?? "register-unit",
     failures: 3,
+    since: at("09:00"),
     nextAt: at("10:04"),
     fact: { code, text },
   });
@@ -104,7 +105,8 @@ test("a damaged record in another module is asked for again in a minute, and unt
   expect(stepsShown(unread, now)).toEqual([
     {
       step: "read-change",
-      failures: 1,
+      failures: 31,
+      since: at("09:30"),
       nextAt: at("10:01"),
       fact: { code: "refused", text: "ler a Mudança foi recusado: unreadable" },
     },
@@ -199,9 +201,10 @@ test("the step of a run on its way, and one that broke", () => {
   expect(stepOfStart({ ...work, start })).toBe("register-unit");
   expect(stepOfStart({ ...work, start, registration: "done" })).toBe("read-change");
   expect(stepOfStart({ ...work, start: { ...start, request } })).toBe("start-run");
-  expect(brokenStep("level", { times: 2, nextAt: now })).toEqual({
+  expect(brokenStep("level", { times: 2, firstAt: at("09:00"), nextAt: now })).toEqual({
     step: "level",
     failures: 2,
+    since: at("09:00"),
     nextAt: now,
     fact: {
       code: "internal-failure",

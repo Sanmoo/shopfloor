@@ -418,9 +418,28 @@ export async function linked() {
       (place.ticketOf(issue)?.effects ?? []).length > 0 ||
       works().some(({ work }) => work.status !== "ended" || work.debts.queue.length > 0),
 
+    /**
+     * Nobody closes the records over something that is still to be done, by what the others saw too, and nothing that goes on by itself is called a
+     * problem.
+     */
+    async expectTold() {
+      const { kind } = await process.recordsClosure.check();
+      const { open = null, commands = [] } = place.ticketOf(issue) ?? {};
+      const isHeld = calls.some(
+        ({ name, request }) =>
+          name === "workUnits.register" && workUnits.endOf(String(request["unit"])) === null,
+      );
+      const isOwed = works().some(({ work }) => work.status !== "ended" || work.debts.queue[0]);
+      if (open !== null || commands.length > 0 || openRun() !== undefined || isHeld || isOwed)
+        expect(kind).toBe("pending");
+      const stopped = { steps: [], effects: [], unreadable: [] };
+      expect(await process.steeringFailures.list()).toMatchObject(stopped);
+    },
+
     /** The whole end: nobody waits for anybody any more. */
     async expectOver() {
       world41.expectSound();
+      expect(await process.recordsClosure.check()).toMatchObject({ kind: "nothing-pending" });
       expect(unitOpen()).toBeUndefined();
       expect(openRun()).toBeUndefined();
       expect([...events.values()].flat()).toEqual([]);

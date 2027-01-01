@@ -29,6 +29,14 @@ export type LiveUnit = {
   readonly binding: Binding | null;
 };
 
+/** `reference`: in lower case. `source`: the number of the repository. */
+type ListedTicket = {
+  readonly id: string;
+  readonly reference: string;
+  readonly source: number;
+  readonly ticket: Ticket | "damaged";
+};
+
 /** By the identity. */
 export type TicketRepository = {
   find(id: string): Ticket | "damaged" | undefined;
@@ -65,13 +73,10 @@ export type TicketRepository = {
   mentioned(): ReadonlySet<string> | null;
   /** Without the damaged ones. By the identity. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
-  /** The same ones, with the damaged ones, in the order in which the Factory found them. `source`: the number of the repository. */
-  listed(): readonly {
-    readonly id: string;
-    readonly reference: string;
-    readonly source: number;
-    readonly ticket: Ticket | "damaged";
-  }[];
+  /** The same ones, with the damaged ones, in the order in which the Factory found them. */
+  listed(): readonly ListedTicket[];
+  /** Also the ones that nobody observes any more. */
+  all(): readonly ListedTicket[];
   /** The numbers of the repositories of the observed ones. Also of the damaged ones. */
   observedSources(): ReadonlySet<number>;
   /** The ones whose last observation is still to be followed, or with a command that nobody decided. Also the damaged ones. */

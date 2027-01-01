@@ -63,7 +63,11 @@ const mayEnd = (work: Work): boolean =>
 export function ended(work: Work, endedAt: string): Work {
   const { registration } = work;
   if (!mayEnd(work)) throw new Error("the Work cannot end yet");
-  const over = shownAs({ ...work, status: "ended", endedAt, failed: null }, [], endedAt);
+  const over = shownAs(
+    { ...work, status: "ended", endedAt, failed: null, unreadSince: null },
+    [],
+    endedAt,
+  );
   const told = owing(over, { to: "ticket", kind: "outcome" });
   return registration === "done"
     ? owing(told, { to: "engineering", kind: "unit-ended", endedAt })

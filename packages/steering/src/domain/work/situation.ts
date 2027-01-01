@@ -10,7 +10,7 @@ import type { Written } from "../commands/command.ts";
 import { restrictionTexts } from "../texts/status.ts";
 import { isStoppingFact, stepFacts, unreadReviewText, waitFacts } from "../texts/situation.ts";
 import type { Fact } from "../ticket/observation.ts";
-import { later, secondsAfter } from "../trouble.ts";
+import { later, minutesUntil, secondsAfter } from "../trouble.ts";
 import { balanceOf, isRunDue, type Notice } from "./due.ts";
 import { type Due, type FailedStep, knownRun, type Work } from "./work.ts";
 
@@ -57,7 +57,11 @@ export const unreadReview = (readAt: string | null, since: string, now: string):
     ? unreadReviewText(readAt)
     : null;
 
-type Step = KnownWork["steps"][number];
+/** What keeps a Work from going on for now. `since`: of the first of these failures. */
+export type FailingStep = KnownWork["steps"][number] & { readonly since: string };
+/** It stopped, or it failed too many times to be a passing thing. */
+export const isStuck = ({ failures, nextAt }: FailingStep): boolean =>
+  nextAt === null || failures >= 5;
 
 function factOf({ step, code, reason }: FailedStep): Fact {
   switch (code) {
@@ -74,10 +78,10 @@ function factOf({ step, code, reason }: FailedStep): Fact {
   }
 }
 
-/** Another module has a damaged record of it, and is asked again at most a minute later. Nobody counts how many times. */
+/** Another module has a damaged record of it, and is asked again every minute. Nobody counts how many times. */
 const unreadStep = (since: string, now: string): FailedStep => ({
   step: "read-change",
-  failures: 1,
+  failures: 1 + Math.max(0, Math.floor(minutesUntil(since, now))),
   since,
   retryAt: secondsAfter(now, 60),
   code: "unreadable",
@@ -92,17 +96,27 @@ const failedSteps = (work: Work, now: string): readonly FailedStep[] => [
 ];
 
 /** What others answered instead of doing their part. */
-export const stepsShown = (work: Work, now: string): readonly Step[] =>
+export const stepsShown = (work: Work, now: string): readonly FailingStep[] =>
   failedSteps(work, now).map((failed) => {
-    const { step, failures, retryAt } = failed;
-    return { step, failures, nextAt: retryAt, fact: factOf(failed) };
+    const { step, failures, since, retryAt } = failed;
+    return { step, failures, since, nextAt: retryAt, fact: factOf(failed) };
   });
 
 /** One that broke. The work loop tries it again. */
 export const brokenStep = (
   step: WorkStep,
-  { times, nextAt }: { readonly times: number; readonly nextAt: string },
-): Step => ({ step, failures: times, nextAt, fact: stepFacts.internalFailure(step) });
+  {
+    times,
+    firstAt: since,
+    nextAt,
+  }: { readonly times: number; readonly firstAt: string; readonly nextAt: string },
+): FailingStep => ({
+  step,
+  failures: times,
+  since,
+  nextAt,
+  fact: stepFacts.internalFailure(step),
+});
 
 /** Which step it is that somebody hears of this. null: of none, because it is of Steering alone. */
 export function stepOf(due: Due): WorkStep | null {
@@ -142,7 +156,7 @@ export type Line = {
   /** This Controller started, and no run begins before it reads the tickets. */
   readonly isBlind: boolean;
   /** What broke in the work loop on the way to its run. */
-  readonly broken: Step | undefined;
+  readonly broken: FailingStep | undefined;
   readonly now: string;
 };
 

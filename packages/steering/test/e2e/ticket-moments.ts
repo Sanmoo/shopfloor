@@ -156,5 +156,5 @@ export async function ticketsFor(t: TestContext) {
         refused(effect, "Resource not accessible by integration", today("06:11")),
       ),
   };
-  return { ...place, id, facts, change, records };
+  return { ...place, id, units: [first, unit!] as const, facts, change, records };
 }

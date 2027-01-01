@@ -75,6 +75,17 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
     }
     save(id, next);
   }
+  const listed = (isMeant: (ticket: Ticket) => boolean) => {
+    reach(writes);
+    return [...tickets]
+      .filter(([, ticket]) => isMeant(ticket))
+      .map(([id, ticket]) => ({
+        id,
+        reference: ticket.page.reference.toLowerCase(),
+        source: ticket.source,
+        ticket: damaged.has(id) ? ("damaged" as const) : ticket,
+      }));
+  };
   return {
     find(id) {
       reach(writes);
@@ -122,17 +133,8 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
         .toSorted((one, other) => order.indexOf(one.id) - order.indexOf(other.id))
         .slice(-count);
     },
-    listed() {
-      reach(writes);
-      return [...tickets]
-        .filter(([, ticket]) => isObserved(ticket))
-        .map(([id, ticket]) => ({
-          id,
-          reference: ticket.page.reference.toLowerCase(),
-          source: ticket.source,
-          ticket: damaged.has(id) ? "damaged" : ticket,
-        }));
-    },
+    listed: () => listed(isObserved),
+    all: () => listed(() => true),
     admit(id, decide) {
       change(id, (ticket) => {
         const sequence = kept.units.length + 1;

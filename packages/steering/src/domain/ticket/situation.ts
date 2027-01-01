@@ -5,7 +5,7 @@ import type { Given } from "../commands/given.ts";
 import { commandLine } from "../texts/command.ts";
 import { effectFacts, isStoppingFact } from "../texts/situation.ts";
 import type { Effect } from "./effect.ts";
-import { holds, isOutOfSource } from "./effects.ts";
+import { lastingEffects } from "./effects.ts";
 import { type ShownNotice, shownIn } from "./notices.ts";
 import type { Ticket } from "./ticket.ts";
 
@@ -72,11 +72,7 @@ export function effectsShown(ticket: Ticket, isStopping: boolean): readonly Tick
       ? ({ state: "waiting", fact: isStoppingFact } as const)
       : ({ state: "due", fact: null } as const);
   };
-  // The next step of the others only ends them.
-  const lasting = isOutOfSource(ticket)
-    ? []
-    : ticket.effects.filter((effect) => holds(ticket, effect));
-  return lasting.map((effect) => {
+  return lastingEffects(ticket).map((effect) => {
     const { intention, since, nextAt } = effect;
     return { type: intention.type, since, nextAt, ...stateOf(effect) };
   });

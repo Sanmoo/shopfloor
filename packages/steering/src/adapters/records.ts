@@ -140,6 +140,9 @@ const randomMarker = () =>
 const prefixOf = (unit: string) => unit.slice(0, 8);
 type Drawn = { readonly kind: "drawn"; readonly type: "marker" | "unit"; readonly text: string };
 
+/** A document that can be read may have lost its parts too. */
+const isWhole = ({ page }: Partial<Ticket>): boolean => page !== undefined;
+
 /** `random` and `randomUnit`: only a test gives others. */
 export function ticketsIn(
   database: Database,
@@ -186,10 +189,22 @@ export function ticketsIn(
     };
   }
 
-  function find(id: string) {
-    const [found] = tickets.where("id = ?", id);
-    return found && ("damaged" in found ? "damaged" : found.aggregate);
-  }
+  const kept = (condition: string, ...values: string[]) =>
+    tickets.where(condition, ...values).map((found) => ({
+      id: found.id,
+      ticket:
+        "aggregate" in found && isWhole(found.aggregate) ? found.aggregate : ("damaged" as const),
+    }));
+  const find = (id: string) => kept("id = ?", id)[0]?.ticket;
+  const listed = (condition: string): ReturnType<TicketRepository["all"]> =>
+    database.read
+      .all(`SELECT id, reference, source FROM tickets WHERE ${condition} ORDER BY rowid`)
+      .map(({ id, reference, source }) => ({
+        id: String(id),
+        reference: String(reference),
+        source: Number(source),
+        ticket: find(String(id))!,
+      }));
 
   return {
     find,
@@ -262,40 +277,26 @@ export function ticketsIn(
           };
         }),
     withUnit(unit) {
-      const [found] = tickets.where("open_unit = ?", unit);
-      // A document that can be read may have lost its unit too.
-      return found && "aggregate" in found && found.aggregate.open?.unit === unit
-        ? found.aggregate
-        : undefined;
+      const [found] = kept("open_unit = ?", unit);
+      return found && found.ticket !== "damaged" ? found.ticket : undefined;
     },
     knowsUnit: (unit) => isTaken("unit", prefixOf(unit)),
     mentioned() {
-      const all = tickets.where("TRUE");
-      const digests = all.flatMap(
-        (found) => ("aggregate" in found && found.aggregate.open?.request.digest) || [],
-      );
-      // The column says how many there are, also when a document lost its own.
-      const { open } = database.read.one("SELECT count(open_unit) AS open FROM tickets")!;
-      const isWhole = digests.length === open && !all.some((found) => "damaged" in found);
+      const all = kept("TRUE");
+      const whole = all.flatMap(({ ticket }) => (ticket === "damaged" ? [] : ticket));
+      const digests = whole.flatMap(({ open }) => open?.request.digest ?? []);
       const ofWorks = database.read.all("SELECT request FROM works");
       const read = readDigests(database, clock);
-      return isWhole && read
+      return whole.length === all.length && read
         ? new Set([...digests, ...ofWorks.map(({ request }) => String(request)), ...read])
         : null;
     },
     observed: () =>
-      tickets
-        .where("is_observed = 1 ORDER BY id")
-        .flatMap((found) => ("damaged" in found ? [] : { id: found.id, ticket: found.aggregate })),
-    listed: () =>
-      database.read
-        .all("SELECT id, reference, source FROM tickets WHERE is_observed = 1 ORDER BY rowid")
-        .map(({ id, reference, source }) => ({
-          id: String(id),
-          reference: String(reference),
-          source: Number(source),
-          ticket: find(String(id))!,
-        })),
+      kept("is_observed = 1 ORDER BY id").flatMap(({ id, ticket }) =>
+        ticket === "damaged" ? [] : { id, ticket },
+      ),
+    listed: () => listed("is_observed = 1"),
+    all: () => listed("TRUE"),
     observedSources: () =>
       new Set(
         database.read
@@ -307,13 +308,9 @@ export function ticketsIn(
         .all("SELECT id FROM tickets WHERE owes = 1 ORDER BY id")
         .map(({ id }) => String(id)),
     carrying: () =>
-      tickets
-        .where("is_carrying = 1 ORDER BY id")
-        .flatMap((found) =>
-          "damaged" in found
-            ? []
-            : carrying(found.aggregate).map((command) => ({ ticket: found.id, command })),
-        ),
+      kept("is_carrying = 1 ORDER BY id").flatMap(({ id, ticket }) =>
+        ticket === "damaged" ? [] : carrying(ticket).map((command) => ({ ticket: id, command })),
+      ),
     withEffects: () =>
       database.read
         .all("SELECT id FROM tickets WHERE next_effect IS NOT NULL ORDER BY id")

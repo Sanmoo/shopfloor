@@ -5,6 +5,7 @@ import type { Epoch } from "@factory/administration/api/epoch";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { PollingCadence } from "@factory/administration/api/polling-cadence";
+import type { RecordsClosure } from "@factory/administration/api/records-closure";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
@@ -42,6 +43,7 @@ import {
   type Step,
 } from "@factory/shared/sqlite";
 import { failures, startWorkLoop } from "@factory/shared/work-loop";
+import type { SteeringFailures } from "./api/steering-failures.ts";
 import type { TicketCommands } from "./api/ticket-commands.ts";
 import type { TicketSituation } from "./api/ticket-situation.ts";
 import type { WorkSituation } from "./api/work-situation.ts";
@@ -68,10 +70,12 @@ import { contestObject, ofWork } from "./application/objects.ts";
 import { createObserve } from "./application/observe.ts";
 import { createPay } from "./application/pay.ts";
 import { createPrevious } from "./application/previous.ts";
+import { createRecordsClosure } from "./application/records-closure.ts";
 import { createRecover } from "./application/recover.ts";
 import { createRunAuthorization } from "./application/run-authorization.ts";
 import { createSend } from "./application/send.ts";
 import { createStart } from "./application/start.ts";
+import { createSteeringFailures } from "./application/steering-failures.ts";
 import { createTellOutcome } from "./application/tell-outcome.ts";
 import { createTicketReading } from "./application/ticket-reading.ts";
 import { createTicketSituation } from "./application/ticket-situation.ts";
@@ -150,7 +154,9 @@ export type Module = {
   ticketCommands: TicketCommands;
   ticketSituation: TicketSituation;
   workSituation: WorkSituation;
+  steeringFailures: SteeringFailures;
   installationChanges: InstallationChanges;
+  recordsClosure: RecordsClosure;
   slotChanges: SlotChanges;
   candidateValidation: CandidateValidation;
   liveBindings: LiveBindings;
@@ -186,10 +192,11 @@ export async function createSteering(
   });
   const stopping = new AbortController();
   const within = deadlineOf(clock, stopping.signal);
+  const readings = readingRepository(database, clock);
   const ticketReading = createTicketReading({
     tickets,
     records,
-    readings: readingRepository(database, clock),
+    readings,
     contents,
     tracker,
     operatingCondition,
@@ -259,16 +266,18 @@ export async function createSteering(
     start: createStart({ ...shared, contents, evaluate, debts }),
   });
   let startedAt: string | null = null;
+  const broken = () => failures(database);
   return {
     ticketCommands: commands.ticketCommands,
     ticketSituation: createTicketSituation(shared),
     workSituation: createWorkSituation({
       ...shared,
       stopping: stopping.signal,
-      failures: () => failures(database),
+      failures: broken,
       startedAt: () => startedAt,
       hasRead: work.hasRead,
     }),
+    steeringFailures: createSteeringFailures({ ...shared, readings, failures: broken }),
     installationChanges: {
       // Every operation reads what it needs when it runs.
       async changed() {
@@ -276,6 +285,7 @@ export async function createSteering(
         return { kind: "noted" };
       },
     },
+    recordsClosure: createRecordsClosure(shared),
     slotChanges: {
       // Who tells waits for the answer with the end of an allocation in its hand: to choose is for the work loop.
       async changed() {

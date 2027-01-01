@@ -8,7 +8,7 @@ import {
 } from "@factory/definition/api-test/definition-content";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
-import type { Plan } from "@factory/shared/work-loop";
+import type { Failure, Plan } from "@factory/shared/work-loop";
 import { createAsk } from "../../src/application/ask.ts";
 import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
@@ -23,10 +23,12 @@ import { createListening } from "../../src/application/listen.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createPay } from "../../src/application/pay.ts";
 import { createPrevious } from "../../src/application/previous.ts";
+import { createRecordsClosure } from "../../src/application/records-closure.ts";
 import { createRecover } from "../../src/application/recover.ts";
 import { createRunAuthorization } from "../../src/application/run-authorization.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
 import { createStart } from "../../src/application/start.ts";
+import { createSteeringFailures } from "../../src/application/steering-failures.ts";
 import { createTellOutcome } from "../../src/application/tell-outcome.ts";
 import { createTicketReading } from "../../src/application/ticket-reading.ts";
 import { createTicketSituation } from "../../src/application/ticket-situation.ts";
@@ -91,7 +93,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   const others = neighbors();
   let ids = 0;
   /** What the work loop, which is not here, says that it tries again. */
-  const broken: { object: string; operation: string; times: number; nextAt: string }[] = [];
+  const broken: Failure[] = [];
   /** Each time that what the other Works of a ticket left could not be read, and why. */
   const notRead: [ticket: string, why: string][] = [];
   const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
@@ -119,6 +121,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const stopping = new AbortController();
     const tickets = ticketsInMemory(kept, writes);
     const records = cycleInMemory(kept, writes);
+    const readings = readingsInMemory(kept, writes);
     const works = worksInMemory(kept, writes);
     const now = () => textOf(clock.now());
     const observe = createObserve({
@@ -212,11 +215,13 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
         startedAt: () => startedAt,
         hasRead: work.hasRead,
       }),
+      steeringFailures: createSteeringFailures({ ...shared, readings, failures: () => broken }),
+      recordsClosure: createRecordsClosure(shared),
       recover: createRecover({ tickets, contents }),
       ticketReading: createTicketReading({
         tickets,
         records,
-        readings: readingsInMemory(kept, writes),
+        readings,
         contents,
         tracker,
         operatingCondition,

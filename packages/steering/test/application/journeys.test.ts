@@ -79,8 +79,12 @@ async function tell(journey: Journey, { fall, afterFall, act, isSlow, labels = [
   for (const step of journey) {
     before.push({ writes: writes.done, calls: calls.length });
     await step(place);
-    await place.go(minutesBetween, () => afterFall?.(place));
+    await place.go(minutesBetween, async () => {
+      await place.expectTold();
+      await afterFall?.(place);
+    });
     place.expectSound();
+    await place.expectTold();
   }
   // What GitHub does not show yet is looked for again.
   for (let minutes = 0; minutes < 12 && place.isWaiting(); minutes += 1) await place.go(1);
