@@ -4,6 +4,7 @@ import type { Waiting } from "@factory/administration/api/types";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
 import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import type { WorkStatusCode, WorkSummary } from "@factory/steering/api/work-situation";
+import type { Block } from "./api/types.ts";
 import { facts, note, table } from "./blocks.ts";
 import { howMany, notAnswered, type Found } from "./problems.ts";
 import { stopped, type Common, type Part } from "./screen.ts";
@@ -58,20 +59,24 @@ const tableOfStop = (waiting: readonly Waiting[]) =>
 
 const slotsOf = ({ total }: Slots) => ["Vagas", `${total.taken} de ${total.limit}`] as const;
 
-/** The oldest reading: one that never was is older than any other. With what keeps a source from being read, which would look like one with
- *  nothing to do. */
-function readAtOf({ sources }: Tickets, show: Common["show"]) {
-  const byReading = sources.toSorted((one, other) =>
-    (one.readAt ?? "").localeCompare(other.readAt ?? ""),
-  );
-  const oldest = byReading[0]?.readAt;
-  const seen = oldest ? show(oldest) : "ainda não";
-  const [first, ...others] = byReading.filter((source) => problemOf(source));
-  if (!first) return ["Fontes lidas em", seen] as const;
-  const which = sources.length === 1 ? "" : `${first.source}: `;
+/** The oldest first: one that never was is older than any other. */
+const byReading = ({ sources }: Tickets) =>
+  sources.toSorted((one, other) => (one.readAt ?? "").localeCompare(other.readAt ?? ""));
+
+function readAtOf(observed: Tickets, show: Common["show"]) {
+  const oldest = byReading(observed)[0]?.readAt;
+  return ["Fontes lidas em", oldest ? show(oldest) : "ainda não"] as const;
+}
+
+/** What keeps a source from being read, which would look like one with nothing to do. The view is whole: it is almost always over soon. */
+function unreadIn(observed: Tickets | null): readonly Block[] {
+  if (!observed) return [];
+  const [first, ...others] = byReading(observed).filter((source) => problemOf(source));
+  if (!first) return [];
+  const which = observed.sources.length === 1 ? "" : `${first.source}: `;
   const noun = others.length === 1 ? "fonte" : "fontes";
   const more = others.length === 0 ? "" : ` (e mais ${others.length} ${noun} com problema)`;
-  return ["Fontes lidas em", `${seen}; ${which}${problemOf(first)}${more}`] as const;
+  return [{ kind: "note", tone: "warn", text: `Fontes: ${which}${problemOf(first)}${more}.` }];
 }
 
 /** Of the Installation itself. */
@@ -266,7 +271,8 @@ function waitingIn(answers: Answers, { installation, isKnown, show }: Common): r
       ["Ticket recusado", "Desde", "Motivo"],
       refusals.map((refusal) => [refusal.reference, show(refusal.since), refused(refusal)]),
     ),
-    // Last: above a long list, nobody would see that it is not whole, nor that nothing moves.
+    // Last: above a long list, nobody would see that it is not whole, nor that nothing moves or enters.
+    ...unreadIn(observed),
     ...(installation?.controller.state === "stopped" ? [stopped] : []),
     ...unknown,
   ];
