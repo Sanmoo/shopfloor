@@ -115,4 +115,4 @@ export type Wait = keyof typeof waits;
 
 /** `command`: as the team wrote it. */
 export const pendingText = (command: string, wait: Wait): string =>
-  `${quoted(command)}: ${waits[wait]}. O resultado aparece na consulta deste Ticket.`;
+  `${quoted(command)}: ${waits[wait]}.`;

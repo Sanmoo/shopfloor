@@ -345,7 +345,7 @@ describe("what a Work that is over still has", () => {
     expect(await heard()).toBeUndefined();
     expect(await process().give(asked.at(-1)!)).toEqual({
       kind: "pending",
-      text: "`w1 discard`: a Factory ainda não terminou de cumprir o comando. O resultado aparece na consulta deste Ticket.",
+      text: "`w1 discard`: a Factory ainda não terminou de cumprir o comando.",
     });
     kept.set(unit, change);
     expect(await heard()).toMatchObject({ code: "discard-to-confirm" });

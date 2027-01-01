@@ -600,7 +600,7 @@ describe("while the Installation stops", () => {
     alter(() => ({ effects: [exhausted("zzzzzzzzzzz1", claim)] }));
     expect(await give("check")).toEqual({
       kind: "pending",
-      text: "`check`: a Factory ainda não terminou de cumprir o comando. O resultado aparece na consulta deste Ticket.",
+      text: "`check`: a Factory ainda não terminou de cumprir o comando.",
     });
     const [object] = process()
       .objects()
