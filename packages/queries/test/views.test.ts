@@ -45,6 +45,7 @@ const own = {
     ["ticket-situation.read", "Condução"],
     ["run-situation.read", "Execução"],
   ],
+  workHistory: [["run-history.read", "Execução"]],
   images: [
     ["image-list.list", "Recursos"],
     ["resource-failures.list", "Recursos"],
@@ -63,7 +64,7 @@ async function ask(views: Views, name: keyof Views): Promise<Listed> {
   if (name === "definitionHistory") return await views[name]({ limit: 50 });
   if (name === "tickets") return await views[name]({ source: null });
   if (name === "works") return await views[name]({ ended: false, limit: 50 });
-  if (name !== "ticket" && name !== "work") return await views[name]();
+  if (name !== "ticket" && name !== "work" && name !== "workHistory") return await views[name]();
   const answer = await (name === "ticket"
     ? views[name]({ ticket: "acme/app#41" })
     : views[name]({ unit: sampleUnit }));
@@ -91,6 +92,7 @@ viewsContractTests("real", async () => {
   const empty = installation();
   empty.ticketSituation.tickets = [];
   empty.workSituation.kept.clear();
+  empty.runHistory.kept.clear();
   return {
     whole: () => views(),
     broken: () => Object.fromEntries(broken) as Views,

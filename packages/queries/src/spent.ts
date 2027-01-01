@@ -19,7 +19,7 @@ export const moneySpent = ({ costMicroUsd, unknownMessages }: WorkSpent) =>
   ].join(" + ") || null;
 
 /** null: none. */
-const timeSpent = (seconds: number) => {
+export const timeSpent = (seconds: number) => {
   const minutes = Math.floor(seconds / 60);
   if (minutes === 0) return seconds > 0 ? "menos de 1 min" : null;
   const hours = Math.floor(minutes / 60);

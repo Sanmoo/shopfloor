@@ -7,6 +7,7 @@ import type { DefinitionStatus } from "@factory/definition/api/definition-status
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { ExecutionFailures } from "@factory/execution/api/execution-failures";
+import type { RunHistory } from "@factory/execution/api/run-history";
 import type { RunSituation } from "@factory/execution/api/run-situation";
 import type { ImageList } from "@factory/resources/api/image-list";
 import type { OwnerResources } from "@factory/resources/api/owner-resources";
@@ -29,6 +30,7 @@ import { status } from "./status.ts";
 import { ticket, tickets } from "./tickets.ts";
 import { unitReferenceOver } from "./unit-reference.ts";
 import { work } from "./work.ts";
+import { workHistory } from "./work-history.ts";
 import { works } from "./works.ts";
 
 /** No database, no loop: only the readings of the other parts. */
@@ -48,6 +50,7 @@ export function createQueries(deps: {
   readonly steeringFailures: SteeringFailures;
   readonly ticketSituation: TicketSituation;
   readonly runSituation: RunSituation;
+  readonly runHistory: RunHistory;
   readonly ownerResources: OwnerResources;
   readonly changeSituation: ChangeSituation;
   readonly readinessSituation: ReadinessSituation;
@@ -131,6 +134,14 @@ export function createQueries(deps: {
         if (answers.work?.kind === "unknown")
           return { kind: "unknown", text: "Não existe esse Trabalho." };
         return await screen(async () => answers, work)();
+      },
+      async workHistory({ unit }) {
+        const answer = await read("run-history.read", () => deps.runHistory.read({ unit }));
+        if (answer?.kind === "unknown-unit") {
+          const text = "Nenhuma execução deste Trabalho começou, ou ele não existe.";
+          return { kind: "unknown", text };
+        }
+        return await screen(async () => answer, workHistory)();
       },
       images: screen(() => Promise.all([kept(), ofResources()]), images),
       definition: screen(definitionNow, definition),
