@@ -71,6 +71,8 @@ function factOf({ step, code, reason }: FailedStep): Fact {
       return stepFacts.undetermined(step);
     case "inconclusive":
       return stepFacts.inconclusive(step);
+    case "unreadable":
+      return stepFacts.unread(step);
     case null:
       return reason === null ? stepFacts.inconclusive(step) : stepFacts.internalFailure(step);
     default:

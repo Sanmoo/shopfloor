@@ -28,6 +28,11 @@ export const stepFacts = {
     code: "refused",
     text: `${steps[step]} foi recusado: ${code}`,
   }),
+  /** Also an answer, and nobody would understand its code. */
+  unread: (step: WorkStep): Fact => ({
+    code: "refused",
+    text: `${steps[step]} não deu: outro módulo não consegue ler o registro deste Trabalho`,
+  }),
   inconclusive: (step: WorkStep): Fact => ({
     code: "inconclusive",
     text: `${steps[step]} não teve resposta`,
