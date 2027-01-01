@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import type { Block } from "@factory/queries/api/types";
 import { lines, type Line, type Typed } from "./commands.ts";
-import { argumentsOf } from "./ready-line.ts";
+import { argumentsOf, quoted } from "./ready-line.ts";
 import { note } from "./terminal.ts";
 
 export type Read =
@@ -17,6 +17,7 @@ const options = {
   history: { type: "boolean" },
   id: { type: "string" },
   limit: { type: "string" },
+  source: { type: "string" },
 } as const;
 
 /** The line, without `factory`. */
@@ -26,6 +27,8 @@ export const written = ({ noun, act, option }: Line, typed: Typed) =>
     typed.id === null ? [] : ["--id", typed.id],
     option ? `--${option}` : [],
     typed.limit === null ? [] : ["--limit", typed.limit],
+    // With `=`, also one that begins with `-`.
+    typed.source === null ? [] : `--source=${quoted(typed.source)}`,
     // Together: only one `--` may come before the ones that begin with `-`.
     argumentsOf([typed.reference, act, typed.value].filter((word) => word !== null)) || [],
   ]
@@ -81,6 +84,8 @@ const forms = new Map([
     },
   ],
   ["limit", { form: /^([1-9]\d{0,2}|1000)$/, what: "um número de 1 a 1000. Use um como `50`." }],
+  // Any: of one that does not exist, there is nothing to list.
+  ["source", { form: /^/, what: "uma fonte." }],
 ]);
 
 function wrongValue({ name, rawName, value, inlineValue }: Option): string | undefined {
@@ -106,10 +111,13 @@ function wrongOption(found: readonly Option[], allowed: readonly string[]): stri
   return undefined;
 }
 
-/** What is left of the words, in a line that takes a commit, a file or a text. */
+/** The option that has a value, in a line that takes one: `limit`, of `[--limit <n>]`. */
+const optionIn = (line: Line | undefined) => /^\[--(\w+)/.exec(line?.takes ?? "")?.[1];
+
+/** What is left of the words, in a line that takes a commit, a file or a text. One that takes an option has no act, and so no more words. */
 function valueIn(words: readonly string[], line: Line | undefined): readonly string[] {
   if (line?.takes === "<texto>") return words;
-  return line?.takes && line.takes !== "[--limit <n>]" ? words.slice(1, 2) : [];
+  return line?.takes ? words.slice(1, 2) : [];
 }
 
 /** What is wrong with the words. `line`: the one that they name. */
@@ -150,13 +158,15 @@ const hasIdentity = ({ kind }: Line) => kind === "with-identity";
 /** The line of the noun that was typed, and the options that belong to it. Without a line, the act is not known or is missing. */
 function lineOf(
   ofNoun: readonly Line[],
+  reference: string | null,
   act: string | undefined,
   found: readonly Option[],
 ): { readonly line: Line | undefined; readonly allowed: readonly string[] } {
   const has = (option: string) => found.some(({ name }) => name === option);
-  const named = ofNoun.filter((line) =>
-    line.takes === "<texto>" ? act !== undefined : line.act === (act ?? null),
-  );
+  const isOfIt = (line: Line) => (line.reference === undefined) === (reference === null);
+  const isNamed = (line: Line) =>
+    line.takes === "<texto>" ? act !== undefined : line.act === (act ?? null);
+  const named = ofNoun.filter((line) => isOfIt(line) && isNamed(line));
   // `--id` is of an act, which is missing: a line of the CLI was copied by half.
   const isHalf = act === undefined && has("id") && !named.some(hasIdentity);
   const line = isHalf ? undefined : (named.find(({ option }) => option && has(option)) ?? named[0]);
@@ -164,7 +174,7 @@ function lineOf(
     "help",
     ...((line ? [line] : ofNoun).some(hasIdentity) ? ["id"] : []),
     ...named.flatMap(({ option }) => option ?? []),
-    ...(line?.takes === "[--limit <n>]" ? ["limit"] : []),
+    ...[optionIn(line) ?? []].flat(),
   ];
   return { line, allowed };
 }
@@ -205,7 +215,7 @@ function readNoun(
 ): Read {
   const ofNoun = lines.filter((line) => line.noun === noun);
   const [reference, words] = splitReference(ofNoun, typed);
-  const { line, allowed } = lineOf(ofNoun, words[0], found);
+  const { line, allowed } = lineOf(ofNoun, reference, words[0], found);
   const blocks = ofNoun.length === 0 ? generalHelp() : helpOf(ofNoun);
 
   const problem =
@@ -221,6 +231,6 @@ function readNoun(
   // The act is missing.
   if (!line) return { kind: "invalid", blocks };
   const valueOf = (option: string) => found.find(({ name }) => name === option)?.value ?? null;
-  const options = { id: valueOf("id"), limit: valueOf("limit") };
+  const options = { id: valueOf("id"), limit: valueOf("limit"), source: valueOf("source") };
   return { kind: "line", line, typed: { ...options, reference, value } };
 }

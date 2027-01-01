@@ -22,6 +22,8 @@ export type Typed = {
   readonly value: string | null;
   /** From 1 to 1000. */
   readonly limit: string | null;
+  /** The name of a source, in the Definition. */
+  readonly source: string | null;
 };
 
 /** What the line calls after `open`. */
@@ -56,13 +58,19 @@ export type Line = {
   readonly noun: string;
   /** null: the noun is the whole line. */
   readonly act: string | null;
-  /** What comes before the act. It cannot be missing, in any line of the noun. */
+  /** What comes before the act. */
   readonly reference?: Reference;
   /** What makes it another line. The one without it comes first. */
   readonly option?: "history";
   /** What comes after it, as the help shows. What is between `<` and `>` cannot be missing. `<texto>`: every word that is left, in
    *  the place of the act. */
-  readonly takes?: "[commit]" | "<commit>" | "<arquivo>" | "<texto>" | "[--limit <n>]";
+  readonly takes?:
+    | "[commit]"
+    | "<commit>"
+    | "<arquivo>"
+    | "<texto>"
+    | "[--limit <n>]"
+    | "[--source <fonte>]";
   /** What `<texto>` may be, for the help. Who reads it is another context: its answer is the one that counts. */
   readonly texts?: readonly (readonly [text: string, phrase: string])[];
   /** The phrase of the help. After the first line of a noun, it goes on from that one. */
@@ -239,6 +247,28 @@ export const lines: readonly Line[] = [
   },
   {
     noun: "ticket",
+    act: null,
+    takes: "[--source <fonte>]",
+    help: "Lista os Tickets",
+    kind: "reading",
+    needs: "read",
+    function: "views.tickets",
+    ask: async ({ views }, { source }) => replyToView(await views.tickets({ source })),
+  },
+  {
+    noun: "ticket",
+    reference: ticket,
+    act: null,
+    help: "com a referência, mostra um",
+    kind: "reading",
+    needs: "read",
+    function: "views.ticket",
+    // Without it, it is the line above.
+    ask: async ({ views }, { reference }) =>
+      replyToView(await views.ticket({ ticket: reference! })),
+  },
+  {
+    noun: "ticket",
     reference: ticket,
     act: null,
     takes: "<texto>",
@@ -258,7 +288,7 @@ export const lines: readonly Line[] = [
       ["wN discard [código]", "O mesmo, num Trabalho que já terminou, como w1"],
       ["check", "Tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket"],
     ],
-    help: "Manda um comando a um Ticket. `check` tenta de novo o que parou",
+    help: "manda um comando a um Ticket. `check` tenta de novo o que parou",
     kind: "with-identity",
     needs: "act",
     function: "ticket-commands.give",
