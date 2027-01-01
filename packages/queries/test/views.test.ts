@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { viewsContractTests, viewsStandIn } from "../api-test/views.ts";
 import type { Block, Listed, View } from "../src/api/types.ts";
-import type { Views } from "../src/api/views.ts";
 import {
   c1,
   cause,
@@ -12,6 +11,9 @@ import {
   nothingWaits,
   unavailable,
 } from "./queries.ts";
+
+/** The ones that this part already makes. */
+type Made = ReturnType<ReturnType<typeof installation>["views"]>;
 
 /** What each view reads, besides what all of them do, and whose it is. */
 const own = {
@@ -44,12 +46,12 @@ const own = {
   configuration: [["configuration-view.view", "Administração"]],
   configurationHistory: [["configuration-view.revisions", "Administração"]],
   quota: [["provider-usage.view", "Administração"]],
-} as const satisfies Record<keyof Views, readonly (readonly [keyof typeof failing, string])[]>;
-const names = Object.keys(own) as (keyof Views)[];
+} as const satisfies Record<keyof Made, readonly (readonly [keyof typeof failing, string])[]>;
+const names = Object.keys(own) as (keyof Made)[];
 const readings = names.flatMap((name) =>
   own[name].map(([reading, context]) => ({ name, reading, context })),
 );
-async function ask(views: Views, name: keyof Views): Promise<Listed> {
+async function ask(views: Made, name: keyof Made): Promise<Listed> {
   if (name === "definitionHistory") return await views[name]({ limit: 50 });
   if (name === "tickets") return await views[name]({ source: null });
   if (name !== "ticket") return await views[name]();
@@ -58,10 +60,11 @@ async function ask(views: Views, name: keyof Views): Promise<Listed> {
   return answer;
 }
 
-viewsContractTests("stand-in", async () => {
+/** What the stand-in answers in each setup. */
+function standIns() {
   const showing = (view: View) => () => {
     const views = viewsStandIn();
-    for (const name of names) views.shown[name] = view;
+    for (const name of [...names, "works", "work"] as const) views.shown[name] = view;
     return views;
   };
   return {
@@ -69,7 +72,8 @@ viewsContractTests("stand-in", async () => {
     broken: showing({ complete: false, blocks: [unavailable()] }),
     unknown: () => Object.assign(viewsStandIn(), { unknown: "nothing" }),
   };
-});
+}
+viewsContractTests("stand-in", async () => standIns());
 
 viewsContractTests("real", async () => {
   const { views } = installation();
@@ -77,10 +81,11 @@ viewsContractTests("real", async () => {
   const broken = names.map((name) => [name, () => ask(views(failing[own[name][0][0]]), name)]);
   const empty = installation();
   empty.ticketSituation.tickets = [];
+  const { whole, broken: lacking, unknown } = standIns();
   return {
-    whole: () => views(),
-    broken: () => Object.fromEntries(broken) as Views,
-    unknown: () => empty.views(),
+    whole: () => Object.assign(whole(), views()),
+    broken: () => Object.assign(lacking(), Object.fromEntries(broken) as Made),
+    unknown: () => Object.assign(unknown(), empty.views()),
   };
 });
 
