@@ -241,7 +241,13 @@ test("a signal in the middle of an export leaves nothing in the folder of the pe
     return true;
   });
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  for (const signal of signals) await cut(said(typed), () => process.emit(signal, signal));
+  for (const signal of signals) {
+    await cut(said(typed), () => {
+      process.emit(signal, signal);
+      // Who closes a terminal sends two: the second one does not end the process before it cleans up.
+      expect(process.emit(signal, signal)).toBe(true);
+    });
+  }
   expect(received).toEqual(signals);
   vi.unstubAllEnvs();
   expect(await said(typed)).toMatchObject({ code: 0 });

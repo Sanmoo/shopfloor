@@ -942,7 +942,7 @@ git push origin 6432911e7a68add8ba5d609b946d5734a403e242:refs/heads/minha-branch
 - **Olhe o que saiu antes de publicar, e não envie `refs/factory-export` inteiro.** O commit que a Factory faz para salvar trabalho leva tudo o que não é ignorado, e pode ter um `.env`. Um avulso pode ter o que o agente tirou de propósito, como uma credencial. Por isso o arquivo só abre para o seu usuário.
 - **«Repository lacks these prerequisite commits»** num clone raso: rode antes `git fetch --unshallow`.
 - **«operation not permitted» ao gravar** quase sempre é um disco que não aceita links, como um pendrive. Exporte para uma pasta do disco da máquina e copie de lá.
-- **`Ctrl+C` no meio da exportação** não deixa nada na pasta. Com o Controlador rodando, quem grava é ele: a linha acaba, e o arquivo aparece mesmo assim.
+- **`Ctrl+C` no meio da exportação, ou fechar a janela do terminal,** não deixa nada na pasta. Com o Controlador rodando, quem grava é ele: a linha acaba, e o arquivo aparece mesmo assim.
 - **Uma pasta oculta, que começa por `.` e termina em `.tmp`, ao lado do arquivo** é de uma exportação que caiu. Pode apagar.
 
 ### Quando a Factory não consegue publicar

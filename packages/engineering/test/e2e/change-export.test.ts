@@ -1,5 +1,6 @@
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { runGit } from "@factory/shared/command";
 import { assert, expect, test, type TestContext } from "vitest";
 import {
   changeExportContractTests,
@@ -7,7 +8,7 @@ import {
   sampleReference,
 } from "../../api-test/change-export.ts";
 import { git, refsOf } from "../git.ts";
-import { w1 } from "./engineering.ts";
+import { programOf, w1 } from "./engineering.ts";
 import { branch, working } from "./working.ts";
 
 changeExportContractTests("stand-in", async () => {
@@ -187,4 +188,21 @@ test("a commit that came right before a fall leaves too, with its content, and n
   assert(answer.kind === "exported");
   expect(await place.openFile(answer.file, start)).toEqual({ [name]: c1 });
   expect(await git(place.clean, ["show", `${c1}:code.txt`])).toBe("c1");
+});
+
+test("a stop in the middle of an export ends only after the folder is clean", async (t) => {
+  const place = await exporting(t);
+  const { run, module, folder } = place;
+  await place.save();
+  let left: Promise<readonly string[]> | undefined;
+  run.mockImplementation(async (command) => {
+    if (programOf(command) === "bundle")
+      left = module()
+        .stop()
+        .then(() => readdir(folder));
+    return await runGit(command);
+  });
+  const exported = module().changeExport.exportCommits({ unit: w1, into: folder });
+  await expect(exported).rejects.toThrow("cannot be read: failed");
+  expect(await left).toEqual([]);
 });
