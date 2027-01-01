@@ -6,7 +6,7 @@ import type { runGit } from "@factory/shared/command";
 import type { GitHub } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import type { LocalRepositories, NotBrought } from "../application/ports.ts";
-import { emergencyTrailer, factoryEmail } from "../domain/inspection.ts";
+import { agentEmail, emergencyTrailer, factoryEmail } from "../domain/inspection.ts";
 import { unitRef } from "../domain/repository.ts";
 import { type Command, createGit, minute, type Ran } from "./git.ts";
 import { endGitIn } from "./leftovers.ts";
@@ -322,6 +322,16 @@ export function createLocalRepositories(deps: {
       );
       const emergencies = [...linesIn(byAuthor.output), ...linesIn(byTrailer.output)];
       return { kind: "read", emergencies: [...new Set(emergencies)], largeFiles };
+    },
+
+    async messagesIn({ number, commit, without }) {
+      const args = ["log", "-z", "--format=%H%B", `--committer=<${agentEmail}>`];
+      const command = { maxOutputBytes: largestList };
+      const read = await run(folderOf(number), [...args, commit, `^${without}`], command);
+      if (read.kind !== "done") return { kind: "failed" };
+      const each = read.output.toString().split("\0").filter(Boolean);
+      const messages = each.map((text) => ({ commit: text.slice(0, 40), message: text.slice(40) }));
+      return { kind: "read", messages };
     },
 
     async workflowsIn({ number, commit, without }) {

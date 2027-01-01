@@ -21,6 +21,7 @@ import {
   type Judgement,
   keptBy,
   reasonsIn,
+  reasonsInMessages,
 } from "../domain/inspection.ts";
 import { withLossSeen } from "../domain/preservation.ts";
 import type { Debts } from "./debts.ts";
@@ -148,8 +149,12 @@ export function createInspect(deps: {
     const received = tips.length > 0 ? await receiving.receive(request, change, tips) : null;
     if (received?.kind === "kept") {
       const commits = await receiving.study(change, state);
+      const { commit } = commits;
+      // Who may only read cannot write a message again.
+      const closings = request.mayModify ? await receiving.closingsOf(change, commit) : [];
+      const all = [...reasons, ...reasonsInMessages(closings, commit)];
       return await record(request, look, received, (current) =>
-        judged(current, request, commits, reasons, deps.now()),
+        judged(current, request, commits, all, deps.now()),
       );
     }
     if (received !== null && reasons.length === 0)

@@ -1,4 +1,4 @@
-import { factoryEmail } from "../domain/inspection.ts";
+import { agentEmail, factoryEmail } from "../domain/inspection.ts";
 
 /**
  * The programs that the Factory runs in a sandbox, with `sh`. The paths come as arguments. What the image or the agent configured
@@ -39,7 +39,7 @@ rm -rf "$checkout"
 git init --quiet --object-format=sha1 --template= --initial-branch="$branch" "$checkout"
 cd "$checkout"
 git config user.name 'Factory Builder'
-git config user.email factory-builder@users.noreply.invalid
+git config user.email ${agentEmail}
 git config commit.gpgSign false
 # The branch has no commit yet: there are no files that the fetch could leave behind.
 git fetch --quiet --no-write-fetch-head --update-head-ok "$bundle" "$@"

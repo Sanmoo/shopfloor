@@ -202,6 +202,7 @@ type Remote = {
 };
 /** A commit that a unit keeps. */
 type Kept = { readonly number: number; readonly unit: string; readonly commit: string };
+type Message = { readonly commit: string; readonly message: string };
 type Range = { readonly number: number; readonly commit: string; readonly without: string };
 /** `limited`: nothing was tried, and GitHub answers again at `retryAt`. */
 export type NotBrought =
@@ -263,6 +264,12 @@ export type LocalRepositories = {
   faultsIn(
     range: Range,
   ): Promise<({ readonly kind: "read" } & Faults) | { readonly kind: "failed" }>;
+  /** What the agent wrote in those commits. The ones of others may have come with the target, and who makes one again makes it its own. */
+  messagesIn(
+    range: Range,
+  ): Promise<
+    { readonly kind: "read"; readonly messages: readonly Message[] } | { readonly kind: "failed" }
+  >;
   /** The files of `.github/workflows/` that are not the same in the two commits, also the ones that one of them does not have. */
   workflowsIn(
     range: Range,

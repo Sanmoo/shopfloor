@@ -38,12 +38,17 @@ export type CheckoutState = TipsRead & {
 export const factoryEmail = "factory@users.noreply.invalid";
 export const emergencyTrailer = "Factory-Emergency:";
 
+/** Who makes the commits of the agent. The checkout is given with it. If the image or the agent sets another one, nobody looks at their messages. */
+export const agentEmail = "factory-builder@users.noreply.invalid";
+
 export type Faults = {
   /** The commits of the Factory, by the author or by the trailer. */
   readonly emergencies: readonly string[];
   /** Over 100 MiB. */
   readonly largeFiles: readonly string[];
 };
+/** What a commit says that closes an issue. */
+export type Closing = { readonly commit: string; readonly text: string };
 type Tip = { readonly commit: string; readonly isRelated: boolean };
 /** What came from the sandbox, read here. */
 export type Received = Tip &
@@ -132,6 +137,18 @@ const reasonsOf = ({ emergencies, largeFiles }: Faults): Fact[] => [
       ]
     : []),
 ];
+
+/** `tip`: of the delivery. With it, the agent sees that the content is the same. */
+export function reasonsInMessages(closings: readonly Closing[], tip: string): readonly Fact[] {
+  if (closings.length === 0) return [];
+  const told = closings.map(({ commit, text }) => `${shortOf(commit)} says ${quoted(text)}`);
+  return [
+    {
+      code: "closes-issue",
+      text: `When your work is merged, GitHub would close an issue or a pull request because of the messages of these commits: ${listed(told)}. Change only these messages, and keep the rest of what each one says: take out the form of \`close\`, \`fix\` or \`resolve\` that comes right before the issue, as in \`For #12\`. Do it also if it is the issue of your task: the pull request closes it. Use \`git commit --amend\` with \`--message\` for the last commit. For an earlier one, use \`git rebase --interactive --rebase-merges\`, with \`GIT_SEQUENCE_EDITOR\` set to a command that adds a line \`break\` after the line of each of these commits, also of a \`merge\`, and amend each one where it stops. Right after that, \`git diff ${shortOf(tip)} HEAD\` must show nothing.`,
+    },
+  ];
+}
 
 /** The commit that the sandbox got for the occurrence. */
 export function givenTo(

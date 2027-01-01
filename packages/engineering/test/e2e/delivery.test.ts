@@ -1,6 +1,6 @@
 import { scenarios } from "@factory/shared/scenarios";
 import { assert, expect, type TestContext } from "vitest";
-import { commitOnly, git } from "../git.ts";
+import { commitOnly, commitTo, git } from "../git.ts";
 import { engineeringFor, w1 } from "./engineering.ts";
 import { sandboxesOf } from "./sandboxes.ts";
 
@@ -15,6 +15,10 @@ async function begin(t: TestContext) {
     ...place,
     inside,
     answer: { kind: "nothing" } as object,
+    /** Of the repository on GitHub. */
+    path: "",
+    /** Before the agent wrote the messages again. */
+    tip: "",
     prepare: () => answered(place.module().changeAroundActivity.prepare(request)),
     inspect: () => {
       const { changeAroundActivity } = place.module();
@@ -33,6 +37,7 @@ scenarios(import.meta.filename, begin, {
     repository,
   ) => {
     const { path } = await world.publish(repository, 777);
+    world.path = path;
     await commitOnly(path, "refs/heads/main", {
       "README.md": "shop\n",
       "src/pay.ts": "one\n",
@@ -74,6 +79,21 @@ scenarios(import.meta.filename, begin, {
   "que ele criou {code} e o pôs na lista de exclusão do repositório": async ({ inside }, path) => {
     await inside(`echo hidden > ${path}; mkdir -p .git/info; echo ${path} > .git/info/exclude`);
   },
+  "que ele fez um commit com cada um destes textos no corpo da mensagem:": async (
+    { inside },
+    rows,
+  ) => {
+    for (const [index, [message]] of rows.entries())
+      await inside(
+        `echo ${index} > ${index}.txt; git add .; git commit --quiet -m change -m '${message}'`,
+      );
+  },
+  "que a `main` ganhou um commit com a mensagem {code}, e ele o trouxe num merge que diz {code}":
+    async ({ inside, path }, message, merge) => {
+      await commitTo(path, "refs/heads/main", message);
+      await inside(`git fetch --quiet ${path} main
+      git merge --quiet --message '${merge}' FETCH_HEAD`);
+    },
   "que o `git status` dele diz que não falta nada": async ({ inside }) => {
     expect(await inside("git status --porcelain")).toBe("");
   },
@@ -85,6 +105,37 @@ scenarios(import.meta.filename, begin, {
       git rebase --continue > ../out 2>&1; git rebase --continue > ../out 2>&1`);
   },
 
+  "ele refaz só essas mensagens, do jeito que a Factory disse": async (world) => {
+    const { inside, answer } = world;
+    world.tip = await inside("git rev-parse HEAD");
+    const text = JSON.stringify(answer);
+    const commits = [...text.matchAll(/(\w{7}) says/g)].map(([, commit]) => commit);
+    const edit = `sed -i -E '/^(pick|merge -C) (${commits.join("|")})/a break'`;
+    await inside(`export GIT_SEQUENCE_EDITOR="${edit}"
+      git rebase --quiet --interactive --rebase-merges origin/main > ../out 2>&1
+      while test -d .git/rebase-merge; do
+        git commit --quiet --amend --message 'For #12'
+        git rebase --continue > ../out 2>&1
+      done`);
+  },
+
+  "a Factory devolve a entrega, e diz quais commits são, e o trecho de cada um:": async (
+    { answer, inside },
+    rows,
+  ) => {
+    const told: string[] = [];
+    for (const [message, closing] of rows) {
+      const commit = await inside(`git log --fixed-strings --grep '${message}' --format=%H`);
+      told.unshift(`${commit.slice(0, 7)} says \`${closing}\``);
+    }
+    const text = expect.stringContaining(`these commits: ${told.join(", ")}. `);
+    expect(answer).toEqual({ kind: "correctable", reasons: [{ code: "closes-issue", text }] });
+  },
+  "o código é o mesmo de antes": async ({ inside, tip, expectSound }) => {
+    expect(await inside(`git diff ${tip} HEAD`)).toBe("");
+    expect(await inside("git log --format=%s origin/main..HEAD")).toContain("Closes #7");
+    await expectSound();
+  },
   "a Factory devolve a entrega, e diz ao agente, em inglês:": ({ answer }, rows) => {
     expect(answer).toMatchObject({
       kind: "correctable",

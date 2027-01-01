@@ -2,7 +2,7 @@ import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { assert, expect, test } from "vitest";
 import { temporaryFolder } from "../folder.ts";
-import { commitOnly, git } from "../git.ts";
+import { commitOnly, commitTo, git } from "../git.ts";
 import { w1 } from "./engineering.ts";
 import { activity, branch, working } from "./working.ts";
 
@@ -46,6 +46,35 @@ test("a commit of the Factory is corrected, also with other words, and only anot
   const c2 = await commit("c2");
   expect(await inspect(3)).toEqual(acceptable(c2));
   expect(versionsOf(w1)).toEqual([c2]);
+  await expectSound();
+});
+
+test("only a message that the agent itself committed comes back, also if it only repeats the one of another", async (t) => {
+  const { inside, inspect, provider, start, expectSound } = await working(t);
+  const path = await provider.repository("acme/shop");
+  const old = await commitTo(path, "refs/heads/main", "Closes #7, fixes #1");
+  const bring = (how: string) => inside(`git fetch --quiet ${path} main; git merge ${how}`);
+  await bring("--quiet --no-ff --no-edit FETCH_HEAD");
+  // The history of the target is written again, and nothing there has the first one.
+  await git(path, ["update-ref", "refs/heads/main", start]);
+  await commitTo(path, "refs/heads/main", "Fixes #8");
+  await bring("--quiet --strategy=ours --no-edit FETCH_HEAD");
+  const merged = await inside("git rev-parse HEAD; git log --format=%s");
+  expect(merged).toMatch(/Fixes #8[^]*Closes #7/);
+  expect(await inspect(1)).toEqual(acceptable(merged.slice(0, 40)));
+
+  await inside(`git reset --quiet --hard origin/main; git cherry-pick ${old} > ../out`);
+  await bring("--squash -Xtheirs FETCH_HEAD > ../out 2>&1; git commit --quiet --no-edit");
+  const [squashed, picked] = (await inside("git log -2 --abbrev=7 --format=%h")).split("\n");
+  await inside(`GIT_COMMITTER_EMAIL=factory@users.noreply.invalid git commit --quiet --allow-empty \\
+    --author='Factory <factory@users.noreply.invalid>' -m 'Fixes #9'`);
+  const answer = await inspect(2);
+  expect(answer).toMatchObject(correctable("closes-issue", "emergency-commit"));
+  const told = `these commits: ${squashed} says \`Fixes #8\`, ${picked} says \`Closes #7\`, ${picked} says \`fixes #1\`. `;
+  expect(JSON.stringify(answer)).toContain(told);
+
+  await inside("git reset --quiet --soft origin/main; git commit --quiet -m 'For #7 and #8'");
+  expect(await inspect(3)).toMatchObject({ kind: "acceptable" });
   await expectSound();
 });
 

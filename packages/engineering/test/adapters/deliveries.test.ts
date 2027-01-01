@@ -295,11 +295,13 @@ test("nobody knows what `git` did not say about the commits", async (t) => {
     expect(await whenBroken("rev-list", times, refused, faults)).toEqual(failed);
   expect(await whenBroken("cat-file", 1, refused, faults)).toEqual(failed);
   expect(await faults()).toEqual({ kind: "read", emergencies: [], largeFiles: [] });
+  const messages = () => repositories.messagesIn(range);
+  expect(await whenBroken("log", 1, refused, messages)).toEqual(failed);
   const workflows = () => repositories.workflowsIn(range);
   expect(await whenBroken("diff-tree", 1, refused, workflows)).toEqual(failed);
 });
 
-test("a commit of the Factory is known by its author, or by a line of its message", async (t) => {
+test("a commit of the Factory is known by its author, or by a line of its message, and one of the agent by its committer", async (t) => {
   const { sandbox, start, repositories, receive, send } = await begin(t);
   const make = async (author: string, message: string) => {
     const made = ["-c", "user.name=Factory", "-c", `user.email=${author}`, "commit-tree"];
@@ -307,10 +309,11 @@ test("a commit of the Factory is known by its author, or by a line of its messag
     await git(sandbox, ["update-ref", "refs/heads/main", commit]);
     return commit;
   };
+  const agent = "factory-builder@users.noreply.invalid";
   await make("factory@users.noreply.invalid.example", "about Factory-Emergency: x");
   const author = await make("factory@users.noreply.invalid", "another message");
-  const trailer = await make("agent@example.invalid", "wip\n\nFactory-Emergency: 0");
-  const tip = await make("agent@example.invalid", "x");
+  const trailer = await make(agent, "wip\n\nFactory-Emergency: 0");
+  const tip = await make(agent, "x");
   expect(await receive(tip, (into) => send(into, tip))).toEqual({ kind: "kept" });
   const range = { number: 777, commit: tip, without: start };
   expect(await repositories.faultsIn(range)).toEqual({
@@ -318,6 +321,11 @@ test("a commit of the Factory is known by its author, or by a line of its messag
     emergencies: [author, trailer],
     largeFiles: [],
   });
+  const messagesSince = (without: string) => repositories.messagesIn({ ...range, without });
+  const last = { commit: tip, message: "x\n" };
+  const first = { commit: trailer, message: "wip\n\nFactory-Emergency: 0\n" };
+  expect(await messagesSince(start)).toEqual({ kind: "read", messages: [last, first] });
+  expect(await messagesSince(trailer)).toEqual({ kind: "read", messages: [last] });
 });
 
 test("the workflows that changed, came or went away, and nothing else", async (t) => {
