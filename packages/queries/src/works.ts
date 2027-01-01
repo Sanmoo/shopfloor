@@ -28,11 +28,14 @@ export function works(
       ended
         ? ["Trabalho", "Título", "Desfecho", "Fim", "Gasto"]
         : ["Trabalho", "Título", "Estado", "Desde", "Gasto"],
-      readable.map(({ ticket, cycle, status, queue, outcome, spent }) => [
+      readable.map(({ ticket, cycle, status, queue, outcome, spent, retainedSince }) => [
         `${ticket.reference} w${cycle}`,
         ticket.title,
         ...(outcome
-          ? [outcomes[outcome.kind], show(outcome.at)]
+          ? [
+              `${outcomes[outcome.kind]}${retainedSince === null ? "" : ", com progresso por guardar"}`,
+              show(outcome.at),
+            ]
           : [[status.text, queue?.waitsFor?.text ?? []].flat().join(": "), show(status.since)]),
         spentOn(spent),
       ]),
