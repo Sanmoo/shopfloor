@@ -1,5 +1,5 @@
 import { runGit } from "@factory/shared/command";
-import { expect, test, vi } from "vitest";
+import { expect, test, type TestContext, vi } from "vitest";
 import {
   pullRequestIntegrationContractTests,
   pullRequestIntegrationStandIn,
@@ -91,108 +91,116 @@ pullRequestIntegrationContractTests("real", async (t) => {
 type Act = (path: string, head: string) => Promise<{ commit: string; base: string }>;
 const main = "refs/heads/main";
 const release = "refs/heads/release/2.x";
-const acts: Readonly<Record<string, { act: Act; branch: string | null }>> = {
-  "a merge": {
-    act: async (path, head) => ({ commit: await mergeTo(path, main, head, "merge"), base: "main" }),
-    branch: null,
+const straight: Readonly<Record<string, Act>> = {
+  "a merge": async (path, head) => ({
+    commit: await mergeTo(path, main, head, "merge"),
+    base: "main",
+  }),
+  "a squash": async (path, head) => ({
+    commit: await mergeTo(path, main, head, "squash"),
+    base: "main",
+  }),
+  "a rebase": async (path, head) => ({
+    commit: await mergeTo(path, main, head, "rebase"),
+    base: "main",
+  }),
+};
+const withOthers: Readonly<Record<string, Act>> = {
+  "the merge queue, in a branch of its own, with another one after it": async (path, head) => {
+    const queue = "refs/heads/gh-readonly-queue/main/pr-1";
+    await git(path, ["update-ref", queue, main]);
+    const commit = await mergeTo(path, queue, head, "merge");
+    await commitTo(path, queue, "another one", "another.txt");
+    await git(path, ["update-ref", main, queue]);
+    await git(path, ["update-ref", "-d", queue]);
+    return { commit, base: "main" };
   },
-  "a squash": {
-    act: async (path, head) => ({
-      commit: await mergeTo(path, main, head, "squash"),
-      base: "main",
-    }),
-    branch: null,
+  "a merge by hand, pushed with another commit over it": async (path, head) => {
+    const commit = await mergeTo(path, main, head, "merge");
+    await commitTo(path, main, "by hand", "hand.txt");
+    return { commit, base: "main" };
   },
-  "a rebase": {
-    act: async (path, head) => ({
-      commit: await mergeTo(path, main, head, "rebase"),
-      base: "main",
-    }),
-    branch: null,
+  "a merge into another branch, which was merged into the target": async (path, head) => {
+    const other = "refs/heads/other";
+    await git(path, ["update-ref", other, main]);
+    const commit = await mergeTo(path, other, head, "squash");
+    await mergeTo(path, main, other, "merge");
+    return { commit, base: "other" };
   },
-  "the merge queue, in a branch of its own, with another one after it": {
-    async act(path, head) {
-      const queue = "refs/heads/gh-readonly-queue/main/pr-1";
-      await git(path, ["update-ref", queue, main]);
-      const commit = await mergeTo(path, queue, head, "merge");
-      await commitTo(path, queue, "another one", "another.txt");
-      await git(path, ["update-ref", main, queue]);
-      await git(path, ["update-ref", "-d", queue]);
-      return { commit, base: "main" };
-    },
-    branch: null,
-  },
-  "a merge by hand, pushed with another commit over it": {
-    async act(path, head) {
-      const commit = await mergeTo(path, main, head, "merge");
-      await commitTo(path, main, "by hand", "hand.txt");
-      return { commit, base: "main" };
-    },
-    branch: null,
-  },
-  "a merge into another branch, which was merged into the target": {
-    async act(path, head) {
-      const other = "refs/heads/other";
-      await git(path, ["update-ref", other, main]);
-      const commit = await mergeTo(path, other, head, "squash");
-      await mergeTo(path, main, other, "merge");
-      return { commit, base: "other" };
-    },
-    branch: null,
-  },
-  "somebody changed where it goes": {
-    act: async (path, head) => ({
-      commit: await mergeTo(path, release, head, "merge"),
-      base: "release/2.x",
-    }),
-    branch: "release/2.x",
-  },
-  "the same, and only what it changed came to the target": {
-    async act(path, head) {
-      const commit = await mergeTo(path, release, head, "squash");
-      await mergeTo(path, main, head, "squash");
-      return { commit, base: "release/2.x" };
-    },
-    branch: "release/2.x",
+};
+const toAnother: Readonly<Record<string, Act>> = {
+  "somebody changed where it goes": async (path, head) => ({
+    commit: await mergeTo(path, release, head, "merge"),
+    base: "release/2.x",
+  }),
+  "the same, and only what it changed came to the target": async (path, head) => {
+    const commit = await mergeTo(path, release, head, "squash");
+    await mergeTo(path, main, head, "squash");
+    return { commit, base: "release/2.x" };
   },
 };
 
-test("with the real `git`, each way to merge: the commit that GitHub says is in the target, or it is not", async (t) => {
+const patience = { timeout: 9_000, interval: 5 };
+
+/** Merges one pull request in each of these ways, and waits for the first cycle to look for all of them. */
+async function mergedIn(t: TestContext, ways: Readonly<Record<string, Act>>) {
   const place = await merging(t);
-  const { path, open, clock, observedIntegration, ownOf, expectSound } = place;
+  const { path, open, clock, observedIntegration, ownOf } = place;
   await git(path, ["branch", "release/2.x"]);
-  const names = Object.keys(acts);
-  const ones = new Map<string, { unit: string; one: PullRequestState }>();
-  for (const [index, name] of names.entries()) {
+  const ones = new Map<string, PullRequestState>();
+  const names = new Map<string, string>();
+  for (const [index, name] of Object.keys(ways).entries()) {
     const unit = index === 0 ? w1 : unitOf(index);
-    ones.set(name, { unit, one: await open(unit, `${index}`) });
+    names.set(unit, name);
+    ones.set(unit, await open(unit, `${index}`));
   }
   // The target moves while the team reviews.
   await commitTo(path, main, "a2", "a2.txt");
-  for (const [name, { one }] of ones) {
-    const { commit, base } = await acts[name]!.act(path, `refs/heads/${one.head}`);
+  for (const [unit, one] of ones) {
+    const { commit, base } = await ways[names.get(unit)!]!(path, `refs/heads/${one.head}`);
     Object.assign(one, { state: "merged", mergeCommit: commit, base });
   }
-  const branches = () => {
-    const told = new Map(observedIntegration.received.map(({ unit, branch }) => [unit, branch]));
-    return Object.fromEntries(names.map((name) => [name, told.get(ones.get(name)!.unit)]));
+  await clock.advance(60_000);
+  await vi.waitFor(() => {
+    for (const unit of ones.keys()) {
+      const { readAt, merge } = ownOf(unit);
+      expect(readAt).not.toBeNull();
+      expect(merge!.soughtAt).toBe(readAt);
+    }
+  }, patience);
+  return {
+    ...place,
+    /** What Steering was told, after it was told of each one. */
+    told: async () => {
+      await vi.waitFor(() => {
+        for (const unit of ones.keys()) expect(ownOf(unit).merge!.isTold).toBe(true);
+      }, patience);
+      return observedIntegration.received.map(
+        ({ unit, branch }) => `${names.get(unit)}: ${branch ?? "the target"}`,
+      );
+    },
   };
-  const expected = Object.fromEntries(names.map((name) => [name, acts[name]!.branch]));
-  const patience = { timeout: 9_000, interval: 5 };
+}
+
+test.for([
+  ["straight", straight],
+  ["with commits of others", withOthers],
+] as const)(
+  "with the real `git`, each way to bring it to the target, %s: the commit that GitHub says is there",
+  async ([, ways], t) => {
+    const { told, expectSound } = await mergedIn(t, ways);
+    const each = Object.keys(ways).map((way) => `${way}: the target`);
+    expect((await told()).sort()).toEqual(each.sort());
+    await expectSound();
+  },
+);
+
+test("with the real `git`, each way to bring it only to another branch: the second cycle says so", async (t) => {
+  const { clock, observedIntegration, told, expectSound } = await mergedIn(t, toAnother);
+  expect(observedIntegration.received).toEqual([]);
   await clock.advance(60_000);
-  const integrated = names.filter((name) => expected[name] === null);
-  await vi.waitFor(() => {
-    expect(observedIntegration.received).toHaveLength(integrated.length);
-    for (const { unit } of ones.values())
-      expect(ownOf(unit)).toMatchObject({ merge: { soughtAt: ownOf(unit).readAt } });
-  }, patience);
-  expect(observedIntegration.received.every(({ branch }) => branch === null)).toBe(true);
-  await clock.advance(60_000);
-  await vi.waitFor(() => expect(branches()).toEqual(expected), patience);
-  await vi.waitFor(() => {
-    for (const { unit } of ones.values()) expect(ownOf(unit).merge!.isTold).toBe(true);
-  }, patience);
-  expect(observedIntegration.received).toHaveLength(names.length);
+  const each = Object.keys(toAnother).map((way) => `${way}: release/2.x`);
+  expect((await told()).sort()).toEqual(each.sort());
   await expectSound();
 });
 
@@ -206,7 +214,6 @@ test("the Work is canceled, a person merges it, and Steering fails while the Con
   Object.assign(one, { state: "merged", mergeCommit: commit });
   const answer = await module().pullRequestIntegration.read({ units: [w1] });
   expect(answer.units).toEqual([{ unit: w1, integration: { kind: "integrated" } }]);
-  const patience = { timeout: 9_000, interval: 5 };
   await vi.waitFor(() => expect(observedIntegration.failures).toBe(2), patience);
 
   const again = await restart();
@@ -227,7 +234,10 @@ test("a merge that nobody finds, while the target moves and is written again: th
   const place = await merging(t);
   const { path, a1, open, clock, database, directory, folderOf, ownOf, module, run } = place;
   const one = await open(w1);
-  changesIn(database, clock).update(w1, (current) => ({ ...current, startCommit: a1 }));
+  changesIn(database, clock).update(w1, (current) => ({
+    ...current,
+    startCommit: a1,
+  }));
   Object.assign(one, { state: "merged", mergeCommit: "d".repeat(40) });
   const names = async () => (await refsOf(folderOf(777))).map((line) => line.split(" ")[0]);
   const before = await names();
@@ -251,7 +261,10 @@ test("a merge that nobody finds, while the target moves and is written again: th
   expect(await names()).toEqual(before);
   // To list all the history each minute would change nothing.
   expect(run.mock.calls.map(([command]) => programOf(command))).not.toContain("rev-list");
-  const exported = await module().changeExport.exportCommits({ unit: w1, into: directory });
+  const exported = await module().changeExport.exportCommits({
+    unit: w1,
+    into: directory,
+  });
   expect(exported).toEqual({ kind: "nothing-kept" });
 });
 
