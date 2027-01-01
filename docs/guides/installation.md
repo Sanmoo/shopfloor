@@ -14,9 +14,11 @@ A **Factory** transforma Tickets, que são issues do GitHub, em PRs. Ela roda na
 | **Definição**   | O repositório Git em que o time diz como a Factory trabalha: agentes, passos, alvos |
 | **Sandbox**     | Uma máquina isolada, na Lizard, em que rodam os comandos dos agentes                |
 | **Provedor**    | A conta da Lizard em que a Factory cria as Sandboxes, como está no `config.yaml`    |
-| **Vaga**        | O lugar de uma Sandbox. Cada Trabalho ocupa uma, e nesta Release há uma só          |
+| **Vaga**        | O lugar de uma Sandbox. Nesta Release há uma só: um Trabalho por vez tem um agente  |
 | **Trabalho**    | O que a Factory faz por um Ticket, do começo ao PR                                  |
 | **Execução**    | A parte da Factory que roda os agentes. Aparece nas mensagens                       |
+
+**Na primeira vez, siga esta ordem:** [o que a máquina precisa ter](#o-que-a-máquina-precisa-ter), [baixar e extrair](#baixar-e-extrair), [pôr `factory` no `PATH`](#pôr-factory-no-path), [as pastas](#as-pastas), [o GitHub App](#o-github-app), [a conta da Lizard](#a-conta-da-lizard), [o login da Anthropic](#o-login-da-anthropic), [o `config.yaml`](#o-configyaml), [aplicar e iniciar](#aplicar-iniciar-e-parar), [o ambiente de cada alvo](#o-ambiente-de-cada-alvo) e [a Definição](usage.md#escrever-a-definição). Por último, se quiser, [o systemd](#deixar-rodando-com-o-systemd).
 
 Nos exemplos, a pessoa se chama `ana`, e a Instalação fica em `/home/ana/factory`. Rode tudo com o usuário que vai rodar a Factory, sem `sudo`, menos onde o comando o traz.
 
@@ -46,7 +48,7 @@ Depois, o comando do `bwrap`, na tabela, tem de responder `0`.
 
 ## Baixar e extrair
 
-As Releases ficam em <https://github.com/Sanmoo/shopfloor/releases>. A primeira é a 0.1.0: se ela ainda não aparece lá, não há o que baixar.
+As Releases ficam em <https://github.com/Sanmoo/shopfloor/releases>. Os comandos trazem o número da 0.1.0: se você baixar outra, troque-o em todos.
 
 1. Crie a pasta da Instalação, que só o seu usuário abre. O caminho inteiro dela tem de ser curto: a Factory recusa um de mais de 87 bytes.
 
@@ -244,7 +246,8 @@ timeZone: UTC # o fuso das telas, como America/Sao_Paulo ou -03:00
 
    ```text
    Identidade do comando: 1-7c1a5333-909a-4791-aa7c-8e47a88bed52
-   A parada começou. O Controlador sai quando nada mais estiver rodando e o progresso estiver guardado. Veja o que falta: `factory status`.
+   A parada começou. O Controlador sai quando nada mais estiver rodando e o progresso estiver guardado.
+   Veja o que falta: `factory status`.
    ```
 
 **Para mudar a configuração depois,** edite o `config.yaml` e repita os passos 1 e 2. O Controlador pode estar rodando.
@@ -403,6 +406,8 @@ Daí em diante:
    factory config apply
    ```
 
+Uma issue que a Factory já atendeu antes da troca não entra outra vez. Para pedir mais, abra outra.
+
 ## O GitHub App
 
 A Factory age no GitHub como um App seu, e não como uma pessoa. O App tem de ser **privado:** assim, só pode ser instalado na conta dona dele. Por isso, crie-o na conta, de pessoa ou de organização, que é dona dos alvos. Os nomes dos botões são os do site em dezembro de 2026.
@@ -498,13 +503,7 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
 
 ### Trocar ou tirar um Provedor
 
-`capacity`, `key` e `size` podem mudar a qualquer hora. A chave nova tem de ser do mesmo projeto: para usar outro, troque o Provedor, como abaixo. Já `name`, `type`, `project` e `region` não mudam com uma Sandbox ou uma Vaga em uso, nem o Provedor sai do arquivo. `factory config apply` recusa e diz quem o usa:
-
-```text
-O Provedor `main` ainda tem Sandbox ou Vaga em uso, e não pode sair.
-```
-
-Sem isso, a Factory perderia o caminho até a Sandbox, e ela continuaria rodando e sendo cobrada. Para trocar um Provedor em uso:
+`capacity`, `key` e `size` podem mudar a qualquer hora. A chave nova tem de ser do mesmo projeto: para usar outro, troque o Provedor, como abaixo. Já `name`, `type`, `project` e `region` não mudam com uma Sandbox ou uma Vaga em uso, nem o Provedor sai do arquivo. `factory config apply` recusa: «O Provedor `main` ainda tem Sandbox ou Vaga em uso, e não pode sair.» Sem isso, a Factory perderia o caminho até a Sandbox, e ela continuaria rodando e sendo cobrada. Para trocar um Provedor em uso:
 
 1. Mude a `capacity` dele para 0, acrescente o novo com `capacity: 1` e aplique. O Trabalho que já começou continua no antigo, e o seguinte vai para o novo. Se o novo é de outro projeto, grave a chave dele em outro arquivo, como `lizard-key-2`, e ponha esse nome no `key` dele. **Guarde a antiga até o passo 3:** é com ela que a Factory encerra a última Sandbox.
 2. Espere a última Sandbox do antigo acabar.
@@ -759,7 +758,9 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
    ```
 
    ```text
-   O Controlador já está parado. O banco `records/administration/records.db` não abre: ele está estragado. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam, sem esta parte.
+   O Controlador já está parado. O banco `records/administration/records.db` não abre: ele está
+   estragado. Nada foi feito. Siga «Registro estragado», no guia de instalação. As leituras continuam,
+   sem esta parte.
    ```
 
    Se a resposta é outra, veja se `factory status` diz «O Controlador está parado.»: basta para seguir.
@@ -770,10 +771,10 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 
    ```sh
    factory work --ended --limit 1000
-   factory work 'acme/app#41' export ~/exportados
+   factory work 'ana/loja#41' export ~/exportados
    ```
 
-   Se o banco que não abre é o de Condução, `records/steering/records.db`, ou o de Administração, `records/administration/records.db`, as duas listas não saem, e só serve o UUID do Trabalho. Ele está no comentário em que a Factory assumiu o Ticket, numa linha que o GitHub esconde, como `<!-- factory:claim:… w1 7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77 -->`: abra o comentário para editar, copie o código depois de `w1` e saia sem salvar. Se é o de Engenharia, `records/engineering/records.db`, não há como exportar: o que já foi publicado está no GitHub. O que fazer com o arquivo está em [O código do Trabalho](usage.md#o-código-do-trabalho).
+   Se o banco que não abre é o de Condução, `records/steering/records.db`, ou o de Administração, `records/administration/records.db`, as duas listas não saem, e só serve o UUID do Trabalho. Ele está no comentário em que a Factory assumiu o Ticket, numa linha que o GitHub esconde, como `<!-- factory:claim:… w1 776e7e5e-5ea3-43e2-8bf9-521bfcc70226 -->`: abra o comentário para editar, copie o código depois de `w1` e saia sem salvar. Se é o de Engenharia, `records/engineering/records.db`, não há como exportar: o que já foi publicado está no GitHub. O que fazer com o arquivo está em [O código do Trabalho](usage.md#o-código-do-trabalho).
 
 3. Copie, pela Lizard, o que só existe numa Sandbox, ou aceite perdê-lo.
 4. Em todos os alvos, tire dos Tickets abertos a label que os põe na fila da Factory.

@@ -109,7 +109,7 @@ Ela para e escreve um **Aviso** na issue: o que houve, quem resolve e o que dá 
 | `… a1 resume`                                       | Continua o Trabalho. Antes, corrija o que o Aviso aponta                                                                                  |
 | `… a1 resume minutes <n>` ou `… a1 resume cost <n>` | Aumenta o limite e continua. `<n>` é o novo total, em minutos ou em dólares, e não quanto somar. O custo é uma medida, e não uma cobrança |
 | `… a1 limit minutes <n>` ou `… a1 limit cost <n>`   | Só muda o limite. O Trabalho continua parado até o `resume`                                                                               |
-| `… a1 discard`                                      | Mostra o que a Factory não conseguiu guardar. Nada se perde ainda: [aceitar a perda](#os-comandos) pede uma segunda linha                 |
+| `… a1 discard`                                      | Mostra o que a Factory não conseguiu guardar. Nada se perde ainda: [aceitar a perda](#ticket) pede uma segunda linha                      |
 
 Se a cota da assinatura do modelo acaba, não sai um Aviso: o Trabalho espera e volta sozinho. `factory status` diz até quando.
 
@@ -204,7 +204,7 @@ O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e 
    ```
 
 6. Diga à Factory onde a Definição está. No `config.yaml`, `definition.repository` é o caminho inteiro desta pasta, como `/home/ana/factory-definition`, e `definition.branch`, `main`. Depois, `factory config apply`. Se preferir guardá-la no GitHub, faça o push dela, instale o GitHub App também nesse repositório e ponha `dono/nome` em `definition.repository`.
-7. Confira e aplique com a linha que a conferência mostra. As telas estão em [Os comandos](#os-comandos).
+7. Confira e aplique com a linha que a conferência mostra. As telas estão em [`definition`](#definition).
 
    ```sh
    factory definition check
@@ -245,7 +245,7 @@ Ficam em `limits`, no começo de `processes/standard.yaml`. Servem para parar o 
 | `attempts`, em `activity` | 3 Tentativas              | Quantas vezes a Factory tenta a mesma atividade, se uma falha                |
 
 - **O custo é o que o uso custaria pela API,** mesmo com a assinatura. Serve de medida: não é uma cobrança.
-- **Quando um limite acaba,** o Trabalho para, e o Ticket recebe um Aviso com a linha que o continua, como `factory ticket 'ana/loja#41' a1 resume minutes <n>`. Mudar a Definição não o solta.
+- **Quando um limite acaba,** o Trabalho para, e o Ticket recebe [um Aviso](#quando-a-factory-precisa-de-você) com a linha que o continua. Mudar a Definição não o solta.
 - **Para mudar,** edite, commite, confira e aplique. O valor novo vale para os Trabalhos que começarem depois. Na tela da conferência, o custo aparece em milionésimos de dólar: US$ 25 é `25000000`.
 
 ### Os modelos
@@ -273,6 +273,7 @@ profiles:
 - **O nome,** em `model`, é o que a Anthropic dá ao modelo, sem data no fim. Se ele está errado, a conferência o recusa e lista os que existem.
 - **O raciocínio,** em `reasoning`, depende do modelo. Os dois do exemplo aceitam `low`, `medium`, `high`, `xhigh` e `max`.
 - **Um agente e os que ele chama usam o mesmo login:** o mesmo `credential`.
+- **Se um Aviso diz que o provider pediu saldo extra,** a assinatura não cobre o que o agente pediu. Não é preciso ligar o saldo: troque o modelo na Definição e a aplique. O Trabalho continua sozinho.
 - **Só há os modelos da Anthropic que esta Release conhece.** A lista vem no Pi, o programa que roda os agentes, e a Factory não a procura na rede. Por isso, um modelo mais novo que a Release pede uma Release nova da Factory.
 
 ### Mudar a Definição depois
@@ -470,19 +471,24 @@ factory definition check
 ```
 
 ```text
-A Definição /home/ana/factory-definition@4aa6e7f52bda9b6a236084e393aa707d41dc5fb7 não pode ser aplicada. Nada mudou.
+A Definição /home/ana/factory-definition@1877269368d8189e2555b0327b1731ada3f4d065 não pode ser
+aplicada. Nada mudou.
 
-Onde                           Problema                     Como corrigir
-processes/standard.yaml:12:15  Não existe o prompt `buil`.  Crie `prompts/buil.md` ou corrija o nome.
+Onde                           Problema
+processes/standard.yaml:12:15  Não existe o prompt `buil`.
+  Como corrigir: Crie `prompts/buil.md` ou corrija o nome.
 
 Caminho                                                      Mudança  Vale já  Antes     Depois
 processes.standard.entries.implement[0].prompt               mudou    não      "build"   "buil"
 processes.standard.entries.implement[0].limits.costMicroUsd  mudou    não      25000000  50000000
 
 AVISOS
-Onde                          Problema                                                            Como corrigir
-processes/standard.yaml:6:51  O limite da atividade, US$ 50, passa do total do processo, US$ 40.  Baixe o da atividade ou suba o total.
-prompts/build.md              Nada nesta Definição usa o prompt `build`.                          Use-o ou retire-o.
+Onde                          Problema
+processes/standard.yaml:6:51  O limite da atividade, US$ 50, passa do total do processo, US$ 40.
+  Como corrigir: Baixe o da atividade ou suba o total.
+
+prompts/build.md              Nada nesta Definição usa o prompt `build`.
+  Como corrigir: Use-o ou retire-o.
 ```
 
 A tela não repete um valor recusado, porque ele pode ser uma credencial. Se um erro impede a comparação, no lugar dela sai «Não foi possível comparar com a aplicada.» Com um arquivo fora do lugar, ou um `factory.yaml` que não pode ser lido, só isso aparece: nada mais foi conferido. Corrija e confira de novo.
@@ -536,11 +542,13 @@ A tela não repete um valor recusado, porque ele pode ser uma credencial. Se um 
 
 ## A linha de comando
 
-Tudo se faz pelo comando `factory`, em qualquer pasta. Quase todos servem com o Controlador rodando ou parado. Quando um não serve, a resposta diz o que fazer antes.
+Tudo se faz pelo comando `factory`, em qualquer pasta. Quase todos servem com o Controlador, o processo da Factory, rodando ou parado. Quando um não serve, a resposta diz o que fazer antes.
+
+As telas daqui são de uma janela de 100 colunas. Na sua, as linhas podem quebrar em outro lugar. As horas saem no fuso de `timeZone`, do `config.yaml`; as que vêm dentro de uma mensagem, em UTC.
 
 ### Ver a situação
 
-`factory status` é por onde começar. Diz se o Controlador está rodando, quantas Vagas estão ocupadas, que Configuração e que Definição valem, o que a Factory faz agora e o que espera uma pessoa.
+`factory status` é por onde começar. O que espera você fica no fim, porque é ali que o terminal para.
 
 ```sh
 factory status
@@ -548,57 +556,14 @@ factory status
 
 ```text
 Release          0.1.0
-Controlador      rodando desde 2026-12-30 01:06 UTC
-Vagas            0 de 1
-Fontes lidas em  2026-12-30 11:03 UTC
-
-INSTALAÇÃO
-Configuração  revisão 1
-Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
-
-ESPERA UMA PESSOA
-Nada espera uma pessoa.
-```
-
-**O que espera você fica no fim,** porque é ali que o terminal para. «Fontes lidas em» é a hora da última leitura dos Tickets no GitHub.
-
-Quando algo espera você, a linha que resolve ou explica vem logo abaixo, pronta para copiar. Aqui, alguém editou o `config.yaml` e ainda não o aplicou:
-
-```sh
-factory status
-```
-
-```text
-Release          0.1.0
-Controlador      rodando desde 2026-12-30 01:06 UTC
-Vagas            0 de 1
-Fontes lidas em  2026-12-30 11:03 UTC
-
-INSTALAÇÃO
-Configuração  revisão 1
-Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
-
-ESPERA UMA PESSOA
-O quê         Situação                          Desde
-Configuração  o `config.yaml` não foi aplicado  —
-  factory config check
-```
-
-Com Trabalhos, a tela diz também os 3 últimos que acabaram, o que está na fila e o que anda:
-
-```sh
-factory status
-```
-
-```text
-Release          0.1.0
-Controlador      rodando desde 2026-12-30 01:06 UTC
+Controlador      rodando desde 2026-12-29 09:00 UTC
 Vagas            1 de 1
-Fontes lidas em  2026-12-30 11:03 UTC
+Fontes lidas em  2026-12-30 10:49 UTC
 
 INSTALAÇÃO
-Configuração  revisão 1
-Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
+Configuração  revisão 3
+Definição     /home/ana/factory-definition@b7ed40f34406b44d27159005f0084830ea55111c, desde
+              2026-12-29 09:00 UTC
 
 ENCERRADOS
 O quê           Desfecho  Fim
@@ -606,31 +571,26 @@ ana/loja#39 w1  entregue  2026-12-29 15:00 UTC
 
 NA FILA OU ESPERANDO
 O quê           Situação                    Desde
-ana/loja#62 w1  na fila: não há Vaga livre  2026-12-30 10:50 UTC
+ana/loja#62 w1  na fila: não há Vaga livre  2026-12-30 10:49 UTC
 
 EM ANDAMENTO
 O quê           Situação     Desde
 ana/loja#60 w1  em execução  2026-12-30 10:48 UTC
 
 ESPERA UMA PESSOA
-O quê           Situação                                               Desde
-ana/loja#57 w1  espera a revisão do PR #88                             2026-12-30 09:31 UTC
-  https://github.com/ana/loja/pull/88
-ana/loja#41 w1  a2: A atividade `implement` chegou ao limite de tempo  2026-12-30 10:10 UTC
-  factory ticket 'ana/loja#41' a2 resume minutes <n>
+O quê           Situação                                           Desde
+ana/loja#57 w1  espera a revisão do PR #2                          2026-12-30 05:31 UTC
+  https://github.com/ana/loja/pull/2
+ana/loja#41 w1  a1: A atividade `build` chegou ao limite de tempo  2026-12-30 10:10 UTC
+  factory ticket 'ana/loja#41' a1 resume minutes <n>
 ```
 
+- **Cada item de «Espera uma pessoa»** traz embaixo a linha que o resolve, pronta para copiar, ou o endereço do PR. Um Ticket que a Factory recusou, uma Definição por aplicar e um `config.yaml` mudado também saem ali.
 - **`ana/loja#41 w1`** é o primeiro Trabalho daquele Ticket. Para ver tudo sobre ele: `factory work 'ana/loja#41' w1`.
-- **Um Ticket que a Factory recusou** sai também em «Espera uma pessoa», com o motivo e como tentar de novo.
 - **Da fila, saem só os 10 primeiros; dos encerrados, os 3 últimos.** `factory work` e `factory work --ended` listam os outros.
-- **Se a Factory não consegue ler uma fonte,** uma linha depois da lista, que começa com «Atenção: Fontes», diz o motivo e quando ela tenta de novo; com mais de uma, também qual. Enquanto isso, nenhum Ticket novo dela entra. Passou disso e continua: confira se o App ainda tem acesso ao repositório. `factory ticket` mostra a situação de cada fonte.
-- **«Nada espera uma pessoa.» só aparece quando a tela conseguiu ler todos os registros da Factory.** O que ela não leu sai no fim, em linhas que começam com «Atenção»: ali também pode haver algo que espera você.
-
-Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Se um Trabalho que não está em andamento ocupa uma, uma tabela diz qual, desde quando e o que falta para soltá-la.
-
-Se uma parte não pôde ser lida, a tela diz qual, no fim, mostra o resto e sai com 3.
-
-As horas saem no fuso de `timeZone`, do `config.yaml`.
+- **«Fontes lidas em»** é a hora da última leitura dos Tickets no GitHub. Se a Factory não consegue ler um repositório, a tela diz o motivo e quando ela tenta de novo. Até lá, nenhum Ticket novo dele entra. Se passar disso, confira se o GitHub App ainda tem acesso a ele: `factory ticket` mostra a situação de cada um.
+- **«Vagas»** diz quantos Trabalhos podem ter um agente ao mesmo tempo, e quantos têm. Nesta Release, é um só. Se um que não está em andamento ocupa a Vaga, uma tabela diz desde quando e o que falta para soltá-la.
+- **O que a tela não conseguiu ler** é dito depois da lista, numa linha que começa com «Atenção»: ali também pode haver algo que espera você. O código de saída é 3.
 
 ### Os comandos
 
@@ -646,12 +606,16 @@ factory run         Inicia o Controlador
 factory stop        Manda o Controlador parar, guardando o progresso
 factory status      Mostra o que espera uma pessoa, o que anda e o que está na fila
 factory problem     Mostra o que parou na Factory e como resolver
-factory config      Mostra a Configuração vigente; as revisões dela; confere o `config.yaml`, sem aplicar; aplica o `config.yaml`
+factory config      Mostra a Configuração vigente; as revisões dela; confere o `config.yaml`, sem
+                    aplicar; aplica o `config.yaml`
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
-factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
-factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. `check` tenta de novo o que parou
-factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; o que os agentes fizeram; grava os commits do Trabalho num arquivo do Git
+factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da
+                    branch; aplica um commit
+factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket.
+                    `check` tenta de novo o que parou
+factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; o que os agentes
+                    fizeram; grava os commits do Trabalho num arquivo do Git
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -659,7 +623,9 @@ factory session     Grava a conversa de um agente
 Para ver as linhas de um: `factory help config`.
 ```
 
-**`config`** cuida da Configuração, que é o `config.yaml` depois de aplicado. Cada aplicação cria uma revisão numerada.
+#### `config`
+
+Cuida da Configuração, que é o `config.yaml` depois de aplicado. Cada aplicação cria uma revisão numerada.
 
 ```sh
 factory help config
@@ -672,20 +638,9 @@ factory config check      Confere o `config.yaml`, sem aplicar
 factory config apply      Aplica o `config.yaml`
 ```
 
-**`quota`** mostra quanto resta da cota do GitHub e as janelas fechadas, que são as pausas que ele pediu.
+#### `definition`
 
-**`records`** encerra e reabre os registros. Só serve para [trocar de Release](installation.md#trocar-de-release).
-
-```sh
-factory help records
-```
-
-```text
-factory records close   Encerra os registros, antes de trocar de Release
-factory records reopen  Reabre os registros
-```
-
-**`definition`** cuida da Definição, o repositório Git em que o time diz como a Factory trabalha. Um commit dele só vale depois de aplicado.
+Cuida da Definição, o repositório Git em que o time diz como a Factory trabalha. Um commit dele só vale depois de aplicado.
 
 ```sh
 factory help definition
@@ -705,20 +660,21 @@ factory definition check
 ```
 
 ```text
-O commit 11d9e17a08e1c97e22915f6e6640787357b1769b pode ser aplicado.
+O commit 4883344cadbd1995905b94fb657a0f80eab86cc4 pode ser aplicado.
 
 É a primeira Definição desta Instalação.
 
-Para aplicar: `factory definition apply 11d9e17a08e1c97e22915f6e6640787357b1769b`.
+Para aplicar: `factory definition apply 4883344cadbd1995905b94fb657a0f80eab86cc4`.
 ```
 
 ```sh
-factory definition apply 11d9e17a08e1c97e22915f6e6640787357b1769b
+factory definition apply 4883344cadbd1995905b94fb657a0f80eab86cc4
 ```
 
 ```text
-Identidade do comando: 1-f6fb8cf1-81a0-4f6b-82ef-91546f018907
-Aplicada a Definição /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b. Antes: nenhuma.
+Identidade do comando: 1-00bfd464-ae53-429f-9b29-98c3a711fae7
+Aplicada a Definição /home/ana/factory-definition@4883344cadbd1995905b94fb657a0f80eab86cc4. Antes:
+nenhuma.
 
 É a primeira Definição desta Instalação.
 ```
@@ -730,13 +686,13 @@ factory definition check
 ```
 
 ```text
-O commit b12928abe897bab15babd484f90b90ebe2d1ab92 pode ser aplicado.
+O commit afe55247d94a7c5b0cb787c30a21c668e1a430d8 pode ser aplicado.
 
 Caminho                    Mudança  Vale já  Antes                Depois
 profiles.sonnet.reasoning  mudou    sim      "high"               "medium"
 prompts/build.md           mudou    não      conteúdo do arquivo  conteúdo do arquivo
 
-Para aplicar: `factory definition apply b12928abe897bab15babd484f90b90ebe2d1ab92`.
+Para aplicar: `factory definition apply afe55247d94a7c5b0cb787c30a21c668e1a430d8`.
 ```
 
 Se o commit não serve, a resposta traz cada problema, com o arquivo, a linha, a coluna e como corrigir, e o código é 2. Se não deu para ler um repositório, ela diz por quê, e o código é 3. `check` não confere se a credencial de um perfil existe.
@@ -744,13 +700,16 @@ Se o commit não serve, a resposta traz cada problema, com o arquivo, a linha, a
 Ela também lê cada alvo no GitHub: se o repositório existe e não está arquivado, se o GitHub App pode escrever nele, se a branch de `base` existe e se o `Dockerfile` do ambiente segue as regras. As duas recusas mais comuns são o App sem acesso ao repositório e a branch que falta:
 
 ```text
-A Definição /home/ana/factory-definition@5d0c9a7e1f3b48c6a2e7094d81b35fc6e29a7b10 não pode ser aplicada. Nada mudou.
+A Definição /home/ana/factory-definition@ec75d464958cccaa1b8608400af9614ab5b3ae76 não pode ser
+aplicada. Nada mudou.
 
-Onde                Problema                                      Como corrigir
-factory.yaml:16:17  A Factory não acha o repositório `ana/loja`.  Confira o nome no alvo `app` e instale o GitHub App nele.
-factory.yaml:22:11  A branch `main` não existe em `ana/site`.     Crie a branch, ou corrija `base` no alvo `site`.
+Onde                Problema
+factory.yaml:16:17  A Factory não acha o repositório `ana/lojas`.
+  Como corrigir: Confira o nome no alvo `app` e instale o GitHub App nele.
 
-É a primeira Definição desta Instalação.
+factory.yaml:22:11  A branch `master` não existe em `ana/loja`.
+  Como corrigir: Crie a branch, ou corrija `base` no alvo `site`.
+…
 ```
 
 Para o GitHub, um repositório privado em que o App não está instalado não existe: por isso a primeira diz que não o acha.
@@ -765,16 +724,16 @@ factory definition
 
 ```text
 APLICADA
-Versão         /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b
-Aplicada em    2026-12-30 01:06 UTC
+Versão         /home/ana/factory-definition@4883344cadbd1995905b94fb657a0f80eab86cc4
+Aplicada em    2026-12-29 09:00 UTC
 Por            ana
 Cópia íntegra  sim
 
 FONTE
 Fonte             /home/ana/factory-definition
-Última tentativa  2026-12-30 01:06 UTC
-Última leitura    2026-12-30 01:06 UTC
-Commit            b12928abe897bab15babd484f90b90ebe2d1ab92
+Última tentativa  2026-12-29 09:00 UTC
+Última leitura    2026-12-29 09:00 UTC
+Commit            afe55247d94a7c5b0cb787c30a21c668e1a430d8
 Problema          nenhum
 ```
 
@@ -782,11 +741,13 @@ Se a última tentativa falhou, «Problema» diz por quê, com a linha que tenta 
 
 A Factory guarda uma cópia do que aplicou. Se ela se estraga, «Cópia íntegra» diz `não` e traz a linha que a conserta. Essa linha procura o commit no repositório que a Configuração diz agora: se ele não está lá, volte `definition.repository` antes.
 
-Se o commit não existe mais no repositório, depois de um `push --force`, por exemplo, não há conserto: essa versão tem de sair de uso. Cancele o Trabalho que a usa, com `factory ticket 'ana/loja#41' cancel`, e espere o comentário de cancelamento no Ticket. Aplique outra versão da Definição e ponha a label de novo.
+Se o commit não existe mais no repositório, depois de um `push --force`, por exemplo, não há conserto: essa versão tem de sair de uso. [Cancele](#cancelar-e-recomeçar) o Trabalho que a usa, aplique outra versão da Definição e ponha a label de novo.
 
 `factory definition --history` lista as 50 últimas aplicações. `--limit` muda esse número, de 1 a 1.000.
 
-**`ticket`** lista os Tickets, mostra um e lhe manda um comando. Quando um Trabalho precisa de você, o Aviso já traz a linha, no Ticket e aqui.
+#### `ticket`
+
+Lista os Tickets, mostra um e lhe manda um comando.
 
 ```sh
 factory help ticket
@@ -804,55 +765,42 @@ resume                              Continua o Trabalho que foi interrompido
 cancel                              Encerra o Trabalho sem entregar. Não dá para desfazer
 limit minutes <n>                   Fixa o limite de tempo do Trabalho inteiro, em minutos
 limit cost <n>                      Fixa o limite de custo do Trabalho inteiro, em dólares
-aN resume [minutes <n>] [cost <n>]  Continua depois do Aviso aN, como a1, e fixa o limite de que ele fala
+aN resume [minutes <n>] [cost <n>]  Continua depois do Aviso aN, como a1, e fixa o limite de que ele
+                                    fala
 aN limit minutes <n>                Só fixa o limite de tempo de que o Aviso fala
 aN limit cost <n>                   Só fixa o limite de custo de que o Aviso fala
 aN discard [código]                 Mostra o que não foi guardado; com o código, aceita a perda
 wN discard [código]                 O mesmo, num Trabalho que já terminou, como w1
-check                               Tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket
+check                               Tenta de novo, uma vez, o que a Factory deixou de tentar sozinha
+                                    neste Ticket
 ```
 
-**Ponha a referência entre aspas:** `'ana/loja#41'`. Sem elas, o zsh com a opção `extendedglob` lê o `#` como parte de um padrão e recusa a linha, com «no matches found». O endereço da issue também serve. `a1` é o número de um Aviso, e `w1`, o de um Trabalho: os dois estão nos comentários da Factory no Ticket.
+`a1` é o número de um Aviso, e `w1`, o de um Trabalho: os dois estão nos comentários da Factory na issue. O que cada texto faz, e quando usar, está em [O Ticket e o PR no dia a dia](#o-ticket-e-o-pr-no-dia-a-dia).
 
-A lista traz os Tickets com a label e os que têm um Trabalho aberto, e diz quando cada fonte foi lida. Um Ticket recusado traz o motivo.
+**Ponha a referência entre aspas:** `'ana/loja#41'`. Sem elas, alguns terminais leem o `#` como parte de um padrão e recusam a linha, com «no matches found». O endereço da issue também serve.
 
-```sh
-factory ticket
-```
-
-```text
-FONTES
-Fonte  Lida em               Problema
-loja   2026-12-30 11:03 UTC  —
-
-TICKETS
-Ticket       Aberto  Recusas
-ana/loja#41  w1      —
-ana/loja#62  w1      —
-```
-
-Com a referência, a tela mostra o que espera alguém, o que já foi mandado, com o resultado, e o que a Factory ainda tem por escrever no Ticket:
+`factory ticket` lista os que têm a label e os que têm um Trabalho aberto, com o motivo de cada recusa. Com a referência, a tela mostra o que espera alguém, o que já foi mandado, com o resultado, e o que a Factory ainda tem por escrever na issue:
 
 ```sh
 factory ticket 'ana/loja#41'
 ```
 
 ```text
-Título    Somar o frete
+Título    Somar o frete uma vez só
 Endereço  https://github.com/ana/loja/issues/41
-Fonte     loja
-Leitura   autorizado, lido em 2026-12-30 11:03 UTC
+Fonte     app-issues
+Leitura   autorizado, lido em 2026-12-30 10:09 UTC
 
 AVISOS
-Aviso  Título                                             Quem resolve          Desde
-a1     A atividade `implement` chegou ao limite de tempo  quem cuida do Ticket  2026-12-30 10:10 UTC
-  O que houve: Usou 240 de 240 minutos, e US$ 9,80 de US$ 25,00.
+Aviso  Título                                         Quem resolve          Desde
+a1     A atividade `build` chegou ao limite de tempo  quem cuida do Ticket  2026-12-30 10:10 UTC
+  O que houve: Usou 241 de 240 minutos, e US$ 9,80 de US$ 25,00.
   factory ticket 'ana/loja#41' a1 resume minutes <n>
   factory ticket 'ana/loja#41' a1 limit minutes <n>
 
 AVISO A1
   | Na CLI da Instalação, `factory ticket 'ana/loja#41' a1 resume minutes <n>`: aumenta o limite
-  | desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 240.
+  | desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 241.
   | Para desistir: retire a label `ready-for-agent`.
 
 TRABALHOS
@@ -869,8 +817,8 @@ factory ticket 'ana/loja#41' a1 resume minutes 300
 ```
 
 ```text
-Identidade do comando: 1-2c8018ac-c6f8-45cf-8386-3af2782cf95c
-a1 resolvido: limite de tempo de 240 para 300 minutos. Estado: na fila.
+Identidade do comando: 1-4a1d4370-28c7-4c48-8b9c-5babcbdffec6
+a1 resolvido: limite de tempo de 240 para 300 minutos. Estado: em execução.
 ```
 
 A resposta espera até 20 segundos pelo resultado. Se ele demora mais, ela diz o que falta: o comando está registrado, e continua sozinho.
@@ -882,28 +830,20 @@ factory ticket 'ana/loja#41' a1 discard
 ```
 
 ```text
-Identidade do comando: 1-5d0c9a7e-3b48-46a2-9094-d81b35fc6e29
+Identidade do comando: 1-e83f5edd-fc00-4e1c-a29c-ff4bf6f402b1
 Isto se perde:
-- `9f3a1c2` `soma o frete uma vez só`
+- `c8bcbdf` `soma o frete uma vez só`
 O Trabalho continua do começo.
-Para aceitar, repita com o código 7f3a9c.
+Para aceitar, repita com o código ed475c.
 
-  factory ticket 'ana/loja#41' a1 discard 7f3a9c
+  factory ticket 'ana/loja#41' a1 discard ed475c
 ```
 
-**`problem`** mostra o que parou e a Factory não resolveu sozinha, com o que fazer. É para onde `factory status` manda quando diz que há problemas.
+Se o Trabalho já acabou, a linha é com o número dele: `w1 discard`. Antes de aceitar a perda, tente `check`, que manda guardar de novo.
 
-```sh
-factory problem
-```
+#### `work`
 
-```text
-Nada parou.
-```
-
-Há cinco tabelas possíveis: «Recursos», com o que depende da Lizard; «Agentes sem fim confirmado», com os que a Factory mandou parar há mais de 10 minutos, sem a prova de que pararam; «Tickets e Trabalhos», com o que a Factory não conseguiu fazer por um Ticket, e a linha que a manda tentar de novo; «Registros estragados»; e «Defeitos da Factory». O que fazer com cada mensagem da Lizard está em [Se a Factory pede ajuda com a Lizard](installation.md#se-a-factory-pede-ajuda-com-a-lizard).
-
-**`work`** mostra os Trabalhos: cada vez que a Factory atende um Ticket é um, com o número que ela escreve nele, `w1`, `w2`.
+Mostra os Trabalhos.
 
 ```sh
 factory help work
@@ -917,49 +857,44 @@ factory work <trabalho> --history       O que os agentes fizeram
 factory work <trabalho> export <pasta>  Grava os commits do Trabalho num arquivo do Git
 ```
 
-Um Trabalho se escreve de três jeitos: `'acme/app#41'`, que é o aberto ou, sem ele, o último; `'acme/app#41' w2`; ou o UUID, que vale também quando o banco de Condução não abre. Ponha o Ticket entre aspas: sem elas, alguns terminais leem o `#` de outro jeito.
+`<trabalho>` é o Ticket, entre aspas, e o número: `'ana/loja#41' w1`. Sem o número, vale o que está aberto ou, se nenhum está, o último. Serve também o código comprido que dá nome ao arquivo de uma exportação, como `776e7e5e-5ea3-43e2-8bf9-521bfcc70226`.
 
-A tela de um Trabalho diz em que estado ele está, por que espera, o que você pode mandar, quanto já gastou, o que foi feito do código e a linha que mostra o que os agentes fizeram. Se ele espera uma pessoa, o Aviso sai inteiro. O que veio do GitHub sai com a hora da última leitura: «Ticket lido em» e, na linha do PR, «lido em». Exportar os commits está em [O código do Trabalho](#o-código-do-trabalho).
+A tela de um Trabalho diz em que estado ele está, por que espera, o que você pode mandar, quanto já gastou e o que foi feito do código. Exportar os commits está em [O código do Trabalho](#o-código-do-trabalho).
 
-Para saber por que um agente falhou, ponha `--history`. Para cada execução do Trabalho, a tela mostra as atividades, os agentes, os subagentes que eles chamaram e o que entregaram. Cada agente e cada subagente dizem como terminaram, quanto tempo levaram e a linha que exporta a conversa, pronta para copiar, ou por que não há uma. O custo sai por atividade. As tentativas de uma atividade costumam seguir a mesma conversa: a linha se repete, e o arquivo traz todas elas.
+**Para saber por que um agente falhou,** ponha `--history`. Para cada execução do Trabalho, a tela mostra as atividades, os agentes, os subagentes que eles chamaram e o que entregaram. O último agente sai no fim. Cada um diz como terminou, quanto levou e a linha que exporta a conversa, ou por que não há uma. As tentativas de uma atividade costumam seguir a mesma conversa: a linha se repete, e o arquivo traz todas elas.
 
-```sh
-factory work 'acme/app#41' --history
-```
+#### `problem`
 
-O último agente sai no fim da tela, com a conversa dele; os anteriores, acima. Para ver só os de uma atividade, procure pelo nome dela: `factory work 'acme/app#41' --history | grep -A1 '^implement '` mostra cada um numa linha, e embaixo a da conversa. Por que uma atividade está parada ou em espera agora, com a explicação inteira, está em `factory work 'acme/app#41'`.
-
-**`resource`** só tem um comando, que lê de novo a situação de uma Sandbox na Lizard. Não digite a identidade: `factory problem` mostra a linha inteira, pronta para copiar. Com o Controlador parado, a leitura só acontece depois de `factory run`.
+Mostra o que parou e a Factory não resolveu sozinha, com o que fazer. Sem nada, diz «Nada parou.» Aqui, a chave da Lizard ficou aberta a outros usuários da máquina:
 
 ```sh
-factory help resource
+factory problem
 ```
 
 ```text
-factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox
+RECURSOS
+O que houve                                                  De quem  Desde
+O arquivo da chave do Provedor main falta ou não é privado.  —        2026-12-30 10:04 UTC
+  O que fazer: Corrija o arquivo em `credentials/`. A Factory tenta de novo sozinha.
 ```
 
-**`image`** lista as Imagens, de que nascem as Sandboxes: a situação de cada uma, quando foi usada e o nome dela na Lizard. Se uma foi recusada, mostra por quê, com a saída da construção ou a de cada item que falhou.
+Há cinco tabelas possíveis: «Recursos», com o que depende da Lizard; «Agentes sem fim confirmado», com os que a Factory mandou parar há mais de 10 minutos, sem a prova de que pararam; «Tickets e Trabalhos», com o que ela não conseguiu fazer por um Ticket, e a linha que a manda tentar de novo; «Registros estragados»; e «Defeitos da Factory». O que fazer com cada mensagem da Lizard está em [Se a Factory pede ajuda com a Lizard](installation.md#se-a-factory-pede-ajuda-com-a-lizard).
 
-```sh
-factory image
-```
+#### `session`
 
-```text
-Nenhuma Imagem.
-```
-
-**`session`** grava num arquivo a conversa de um agente com o modelo, com as ferramentas que ele chamou. O arquivo sai em JSONL: uma linha em JSON para cada mensagem.
-
-```sh
-factory help session
-```
-
-```text
-factory session <identidade> export <arquivo>  Grava a conversa de um agente
-```
+`factory session <identidade> export <arquivo>` grava a conversa de um agente com o modelo, com as ferramentas que ele chamou. `factory work <trabalho> --history` traz a linha pronta. O arquivo sai em JSONL: uma linha em JSON para cada mensagem.
 
 A pasta do arquivo tem de existir, e a Factory não substitui um que já está lá. Se o nome começa por `-`, ponha `--` antes dele. **A conversa tem o código e tudo o que o agente leu:** só o seu usuário abre o arquivo, e convém olhá-lo antes de o mandar a alguém.
+
+#### Os outros
+
+| Comando                                | O que faz                                                                                                                                                                                                                               |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `factory setup`, `run` e `stop`        | Preparam, iniciam e param a Factory, como no [guia de instalação](installation.md#aplicar-iniciar-e-parar)                                                                                                                              |
+| `factory quota`                        | Mostra quanto resta da cota do GitHub e as janelas fechadas, que são as pausas que ele pediu                                                                                                                                            |
+| `factory records close` e `reopen`     | Encerram e reabrem os registros. Só servem para [trocar de Release](installation.md#trocar-de-release)                                                                                                                                  |
+| `factory image`                        | Lista as Imagens, de que nascem os ambientes em que os agentes trabalham: a situação de cada uma, quando foi usada e o nome dela na Lizard. Se uma foi recusada, mostra por quê, com a saída da construção ou a de cada item que falhou |
+| `factory resource <identidade> verify` | Lê de novo, na Lizard, a situação de uma Sandbox, a máquina de um agente. Não digite a identidade: `factory problem` e `factory status` trazem a linha inteira. Com o Controlador parado, a leitura só acontece depois de `factory run` |
 
 ### Quando a linha está errada
 
@@ -1018,7 +953,8 @@ factory config apply
 
 ```text
 Identidade do comando: 1-9ce74b5f-d745-4c1d-89d0-eb65acc43018
-A CLI não sabe se o comando valeu: o Controlador falhou; a causa está no registro dele. Para repetir sem duplicar o efeito:
+A CLI não sabe se o comando valeu: o Controlador falhou; a causa está no registro dele. Para repetir
+sem duplicar o efeito:
 
   factory config --id 1-9ce74b5f-d745-4c1d-89d0-eb65acc43018 apply
 ```
@@ -1035,7 +971,8 @@ pollingSeconds  120    90
 
 Para ver a situação: `factory status`.
 
-Esta é a resposta do comando 1-9ce74b5f-d745-4c1d-89d0-eb65acc43018, que pode ser de antes. Para dar um comando novo, repita sem `--id`.
+Esta é a resposta do comando 1-9ce74b5f-d745-4c1d-89d0-eb65acc43018, que pode ser de antes. Para dar
+um comando novo, repita sem `--id`.
 ```
 
 `setup` e `definition check` não têm identidade. Se um deles sair com 4, repita a mesma linha.
@@ -1046,27 +983,27 @@ A mensagem começa por «O Controlador está com a Instalação» e diz que ele 
 
 ## O código do Trabalho
 
-**A branch do Trabalho é só da Factory.** Ela se chama, na Definição modelo, `factory/41-7c2e1b90`: o número do Ticket e o começo do UUID do Trabalho. O agente não envia nada ao GitHub: quem envia a branch, abre o PR e escreve nele é a Factory. Se alguém muda a branch antes de a Factory terminar de publicar, ela para e avisa no Ticket.
+**A branch do Trabalho é só da Factory.** Ela se chama, na Definição modelo, `factory/41-776e7e5e`: o número do Ticket e o começo do UUID do Trabalho. O agente não envia nada ao GitHub: quem envia a branch, abre o PR e escreve nele é a Factory. Se alguém muda a branch antes de a Factory terminar de publicar, ela para e avisa no Ticket.
 
 ### Exportar os commits
 
 A Factory guarda os commits do Trabalho na Instalação, também depois que ele termina. `export` os grava num arquivo do Git, numa pasta que já existe. Serve com os registros encerrados e com o Controlador parado. Se a linha «Código», na tela do Trabalho, diz «com commits não publicados», algum deles só existe na Instalação.
 
 ```sh
-factory work 'acme/app#41' export ~/exportados
+factory work 'ana/loja#41' export ~/exportados
 ```
 
 ```text
-Commits gravados em /home/ana/exportados/7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77.bundle.
+Commits gravados em /home/ana/exportados/776e7e5e-5ea3-43e2-8bf9-521bfcc70226.bundle.
 
-Commit                                    O que é    Completo
-6432911e7a68add8ba5d609b946d5734a403e242  versão     sim
-eae5ec76fb1c354ae5667b585d9d9562805fdf5b  progresso  não
+Commit                                    O que é  Completo
+075f014323e37e09a9da636cba7eff38b9e4b3f6  versão   sim
 
-O arquivo parte do commit e723c29c5c6e042dc5ffb1a1c9407316b72b063a, que está no repositório. Para trazer os commits a um clone dele:
+O arquivo parte do commit 48453819d10d032cd73e566f4697d6eeff627505, que está no repositório. Para
+trazer os commits a um clone dele:
 
   git fetch origin
-  git fetch --no-prune /home/ana/exportados/7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77.bundle 'refs/*:refs/factory-export/*'
+  git fetch --no-prune /home/ana/exportados/776e7e5e-5ea3-43e2-8bf9-521bfcc70226.bundle 'refs/*:refs/factory-export/*'
 ```
 
 - **`versão`** é o código que um agente entregou e que passou na conferência, também quando a Factory recusou o resto da entrega. **`progresso`** é o que foi guardado no meio do caminho. **`avulso`** é todo o resto: um commit que o agente refez, o que ficou fora da branch ou uma versão antiga.
@@ -1075,14 +1012,14 @@ O arquivo parte do commit e723c29c5c6e042dc5ffb1a1c9407316b72b063a, que está no
 Rode as duas linhas do `git` dentro de um clone do repositório. Depois, use os commits pelo número:
 
 ```sh
-git log 6432911e7a68add8ba5d609b946d5734a403e242
-git switch -c minha-branch 6432911e7a68add8ba5d609b946d5734a403e242
+git log 075f014323e37e09a9da636cba7eff38b9e4b3f6
+git switch -c minha-branch 075f014323e37e09a9da636cba7eff38b9e4b3f6
 ```
 
 Para publicar um, envie só ele, com o nome da branch que você quer:
 
 ```sh
-git push origin 6432911e7a68add8ba5d609b946d5734a403e242:refs/heads/minha-branch
+git push origin 075f014323e37e09a9da636cba7eff38b9e4b3f6:refs/heads/minha-branch
 ```
 
 - **Olhe o que saiu antes de publicar, e não envie `refs/factory-export` inteiro.** O commit que a Factory faz para salvar trabalho leva tudo o que não é ignorado, e pode ter um `.env`. Um avulso pode ter o que o agente tirou de propósito, como uma credencial. Por isso o arquivo só abre para o seu usuário.
