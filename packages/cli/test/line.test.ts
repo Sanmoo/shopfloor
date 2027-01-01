@@ -12,7 +12,7 @@ factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. \`check\` tenta de novo o que parou
-factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; grava os commits do Trabalho num arquivo do Git
+factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; o que os agentes fizeram; grava os commits do Trabalho num arquivo do Git
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -39,6 +39,7 @@ const ofWork = `\
 factory work                            Lista os Trabalhos ativos
 factory work --ended [--limit <n>]      Os encerrados
 factory work <trabalho>                 Mostra um Trabalho
+factory work <trabalho> --history       O que os agentes fizeram
 factory work <trabalho> export <pasta>  Grava os commits do Trabalho num arquivo do Git
 `;
 const ofResource =

@@ -45,6 +45,23 @@ test.for([
   expect((await run(line)).out).toMatch(/^O registro deste Trabalho está estragado\./);
 });
 
+test("why the Builder failed: the line that the history gives exports the conversation", async () => {
+  const { run, runSessions, views } = withWorks();
+  const session = "019438a1-0000-7000-8000-0000000000c1";
+  runSessions.kept.set(session, { content: "the conversation" });
+  runSessions.folders.add("/home/ops");
+  const next = [`factory session ${session} export <arquivo>`];
+  const rows = [{ cells: [{ text: "entregou fora da forma", link: null }], next }];
+  const table = { kind: "table", heading: null, columns: ["Por que terminou"], rows } as const;
+  views.shown.workHistory = { complete: true, blocks: [{ ...table, empty: null }] };
+
+  const { out } = await run("factory work acme/app#41 --history");
+  expect(out).toBe(`Por que terminou\nentregou fora da forma\n  ${next[0]}\n`);
+  const line = /^ {2}(factory session .*)$/m.exec(out)![1]!.replace("<arquivo>", "./sessao.jsonl");
+  expect(await run(line)).toMatchObject({ code: 0, err: "" });
+  expect([...runSessions.files]).toEqual([["/home/ops/sessao.jsonl", "the conversation"]]);
+});
+
 test.for([
   { work: "acme/app#99", out: "Esta Instalação não conhece o Ticket acme/app#99." },
   {

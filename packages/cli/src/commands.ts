@@ -339,6 +339,21 @@ export const lines: readonly Line[] = [
   {
     noun: "work",
     reference: workReference,
+    act: null,
+    option: "history",
+    help: "o que os agentes fizeram",
+    kind: "reading",
+    needs: "read",
+    function: "views.workHistory",
+    ask: (contracts, typed) =>
+      // Without one, the line is not valid.
+      withUnit(contracts, typed.reference!, async (unit) =>
+        replyToView(await contracts.views.workHistory({ unit })),
+      ),
+  },
+  {
+    noun: "work",
+    reference: workReference,
     act: "export",
     takes: "<pasta>",
     help: "grava os commits do Trabalho num arquivo do Git",
