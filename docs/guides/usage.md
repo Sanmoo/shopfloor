@@ -475,6 +475,7 @@ factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. `check` tenta de novo o que parou
+factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; grava os commits do Trabalho num arquivo do Git
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -726,6 +727,23 @@ Nada parou.
 
 Há cinco tabelas possíveis: «Recursos», com o que depende da Lizard; «Agentes sem fim confirmado», com os que a Factory mandou parar há mais de 10 minutos, sem a prova de que pararam; «Tickets e Trabalhos», com o que a Factory não conseguiu fazer por um Ticket, e a linha que a manda tentar de novo; «Registros estragados»; e «Defeitos da Factory». O que fazer com cada mensagem da Lizard está em [Se a Factory pede ajuda com a Lizard](installation.md#se-a-factory-pede-ajuda-com-a-lizard).
 
+**`work`** mostra os Trabalhos: cada vez que a Factory atende um Ticket é um, com o número que ela escreve nele, `w1`, `w2`.
+
+```sh
+factory help work
+```
+
+```text
+factory work                            Lista os Trabalhos ativos
+factory work --ended [--limit <n>]      Os encerrados
+factory work <trabalho>                 Mostra um Trabalho
+factory work <trabalho> export <pasta>  Grava os commits do Trabalho num arquivo do Git
+```
+
+Um Trabalho se escreve de três jeitos: `'acme/app#41'`, que é o aberto ou, sem ele, o último; `'acme/app#41' w2`; ou o UUID, que vale também quando o banco de Condução não abre. Ponha o Ticket entre aspas: sem elas, alguns terminais leem o `#` de outro jeito.
+
+A tela de um Trabalho diz em que estado ele está, por que espera, o que você pode mandar, quanto já gastou e o que foi feito do código. Se ele espera uma pessoa, o Aviso sai inteiro. O que veio do GitHub sai com a hora da última leitura: «Ticket lido em» e, na linha do PR, «lido em». Exportar os commits está em [O código do Trabalho](#o-código-do-trabalho).
+
 **`resource`** só tem um comando, que lê de novo a situação de uma Sandbox na Lizard. Não digite a identidade: `factory problem` mostra a linha inteira, pronta para copiar. Com o Controlador parado, a leitura só acontece depois de `factory run`.
 
 ```sh
@@ -858,3 +876,87 @@ A mensagem começa por «O Controlador está com a Instalação» e diz que ele 
 1. Crie a label nova no GitHub, sem mexer na antiga.
 2. Ponha o nome novo na Definição e aplique a versão. Daí em diante, só a nova admite um Ticket. Num Ticket que ainda não entrou, ponha a nova.
 3. Apague a antiga só depois que os Trabalhos dela terminarem: até lá, é ela que os mantém.
+
+## O código do Trabalho
+
+**A branch do Trabalho é só da Factory.** Ela se chama, na Definição modelo, `factory/41-7c2e1b90`: o número do Ticket e o começo do UUID do Trabalho. O agente não envia nada ao GitHub: quem envia a branch, abre o PR e escreve nele é a Factory. Se alguém muda a branch antes de a Factory terminar de publicar, ela para e avisa no Ticket.
+
+### O que fazer com o PR
+
+**Nesta Release, a Factory não lê os checks, os reviews nem os comentários do PR.** Um comentário nele não chega a agente nenhum. Revise o PR como o de qualquer pessoa. Se algo está errado, ou se o `ci` falha, há dois caminhos:
+
+- **Corrija na própria branch e integre.** Conta como entregue: o que vale é o PR ser integrado na branch de destino.
+- **Ou recomece:**
+  1. Tire a label do Ticket.
+  2. Espere o comentário de cancelamento.
+  3. Feche o PR.
+  4. Escreva **no Ticket** o que faltou. O que está só no PR, o próximo agente não lê.
+  5. Ponha a label de novo.
+
+Um PR integrado em outra branch não conta como entrega: `factory work` avisa.
+
+### O comentário da Factory no PR
+
+A Factory mantém um comentário só no PR, com o estado do Trabalho.
+
+- **Se alguém o edita,** ela o escreve de novo na próxima vez que tem algo a dizer, e conta ali que uma pessoa o mudou.
+- **Se alguém o apaga,** ela não o recria sozinha. `factory work` mostra «Comentário do PR: impedido», e o comando `check` no Ticket, que está na mesma tela, o traz de volta.
+
+### Exportar os commits
+
+A Factory guarda os commits do Trabalho na Instalação, também depois que ele termina. `export` os grava num arquivo do Git, numa pasta que já existe. Serve com os registros encerrados e com o Controlador parado.
+
+```sh
+factory work 'acme/app#41' export ~/exportados
+```
+
+```text
+Commits gravados em /home/ana/exportados/7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77.bundle.
+
+Commit                                    O que é    Completo
+6432911e7a68add8ba5d609b946d5734a403e242  versão     sim
+eae5ec76fb1c354ae5667b585d9d9562805fdf5b  progresso  não
+
+O arquivo parte do commit e723c29c5c6e042dc5ffb1a1c9407316b72b063a, que está no repositório. Para trazer os commits a um clone dele:
+
+  git fetch origin
+  git fetch /home/ana/exportados/7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77.bundle 'refs/*:refs/factory-export/*'
+```
+
+- **`versão`** é o código que um agente entregou e que passou na conferência, também quando a Factory recusou o resto da entrega. **`progresso`** é o que foi guardado no meio do caminho. **`avulso`** é todo o resto: um commit que o agente refez, o que ficou fora da branch ou uma versão antiga.
+- **«Completo: não»** quer dizer que a própria Factory fez um commit para salvar trabalho por terminar, ou que ele é avulso.
+
+Rode as duas linhas do `git` dentro de um clone do repositório. Depois, use os commits pelo número:
+
+```sh
+git log 6432911e7a68add8ba5d609b946d5734a403e242
+git switch -c minha-branch 6432911e7a68add8ba5d609b946d5734a403e242
+```
+
+Para publicar um, envie só ele, com o nome da branch que você quer:
+
+```sh
+git push origin 6432911e7a68add8ba5d609b946d5734a403e242:refs/heads/minha-branch
+```
+
+- **Olhe o que saiu antes de publicar, e não envie `refs/factory-export` inteiro.** O commit que a Factory faz para salvar trabalho leva tudo o que não é ignorado, e pode ter um `.env`. Um avulso pode ter o que o agente tirou de propósito, como uma credencial. Por isso o arquivo só abre para o seu usuário.
+- **«Repository lacks these prerequisite commits»** num clone raso: rode antes `git fetch --unshallow`.
+- **«operation not permitted» ao gravar** quase sempre é um disco que não aceita links, como um pendrive. Exporte para uma pasta do disco da máquina e copie de lá.
+- **Uma pasta oculta, que começa por `.` e termina em `.tmp`, ao lado do arquivo** é de uma exportação que caiu. Pode apagar.
+
+### Quando a Factory não consegue publicar
+
+Ela tenta de novo sozinha quando o GitHub não responde. Nestes casos, para e avisa no Ticket, com o comando que continua depois:
+
+| O que houve                                             | O que fazer                                                                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| O GitHub recusou, por uma regra ou por uma permissão    | Ajuste a regra ou a permissão que a mensagem cita                                                                              |
+| O GitHub achou uma credencial num commit                | Se é falsa, libere-a no GitHub, ou envie a branch você mesmo. Se é de verdade, troque-a no provedor dela e recomece o Trabalho |
+| A mudança altera `.github/workflows/`                   | Dê ao GitHub App a permissão `Workflows` e ligue `changesWorkflows` no alvo, na Definição. Ou envie a branch você mesmo        |
+| Já existe uma branch com o nome, ou alguém mudou a dela | Apague ou renomeie a que ocupa o nome, ou desfaça a mudança                                                                    |
+| Alguém fechou o PR ou mudou o destino dele              | Desfaça a mudança                                                                                                              |
+| Há outro PR com a marca da Factory, ou de outra pessoa  | Siga o Aviso: ele diz qual fechar                                                                                              |
+| A Factory perdeu o acesso ao repositório                | Devolva-o ao GitHub App                                                                                                        |
+| O último commit é dela mesma, para salvar trabalho      | Não há o que publicar: recomece o Trabalho                                                                                     |
+
+**Para enviar a branch você mesmo:** exporte os commits e use a linha de `git push` acima, com a branch e o commit que o Aviso diz, sem abrir o PR. Depois, dê o comando do Aviso: a Factory acha a branch no lugar e abre o PR.
