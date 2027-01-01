@@ -4,6 +4,7 @@ import { sampleReadiness } from "@factory/engineering/api-test/readiness-situati
 import { sampleSituation } from "@factory/execution/api-test/run-situation";
 import { internalFailure, urgent } from "@factory/shared/retry";
 import { describe, expect, test } from "vitest";
+import { limited } from "../../src/domain/work/due.ts";
 import { canceled, interrupted } from "../../src/domain/work/work.ts";
 import { at, minute } from "./installation.ts";
 import { type Queueing, queueing } from "./queueing.ts";
@@ -82,6 +83,7 @@ test("what the target allows goes with the run, and what the Work already spent 
     reserve: { minutes: 90, costMicroUsd: 16_800_000 },
   });
   expect(JSON.parse(request.files[0]!.text)).toMatchObject({ source: null });
+  expect(workOf(41).currentRun!.reserve).toMatchObject(request.reserve);
 });
 
 describe("what happens while a step waits", () => {
@@ -186,6 +188,27 @@ test("the label goes away between two tries of the same request: it does not go 
   await place.expectOwned();
 });
 
+test("the limit changes between two tries of the same request: it goes out again as it was, and the new reserve goes by itself", async () => {
+  const { process, rest, execution, advance, change, workOf, run } = await prepared();
+  const { workRuns, runReserve } = execution;
+  const implement = workRuns.implement.bind(workRuns);
+  const sent: unknown[] = [];
+  workRuns.implement = async (request) => {
+    sent.push(request);
+    const answer = await implement(request);
+    if (sent.length === 1) throw new Error("the answer was lost");
+    return answer;
+  };
+  await expect(advance().run(signal)).rejects.toThrow("the answer was lost");
+  const limits = { minutes: 60, costMicroUsd: 10_000_000 };
+  change(41, (work) => limited(work, limits));
+  await rest(process);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(runReserve.reserves.get(run)).toMatchObject({ version: 2, ...limits });
+  expect(workOf(41)).toMatchObject({ start: null, currentRun: { run } });
+});
+
 describe("what was found before the slot came is asked again right before the run", () => {
   type Reading = { read: (request: never) => Promise<unknown> };
   const answers: Readonly<Record<string, (reading: Reading) => void>> = {
@@ -288,6 +311,7 @@ describe("Engineering", () => {
     engineering.workUnits.damage(definition);
     const tries: number[] = [];
     await rest(process);
+    expect(workOf(41).failed).toMatchObject({ code: "definition-unreadable" });
     for (let cycle = 0; cycle < 40; cycle += 1) {
       if (asked("register").length > tries.length) tries.push(clock.elapsed() / minute);
       // Nobody holds the slot while it waits.
@@ -528,6 +552,25 @@ test.for([
   },
 );
 
+test("with a long cadence, a new Controller waits for a whole cycle, and then does not wait again", async () => {
+  const { create, pollingCadence, pass, rest, open, endRun, issueOf, run } = await prepared(42);
+  pollingCadence.values = { seconds: 300 };
+  issueOf(41).labels = [];
+  const next = create();
+  // It looks each minute, and hears that it is early.
+  for (let index = 1; index < 5; index += 1) {
+    await pass(next);
+    for (const object of ["contest", `start/${run}`]) expect(next.plan(object).due).toEqual([]);
+  }
+  await pass(next);
+  await rest(next);
+  expect(open()).toEqual([42]);
+  await endRun(42, next);
+  await pass(next);
+  await rest(next);
+  expect(open()).toEqual([42]);
+});
+
 describe("an environment in the middle of a run", () => {
   const now = at("10:00:00");
   async function needing() {
@@ -544,13 +587,19 @@ describe("an environment in the middle of a run", () => {
   }
 
   test("waits in the same queue, with its first place, and the run gets the allocation", async () => {
-    const { process, rest, workOf, endRun, asked, run, slotsOf, open } = await needing();
+    const { process, rest, workOf, endRun, asked, run, slotsOf, open, calls } = await needing();
     // The slot that it let go of is of the second one.
     expect(new Set(open())).toEqual(new Set([41, 42]));
     expect(workOf(41)).toMatchObject({ seeks: "environment", shown: { code: "queued" } });
     await endRun(42);
     await rest(process);
     expect(asked("provideEnvironment")).toHaveLength(1);
+    const [allocation] = slotsOf(41);
+    expect(calls).toContainEqual({
+      name: "provideEnvironment",
+      request: { run, need: "need-1", allocation },
+      answer: { kind: "taken" },
+    });
     expect(workOf(41)).toMatchObject({
       currentRun: { run },
       runs: [{ need: null }],

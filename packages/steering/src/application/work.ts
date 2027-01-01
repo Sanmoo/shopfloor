@@ -1,5 +1,6 @@
 import { internalFailure, urgent } from "@factory/shared/retry";
 import { nextCycle, shortestCadence } from "../domain/cycle.ts";
+import { secondsAfter } from "../domain/trouble.ts";
 import { agendaOf } from "../domain/ticket/effects.ts";
 import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
 import { followed } from "../domain/ticket/ticket.ts";
@@ -25,6 +26,8 @@ import { readWork } from "./work-record.ts";
 
 const cycleObject = "github-cycle";
 const entryObject = "entry/github";
+/** Twice the longest cadence. Without a reading for so long, the machine slept, and a label may have gone away. */
+const mostSecondsUnread = 30 * 60;
 /** The order of the text of an instant is the order of time. */
 const compare = (one: string, other: string): number => Number(one > other) - Number(one < other);
 /** The ones of the same instant stay as they are: by the identity. */
@@ -54,6 +57,11 @@ export function createWork(deps: {
   /** The last ticket was not even evaluated: the Installation is stopping, and the others would hear the same. */
   let isEntryHeld = false;
 
+  const isFresh = (now: Temporal.Instant): boolean =>
+    hasRead &&
+    now.toString({ fractionalSecondDigits: 3 }) <
+      secondsAfter(records.cycle().endedAt!, mostSecondsUnread);
+
   function planCycle(now: Temporal.Instant) {
     const cycle = records.cycle();
     // The cadence of now may be any other: `observe` asks for it, and waits.
@@ -61,7 +69,8 @@ export function createWork(deps: {
     if (next !== null) return { due: [], next: Temporal.Instant.from(next) };
     const run = async (signal: AbortSignal) => {
       const wait = await observe(signal);
-      hasRead ||= wait === undefined;
+      // What the stop cut is not a reading.
+      hasRead ||= wait === undefined && !signal.aborted;
       return wait;
     };
     return { due: [{ name: "observe", mark: cycle.startedAt ?? "first", run }] };
@@ -143,16 +152,16 @@ export function createWork(deps: {
   }
 
   /** One object, because the slots are given one by one, in the order of the queue. */
-  function planContest() {
-    const mark = hasRead ? contest.pending() : null;
+  function planContest(now: Temporal.Instant) {
+    const mark = isFresh(now) ? contest.pending() : null;
     if (mark === null) return { due: [] };
     const run = (signal: AbortSignal) => contest.run(signal);
     return { due: [{ name: "choose", mark, series: urgent, run }] };
   }
 
-  function planStart(run: string) {
+  function planStart(run: string, now: Temporal.Instant) {
     const { unit } = works.starting().find((each) => each.run === run)!;
-    const mark = hasRead ? start.pending(unit) : null;
+    const mark = isFresh(now) ? start.pending(unit) : null;
     if (mark === null) return { due: [] };
     const advance = (signal: AbortSignal) => start.run(unit, run, signal);
     return { due: [{ name: "advance", mark, series: urgent, run: advance }] };
@@ -184,8 +193,8 @@ export function createWork(deps: {
     plan(object: string, now: Temporal.Instant) {
       if (object === cycleObject) return planCycle(now);
       if (object === entryObject) return planEntry(now);
-      if (object === contestObject) return planContest();
-      if (object.startsWith(ofStart)) return planStart(object.slice(ofStart.length));
+      if (object === contestObject) return planContest(now);
+      if (object.startsWith(ofStart)) return planStart(object.slice(ofStart.length), now);
       if (object.startsWith(ofEffects)) return planEffects(object.slice(ofEffects.length), now);
       if (object.startsWith(ofTicketDebts)) return planBirth(object.slice(ofTicketDebts.length));
       if (object.startsWith(ofWorkDebts)) return planDebts(object.slice(ofWorkDebts.length));
