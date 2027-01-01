@@ -43,6 +43,10 @@ export const isDelivered = ({ outcome }: Work): boolean => outcome?.kind === "de
 export const isStill = ({ start, runs }: Work): boolean =>
   start === null && runs.every(({ ending }) => ending !== null);
 
+/** An agent of it could not save everything. Whether that is still so, only Engineering knows. */
+export const isRetaining = ({ runs }: Work): boolean =>
+  runs.some(({ ending }) => ending !== null && ending.retained !== null);
+
 /** Whether its end waits for a reading of the pull requests of the ticket. The last one begins with nothing acting any more. */
 export const awaitsReading = (work: Work): boolean =>
   work.closing !== null ||

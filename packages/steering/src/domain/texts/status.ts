@@ -23,5 +23,8 @@ export const restrictionTexts = {
   "checking-integration": "a Factory confere se o PR já foi integrado",
 };
 
+/** Of one that would wait for the review, which nobody can do. */
+export const closedReviewText = "o PR está fechado; reabra-o, ou cancele o Trabalho";
+
 export const statusText = (code: StatusCode, until: string | null): string =>
   texts[code](until ?? "");

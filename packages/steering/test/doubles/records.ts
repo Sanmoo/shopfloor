@@ -6,7 +6,7 @@ import type {
   Receipt,
   TicketRepository,
 } from "../../src/application/ports.ts";
-import type { Reply } from "../../src/domain/commands/given.ts";
+import type { Given, Reply } from "../../src/domain/commands/given.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import { noReadings, type Outcome, type Readings } from "../../src/domain/readings.ts";
 import { type Source, sourceOf } from "../../src/domain/source.ts";
@@ -28,6 +28,8 @@ export type Kept = {
   readonly receipts: Map<string, { readonly what: string; readonly answer: { kind: string } }>;
   /** What came of each command that is over. */
   readonly replies: Map<string, Reply>;
+  /** The same commands, by the ticket. */
+  readonly over: { readonly ticket: string; readonly command: Given }[];
   /** By the unit. */
   readonly works: Map<string, Work>;
   cycle: Cycle;
@@ -45,6 +47,7 @@ export const nothingKept = (): Kept => ({
   units: [],
   receipts: new Map(),
   replies: new Map(),
+  over: [],
   works: new Map(),
   cycle: noCycle,
   sources: [],
@@ -68,6 +71,7 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
     for (const command of over) {
       if (kept.replies.has(command.id)) throw new Error(`${command.id} was over already`);
       kept.replies.set(command.id, command.answer);
+      kept.over.push({ ticket: id, command });
     }
     save(id, next);
   }
@@ -109,6 +113,25 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
     replyTo(command) {
       reach(writes);
       return kept.replies.get(command);
+    },
+    lastCommands(id, open, count) {
+      reach(writes);
+      const over = kept.over.flatMap(({ ticket, command }) => (ticket === id ? command : []));
+      const order = [...kept.receipts.keys()];
+      return [...over, ...open]
+        .toSorted((one, other) => order.indexOf(one.id) - order.indexOf(other.id))
+        .slice(-count);
+    },
+    listed() {
+      reach(writes);
+      return [...tickets]
+        .filter(([, ticket]) => isObserved(ticket))
+        .map(([id, ticket]) => ({
+          id,
+          reference: ticket.page.reference.toLowerCase(),
+          source: ticket.source,
+          ticket: damaged.has(id) ? "damaged" : ticket,
+        }));
     },
     admit(id, decide) {
       change(id, (ticket) => {

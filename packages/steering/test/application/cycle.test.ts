@@ -404,6 +404,7 @@ test("a limit of GitHub is not a failure: the next reading leaves when it ends, 
     failures: 1,
     retryAt: at("10:40:00"),
     isLimited: true,
+    readAt: at("09:59:00"),
   });
 });
 
@@ -420,6 +421,7 @@ test("a server that says when to come back is not asked before, and a failure is
     failures: 2,
     retryAt: at("10:11:00"),
     isLimited: false,
+    readAt: at("09:59:00"),
   });
 });
 
@@ -430,7 +432,12 @@ test("a limit in the reading of one ticket does not count as a failure of it", a
     names.includes("acme/a#41") ? { kind: "limited", until: at("10:05:00") } : null;
   await look();
   expect(kept.cycle.unread).toEqual({
-    [idA]: { failures: 0, retryAt: at("10:05:00"), isLimited: true },
+    [idA]: {
+      failures: 0,
+      retryAt: at("10:05:00"),
+      isLimited: true,
+      readAt: at("09:59:00"),
+    },
   });
 });
 

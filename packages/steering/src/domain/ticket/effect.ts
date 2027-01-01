@@ -19,6 +19,8 @@ export type Effect = {
   /** Never repeated in the Installation. In a comment, it goes in the marker. */
   readonly id: string;
   readonly intention: Intention;
+  /** When it became due. */
+  readonly since: string;
   /** How many were taken, also the ones outside the calendar. */
   readonly steps: number;
   /** When it became due, or the last step ended. */
@@ -54,6 +56,7 @@ export const newEffect = (
 ): Effect => ({
   id,
   intention,
+  since: now,
   steps: 0,
   steppedAt: now,
   nextAt: now,

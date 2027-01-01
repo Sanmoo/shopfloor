@@ -1,5 +1,5 @@
 import type { DefinitionVersion } from "@factory/definition/api/types";
-import type { Reply } from "../domain/commands/given.ts";
+import type { Given, Reply } from "../domain/commands/given.ts";
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
 import type { Authorship } from "../domain/ticket/authorship.ts";
@@ -49,6 +49,8 @@ export type TicketRepository = {
   hasObeyed(command: string): boolean;
   /** What came of a command that is over. */
   replyTo(command: string): Reply | undefined;
+  /** The last ones that the team gave to a ticket, in the order in which they came. `open`: the ones that the ticket still has. */
+  lastCommands(id: string, open: readonly Given[], count: number): readonly Given[];
   /** As `update`, for who opens a unit: nobody else gets what is given here, and the bindings get another revision. */
   admit(id: string, decide: (current: Ticket, drawn: Drawn) => Ticket): void;
   /** A number that rises with every unit that opens, and with nothing else. */
@@ -63,6 +65,13 @@ export type TicketRepository = {
   mentioned(): ReadonlySet<string> | null;
   /** Without the damaged ones. By the identity. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
+  /** The same ones, with the damaged ones, in the order in which the Factory found them. `source`: the number of the repository. */
+  listed(): readonly {
+    readonly id: string;
+    readonly reference: string;
+    readonly source: number;
+    readonly ticket: Ticket | "damaged";
+  }[];
   /** The numbers of the repositories of the observed ones. Also of the damaged ones. */
   observedSources(): ReadonlySet<number>;
   /** The ones whose last observation is still to be followed, or with a command that nobody decided. Also the damaged ones. */
@@ -103,7 +112,19 @@ export type WorkRepository = {
   /** The ones that did not end. Also the damaged ones. */
   going(): readonly string[];
   /** All the ones of a ticket, the oldest first. */
-  ofTicket(ticket: string): readonly { readonly unit: string; readonly work: Work | "damaged" }[];
+  ofTicket(ticket: string): readonly {
+    readonly unit: string;
+    readonly cycle: number;
+    readonly work: Work | "damaged";
+  }[];
+  /**
+   * With the damaged ones. `active`: in the order of the queue. `ended`: the last one first. `may-need-person`: the active ones, and the ended ones that
+   * could not save everything. `limit`: at most that many, or null for all. Nothing is read of the others.
+   */
+  listed(
+    which: "active" | "ended" | "may-need-person",
+    limit: number | null,
+  ): readonly { readonly unit: string; readonly work: Work | "damaged" }[];
   /** The ones whose end waits for a reading of the pull requests. Also the damaged ones. */
   awaitingReading(): readonly { readonly ticket: string; readonly unit: string }[];
   /** The ones that owe something to somebody, also after they ended. Also the damaged ones. */

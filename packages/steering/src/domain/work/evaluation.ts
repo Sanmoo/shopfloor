@@ -2,7 +2,7 @@ import { type Notice, slotFor } from "./due.ts";
 import { mergeSeen } from "./outcome.ts";
 import type { Risk, Seen } from "./run.ts";
 import { shownAs } from "./status.ts";
-import { seeking, type Work } from "./work.ts";
+import { type PullRequest, seeking, withPullRequest, type Work } from "./work.ts";
 
 /** What Execution says of a run. Only what is read here. */
 export type RunReading = {
@@ -25,7 +25,7 @@ export type Findings = {
     /** `tip`: the last commit. */
     readonly versions: readonly { readonly number: number; readonly tip: string }[];
     readonly publishedVersion: number | null;
-    readonly pullRequest: object | null;
+    readonly pullRequest: PullRequest | null;
   } | null;
   readonly integration:
     | "no-pull-request"
@@ -112,7 +112,8 @@ export function evaluated(
   // Engineering tells by itself where it went, until it is recorded. Before that, nothing else may begin.
   const next = merged.has(integration) ? mergeSeen(read, "undetermined", now) : read;
   const known = {
-    ...next,
+    ...withPullRequest(next, change?.pullRequest ?? null),
+    isPullRequestClosed: integration === "closed",
     unreadSince: null,
     silentSince: silentSince(next, change, now),
   };

@@ -231,6 +231,9 @@ export function createWork(deps: {
     ];
 
   return {
+    /** Whether this Controller read the tickets once. */
+    hasRead: () => hasRead,
+
     objects: () => [
       cycleObject,
       entryObject,

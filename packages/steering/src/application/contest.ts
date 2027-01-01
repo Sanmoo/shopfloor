@@ -1,8 +1,7 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { Slots } from "@factory/resources/api/slots";
-import { askingSlot, isContesting, type SlotAnswer, slotAnswered } from "../domain/work/contest.ts";
+import { askingSlot, mayAskSlot, type SlotAnswer, slotAnswered } from "../domain/work/contest.ts";
 import type { Work } from "../domain/work/work.ts";
-import { isDue } from "../domain/trouble.ts";
 import type { Ask } from "./ask.ts";
 import type { createControl } from "./control.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
@@ -36,10 +35,7 @@ export function createContest(deps: {
     const found = works.find(unit);
     if (typeof found !== "object" || standingOf(deps, unit, found) === null) return null;
     const work = control.settle(unit);
-    const { failed } = work;
-    const isItsTime =
-      !failed?.retryAt || isDue({ retryAt: failed.retryAt }, deps.now(), failed.since);
-    return isContesting(work) && isItsTime ? work : null;
+    return mayAskSlot(work, deps.now()) ? work : null;
   }
 
   function record(unit: string, id: string, answer: SlotAnswer): void {

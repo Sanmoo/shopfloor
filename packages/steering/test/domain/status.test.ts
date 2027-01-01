@@ -100,11 +100,18 @@ const table: Readonly<Record<StatusCode, readonly [text: string, ...rows: readon
     ["it goes from a step to the next", outside([done])],
     ["the next step is to begin", outside([done, activity("due")])],
     ["a stop of one step does not hold another", outside([activity("due")], [stop])],
+    [
+      "a stop of one step, which a notice tells, does not hold another",
+      inSlot([activity("stopped"), activity("in-progress")], [stop]),
+      [person],
+    ],
+    ["it stopped in its slot, and the notice is still to come", inSlot([], [stop])],
   ],
   "waits-person": [
     "parado, espera uma pessoa",
     ["a notice says so", withoutSlot, [person]],
     ["the slot only keeps what may be lost", starting, [atRisk]],
+    ["it stopped, and its slot is still to be given back", inSlot([], [stop]), [person]],
     ["the ticket has no reading either", unread(withoutSlot), [person]],
     ["it stopped, and the notice is still to come", outside([activity("stopped")], [stop])],
     ["a limit ended while it waited for the quota", outside([quotaAndStop], [stop])],

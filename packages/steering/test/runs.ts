@@ -39,7 +39,7 @@ export const published: Findings = {
   change: {
     versions: [{ number: 1, tip: "3".repeat(40) }],
     publishedVersion: 1,
-    pullRequest: { number: 7 },
+    pullRequest: { number: 7, url: "https://github.com/acme/a/pull/7" },
   },
   integration: "open",
 };

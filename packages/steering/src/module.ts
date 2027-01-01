@@ -41,8 +41,10 @@ import {
   type Database,
   type Step,
 } from "@factory/shared/sqlite";
-import { startWorkLoop } from "@factory/shared/work-loop";
+import { failures, startWorkLoop } from "@factory/shared/work-loop";
 import type { TicketCommands } from "./api/ticket-commands.ts";
+import type { TicketSituation } from "./api/ticket-situation.ts";
+import type { WorkSituation } from "./api/work-situation.ts";
 import { openContents } from "./adapters/contents.ts";
 import { deadlineOf } from "./adapters/deadline.ts";
 import { readingRepository } from "./adapters/readings.ts";
@@ -72,7 +74,9 @@ import { createSend } from "./application/send.ts";
 import { createStart } from "./application/start.ts";
 import { createTellOutcome } from "./application/tell-outcome.ts";
 import { createTicketReading } from "./application/ticket-reading.ts";
+import { createTicketSituation } from "./application/ticket-situation.ts";
 import { createWork } from "./application/work.ts";
+import { createWorkSituation } from "./application/work-situation.ts";
 
 const databaseIn = (directory: string) => join(directory, "records.db");
 
@@ -144,6 +148,8 @@ export type Adapters = {
 
 export type Module = {
   ticketCommands: TicketCommands;
+  ticketSituation: TicketSituation;
+  workSituation: WorkSituation;
   installationChanges: InstallationChanges;
   slotChanges: SlotChanges;
   candidateValidation: CandidateValidation;
@@ -252,8 +258,17 @@ export async function createSteering(
     contest,
     start: createStart({ ...shared, contents, evaluate, debts }),
   });
+  let startedAt: string | null = null;
   return {
     ticketCommands: commands.ticketCommands,
+    ticketSituation: createTicketSituation(shared),
+    workSituation: createWorkSituation({
+      ...shared,
+      stopping: stopping.signal,
+      failures: () => failures(database),
+      startedAt: () => startedAt,
+      hasRead: work.hasRead,
+    }),
     installationChanges: {
       // Every operation reads what it needs when it runs.
       async changed() {
@@ -277,6 +292,7 @@ export async function createSteering(
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {
+      startedAt = now();
       loop = startWorkLoop({ ...work, database, clock, log });
     },
     async stop() {

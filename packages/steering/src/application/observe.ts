@@ -62,7 +62,7 @@ export function createObserve(deps: {
     { batch, known, createdAt }: ReadGroup,
     { sources, unread, last, attempt, signal }: Recording,
   ) {
-    const { startedAt } = attempt;
+    const { startedAt, readAt } = attempt;
     const byNode = new Map(known.map((one) => [one.ticket.node, one]));
 
     async function readMissing({ id, ticket }: Known, trouble: Trouble) {
@@ -93,7 +93,12 @@ export function createObserve(deps: {
           unread.delete(id);
           return;
         }
-        const trouble = unread.get(id) ?? { failures: 0, retryAt: startedAt, isLimited: false };
+        const trouble = unread.get(id) ?? {
+          failures: 0,
+          retryAt: startedAt,
+          isLimited: false,
+          readAt,
+        };
         unread.set(id, trouble);
         if (item.kind === "missing") await readMissing(one, trouble);
       }),
@@ -105,7 +110,8 @@ export function createObserve(deps: {
     const before = records.cycle();
     const startedAt = now();
     const next = secondsAfter(startedAt, cadence);
-    const attempt = { startedAt, next };
+    const { readAt } = before.trouble ?? { readAt: before.endedAt };
+    const attempt = { startedAt, next, readAt };
     // A fall from here on does not start another cycle before its time, nor waits for an instant that the clock went away from.
     const still = before.trouble && { ...before.trouble, retryAt: next };
     records.saveCycle({ ...before, startedAt, trouble: still });

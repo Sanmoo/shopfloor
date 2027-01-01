@@ -59,7 +59,7 @@ export type Unread = Refusal & { readonly cycle?: number };
 
 export function unread(ticket: Ticket, why: Unread, startedAt: string): Outcome {
   // An evaluation waits for no cycle.
-  const attempt = { startedAt, next: startedAt };
+  const attempt = { startedAt, next: startedAt, readAt: null };
   const trouble = troubled(ticket.evaluation?.trouble ?? null, why, attempt);
   const { cycle } = why;
   const { retryAt } = trouble;

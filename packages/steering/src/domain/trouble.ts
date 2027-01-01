@@ -5,11 +5,15 @@ export type Refusal =
   | { readonly kind: "failed"; readonly notBefore: string | null }
   | { readonly kind: "limited"; readonly until: string };
 
-/** What did not conclude, and when it is tried again. `failures`: in a row. A limit is not one. */
+/**
+ * What did not conclude, and when it is tried again. `failures`: in a row. A limit is not one. `readAt`: the last time that it was read, before the
+ * first of them. null: nobody knows of any.
+ */
 export type Trouble = {
   readonly failures: number;
   readonly retryAt: string;
   readonly isLimited: boolean;
+  readonly readAt: string | null;
 };
 
 export const secondsAfter = (instant: string, seconds: number): string =>
@@ -18,17 +22,25 @@ export const secondsAfter = (instant: string, seconds: number): string =>
 /** The order of the text of an instant is the order of time. */
 export const later = (one: string, other: string): string => (one > other ? one : other);
 
-/** The cycle that did not conclude something. `next`: when the following one starts. Nothing is tried again before it. */
-export type Try = { readonly startedAt: string; readonly next: string };
+/** The cycle that did not conclude something. `next`: when the following one starts. Nothing is tried again before it. `readAt`: when the last one without trouble ended. */
+export type Try = {
+  readonly startedAt: string;
+  readonly next: string;
+  readonly readAt: string | null;
+};
 
-export function troubled(before: Trouble | null, why: Refusal, { startedAt, next }: Try): Trouble {
+export function troubled(before: Trouble | null, why: Refusal, attempt: Try): Trouble {
+  const { startedAt, next } = attempt;
   const failures = before?.failures ?? 0;
-  if (why.kind === "limited") return { failures, retryAt: later(next, why.until), isLimited: true };
+  const { readAt } = before ?? attempt;
+  if (why.kind === "limited")
+    return { failures, retryAt: later(next, why.until), isLimited: true, readAt };
   const retryAt = later(next, secondsAfter(startedAt, delay(observation, failures)!));
   return {
     failures: failures + 1,
     retryAt: later(retryAt, why.notBefore ?? retryAt),
     isLimited: false,
+    readAt,
   };
 }
 

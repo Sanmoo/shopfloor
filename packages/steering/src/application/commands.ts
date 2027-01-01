@@ -7,14 +7,13 @@ import { formLines } from "../domain/texts/command.ts";
 import { noWork, outOfRange, pendingText, type Wait } from "../domain/texts/reply.ts";
 import { answered, errandIn, given, undecided } from "../domain/ticket/commands.ts";
 import { isCancellationShown } from "../domain/ticket/effects.ts";
-import { referenceIn } from "../domain/ticket/reference.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
 import { alreadyOver } from "../domain/work/commands.ts";
 import { isStill } from "../domain/work/outcome.ts";
 import type { Within } from "./ask.ts";
 import type { createControl } from "./control.ts";
 import type { TicketRepository, WorkRepository } from "./ports.ts";
-import { readTicket } from "./ticket.ts";
+import { readTicket, ticketNamed } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
 
 /** How long who gave a command waits for what comes of it. */
@@ -43,7 +42,7 @@ function asksOf(reading: Exclude<Reading, { readonly kind: "malformed" }>): Asks
 }
 
 /** It saves the work of an agent: that goes on while the Installation stops, and nothing else does. */
-const isTakenInStop = ({ notices }: Ticket, asks: Asks): boolean =>
+export const isTakenInStop = ({ notices }: Ticket, asks: Asks): boolean =>
   asks.kind === "read" &&
   asks.act.type === "resume-notice" &&
   notices.open.some(
@@ -86,9 +85,8 @@ export function createCommands(deps: {
     open?.unit ?? works.ofTicket(id).at(-1)?.unit;
 
   function find(written: string) {
-    const place = referenceIn(written);
-    const id = place?.repository && tickets.named(`${place.repository}#${place.number}`);
-    if (!id) return { kind: "unknown-ticket" } as const;
+    const id = ticketNamed(tickets, written);
+    if (id === undefined) return { kind: "unknown-ticket" } as const;
     const ticket = tickets.find(id)!;
     if (ticket === "damaged") return { kind: "unreadable" } as const;
     const unit = unitOf(id, ticket);

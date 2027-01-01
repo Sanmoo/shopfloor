@@ -27,6 +27,10 @@ export type Source = {
   readonly trouble: Trouble | null;
 };
 
+/** What the team calls it: after it left the Definition, by the repository. */
+export const nameOf = ({ name, found, declared }: Source): string =>
+  name ?? found?.name ?? declared;
+
 export const isOf = ({ found }: Source, repository: number): boolean =>
   found?.number === repository;
 

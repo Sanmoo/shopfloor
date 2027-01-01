@@ -24,6 +24,7 @@ import { readDigests } from "./readings.ts";
  * `owes`: the last observation is still to be followed, or nobody decided a command of it. `is_carrying`: others still have to carry out a command of it. `next_effect`: when the next step of an effect is, or null without any.
  * `works.id`: the unit. `works.owes`: who still has to know something of it, with commas. Empty: nobody.
  * `works.request`: the digest of the content with its request. `works.awaits_reading`: its end waits for the pull requests of the ticket.
+ * `works.ended_at`: null before its end. `works.is_retaining`: an agent of it could not save everything.
  * `works.sequence`: its place in the queue, where it is only while `is_contesting`. `works.starting`: the run that is on its way to Execution.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
@@ -78,6 +79,8 @@ export const steps: readonly Step[] = [
      starting TEXT,
      request TEXT NOT NULL,
      awaits_reading INTEGER NOT NULL,
+     ended_at TEXT,
+     is_retaining INTEGER NOT NULL,
      UNIQUE (ticket, cycle)
    ) STRICT;
    CREATE TABLE identities (
@@ -222,6 +225,21 @@ export function ticketsIn(
       const row = database.read.one("SELECT command FROM commands WHERE id = ?", command);
       return row && (JSON.parse(String(row["command"])) as Over).answer;
     },
+    lastCommands(id, open, count) {
+      const marks = open.map(() => "?").join();
+      const rows = database.read.all(
+        `SELECT receipts.id, command FROM receipts LEFT JOIN commands USING (id)
+         WHERE ticket = ? OR receipts.id IN (${marks}) ORDER BY position DESC LIMIT ?`,
+        id,
+        ...open.map((command) => command.id),
+        count,
+      );
+      return rows
+        .reverse()
+        .map(({ id: command, command: over }) =>
+          over === null ? open.find((each) => each.id === command)! : parse<Over>(over),
+        );
+    },
     admit: (id, decide) =>
       void tickets.update(id, (current) => {
         const { records, marker, unit } = lottery();
@@ -269,6 +287,15 @@ export function ticketsIn(
       tickets
         .where("is_observed = 1 ORDER BY id")
         .flatMap((found) => ("damaged" in found ? [] : { id: found.id, ticket: found.aggregate })),
+    listed: () =>
+      database.read
+        .all("SELECT id, reference, source FROM tickets WHERE is_observed = 1 ORDER BY rowid")
+        .map(({ id, reference, source }) => ({
+          id: String(id),
+          reference: String(reference),
+          source: Number(source),
+          ticket: find(String(id))!,
+        })),
     observedSources: () =>
       new Set(
         database.read

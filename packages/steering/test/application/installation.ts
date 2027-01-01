@@ -29,6 +29,8 @@ import { createSend, createTryAgain } from "../../src/application/send.ts";
 import { createStart } from "../../src/application/start.ts";
 import { createTellOutcome } from "../../src/application/tell-outcome.ts";
 import { createTicketReading } from "../../src/application/ticket-reading.ts";
+import { createTicketSituation } from "../../src/application/ticket-situation.ts";
+import { createWorkSituation } from "../../src/application/work-situation.ts";
 import { deadlineOf } from "../../src/adapters/deadline.ts";
 import { createWork } from "../../src/application/work.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
@@ -88,6 +90,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   const files = new Map<string, string>();
   const others = neighbors();
   let ids = 0;
+  /** What the work loop, which is not here, says that it tries again. */
+  const broken: { object: string; operation: string; times: number; nextAt: string }[] = [];
   /** Each time that what the other Works of a ticket left could not be read, and why. */
   const notRead: [ticket: string, why: string][] = [];
   const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
@@ -111,6 +115,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     mode = "controller",
     isPatient = false,
   }: { readonly mode?: "controller" | "cli"; readonly isPatient?: boolean } = {}) {
+    const startedAt = mode === "controller" ? textOf(clock.now()) : null;
     const stopping = new AbortController();
     const tickets = ticketsInMemory(kept, writes);
     const records = cycleInMemory(kept, writes);
@@ -199,6 +204,14 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     }
     return {
       stopping,
+      ticketSituation: createTicketSituation(shared),
+      workSituation: createWorkSituation({
+        ...shared,
+        stopping: stopping.signal,
+        failures: () => broken,
+        startedAt: () => startedAt,
+        hasRead: work.hasRead,
+      }),
       recover: createRecover({ tickets, contents }),
       ticketReading: createTicketReading({
         tickets,
@@ -307,6 +320,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     definitionBinding,
     epoch,
     notDecided,
+    broken,
     files,
     notRead,
     ...others,

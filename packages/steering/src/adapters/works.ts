@@ -6,7 +6,7 @@ import { debtsTo, ofIntegration, ofStart, ofWork } from "../application/objects.
 import type { WorkRepository } from "../application/ports.ts";
 import { type Receiver, receivers } from "../domain/work/debts.ts";
 import { isContesting } from "../domain/work/contest.ts";
-import { awaitsReading } from "../domain/work/outcome.ts";
+import { awaitsReading, isRetaining } from "../domain/work/outcome.ts";
 import { dueTo, keyOf, owedReceivers, type Work } from "../domain/work/work.ts";
 
 const answer = { kind: "kept" };
@@ -24,6 +24,8 @@ export const workColumnsOf = (work: Work) => ({
   starting: work.start && work.start.run,
   request: work.request,
   awaits_reading: Number(awaitsReading(work)),
+  ended_at: work.endedAt,
+  is_retaining: Number(isRetaining(work)),
 });
 
 /** What failed before with what is not the next thing to go out any more: it is over, and the next one does not wait for it. */
@@ -42,6 +44,12 @@ function forgotten(unit: string, before: Work, after: Work) {
   return objects.map((object) => ({ kind: "forget", object }) as const);
 }
 
+const lists = {
+  active: "status <> 'ended' ORDER BY sequence, id",
+  ended: "status = 'ended' ORDER BY ended_at DESC, rowid DESC",
+  "may-need-person": "status <> 'ended' OR is_retaining = 1",
+};
+
 export function worksIn(database: Database, clock: Clock): WorkRepository {
   const works = documentRepository<Work, never>({
     database,
@@ -51,12 +59,14 @@ export function worksIn(database: Database, clock: Clock): WorkRepository {
     // It has no other records yet, so nobody calls this. The first one does not compile with it.
     apply: forget,
   });
+  const all = (condition: string, ...values: (string | number)[]) =>
+    works.where(condition, ...values).map((found) => ({
+      unit: found.id,
+      work:
+        "aggregate" in found && isWhole(found.aggregate) ? found.aggregate : ("damaged" as const),
+    }));
   return {
-    find(unit) {
-      const [found] = works.where("id = ?", unit);
-      if (found === undefined) return undefined;
-      return "aggregate" in found && isWhole(found.aggregate) ? found.aggregate : "damaged";
-    },
+    find: (unit) => all("id = ?", unit)[0]?.work,
     create: (unit, aggregate) => void works.create(unit, { aggregate, answer }),
     update: (unit, decide) =>
       void works.update(unit, (current) => {
@@ -73,10 +83,11 @@ export function worksIn(database: Database, clock: Clock): WorkRepository {
         .all("SELECT id FROM works WHERE status <> 'ended' ORDER BY id")
         .map(({ id }) => String(id)),
     ofTicket: (ticket) =>
-      works.where("ticket = ? ORDER BY cycle", ticket).map((found) => ({
-        unit: found.id,
-        work: "aggregate" in found && isWhole(found.aggregate) ? found.aggregate : "damaged",
-      })),
+      database.read
+        .all("SELECT id, cycle FROM works WHERE ticket = ? ORDER BY cycle", ticket)
+        .map(({ id, cycle }) => ({ cycle: Number(cycle), ...all("id = ?", String(id))[0]! })),
+    // No limit is a negative one.
+    listed: (which, limit) => all(`${lists[which]} LIMIT ?`, limit ?? -1),
     awaitingReading: () =>
       database.read
         .all("SELECT id, ticket FROM works WHERE awaits_reading = 1 ORDER BY id")

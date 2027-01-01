@@ -1,6 +1,6 @@
 import type { Reply } from "../commands/given.ts";
-import type { Block } from "../texts/block.ts";
 import { noticeSaid, type Place } from "../texts/notice.ts";
+import { inOneLine } from "../texts/parts.ts";
 import { closedNotice, unknownNotice } from "../texts/notice-reply.ts";
 import { effectOf, owing } from "./effects.ts";
 import { type About, closedAs, type Notice } from "./notice.ts";
@@ -18,16 +18,26 @@ export type Mentioned = {
 export const isToldOf = ({ notices }: Ticket, all: readonly About[]): boolean =>
   JSON.stringify(notices.open.map(({ about }) => about)) === JSON.stringify(all);
 
-/** As the comment of the pull request shows them. */
-export const shownIn = (ticket: Ticket): Block["notices"] =>
+/** As the team reads them, the oldest first. `lines`: what to do. `quoted`: what others wrote, as it came. `acts` and `forms`: also when the Work takes none now. */
+export const shownIn = (ticket: Ticket) =>
   ticket.notices.open
     .toSorted((one, other) => one.openedAt.localeCompare(other.openedAt))
-    .map(({ number, comment, about }) => {
+    .map(({ number, comment, openedAt, about }) => {
       const place = { ...placeIn(ticket), number: number ?? 0 };
-      const { title, who, acts } = noticeSaid(about.facts, place);
+      const said = noticeSaid(about.facts, place);
+      const { title, who, acts, forms, what, exits: lines, outside, agent } = said;
       const url = comment === null ? null : `${ticket.page.url}#issuecomment-${comment}`;
-      return { number, url, title, who, acts };
+      const quoted = [
+        ...(outside ? [outside] : []),
+        ...agent.map(({ title: of, text }) => ({
+          from: `O que o agente escreveu em «${inOneLine(of)}»`,
+          text,
+        })),
+      ];
+      const { code } = about.facts;
+      return { number, url, code, title, who, openedAt, acts, forms, what, lines, quoted };
     });
+export type ShownNotice = ReturnType<typeof shownIn>[number];
 
 /** The one that a command mentions, and the lines that it takes. Without one that is open, what to answer. */
 export function mentionedIn(ticket: Ticket, number: number): Mentioned | Reply {

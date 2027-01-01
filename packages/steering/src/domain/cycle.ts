@@ -1,6 +1,6 @@
-import type { Source } from "./source.ts";
-import type { Reading } from "./ticket/observation.ts";
-import type { Ticket } from "./ticket/ticket.ts";
+import { nameOf, type Source } from "./source.ts";
+import { type Fact, inconclusive, type Reading } from "./ticket/observation.ts";
+import { isObserved, type Ticket } from "./ticket/ticket.ts";
 import { later, secondsAfter, type Trouble } from "./trouble.ts";
 
 /** The last reading of GitHub. What a ticket lacks to be known is here, and not in it. */
@@ -42,6 +42,11 @@ export function nextCycle(
   return next > now ? next : null;
 }
 
+const failed = ({ isLimited, retryAt }: Trouble) =>
+  isLimited
+    ? ({ kind: "rate-limited", until: retryAt } as const)
+    : ({ kind: "batch-failed", retryAt } as const);
+
 /** What is known now of a ticket. `source`: undefined when nobody reads it. */
 export function readingOf(
   id: string,
@@ -50,11 +55,37 @@ export function readingOf(
   source: Source | undefined,
 ): Reading {
   const trouble = ofAll ?? source?.trouble;
-  if (trouble) {
-    const { isLimited, retryAt } = trouble;
-    return isLimited ? { kind: "rate-limited", until: retryAt } : { kind: "batch-failed", retryAt };
-  }
+  if (trouble) return failed(trouble);
   return source === undefined || Object.hasOwn(unread, id) ? { kind: "item-unread" } : observation;
+}
+
+/** When a ticket was last read. */
+export function readAtOf(
+  id: string,
+  ticket: Ticket,
+  { trouble: ofAll, unread, endedAt }: Cycle,
+  source: Source | undefined,
+): string {
+  const { item, sentAt } = ticket.observation;
+  // Nobody reads the others: what is known of them is as old as it is.
+  if (!isObserved(ticket) || item.kind === "gone" || source === undefined) return sentAt;
+  const trouble = ofAll ?? source.trouble ?? unread[id];
+  const last = trouble ? trouble.readAt : endedAt;
+  // The entry reads it too, and a cycle that did not change anything records nothing in it.
+  return last === null ? sentAt : later(last, sentAt);
+}
+
+/** What the last cycle says of a source. */
+export function sourceShown(source: Source, cycle: Cycle) {
+  const trouble = cycle.trouble ?? source.trouble;
+  const last = trouble ? trouble.readAt : cycle.endedAt;
+  const problem: Fact | null = trouble && inconclusive(failed(trouble));
+  return {
+    source: nameOf(source),
+    readAt: source.found && last,
+    problem,
+    discoverySuspended: cycle.isDiscoverySuspended,
+  };
 }
 
 type Size = { readonly works: number; readonly tickets: number; readonly sources: number };

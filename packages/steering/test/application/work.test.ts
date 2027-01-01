@@ -47,6 +47,8 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
           closing: null,
           currentRun: null,
           runs: [],
+          pullRequest: null,
+          isPullRequestClosed: false,
           integration: null,
           isAttended: false,
           registration: "none",
