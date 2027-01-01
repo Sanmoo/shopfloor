@@ -26,7 +26,7 @@ import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { steps } from "../../src/adapters/records.ts";
 import { createEngineering, type Lifecycle, type Module } from "../../src/module.ts";
 import { type GitHubState, worldOf } from "../doubles/github.ts";
-import { runHere } from "../sandbox.ts";
+import { runHere } from "../doubles/sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
 import { branchesOf, commitOnly, git, refsOf } from "../git.ts";
 

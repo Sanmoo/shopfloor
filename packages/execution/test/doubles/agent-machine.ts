@@ -55,6 +55,8 @@ type Process = {
   /** The machine does not say what became of it. */
   isUnreadable: boolean;
   readonly died: PromiseWithResolvers<void>;
+  /** What each call of a tool gave it. */
+  readonly answers: unknown[];
   /** Each session it left: the owner, and where it is. */
   readonly sessions: { readonly delegation: string | null; readonly path: string }[];
 };
@@ -136,14 +138,14 @@ export function agentMachine(
     }
     type Conversation = ReturnType<typeof conversation>;
 
-    async function runCommand(id: string, command: string): Promise<void> {
+    async function runCommand(id: string, command: string): Promise<unknown> {
       const answer = host.run({ call: id, command, seconds: null });
       const cancel = async () => {
         await stopping.promise;
         if (process.isAlive) await host.cancelCall(id);
       };
       cancel().catch(() => undefined);
-      await alive(answer);
+      return await alive(answer);
     }
     async function use(id: string, tool: string, input: Value): Promise<void> {
       const { command = "", path = "", content = "" } = input as Record<string, string>;
@@ -166,7 +168,7 @@ export function agentMachine(
         readTracker: () => ask("readTracker"),
         requestPreservation: () => ask("requestPreservation"),
       };
-      await tools[tool]?.();
+      process.answers.push(await tools[tool]?.());
     }
 
     /** Whether the host let it. As in Pi, what is still to tell goes before. */
@@ -320,6 +322,7 @@ export function agentMachine(
             isUnreadable: false,
             isHidden: false,
             died: Promise.withResolvers(),
+            answers: [],
             sessions: [],
           };
           processes.set(order.invocation, process);

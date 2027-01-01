@@ -1,7 +1,7 @@
 import { type Clock, textOf } from "@factory/shared/clock";
 import { onTestFinished } from "vitest";
 import type { Access, SandboxProvider } from "../../src/application/sandbox-provider.ts";
-import { programInMemory, type Program, type Work } from "./program.ts";
+import { type Disk, programInMemory, type Program, type Work } from "./program.ts";
 
 type CreationRequest = Parameters<SandboxProvider["create"]>[1];
 type Creation = Awaited<ReturnType<SandboxProvider["create"]>>;
@@ -24,10 +24,15 @@ type Instance = {
 /** The content of the key file. No record, answer, line or request may have it. */
 export const markedKey = "marked-key-of-lizard";
 
+/** With a name of its own, for who exports something that has one. */
+export interface ProviderWorld extends ReturnType<typeof providerWorld> {}
 /** An account of a provider: who uses it only says what happens there, and never what a call answers. */
-export function providerWorld(clock: Clock) {
+export function providerWorld(
+  clock: Clock,
+  whenOver: (check: () => void) => void = onTestFinished,
+) {
   const defects: Error[] = [];
-  onTestFinished(() => {
+  whenOver(() => {
     // Who called may have caught it, as the loop does.
     if (defects[0]) throw defects[0];
   });
@@ -92,6 +97,8 @@ export function providerWorld(clock: Clock) {
     } as Work,
     /** How long the program takes to be ready in the next instances. */
     bootSeconds: 0,
+    /** Where the next ones that come from an image have their files. null: nobody puts a file there, and no command does anything. */
+    disk: null as Disk | null,
   };
   /** The creations that nothing refused: the instance is there, or nobody knows. */
   const taken = new Set<string>();
@@ -102,6 +109,9 @@ export function providerWorld(clock: Clock) {
     if (seen === undefined) return "refused";
     return seen === project ? "reached" : "other";
   }
+
+  /** Nothing of the test looks at the files of who constructs an image. */
+  const diskFor = ({ from }: CreationRequest) => (from === "construction" ? null : world.disk);
 
   const provider: SandboxProvider = {
     propagationMinutes: 5,
@@ -128,6 +138,7 @@ export function providerWorld(clock: Clock) {
         world.bootSeconds,
         world.work,
         () => world.instances.get(instance)!.state === "running",
+        diskFor(request),
       );
       const bornAt = clock.elapsed();
       const isUploaded = request.from === "construction";
@@ -159,6 +170,7 @@ export function providerWorld(clock: Clock) {
       if (world.end === "refused") return "refused";
       if (world.end === "has no effect") return "accepted";
       found.state = world.end === "only stops" ? "stopped" : "deleted";
+      found.program.eraseDisk();
       return world.end === "its answer is lost" ? "unanswered" : "accepted";
     },
     async find(access, resource, known) {

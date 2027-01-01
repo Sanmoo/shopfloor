@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { type Clock, textOf } from "@factory/shared/clock";
 import type { GoesOn, Outputs, SandboxLink } from "../../src/application/sandbox-link.ts";
 import type { ContractItem } from "../../src/api/types.ts";
+import type { sandboxOperationStandIn } from "../../api-test/sandbox-operation.ts";
 
 export type Program = ReturnType<typeof programInMemory>;
 
@@ -21,21 +22,35 @@ export type Work = {
   trouble: "no room for the files" | "no room for the script" | "forged" | "interrupted" | null;
 };
 
+/** Folders that play the sandboxes, in which real programs run. */
+export type Disk = ReturnType<typeof sandboxOperationStandIn>;
+
 const context = "/build/context";
 
-/** The program of one instance. It is ready `bootSeconds` after it starts. */
+/** The program of one instance. It is ready `bootSeconds` after it starts. `disk`: what it does there. null: it does nothing. */
 export function programInMemory(
   clock: Clock,
   resource: string,
   bootSeconds: number,
   work: Work,
   isRunning: () => boolean,
+  disk: Disk | null = null,
 ) {
   const unreachable = { kind: "unreachable", detail: "the connection fell" } as const;
   let startedAt: number | null = null;
-  const unasked = async () => {
-    throw new Error("the program does not know this request yet");
-  };
+  disk?.open(resource);
+  /** From the disk, if the request gets there. An answer that is lost is `unreachable`, in the form of this side. */
+  async function onDisk<Answer extends { readonly kind: string }>(
+    act: (on: Disk) => Promise<Answer>,
+  ) {
+    if (disk === null) throw new Error("the program has no disk to do this");
+    if (isMute()) return unreachable;
+    const answer = await act(disk);
+    if (answer.kind === "refused") throw new Error(`${resource} was not opened in the disk`);
+    return isMute() || answer.kind === "unreachable"
+      ? unreachable
+      : (answer as Exclude<Answer, { kind: "refused" | "unreachable" }>);
+  }
   const program = {
     isOutOfReach: false,
     /** When each `hello` arrived. */
@@ -52,6 +67,8 @@ export function programInMemory(
       startedAt = null;
       for (const id of ends.keys()) lost.add(id);
     },
+    /** The sandbox ended, with everything that runs there. */
+    eraseDisk: () => disk?.end(resource),
   };
   const isLost = () => program.isOutOfReach || !isRunning();
   const isMute = () => isLost() || startedAt === null;
@@ -104,14 +121,18 @@ export function programInMemory(
       const { id, argv } = command;
       if (lost.has(id)) return { kind: "lost" };
       program.commands.push(id);
+      if (disk !== null) return await onDisk((on) => on.run({ resource, ...command }));
       if (argv.includes(work.script)) return await runScript(command, goesOn);
       const isOver = await isDone(id, 0, goesOn);
       return isOver ? { kind: "finished", exitCode: 0, ...outputs("", "") } : unreachable;
     },
-    interrupt: unasked,
-    read: unasked,
-    write: unasked,
-    place: unasked,
+    interrupt: (id) => onDisk((on) => on.interrupt({ resource, id })),
+    read: (file) => onDisk((on) => on.readFile({ resource, ...file })),
+    write: (file) => onDisk((on) => on.writeFile({ resource, ...file })),
+    async place({ path: to, ...file }) {
+      const answer = await onDisk((on) => on.putFile({ resource, to, ...file }));
+      return answer.kind === "put" ? { kind: "placed" } : answer;
+    },
     async unpack({ from, path }) {
       if (isLost()) return unreachable;
       if (work.trouble === "no room for the files")
@@ -121,7 +142,7 @@ export function programInMemory(
       }
       return { kind: "placed" };
     },
-    take: unasked,
+    take: (file) => onDisk((on) => on.takeFile({ resource, ...file })),
     async verify({ seconds }, goesOn) {
       if (isMute() || seconds <= 0) return unreachable;
       if (work.trouble === "forged") throw new Error("the sandbox answered out of form");

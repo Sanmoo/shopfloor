@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,12 +8,12 @@ import {
   type Lifecycle,
 } from "@factory/administration/module";
 import { runCli, type Need } from "@factory/cli/module";
-import { controlledClock } from "@factory/shared/controlled-clock";
 import { createDatabase, databaseVersion } from "@factory/shared/sqlite";
 import { type TestContext, vi } from "vitest";
 import { runController } from "../src/controller.ts";
 import { openForCli } from "../src/for-cli.ts";
-import { modules, type Context, type Modules } from "../src/modules.ts";
+import { type Adapters, modules, type Context, type Modules } from "../src/modules.ts";
+import { steppedClock } from "./time.ts";
 
 /** A `config.yaml` that the Release accepts. The App is the one whose comments the GitHub of `github-world.ts` gives to the Factory. */
 export const example = `version: 1
@@ -85,7 +85,7 @@ export async function installationFor(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "assembly-"));
   t.onTestFinished(() => rm(root, { recursive: true }));
   await writeFile(join(root, "config.yaml"), example);
-  const clock = controlledClock("2026-12-24T10:00:00.000Z");
+  const clock = steppedClock("2026-12-24T10:00:00.000Z");
   const socket = join(root, "run", "controller.sock");
   /** What went to the error output. */
   const lines: string[] = [];
@@ -96,10 +96,16 @@ export async function installationFor(t: TestContext) {
   let execution: Created["execution"];
   let engineering: Created["engineering"];
   let steering: Created["steering"];
+  /** What is in the place of what is outside of this process, for who is created from then on. */
+  const adapters: { -readonly [Name in keyof Adapters]?: Adapters[Name] } = {};
+  const forCli: Modules = {
+    ...here,
+    create: (context, open) => modules.create(context, open, adapters),
+  };
   const ofTheRelease = {
     ...here,
     async create(context, open) {
-      const created = await modules.create(context, open);
+      const created = await modules.create(context, open, adapters);
       ({ administration, definition, resources, execution, engineering, steering } = created);
       return created;
     },
@@ -163,6 +169,7 @@ export async function installationFor(t: TestContext) {
     clock,
     socket,
     lines,
+    adapters,
     /** The lines of the log, without the instant. */
     logged: () =>
       lines
@@ -180,7 +187,7 @@ export async function installationFor(t: TestContext) {
       return openForCli(
         { root, release, clock, installation, write },
         { needs, seconds: 30 },
-        change.modules ?? here,
+        change.modules ?? forCli,
       );
     },
     /** A line of the CLI, as it is typed, in this process, and what a person sees. */
@@ -201,7 +208,7 @@ export async function installationFor(t: TestContext) {
         author: "ops",
         folder: () => root,
         preparation: installation.preparation,
-        open: (request) => openForCli(deps, request, here),
+        open: (request) => openForCli(deps, request, forCli),
         out: (text) => (said.out += `${text}\n`),
         err: (text) => (said.err += `${text}\n`),
         widths: { out: null, err: null },
@@ -234,6 +241,15 @@ export async function installationFor(t: TestContext) {
       return await code;
     },
   };
+}
+
+/** A folder with the program that goes in an image: in a worktree, nobody compiled it. */
+export async function sandboxProgramsFor(t: TestContext): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "assembly-"));
+  t.onTestFinished(() => rm(folder, { recursive: true }));
+  await mkdir(join(folder, "linux-amd64"));
+  await writeFile(join(folder, "linux-amd64/factory-sandbox"), "the program");
+  return folder;
 }
 
 /** The only programs of the machine are these scripts. */
