@@ -904,7 +904,7 @@ A Factory mantém um comentário só no PR, com o estado do Trabalho.
 
 ### Exportar os commits
 
-A Factory guarda os commits do Trabalho na Instalação, também depois que ele termina. `export` os grava num arquivo do Git, numa pasta que já existe. Serve com os registros encerrados e com o Controlador parado.
+A Factory guarda os commits do Trabalho na Instalação, também depois que ele termina. `export` os grava num arquivo do Git, numa pasta que já existe. Serve com os registros encerrados e com o Controlador parado. Se a linha «Código», na tela do Trabalho, diz «com commits não publicados», algum deles só existe na Instalação.
 
 ```sh
 factory work 'acme/app#41' export ~/exportados

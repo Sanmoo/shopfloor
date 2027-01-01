@@ -33,6 +33,8 @@ const exporting = (named = "'acme/app#41' w2") => ({
   Código: [`factory work ${named} export <pasta>`],
 });
 
+const noCode = { versions: [], points: [], pullRequest: null };
+
 /** Its agent stopped at the limit, and the pull request of its first version is open. */
 function stoppedWork() {
   const all = installation();
@@ -240,7 +242,10 @@ test("with something in every block", async () => {
   expect(await shown()).toEqual({
     complete: true,
     blocks: [
-      startWith({ PR: { ...pullRequest, text: "#7, integrado, ainda não lido" } }),
+      startWith({
+        PR: { ...pullRequest, text: "#7, integrado, ainda não lido" },
+        Código: "guardado nesta Instalação, com commits não publicados",
+      }),
       {
         kind: "note",
         tone: "warn",
@@ -312,6 +317,19 @@ test("with something in every block", async () => {
       ),
     ],
   });
+});
+
+test.for([
+  {
+    name: "what was saved after the version that is there",
+    only: { points: ["3", "4"].map(commitOf) },
+  },
+  { name: "a version that was not published yet", only: { publishedVersion: null } },
+])("what GitHub does not have is only here: $name", async ({ only }) => {
+  const { changeSituation, shown } = stoppedWork();
+  changeSituation.kept.set(sampleUnit, sampleChange(only));
+  const start = startWith({ Código: "guardado nesta Instalação, com commits não publicados" });
+  expect((await shown()).blocks[0]).toEqual(start);
 });
 
 test("a notice that no command mentions goes by its title, and one may have nothing more to say", async () => {
@@ -400,8 +418,7 @@ describe("one that ended", () => {
     const integration = { kind: "no-pull-request" } as const;
     const comment = { state: "none", cause: null } as const;
     readinessSituation.kept.set(sampleUnit, { state: "none", integration, comment });
-    const none = { versions: [], points: [], pullRequest: null };
-    changeSituation.kept.set(sampleUnit, sampleChange(none));
+    changeSituation.kept.set(sampleUnit, sampleChange(noCode));
     const { Estado, Desde, Desfecho } = canceled;
     const start = startWith({ Estado, Desde, Desfecho, PR: "nenhum", Código: "nenhum" }, {});
     expect((await shown()).blocks[0]).toEqual(start);
@@ -533,10 +550,14 @@ describe("a part that does not answer, or that cannot be read, does not hide the
   });
 
   test("its record in Steering", async () => {
-    const { shown, workSituation } = stoppedWork();
+    const { changeSituation, shown, workSituation } = stoppedWork();
     workSituation.kept.set(sampleUnit, "unreadable");
-    const expected = [warning("O registro deste Trabalho, em Condução,"), ...ofOthers];
-    expect(await shown()).toEqual({ complete: false, blocks: expected });
+    const start = warning("O registro deste Trabalho, em Condução,");
+    expect(await shown()).toEqual({ complete: false, blocks: [start, ...ofOthers] });
+    changeSituation.kept.set(sampleUnit, sampleChange(noCode));
+    // It may be over: "ainda não" would say that it is not.
+    const none = facts(null, { Trabalho: sampleUnit, PR: "nenhum", Código: "nenhum" });
+    expect((await shown()).blocks[1]).toEqual(none);
   });
 
   test("its record in Engineering", async () => {
