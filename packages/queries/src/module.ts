@@ -4,14 +4,19 @@ import type { InstallationView } from "@factory/administration/api/installation-
 import type { ProviderUsage } from "@factory/administration/api/provider-usage";
 import type { TimeZone } from "@factory/administration/api/time-zone";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
+import type { ChangeSituation } from "@factory/engineering/api/change-situation";
+import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { ExecutionFailures } from "@factory/execution/api/execution-failures";
+import type { RunSituation } from "@factory/execution/api/run-situation";
 import type { ImageList } from "@factory/resources/api/image-list";
+import type { OwnerResources } from "@factory/resources/api/owner-resources";
 import type { ResourceAttention } from "@factory/resources/api/resource-attention";
 import type { ResourceFailures } from "@factory/resources/api/resource-failures";
 import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import type { Log } from "@factory/shared/log";
 import type { SteeringFailures } from "@factory/steering/api/steering-failures";
 import type { TicketSituation } from "@factory/steering/api/ticket-situation";
+import type { WorkSituation } from "@factory/steering/api/work-situation";
 import type { UnitReference } from "./api/unit-reference.ts";
 import type { Views } from "./api/views.ts";
 import { configuration, configurationHistory } from "./configuration.ts";
@@ -23,6 +28,8 @@ import { readingWith, screensOver } from "./screen.ts";
 import { status } from "./status.ts";
 import { ticket, tickets } from "./tickets.ts";
 import { unitReferenceOver } from "./unit-reference.ts";
+import { work } from "./work.ts";
+import { works } from "./works.ts";
 
 /** No database, no loop: only the readings of the other parts. */
 export function createQueries(deps: {
@@ -40,7 +47,12 @@ export function createQueries(deps: {
   readonly executionFailures: ExecutionFailures;
   readonly steeringFailures: SteeringFailures;
   readonly ticketSituation: TicketSituation;
-}): { readonly views: Omit<Views, "works" | "work">; readonly unitReference: UnitReference } {
+  readonly runSituation: RunSituation;
+  readonly ownerResources: OwnerResources;
+  readonly changeSituation: ChangeSituation;
+  readonly readinessSituation: ReadinessSituation;
+  readonly workSituation: WorkSituation;
+}): { readonly views: Views; readonly unitReference: UnitReference } {
   const { log, configurationView, definitionStatus, providerUsage, executionFailures } = deps;
   const { administrationFailures, slotOccupation, imageList, resourceAttention, ticketSituation } =
     deps;
@@ -64,6 +76,27 @@ export function createQueries(deps: {
     read("ticket-situation.list", () => ticketSituation.list({ source }));
   const known = (written: string) =>
     read("ticket-situation.read", () => ticketSituation.read({ ticket: written }));
+  const worksIn = (state: "active" | "ended", limit: number | null) =>
+    read("work-situation.list", () => deps.workSituation.list({ state, limit }));
+  async function partsOfWork(unit: string) {
+    const [situation, change, readiness, resources] = await Promise.all([
+      read("work-situation.read", () => deps.workSituation.read({ unit })),
+      read("change-situation.read", () => deps.changeSituation.read({ unit })),
+      read("readiness-situation.read", () => deps.readinessSituation.read({ unit })),
+      read("owner-resources.read", () =>
+        deps.ownerResources.read({ owner: { type: "work", unit } }),
+      ),
+    ]);
+    const { ticket: named, currentRun: current } =
+      situation?.kind === "known" ? situation : { ticket: null, currentRun: null };
+    const [ticket, run] = await Promise.all([
+      named ? known(named.id) : undefined,
+      current === null
+        ? undefined
+        : read("run-situation.read", () => deps.runSituation.read({ run: current })),
+    ]);
+    return { unit, work: situation, change, readiness, resources, ticket, run };
+  }
   const usage = () => read("provider-usage.view", () => providerUsage.view());
   return {
     views: {
@@ -87,6 +120,17 @@ export function createQueries(deps: {
           async () => answer,
           (found, common) => ticket(found, common, written),
         )();
+      },
+      works: ({ ended, limit }) =>
+        screen(
+          () => (ended ? worksIn("ended", limit + 1) : worksIn("active", null)),
+          (answer, common) => works(answer, common, { ended, limit }),
+        )(),
+      async work({ unit }) {
+        const answers = await partsOfWork(unit);
+        if (answers.work?.kind === "unknown")
+          return { kind: "unknown", text: "Não existe esse Trabalho." };
+        return await screen(async () => answers, work)();
       },
       images: screen(() => Promise.all([kept(), ofResources()]), images),
       definition: screen(definitionNow, definition),

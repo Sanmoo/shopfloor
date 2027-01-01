@@ -4,13 +4,29 @@ import { installationViewStandIn } from "@factory/administration/api-test/instal
 import { providerUsageStandIn } from "@factory/administration/api-test/provider-usage";
 import { timeZoneStandIn } from "@factory/administration/api-test/time-zone";
 import { definitionStatusStandIn } from "@factory/definition/api-test/definition-status";
+import {
+  changeSituationStandIn,
+  sampleChange,
+} from "@factory/engineering/api-test/change-situation";
+import {
+  readinessSituationStandIn,
+  sampleReadiness,
+} from "@factory/engineering/api-test/readiness-situation";
 import { executionFailuresStandIn } from "@factory/execution/api-test/execution-failures";
+import { runSituationStandIn } from "@factory/execution/api-test/run-situation";
 import { imageListStandIn } from "@factory/resources/api-test/image-list";
+import { ownerResourcesStandIn } from "@factory/resources/api-test/owner-resources";
 import { resourceAttentionStandIn } from "@factory/resources/api-test/resource-attention";
 import { resourceFailuresStandIn } from "@factory/resources/api-test/resource-failures";
 import { slotOccupationStandIn } from "@factory/resources/api-test/slot-occupation";
 import { steeringFailuresStandIn } from "@factory/steering/api-test/steering-failures";
 import { sampleTicket, ticketSituationStandIn } from "@factory/steering/api-test/ticket-situation";
+import {
+  sampleUnit,
+  sampleWork,
+  sampleWorks,
+  workSituationStandIn,
+} from "@factory/steering/api-test/work-situation";
 import type { Block, Cell } from "../src/api/types.ts";
 import { createQueries } from "../src/module.ts";
 
@@ -19,7 +35,7 @@ type Deps = Parameters<typeof createQueries>[0];
 export const c1 = "1".repeat(40);
 export const c2 = "2".repeat(40);
 
-/** An Installation whose Controller runs, in São Paulo, and that knows the ticket of the sample, without an open Work. `views`: with what `broken` puts in the place of a contract. */
+/** An Installation whose Controller runs, in São Paulo, and that knows the ticket of the sample, without an open Work. What the others know of its Work is also there. `views`: with what `broken` puts in the place of a contract. */
 export function installation() {
   const contracts = {
     administrationFailures: administrationFailuresStandIn(),
@@ -35,8 +51,17 @@ export function installation() {
     executionFailures: executionFailuresStandIn(),
     steeringFailures: steeringFailuresStandIn(),
     ticketSituation: ticketSituationStandIn(),
+    runSituation: runSituationStandIn(),
+    ownerResources: ownerResourcesStandIn(),
+    changeSituation: changeSituationStandIn(),
+    readinessSituation: readinessSituationStandIn(),
+    workSituation: workSituationStandIn(),
   };
   contracts.ticketSituation.tickets = [sampleTicket({ openUnit: null })];
+  contracts.workSituation.kept.set(sampleUnit, sampleWork());
+  Object.assign(contracts.workSituation.lists, sampleWorks);
+  contracts.changeSituation.kept.set(sampleUnit, sampleChange());
+  contracts.readinessSituation.kept.set(sampleUnit, sampleReadiness());
   contracts.installationView.controller = {
     state: "running",
     since: "2026-12-26T01:12:00.000Z",
@@ -92,6 +117,12 @@ export const failing = {
   "steering-failures.list": { steeringFailures: { list: fail } },
   "ticket-situation.list": { ticketSituation: { read: fail, list: fail } },
   "ticket-situation.read": { ticketSituation: { read: fail, list: fail } },
+  "work-situation.list": { workSituation: { read: fail, list: fail } },
+  "work-situation.read": { workSituation: { read: fail, list: fail } },
+  "change-situation.read": { changeSituation: { read: fail } },
+  "readiness-situation.read": { readinessSituation: { read: fail } },
+  "owner-resources.read": { ownerResources: { read: fail } },
+  "run-situation.read": { runSituation: { read: fail } },
 } satisfies Record<string, Partial<Deps>>;
 
 const cell = (text: string): Cell => ({ text, link: null });
