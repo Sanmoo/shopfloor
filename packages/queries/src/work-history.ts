@@ -24,14 +24,14 @@ const ends: Record<EndCause, string> = {
   "output-rejected": "entregou fora da forma",
   level: "a execução foi interrompida ou encerrada",
   installation: "a Instalação parou",
-  "occurrence-time": "o tempo acabou",
-  "occurrence-cost": "o custo chegou ao limite",
-  "reserve-time": "o tempo acabou",
-  "reserve-cost": "o custo chegou ao limite",
+  "occurrence-time": "o tempo da atividade acabou",
+  "occurrence-cost": "o custo da atividade chegou ao limite",
+  "reserve-time": "o tempo da execução acabou",
+  "reserve-cost": "o custo da execução chegou ao limite",
   "not-preserved": "o progresso não foi guardado",
   "sandbox-lost": "a Sandbox sumiu",
   "sandbox-silent": "a Sandbox não respondeu",
-  "provider-failed": "o provedor do modelo falhou",
+  "provider-failed": "o modelo falhou ou ficou sem cota",
   "delegate-quota": "um subagente ficou sem cota",
   "agent-ended": "o agente saiu sem entregar",
   "not-started": "não começou",
@@ -158,7 +158,7 @@ function subagentsIn(run: Known, title: string, show: Show) {
       step,
       outcome === null ? "em curso" : outcomes[outcome],
       timeIn([{ from, to }]),
-      model,
+      model ?? (outcome === "failed" ? "nenhum disponível" : null),
       show(from),
     ]),
     {
@@ -185,7 +185,7 @@ const resultIn = ({ result }: RecordedOccurrence, title: string): readonly Block
   return lines.length > 0 ? [{ kind: "text", heading: title, text: lines.join("\n") }] : [];
 };
 
-/** Every run of a Work, the last one at the end. */
+/** Every run of a Work, the last one at the end. In each one, the last agent too: that is where a terminal stops. */
 export function workHistory(
   answer: Extract<Awaited<ReturnType<RunHistory["read"]>>, { kind: "read" }> | null,
   { show }: Common,
@@ -199,9 +199,9 @@ export function workHistory(
     return [
       runIn(run, number, show),
       activitiesIn(run, titled("Atividades"), show),
-      invocationsIn(run, titled("Invocações"), show),
-      subagentsIn(run, titled("Subagentes"), show),
       ...run.occurrences.flatMap((each) => resultIn(each, titled(`Resultado de ${each.step}`))),
+      subagentsIn(run, titled("Subagentes"), show),
+      invocationsIn(run, titled("Invocações"), show),
     ];
   });
 }

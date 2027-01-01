@@ -55,7 +55,7 @@ test("why the Builder failed: the line that the history gives exports the conver
   const table = { kind: "table", heading: null, columns: ["Por que terminou"], rows } as const;
   views.shown.workHistory = { complete: true, blocks: [{ ...table, empty: null }] };
 
-  const { out } = await run("factory work acme/app#41 --history");
+  const { out } = await run("factory work acme/app#41 w3 --history");
   expect(out).toBe(`Por que terminou\nentregou fora da forma\n  ${next[0]}\n`);
   const line = /^ {2}(factory session .*)$/m.exec(out)![1]!.replace("<arquivo>", "./sessao.jsonl");
   expect(await run(line)).toMatchObject({ code: 0, err: "" });

@@ -74,6 +74,9 @@ function rowsOfTicket(answer: WorkAnswers["ticket"], show: Common["show"]): Rows
   return [["Ticket lido em", ticket.observedAt === null ? "ainda não" : show(ticket.observedAt)]];
 }
 
+/** As the CLI reads it. */
+const nameOf = ({ ticket, cycle }: KnownWork) => `'${ticket.reference}' w${cycle}`;
+
 /** What was made of the code. Before Steering registers the Work in Engineering, `change` is `unknown-unit`. */
 function rowsOfCode({ unit, work, change, readiness }: WorkAnswers, show: Common["show"]): Rows {
   const known = knownIn(work);
@@ -86,7 +89,7 @@ function rowsOfCode({ unit, work, change, readiness }: WorkAnswers, show: Common
   if (change?.kind === "unknown-unit" && known) return nothing;
   const ofChange = knownIn(change);
   if (!ofChange) return [];
-  const named = known ? `'${known.ticket.reference}' w${known.cycle}` : unit;
+  const named = known ? nameOf(known) : unit;
   const kept = keptOf(ofChange);
   return [
     ["PR", pullRequestOf(ofChange, knownIn(readiness), show) ?? none],
@@ -179,6 +182,14 @@ function runOf({ run }: WorkAnswers, { show }: Common): readonly Part[] {
   return [runIn(run.kind === "known" ? run : { occurrences: [], stops: [] }, show)];
 }
 
+/** Only when its line has something to show: some run began, and Execution answers. */
+function historyOf({ run }: WorkAnswers, known: KnownWork): readonly Block[] {
+  const hasSpent = Object.values(known.spent).some((each) => each > 0);
+  const hasBegun = run !== null && (run?.kind === "known" || hasSpent);
+  const line = `factory work ${nameOf(known)} --history`;
+  return hasBegun ? [note("O que os agentes fizeram:"), lineToCopy(line)] : [];
+}
+
 const sandboxes = (resources: readonly ResourceView[]) =>
   table(
     "Sandboxes",
@@ -250,6 +261,7 @@ const waitIn = (known: KnownWork, answers: WorkAnswers, common: Common): readonl
     known.restrictions.map(({ text, since }) => [text, common.show(since)]),
   ),
   ...runOf(answers, common),
+  ...historyOf(answers, known),
 ];
 
 /** What keeps Engineering from saying everything. */
