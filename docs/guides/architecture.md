@@ -455,12 +455,12 @@ Qualquer outro é defeito daquela operação, e o laço o repete: um arquivo que
 
 ### Séries: `retry/`
 
-| Série             | Uso                                                                                                                               | Fim          |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `effectCheck`     | Conferir um efeito externo. São 30 passos: 10 s, 30 s, 1, 5 e 10 min depois de o efeito ficar devido, e daí a cada 30 min         | Acaba        |
-| `observation`     | Leitura periódica e sob demanda; passos do Trabalho                                                                               | A cada 900 s |
-| `internalFailure` | Defeito, no laço                                                                                                                  | A cada 900 s |
-| `urgent`          | Administração, para avisar os módulos e para confirmar a parada; Execução, para cessar, preservar, dispensar, concluir e encerrar | A cada 60 s  |
+| Série             | Uso                                                                                                                                                                                                                | Fim          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| `effectCheck`     | Conferir um efeito externo. São 30 passos: 10 s, 30 s, 1, 5 e 10 min depois de o efeito ficar devido, e daí a cada 30 min                                                                                          | Acaba        |
+| `observation`     | Leitura periódica e sob demanda; passos do Trabalho                                                                                                                                                                | A cada 900 s |
+| `internalFailure` | Defeito, no laço                                                                                                                                                                                                   | A cada 900 s |
+| `urgent`          | Administração, para avisar os módulos e para confirmar a parada; Execução, para cessar, preservar, dispensar, concluir e encerrar; Condução, para dizer a Execução o que ela pode fazer e para avaliar um Trabalho | A cada 60 s  |
 
 Numa leitura periódica, o próximo passo conta do instante marcado do anterior, e não do fim da leitura. No laço, conta da hora em que a falha é registrada: assim, uma operação lenta não é repetida sem intervalo. Uma série que só um módulo usa fica nele.
 

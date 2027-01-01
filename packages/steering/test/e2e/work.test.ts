@@ -64,7 +64,9 @@ scenarios(import.meta.filename, begin, {
     const { database, pass, restart } = place;
     const fall = "BEFORE UPDATE ON works BEGIN SELECT RAISE(ABORT, 'fall'); END";
     database.transaction((db) => db.run(`CREATE TRIGGER fall ${fall}`));
-    await pass(() => expect(failures(database)).toHaveLength(1));
+    await pass(() =>
+      expect(failures(database).map(({ operation }) => operation)).toContain("control"),
+    );
     database.transaction((db) => db.run("DROP TRIGGER fall"));
     await restart();
   },

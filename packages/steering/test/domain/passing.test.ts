@@ -3,10 +3,10 @@ import { expect, test } from "vitest";
 import { stopOpened } from "../../src/domain/work/events.ts";
 import { checkingAgain, passedStops, type Passing } from "../../src/domain/work/passing.ts";
 import type { Stop } from "../../src/domain/work/run.ts";
-import { born, dueTo, knownRun, paid, runAsked } from "../../src/domain/work/work.ts";
-import { asked } from "../runs.ts";
+import { dueTo, knownRun, paid, runAsked } from "../../src/domain/work/work.ts";
+import { asked, newWork } from "../runs.ts";
 
-const running = runAsked(born("github:1:7", 1), asked("r1"));
+const running = runAsked(newWork("github:1:7"), asked("r1"));
 /** A publication that waits for these. */
 const held = (...codes: readonly string[]): Stop => {
   const { stop, causes } = sampleStop("native-held");
@@ -27,7 +27,12 @@ test.for<[string, Stop, readonly (keyof Passing)[] | null]>([
   ["one that waits for the team", held("branch-name-taken"), null],
   [
     "one that nobody may check again",
-    { ...held(), causes: [{ fact: { code: "not-authorized", text: "" }, acts: ["grantAttempt"] }] },
+    {
+      ...held(),
+      causes: [
+        { code: "native-held", fact: { code: "not-authorized", text: "" }, acts: ["grantAttempt"] },
+      ],
+    },
     null,
   ],
 ])("a stop goes on by itself when what holds it passed: %s", ([, stop, waits]) => {
@@ -54,5 +59,5 @@ test("each stop is checked again only once, with the act that is recorded in it,
     held("operating-condition"),
   );
   expect(checkingAgain(again, now, () => "act2")).toBe(again);
-  expect(passedStops(born("github:1:7", 1), now)).toEqual([]);
+  expect(passedStops(newWork("github:1:7"), now)).toEqual([]);
 });

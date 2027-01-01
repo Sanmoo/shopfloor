@@ -21,11 +21,22 @@ _Avoid_: autorização, que é o efeito dela
 
 **Ativo, Encerrando, Encerrado** (`active`, `ending`, `ended`): As três situações de um Trabalho: sem desfecho decidido; com o desfecho decidido, à espera da parada ou da última leitura do PR; final.
 
+**Implementação** (`implement`): Execução do processo pela entrada de implementação, para uma versão do Pedido.
+
+**Execução devida**: A Execução do processo que o Trabalho precisa começar e ainda não começou.
+
+**Versão atendida**: Versão do Pedido que já teve a sua implementação, concluída ou publicada.
+
 **Execução corrente** (`currentRun`): A Execução do processo do Trabalho que já foi pedida a Execução e ainda não é final. Há no máximo uma.
 
 **Execução à espera**: A corrente cuja única pendência é uma publicação incerta.
 
 **Execução parada**: A que não tem nada em curso, devido nem em espera, e tem ao menos uma Parada aberta.
+
+**Limite total** (`limits`): O tempo e o consumo que o Trabalho pode gastar, somando todas as Execuções do processo.
+_Avoid_: orçamento
+
+**Saldo do Trabalho** (`balance`): O limite total menos todo o gasto, inclusive o da Execução do processo em andamento.
 
 **Restrição** (`restriction`): Fato que impede o Trabalho de avançar enquanto vale. Restrições se somam.
 _Avoid_: bloqueado, Impedimento

@@ -6,11 +6,10 @@ import { steps, ticketsIn } from "../../src/adapters/records.ts";
 import { worksIn } from "../../src/adapters/works.ts";
 import { newTicket, unitEnded } from "../../src/domain/ticket/ticket.ts";
 import { runEnded } from "../../src/domain/work/events.ts";
+import { ended } from "../../src/domain/work/status.ts";
 import {
-  born,
   canceled,
   dueTo,
-  ended,
   interrupted,
   paid,
   registered,
@@ -18,7 +17,7 @@ import {
   runAsked,
 } from "../../src/domain/work/work.ts";
 import { openUnit } from "../open-unit.ts";
-import { asked, over } from "../runs.ts";
+import { asked, newWork, over } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "one", text: "one" };
@@ -42,17 +41,17 @@ function recordsFor(t: TestContext) {
 
 test("a cycle of a ticket has one Work, also with another unit", (t) => {
   const { works } = recordsFor(t);
-  works.create("u1", born("41", 1));
-  expect(() => works.create("u1", born("42", 1))).toThrow("UNIQUE");
-  expect(() => works.create("u2", born("41", 1))).toThrow("UNIQUE");
-  works.create("u2", born("41", 2));
+  works.create("u1", newWork("41"));
+  expect(() => works.create("u1", newWork("42"))).toThrow("UNIQUE");
+  expect(() => works.create("u2", newWork("41"))).toThrow("UNIQUE");
+  works.create("u2", newWork("41", 2));
   expect(works.going()).toEqual(["u1", "u2"]);
   expect(works.find("u3")).toBeUndefined();
 });
 
 test("a record that was cut, or that lost what it had, is damaged, and is not taken for one that ended", (t) => {
   const { works, database } = recordsFor(t);
-  works.create("u1", born("41", 1));
+  works.create("u1", newWork("41"));
   for (const document of ["!", "{}"]) {
     database.transaction((db) => db.run("UPDATE works SET document = ?", document));
     expect(works.find("u1")).toBe("damaged");
@@ -63,7 +62,7 @@ test("a record that was cut, or that lost what it had, is damaged, and is not ta
 
 test("a level that Execution does not know yet is found in the column", (t) => {
   const { works, database } = recordsFor(t);
-  works.create("u1", born("41", 1));
+  works.create("u1", newWork("41"));
   const owes = () => database.read.one("SELECT status, owes FROM works");
   works.update("u1", (work) => runAsked(work, asked("r1")));
   expect(owes()).toEqual({ status: "active", owes: "" });
@@ -84,7 +83,7 @@ test("who ends takes along what failed before, and nothing else", (t) => {
   const identity = { source: 1, node: "I", number: 41, createdAt: now };
   const ticket = newTicket(identity, { observation, page }, null);
   tickets.create("41", { ...ticket, open: openUnit("u1") });
-  works.create("u1", born("41", 1));
+  works.create("u1", newWork("41"));
   for (const object of ["ticket/41", "work/u1", "work/u2"])
     database.transaction((db) =>
       db.run("INSERT INTO failures VALUES (?, 'plan', 1, ?, ?, 'one', 0)", object, now, now),
@@ -106,9 +105,9 @@ test("who ends takes along what failed before, and nothing else", (t) => {
 test("what is owed to each receiver is found after the records are opened again, also of a Work that ended", (t) => {
   const { works, memory, clock } = recordsFor(t);
   const run = asked("r1");
-  works.create("u1", runAsked(born("41", 1), run));
-  works.create("u2", registered(born("42", 1)));
-  works.create("u3", born("43", 1));
+  works.create("u1", runAsked(newWork("41"), run));
+  works.create("u2", registered(newWork("42")));
+  works.create("u3", newWork("43"));
   const found = () => {
     const database = memory.open();
     const owing = worksIn(database, clock).owing();
@@ -132,7 +131,7 @@ test("what is owed to each receiver is found after the records are opened again,
 
 test("what failed with a debt is over as soon as another one goes out first, and only with that receiver", (t) => {
   const { works, database } = recordsFor(t);
-  works.create("u1", runAsked(born("41", 1), asked("r1")));
+  works.create("u1", runAsked(newWork("41"), asked("r1")));
   works.update("u1", (work) => interrupted(work, now));
   const objects = ["work-debts/u1/execution", "work-debts/u1/resources", "work-debts/u2/execution"];
   for (const object of objects)

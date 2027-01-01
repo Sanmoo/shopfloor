@@ -1,6 +1,7 @@
 import { readingOf } from "../domain/cycle.ts";
 import type { Authorization } from "../domain/ticket/observation.ts";
 import { authorizationFor, type OpenUnit, type Ticket } from "../domain/ticket/ticket.ts";
+import type { Notice } from "../domain/work/due.ts";
 import type { Standing, Work } from "../domain/work/work.ts";
 import type { CycleRecords, TicketRepository } from "./ports.ts";
 
@@ -31,3 +32,6 @@ export function standingOf(
     isKnown: state !== "inconclusive",
   };
 }
+
+/** What the ticket has open that somebody has to look at. Nobody writes one yet. */
+export const openNotices: readonly Notice[] = [];

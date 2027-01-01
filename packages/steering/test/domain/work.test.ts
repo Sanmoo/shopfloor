@@ -1,10 +1,9 @@
 import { expect, test } from "vitest";
+import { ended } from "../../src/domain/work/status.ts";
 import {
-  born,
   canceled,
   controlled,
   dueTo,
-  ended,
   interrupted,
   type Level,
   mergeSeen,
@@ -20,7 +19,7 @@ import {
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
-import { asked, over, spent } from "../runs.ts";
+import { asked, newWork, over, spent } from "../runs.ts";
 
 const at = (time: string) => `2026-12-26T${time}.000Z`;
 const first = at("10:00:00");
@@ -36,7 +35,7 @@ const merges = {
   elsewhere: { pullRequest: 7, branch: "release/2.x" },
 } as const;
 
-const running = runAsked(born("github:1:7", 1), asked("r1"));
+const running = runAsked(newWork("github:1:7"), asked("r1"));
 type Step = (work: Work) => Work;
 const interrupt: Step = (work) => interrupted(work, first);
 const says =
@@ -198,7 +197,7 @@ test("a run is the current one alone, and only of an active Work", () => {
     "cannot be the current one",
   );
   const next = runAsked(without, asked("r2"));
-  expect(next.currentRun).toEqual({
+  expect(next.currentRun).toMatchObject({
     run: "r2",
     level: "free",
     version: 0,
@@ -212,6 +211,12 @@ test("a run is the current one alone, and only of an active Work", () => {
   expect(runAsked(interrupt(without), asked("r2")).currentRun).toMatchObject({
     level: "interrupted",
   });
+});
+
+test("who got what it asked for a slot for, or lost the run that did, asks for nothing until it is evaluated", () => {
+  const fresh = newWork("github:1:7");
+  expect(runAsked({ ...fresh, seeks: "run" }, asked("r1")).seeks).toBeNull();
+  expect(runOver({ ...running, seeks: "environment" }, "r1", over).seeks).toBeNull();
 });
 
 test("the spent of each run that is over counts once", () => {

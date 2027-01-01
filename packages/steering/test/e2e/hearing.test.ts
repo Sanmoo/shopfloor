@@ -3,8 +3,9 @@ import { runEndingsContractTests } from "@factory/execution/api-test/run-endings
 import { runEventsContractTests } from "@factory/execution/api-test/run-events";
 import type { Stop } from "@factory/execution/api/types";
 import type { TestContext } from "vitest";
-import { born, canceled, ended, knownRun, runAsked, runOver } from "../../src/domain/work/work.ts";
-import { asked, over } from "../runs.ts";
+import { ended } from "../../src/domain/work/status.ts";
+import { canceled, knownRun, runAsked, runOver } from "../../src/domain/work/work.ts";
+import { asked, newWork, over } from "../runs.ts";
 import { steeringFor } from "./steering.ts";
 
 const unit = "00000001-0000-4000-8000-000000000000";
@@ -12,7 +13,7 @@ const unit = "00000001-0000-4000-8000-000000000000";
 /** The real module, with a Work that has a run. The loop is stopped: what is owed stays there to be seen. */
 async function hearingFor(t: TestContext) {
   const { works, restart, operatingCondition } = await steeringFor(t);
-  works.create(unit, runAsked(born("github:1:41", 1), asked("r1")));
+  works.create(unit, runAsked(newWork("github:1:41"), asked("r1")));
   let run = "r1";
   const work = () => {
     const found = works.find(unit);

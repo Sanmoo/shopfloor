@@ -5,10 +5,12 @@ import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
 import { followed } from "../domain/ticket/ticket.ts";
 import type { createControl } from "./control.ts";
 import type { Known } from "./groups.ts";
+import type { createEvaluate } from "./evaluate.ts";
 import { debtsTo, ofEffects, ofTicket, ofTicketDebts, ofWork, ofWorkDebts } from "./objects.ts";
 import { type createPay, isPayable, type Payable } from "./pay.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { readTicket } from "./ticket.ts";
+import { readWork } from "./work-record.ts";
 
 const cycleObject = "github-cycle";
 const entryObject = "entry/github";
@@ -29,9 +31,10 @@ export function createWork(deps: {
   readonly send: (id: string, effect: string, signal: AbortSignal) => Waited;
   readonly giveBirth: (id: string, unit: string) => void;
   readonly control: ReturnType<typeof createControl>;
+  readonly evaluate: ReturnType<typeof createEvaluate>;
   readonly debts: ReturnType<typeof createPay>;
 }) {
-  const { tickets, records, works, observe, enter, send, control, debts } = deps;
+  const { tickets, records, works, observe, enter, send, control, evaluate, debts } = deps;
   /** The last ticket was not even evaluated: the Installation is stopping, and the others would hear the same. */
   let isEntryHeld = false;
 
@@ -88,12 +91,23 @@ export function createWork(deps: {
     return { due: [{ name: "pay", mark: unit, run: async () => deps.giveBirth(id, unit) }] };
   }
 
+  /** What makes it stop goes first: it needs nobody, and a defect of who the evaluation asks does not hold it. */
   function planWork(unit: string) {
-    const pending = control.pending(unit);
-    if (pending === null) return { due: [] };
-    const run = async () =>
-      pending.name === "control" ? control.run(unit) : control.checkAgain(unit);
-    return { due: [{ ...pending, run }] };
+    const work = readWork(works, unit);
+    const pending = control.pending(unit, work);
+    const mark = evaluate.pending(unit, work);
+    const controlling = pending && {
+      ...pending,
+      run: async () => (pending.name === "control" ? control.run(unit) : control.checkAgain(unit)),
+    };
+    const evaluating = mark && {
+      name: "evaluate",
+      mark,
+      // Who broke may answer again at any time, and until then the Work goes nowhere.
+      series: urgent,
+      run: (signal: AbortSignal) => evaluate.run(unit, signal),
+    };
+    return { due: [controlling, evaluating].filter((operation) => !!operation) };
   }
 
   /** Each one by its name: one that waits, or that failed, does not hold the one that takes its place. */

@@ -13,6 +13,7 @@ import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
 import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
+import { createEvaluate } from "../../src/application/evaluate.ts";
 import { createListening } from "../../src/application/listen.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createPay } from "../../src/application/pay.ts";
@@ -116,11 +117,21 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       definitionBinding,
       now,
     });
-    const giveBirth = createBirth({ tickets, works });
+    const giveBirth = createBirth({ tickets, works, now });
     const newId = () => `act${(ids += 1)}`;
     const control = createControl({ tickets, records, works, operatingCondition, newId, now });
     const within = deadlineOf(clock, stopping.signal);
-    const debts = createPay({ works, ask: createAsk(within), ...others });
+    const ask = createAsk(within);
+    const debts = createPay({ works, ask, ...others });
+    const evaluate = createEvaluate({
+      works,
+      records,
+      control,
+      operatingCondition,
+      ...others,
+      ask,
+      now,
+    });
     const work = createWork({
       tickets,
       records,
@@ -130,14 +141,15 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       send,
       giveBirth,
       control,
+      evaluate,
       debts,
     });
     const planOf = (object: string): Plan => work.plan(object, clock.now());
     /** One look at the objects that begin so. */
-    async function doAll(kind: string) {
+    async function doAll(kind: string, isMeant = (_name: string) => true) {
       const done: string[][] = [];
       for (const object of work.objects().filter((one) => one.startsWith(kind)))
-        for (const operation of planOf(object).due) {
+        for (const operation of planOf(object).due.filter(({ name }) => isMeant(name))) {
           await operation.run(stopping.signal);
           done.push([object, operation.name, operation.mark]);
         }
@@ -172,7 +184,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       },
       giveBirth,
       controlNow: control.run,
-      ...createListening({ works, wake: () => {}, now }),
+      ...createListening({ works, wake: evaluate.tell, now }),
       checkAgain: control.checkAgain,
       plan: planOf,
       pay: debts.pay,
@@ -200,7 +212,13 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       /** What the loop does in one look at the tickets. Answers with what it did. */
       follow: () => doAll("ticket/"),
       /** What the loop does in one look at the Works: the ones to be born, and then all of them. Answers with what it did. */
-      control: async () => [...(await doAll("ticket-debts/")), ...(await doAll("work/"))],
+      control: async () => [
+        ...(await doAll("ticket-debts/")),
+        ...(await doAll("work/", (name) => name !== "evaluate")),
+      ],
+      /** What the loop does in one look to evaluate the Works. Answers with the units of the ones that were. */
+      evaluate: async () =>
+        (await doAll("work/", (name) => name === "evaluate")).map(([object]) => object),
       tryAgain: createTryAgain({ tickets, now }),
       /** What a decision of the Factory owes to the ticket. */
       owe: (id: string, ...intentions: readonly Intention[]) =>

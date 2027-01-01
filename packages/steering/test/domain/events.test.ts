@@ -8,17 +8,16 @@ import {
   stopOpened,
   stopResolved,
 } from "../../src/domain/work/events.ts";
+import { ended } from "../../src/domain/work/status.ts";
 import {
-  born,
   canceled,
-  ended,
   interrupted,
   knownRun,
   runAsked,
   runOver,
   type Work,
 } from "../../src/domain/work/work.ts";
-import { asked, over, spent } from "../runs.ts";
+import { asked, newWork, over, spent } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "label-removed", text: "one" };
@@ -34,7 +33,7 @@ const retained = {
 const head = (number: number): EventHead => ({ run: "r1", number });
 /** It stopped, and asked for an environment. */
 const stopped = environmentNeeded(
-  stopOpened(runAsked(born("github:1:7", 1), asked("r1")), head(1), noAttempt),
+  stopOpened(runAsked(newWork("github:1:7"), asked("r1")), head(1), noAttempt),
   head(2),
   "need-1",
 );
@@ -149,6 +148,7 @@ describe.for(table)("of the %s run, %s", ([which, name, change, owed]) => {
     expect(next).toEqual({
       ...work,
       currentRun: isClosed ? null : work.currentRun,
+      isAttended: isClosed && name === "concluded",
       runs: next.runs,
       debts: next.debts,
     });

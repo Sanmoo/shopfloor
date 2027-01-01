@@ -3,12 +3,24 @@ import type { Fact } from "../ticket/observation.ts";
 /** What Execution says of a stop. What is not read here is kept too, as it came. */
 export type Stop = {
   readonly stop: string;
-  readonly causes: readonly { readonly fact: Fact; readonly acts: readonly string[] }[];
+  readonly causes: readonly {
+    readonly code: string;
+    readonly fact: Fact;
+    readonly acts: readonly string[];
+  }[];
 };
 export type Spent = {
   readonly seconds: number;
   readonly costMicroUsd: number;
   readonly unknownMessages: number;
+};
+/** Of a run that goes on, as Execution said the last time that somebody asked. */
+export type Seen = {
+  readonly spent: Spent;
+  /** `waits-checks`: for the answer of a publication, and for nothing else. `stopped`: only a stop is left. `goes-on`: nothing holds it, and the next step is to begin. */
+  readonly doing: "in-progress" | "waits-quota" | "waits-checks" | "stopped" | "goes-on";
+  /** Only in `waits-quota`: when Execution tries again. */
+  readonly until: string | null;
 };
 export type RunEnd = {
   readonly outcome: "complete" | "needsIntervention";
