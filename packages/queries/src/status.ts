@@ -6,7 +6,7 @@ import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import type { WorkStatusCode, WorkSummary } from "@factory/steering/api/work-situation";
 import { facts, note, table } from "./blocks.ts";
 import { howMany, notAnswered, type Found } from "./problems.ts";
-import type { Common, Part } from "./screen.ts";
+import { stopped, type Common, type Part } from "./screen.ts";
 import { problemOf, refused, sorted, type Tickets } from "./tickets.ts";
 import { damagedWorks, momentOf, nameOf, readableIn, type WorkList } from "./works.ts";
 
@@ -93,9 +93,13 @@ function startOf(
       ...(closedAt === null ? [] : [["Registros", `encerrados desde ${show(closedAt)}`] as const]),
       ...capacity,
     ]),
-    ...(controller.state === "stopping" ? [tableOfStop(controller.waiting)] : []),
   ];
 }
+
+const stopIn = ({ installation }: Common): readonly Part[] =>
+  installation?.controller.state === "stopping"
+    ? [tableOfStop(installation.controller.waiting)]
+    : [];
 
 type Configuration = Awaited<ReturnType<ConfigurationView["view"]>>;
 type Definition = Awaited<ReturnType<DefinitionStatus["status"]>>;
@@ -212,10 +216,13 @@ const refusalsIn = (observed: Tickets | null) =>
     .toSorted((one, other) => one.since.localeCompare(other.since));
 
 /** Who did not answer, and the records that nobody can read: something may wait there too. */
-function unknownIn([configuration, definition, slots, found, observed, works]: Answers) {
+function unknownIn(
+  [configuration, definition, slots, found, observed, works]: Answers,
+  isKnown: boolean,
+) {
   const lists = Object.values(works);
   const parts: readonly Part[] = [
-    ...(configuration ? [] : ["Administração" as const]),
+    ...(configuration && isKnown ? [] : ["Administração" as const]),
     ...(definition ? [] : ["Definição" as const]),
     ...(slots ? [] : ["Recursos" as const]),
     ...notAnswered(found),
@@ -240,18 +247,16 @@ function waitingIn(answers: Answers, { installation, isKnown, show }: Common): r
     ...listed(works.needsPerson).map((work) => waitingOfWork(work, isStopping)),
   ];
   const refusals = refusalsIn(observed);
-  const unknown = unknownIn(answers);
+  const unknown = unknownIn(answers, isKnown);
   const heading = "Espera uma pessoa";
   return [
-    // First: below a long list, nobody would see that it is not whole.
-    ...unknown,
     table(
       heading,
       ["O quê", "Situação", "Desde"],
       waiting.map(({ what, situation, since }) => [what, situation, since ? show(since) : null]),
       {
         main: "Situação",
-        empty: isKnown && refusals.length + unknown.length === 0 ? "Nada espera uma pessoa." : null,
+        empty: refusals.length + unknown.length === 0 ? "Nada espera uma pessoa." : null,
         next: waiting.map(({ next }) => next),
       },
     ),
@@ -261,6 +266,9 @@ function waitingIn(answers: Answers, { installation, isKnown, show }: Common): r
       ["Ticket recusado", "Desde", "Motivo"],
       refusals.map((refusal) => [refusal.reference, show(refusal.since), refused(refusal)]),
     ),
+    // Last: above a long list, nobody would see that it is not whole, nor that nothing moves.
+    ...(installation?.controller.state === "stopped" ? [stopped] : []),
+    ...unknown,
   ];
 }
 
@@ -275,39 +283,13 @@ const isGoingOn = ({ status }: WorkSummary) => goingOn.includes(status.code);
 const shownOfQueue = 10;
 const shownOfEnded = 3;
 
-function worksIn([, , , , , works]: Answers, { show }: Common): readonly Part[] {
-  const waiting = new Set(listed(works.needsPerson).map(({ unit }) => unit));
-  const active = listed(works.active);
-  const queue = active.filter((work) => !isGoingOn(work) && !waiting.has(work.unit));
-  const left = queue.length - shownOfQueue;
-  const ended = listed(works.ended);
-  const rowsOf = (all: readonly WorkSummary[]) =>
-    all.map((work) => [nameOf(work), ...momentOf(work, show)]);
-  return [
-    table("Em andamento", ["O quê", "Situação", "Desde"], rowsOf(active.filter(isGoingOn)), {
-      main: "Situação",
-    }),
-    table(
-      "Na fila ou esperando",
-      ["O quê", "Situação", "Desde"],
-      rowsOf(queue.slice(0, shownOfQueue)),
-      { main: "Situação" },
-    ),
-    ...(left > 0 ? [note(`E mais ${left}. Para ver todos: \`factory work\`.`)] : []),
-    table("Encerrados", ["O quê", "Desfecho", "Fim"], rowsOf(ended.slice(0, shownOfEnded)), {
-      main: "Desfecho",
-    }),
-    ...(ended.length > shownOfEnded ? [note("Para ver todos: `factory work --ended`.")] : []),
-  ];
-}
-
 function takenIn([, , slots, , , works]: Answers, { show }: Common): readonly Part[] {
   const known = Object.values(works).flatMap(listed);
   const nameOfOwner = (unit: string) => {
     const work = known.find((one) => one.unit === unit);
     return work ? nameOf(work) : unit;
   };
-  // What is above already says that a Work at work has its slot.
+  // Another table already says that a Work at work has its slot.
   const atWork = new Set(
     listed(works.active)
       .filter(isGoingOn)
@@ -331,6 +313,34 @@ function takenIn([, , slots, , , works]: Answers, { show }: Common): readonly Pa
   ];
 }
 
+function worksIn(answers: Answers, common: Common): readonly Part[] {
+  const [, , , , , works] = answers;
+  const waiting = new Set(listed(works.needsPerson).map(({ unit }) => unit));
+  const active = listed(works.active);
+  const queue = active.filter((work) => !isGoingOn(work) && !waiting.has(work.unit));
+  const left = queue.length - shownOfQueue;
+  const ended = listed(works.ended);
+  const rowsOf = (all: readonly WorkSummary[]) =>
+    all.map((work) => [nameOf(work), ...momentOf(work, common.show)]);
+  return [
+    table("Encerrados", ["O quê", "Desfecho", "Fim"], rowsOf(ended.slice(0, shownOfEnded)), {
+      main: "Desfecho",
+    }),
+    ...(ended.length > shownOfEnded ? [note("Para ver todos: `factory work --ended`.")] : []),
+    ...takenIn(answers, common),
+    table(
+      "Na fila ou esperando",
+      ["O quê", "Situação", "Desde"],
+      rowsOf(queue.slice(0, shownOfQueue)),
+      { main: "Situação" },
+    ),
+    ...(left > 0 ? [note(`E mais ${left}. Para ver todos: \`factory work\`.`)] : []),
+    table("Em andamento", ["O quê", "Situação", "Desde"], rowsOf(active.filter(isGoingOn)), {
+      main: "Situação",
+    }),
+  ];
+}
+
 function inForceIn([configuration, definition]: Answers, common: Common): readonly Part[] {
   const items = [
     ...(configuration ? [["Configuração", revisionOf(configuration)] as const] : []),
@@ -339,10 +349,11 @@ function inForceIn([configuration, definition]: Answers, common: Common): readon
   return items.length === 0 ? [] : [facts("Instalação", items)];
 }
 
+/** A terminal stops at the end of what it shows: the more something matters now, the closer it is to it. */
 export const status = (answers: Answers, common: Common): readonly Part[] => [
   ...startOf(answers, common),
-  ...waitingIn(answers, common),
-  ...worksIn(answers, common),
-  ...takenIn(answers, common),
   ...inForceIn(answers, common),
+  ...worksIn(answers, common),
+  ...stopIn(common),
+  ...waitingIn(answers, common),
 ];

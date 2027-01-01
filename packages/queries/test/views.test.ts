@@ -154,7 +154,7 @@ describe("a reading that does not answer is told in its place, and never seems t
       const { view } = await views(failing[reading]).status();
       const rest = shown[reading] ?? [facts("Instalação", whole.rest)];
       const begin = reading === "slot-occupation.read" ? facts(null, start) : whole.start;
-      const blocks = [begin, unavailable(context), ...rest];
+      const blocks = [begin, ...rest, unavailable(context)];
       expect(view).toEqual({ complete: false, blocks });
       // There are three lists of Works.
       const times = reading === "work-situation.list" ? 3 : 1;
@@ -162,13 +162,17 @@ describe("a reading that does not answer is told in its place, and never seems t
     },
   );
 
+  /** In the status, what waits for a person is at the end, and with it who did not answer. */
+  const warned = (name: keyof Views, blocks: readonly Block[]) =>
+    name === "status" ? [...blocks, unavailable()] : [unavailable(), ...blocks];
+
   test.for(names)("%s, without the time zone, in UTC", async (name) => {
     const { logged, views } = installation();
     const { view: whole } = await ask(views(), name);
     const { view } = await ask(views(failing["time-zone.current"]), name);
     expect(view).toEqual({
       complete: false,
-      blocks: [unavailable(), ...unsure(inUtc(whole.blocks))],
+      blocks: warned(name, unsure(inUtc(whole.blocks))),
     });
     expect(logged).toEqual([inLog("time-zone.current")]);
   });
@@ -179,7 +183,7 @@ describe("a reading that does not answer is told in its place, and never seems t
     installationView.controller = { state: "stopped", end: null, at: null };
     const { view } = await ask(views(failing["installation-view.view"]), name);
     const rest = name === "status" ? [facts(null, slots), ...whole.blocks.slice(1)] : whole.blocks;
-    expect(view).toEqual({ complete: false, blocks: [unavailable(), ...unsure(rest)] });
+    expect(view).toEqual({ complete: false, blocks: warned(name, unsure(rest)) });
     expect(logged).toEqual([inLog("installation-view.view")]);
   });
 

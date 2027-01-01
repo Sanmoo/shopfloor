@@ -404,7 +404,7 @@ Tudo se faz pelo comando `factory`, em qualquer pasta. Quase todos servem com o 
 
 ### Ver a situação
 
-`factory status` é por onde começar. Diz se o Controlador está rodando, quantas Vagas estão ocupadas, o que espera uma pessoa, o que a Factory faz agora e que Configuração e que Definição valem.
+`factory status` é por onde começar. Diz se o Controlador está rodando, quantas Vagas estão ocupadas, que Configuração e que Definição valem, o que a Factory faz agora e o que espera uma pessoa.
 
 ```sh
 factory status
@@ -416,17 +416,15 @@ Controlador      rodando desde 2026-12-30 01:06 UTC
 Vagas            0 de 1
 Fontes lidas em  2026-12-30 11:03 UTC
 
-ESPERA UMA PESSOA
-Nada espera uma pessoa.
-
 INSTALAÇÃO
 Configuração  revisão 1
 Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
+
+ESPERA UMA PESSOA
+Nada espera uma pessoa.
 ```
 
-**«Fontes lidas em»** é a hora da última leitura dos Tickets no GitHub. Um Ticket que a Factory recusou sai em «Espera uma pessoa», com o motivo e como tentar de novo.
-
-**Nesta Release, `factory status` ainda não diz que um Trabalho espera você.** Quem chama é o comentário da Factory no Ticket, e `factory ticket 'ana/loja#41'` mostra o mesmo Aviso.
+**O que espera você fica no fim,** porque é ali que o terminal para. «Fontes lidas em» é a hora da última leitura dos Tickets no GitHub.
 
 Quando algo espera você, a linha que resolve ou explica vem logo abaixo, pronta para copiar. Aqui, alguém editou o `config.yaml` e ainda não o aplicou:
 
@@ -440,17 +438,17 @@ Controlador      rodando desde 2026-12-30 01:06 UTC
 Vagas            0 de 1
 Fontes lidas em  2026-12-30 11:03 UTC
 
+INSTALAÇÃO
+Configuração  revisão 1
+Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
+
 ESPERA UMA PESSOA
 O quê         Situação                          Desde
 Configuração  o `config.yaml` não foi aplicado  —
   factory config check
-
-INSTALAÇÃO
-Configuração  revisão 1
-Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
 
-Com Trabalhos, a tela diz também o que anda, o que está na fila e os 3 últimos que acabaram:
+Com Trabalhos, a tela diz também os 3 últimos que acabaram, o que está na fila e o que anda:
 
 ```sh
 factory status
@@ -462,39 +460,39 @@ Controlador      rodando desde 2026-12-30 01:06 UTC
 Vagas            1 de 1
 Fontes lidas em  2026-12-30 11:03 UTC
 
-ESPERA UMA PESSOA
-O quê           Situação                                               Desde
-ana/loja#57 w1  espera a revisão do PR #88                             2026-12-30 09:31 UTC
-  https://github.com/ana/loja/pull/88
-ana/loja#41 w1  a2: A atividade `implement` chegou ao limite de tempo  2026-12-30 10:10 UTC
-  factory ticket ana/loja#41 a2 resume minutes <n>
-
-EM ANDAMENTO
-O quê           Situação     Desde
-ana/loja#60 w1  em execução  2026-12-30 10:48 UTC
-
-NA FILA OU ESPERANDO
-O quê           Situação                    Desde
-ana/loja#62 w1  na fila: não há Vaga livre  2026-12-30 10:50 UTC
+INSTALAÇÃO
+Configuração  revisão 1
+Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 
 ENCERRADOS
 O quê           Desfecho  Fim
 ana/loja#39 w1  entregue  2026-12-29 15:00 UTC
 
-INSTALAÇÃO
-Configuração  revisão 1
-Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
+NA FILA OU ESPERANDO
+O quê           Situação                    Desde
+ana/loja#62 w1  na fila: não há Vaga livre  2026-12-30 10:50 UTC
+
+EM ANDAMENTO
+O quê           Situação     Desde
+ana/loja#60 w1  em execução  2026-12-30 10:48 UTC
+
+ESPERA UMA PESSOA
+O quê           Situação                                               Desde
+ana/loja#57 w1  espera a revisão do PR #88                             2026-12-30 09:31 UTC
+  https://github.com/ana/loja/pull/88
+ana/loja#41 w1  a2: A atividade `implement` chegou ao limite de tempo  2026-12-30 10:10 UTC
+  factory ticket 'ana/loja#41' a2 resume minutes <n>
 ```
 
 - **`ana/loja#41 w1`** é o primeiro Trabalho daquele Ticket. Para ver tudo sobre ele: `factory work 'ana/loja#41' w1`.
 - **Um Ticket que a Factory recusou** sai também em «Espera uma pessoa», com o motivo e como tentar de novo.
 - **Da fila, saem só os 10 primeiros; dos encerrados, os 3 últimos.** `factory work` e `factory work --ended` listam os outros.
 - **Se a Factory não consegue ler uma fonte,** a linha «Fontes lidas em» diz qual, o motivo e quando ela tenta de novo. Enquanto isso, nenhum Ticket novo dela entra. Passou disso e continua: confira se o App ainda tem acesso ao repositório. `factory ticket` mostra a situação de cada fonte.
-- **«Nada espera uma pessoa.» só aparece quando a Factory conseguiu ler tudo.** Sem essa frase e sem a lista, olhe a linha que começa com «Atenção».
+- **«Nada espera uma pessoa.» só aparece quando a Factory conseguiu ler tudo.** O que ela não leu sai depois da lista, na última linha, que começa com «Atenção»: ali também pode haver algo que espera você.
 
 Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Se um Trabalho que não está em andamento ocupa uma, uma tabela diz qual, desde quando e o que falta para soltá-la.
 
-Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3.
+Se uma parte não pôde ser lida, a tela diz qual, no fim, mostra o resto e sai com 3.
 
 As horas saem no fuso de `timeZone`, do `config.yaml`.
 

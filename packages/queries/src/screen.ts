@@ -39,6 +39,8 @@ export const readingWith =
 
 type Read = ReturnType<typeof readingWith>;
 
+export const stopped = note("O Controlador está parado. Isto é o que estava gravado.");
+
 const unavailable = (context: Extract<Part, string>): Block => ({
   kind: "note",
   tone: "warn",
@@ -70,10 +72,15 @@ export function screensOver({
         showInstant(instant, zone?.kind === "configured" ? zone.timeZone : "UTC");
       const isKnown = installation !== null && zone !== null;
       const isStopped = installation?.controller.state === "stopped";
-      const parts = [
-        ...(isStopped ? [note("O Controlador está parado. Isto é o que estava gravado.")] : []),
+      const own = partsOf(answer, { installation, isKnown, show });
+      const first = [
+        ...(isStopped ? [stopped] : []),
         ...(isKnown ? [] : ["Administração" as const]),
-        ...partsOf(answer, { installation, isKnown, show }),
+      ];
+      const parts = [
+        // A view that says one of them has its own place for it.
+        ...first.filter((part) => !own.includes(part)),
+        ...own,
       ];
 
       const blocks = parts.flatMap((part, index) => {

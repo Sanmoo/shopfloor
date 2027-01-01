@@ -23,7 +23,7 @@ test("nothing waits for a person", async () => {
     kind: "read",
     view: {
       complete: true,
-      blocks: [start("rodando desde 2026-12-25 22:12 -03:00"), nothing, inForce],
+      blocks: [start("rodando desde 2026-12-25 22:12 -03:00"), inForce, nothing],
     },
   });
 });
@@ -54,6 +54,7 @@ test("the stop in course, with who did not confirm", async () => {
     complete: true,
     blocks: [
       start("parando desde 2026-12-26 09:00 -03:00"),
+      inForce,
       table(
         "Parada",
         ["Contexto", "Situação", "O quê", "O que fazer"],
@@ -66,7 +67,6 @@ test("the stop in course, with who did not confirm", async () => {
         ],
       ),
       nothing,
-      inForce,
     ],
   });
 });
@@ -88,7 +88,7 @@ describe("without a Controller", () => {
     const { view } = await views().status();
     const next = { Controlador: ["factory run"] };
     const begin = facts(null, { Release: "0.1.0", Controlador: said, Vagas: "0 de 1" }, next);
-    expect(view).toEqual({ complete: true, blocks: [stopped, begin, nothing, inForce] });
+    expect(view).toEqual({ complete: true, blocks: [begin, inForce, nothing, stopped] });
   });
 
   test("with the records closed, no line that they refuse", async () => {
@@ -105,7 +105,7 @@ describe("without a Controller", () => {
       Registros: "encerrados desde 2026-12-26 15:00 -03:00",
       Vagas: "0 de 1",
     });
-    expect(view.blocks).toEqual([stopped, begin, nothing, inForce]);
+    expect(view.blocks).toEqual([begin, inForce, nothing, stopped]);
   });
 });
 
@@ -140,14 +140,14 @@ describe("the Configuration waits for a person", () => {
     };
     const { view } = await views().status();
     expect(view.blocks.slice(1)).toEqual([
+      facts("Instalação", {
+        Configuração: hasRevision ? "revisão 2" : "nenhuma",
+        Definição: appliedNow,
+      }),
       table("Espera uma pessoa", waiting, [["Configuração", said, "—"]], {
         main: "Situação",
         empty: "Nada espera uma pessoa.",
         next: ["factory config check"],
-      }),
-      facts("Instalação", {
-        Configuração: hasRevision ? "revisão 2" : "nenhuma",
-        Definição: appliedNow,
       }),
     ]);
   });
@@ -209,12 +209,12 @@ describe("the Definition waits for a person", () => {
       complete: true,
       blocks: [
         start("rodando desde 2026-12-25 22:12 -03:00"),
+        facts("Instalação", { Configuração: "revisão 2", Definição: current }),
         table("Espera uma pessoa", waiting, rows, {
           main: "Situação",
           empty: "Nada espera uma pessoa.",
           next,
         }),
-        facts("Instalação", { Configuração: "revisão 2", Definição: current }),
       ],
     });
   });
@@ -253,7 +253,7 @@ describe("Resources", () => {
       complete: true,
       blocks: [
         facts(null, { Release: "0.1.0", Controlador: now, Vagas: "2 de 1" }),
-        nothing,
+        inForce,
         table(
           "Vagas ocupadas",
           ["Para quem", "Provedor", "Situação", "Desde", "O que falta para soltar"],
@@ -268,7 +268,7 @@ describe("Resources", () => {
             ],
           ],
         ),
-        inForce,
+        nothing,
       ],
     });
   });
@@ -336,12 +336,12 @@ describe("Resources", () => {
     const rows = said === null ? [] : [["Problemas", said, "—"]];
     expect(view.complete).toBe(true);
     expect(view.blocks.slice(1)).toEqual([
+      inForce,
       table("Espera uma pessoa", waiting, rows, {
         main: "Situação",
         empty: "Nada espera uma pessoa.",
         next: ["factory problem"],
       }),
-      inForce,
     ]);
   });
 });

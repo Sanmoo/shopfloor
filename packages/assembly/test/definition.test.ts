@@ -47,5 +47,5 @@ test("without the database of Definition, nothing starts nor acts, and the rest 
   const status = (await line("factory status")) as { code: number; out: string };
   expect(status.code).toBe(3);
   expect(status.out).toContain("\nAtenção: Definição: indisponível agora.");
-  expect(status.out).toMatch(/\nConfiguração +revisão 1\n$/);
+  expect(status.out).toMatch(/\nConfiguração +revisão 1\n\n/);
 });

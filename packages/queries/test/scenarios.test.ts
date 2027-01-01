@@ -25,9 +25,9 @@ test("another time zone: the next view uses it, and what another context wrote s
   const after = await shown();
   expect(before[0]).toEqual(startAt("2026-12-26 07:00 -03:00"));
   expect(after[0]).toEqual(startAt("2026-12-26 10:00 UTC"));
-  expect(JSON.stringify(after[1])).toContain(reason);
-  // The last one says since when the Definition is applied.
-  expect(after.slice(1, -1)).toEqual(before.slice(1, -1));
+  expect(JSON.stringify(after[2])).toContain(reason);
+  // The second one says since when the Definition is applied.
+  expect(after.slice(2)).toEqual(before.slice(2));
 });
 
 test("the Controller is stopped: the pull request goes with when it was read", async () => {
@@ -51,7 +51,7 @@ test("an activity reached its limit: its Work waits for a person, with the line 
   const work = sampleWorkSummary();
   Object.assign(workSituation.lists, { active: [work], "needs-person": [work] });
   const { blocks } = (await views().status()).view;
-  expect(blocks.slice(1, -1)).toEqual([
+  expect(blocks.slice(2)).toEqual([
     table(
       "Espera uma pessoa",
       waiting,
@@ -90,17 +90,7 @@ test("a Work was canceled with the disk full: it waits for a person, holds its s
   };
   const { blocks } = (await views().status()).view;
   const at = "2026-12-26 02:00 -03:00";
-  expect(blocks.slice(1, -1)).toEqual([
-    table(
-      "Espera uma pessoa",
-      waiting,
-      [["acme/app#45 w1", "encerrado, com progresso por guardar: segura a Vaga", at]],
-      {
-        main: "Situação",
-        empty: "Nada espera uma pessoa.",
-        next: [["factory ticket 'acme/app#45' check", "factory ticket 'acme/app#45' w1 discard"]],
-      },
-    ),
+  expect(blocks.slice(2)).toEqual([
     table(
       "Encerrados",
       ["O quê", "Desfecho", "Fim"],
@@ -111,6 +101,16 @@ test("a Work was canceled with the disk full: it waits for a person, holds its s
       "Vagas ocupadas",
       ["Para quem", "Provedor", "Situação", "Desde", "O que falta para soltar"],
       [["acme/app#45 w1", "main", "em encerramento", at, text]],
+    ),
+    table(
+      "Espera uma pessoa",
+      waiting,
+      [["acme/app#45 w1", "encerrado, com progresso por guardar: segura a Vaga", at]],
+      {
+        main: "Situação",
+        empty: "Nada espera uma pessoa.",
+        next: [["factory ticket 'acme/app#45' check", "factory ticket 'acme/app#45' w1 discard"]],
+      },
     ),
   ]);
 });
@@ -127,8 +127,7 @@ test("the quota of the model is over: the Works wait for it, and nothing waits f
   workSituation.lists.active = sampleWorks.active.slice(0, 2).map(waitingFor);
   const { blocks } = (await views().status()).view;
   const row = ["espera a cota do modelo até 2026-12-26 12:00 UTC", "2026-12-26 03:10 -03:00"];
-  expect(blocks.slice(1, -1)).toEqual([
-    nothingWaits,
+  expect(blocks.slice(2)).toEqual([
     table(
       "Na fila ou esperando",
       waiting,
@@ -138,5 +137,6 @@ test("the quota of the model is over: the Works wait for it, and nothing waits f
       ],
       { main: "Situação" },
     ),
+    nothingWaits,
   ]);
 });

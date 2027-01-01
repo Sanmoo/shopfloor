@@ -101,6 +101,28 @@ test("with something in every block", async () => {
           Vagas: "3 de 3",
           "Fontes lidas em": at("04:03"),
         }),
+        facts("Instalação", {
+          Configuração: "revisão 2",
+          Definição: `acme/factory-definition@${c1}, desde ${at("07:00")}`,
+        }),
+        ended(
+          ["acme/app#45 w1", "cancelado, com progresso por guardar", at("02:00")],
+          ["acme/app#41 w1", "cancelado", "2026-12-25 12:00 -03:00"],
+          ["acme/app#39 w1", "entregue", "2026-12-25 06:00 -03:00"],
+        ),
+        taken(
+          [
+            "acme/app#45 w1",
+            "main",
+            "em encerramento",
+            at("06:51"),
+            "O progresso ainda não está guardado.",
+          ],
+          // Steering does not know this one.
+          ["W9", "main", "em uso", at("06:51"), "—"],
+        ),
+        inQueue(["acme/app#44 w1", "na fila: não há Vaga livre", at("01:00")]),
+        goingOn(["acme/app#46 w1", "em execução", at("01:10")]),
         {
           ...waits(
             [["Configuração", "o `config.yaml` não foi aplicado", "—"], "factory config check"],
@@ -141,28 +163,6 @@ test("with something in every block", async () => {
           ["Ticket recusado", "Desde", "Motivo"],
           [["acme/app#41", at("01:01"), `${text} ${howToRetry}`]],
         ),
-        goingOn(["acme/app#46 w1", "em execução", at("01:10")]),
-        inQueue(["acme/app#44 w1", "na fila: não há Vaga livre", at("01:00")]),
-        ended(
-          ["acme/app#45 w1", "cancelado, com progresso por guardar", at("02:00")],
-          ["acme/app#41 w1", "cancelado", "2026-12-25 12:00 -03:00"],
-          ["acme/app#39 w1", "entregue", "2026-12-25 06:00 -03:00"],
-        ),
-        taken(
-          [
-            "acme/app#45 w1",
-            "main",
-            "em encerramento",
-            at("06:51"),
-            "O progresso ainda não está guardado.",
-          ],
-          // Steering does not know this one.
-          ["W9", "main", "em uso", at("06:51"), "—"],
-        ),
-        facts("Instalação", {
-          Configuração: "revisão 2",
-          Definição: `acme/factory-definition@${c1}, desde ${at("07:00")}`,
-        }),
       ],
     },
   });
@@ -201,7 +201,7 @@ describe("a Work that waits for a person", () => {
   ])("$name", async ({ work, said, next }) => {
     const { views } = having({ "needs-person": [sampleWorkSummary(work)] });
     const { view } = await views().status();
-    expect(view.blocks[1]).toEqual(waits([["acme/app#41 w2", said, at("03:10")], next]));
+    expect(view.blocks.at(-1)).toEqual(waits([["acme/app#41 w2", said, at("03:10")], next]));
   });
 });
 
@@ -227,11 +227,11 @@ test("the ones that go on, also with somebody to wait for, and only the first 10
       at("01:00"),
     ]),
   );
-  expect(await shown(10)).toEqual([going, first]);
+  expect(await shown(10)).toEqual([first, going]);
   expect(await shown(11)).toEqual([
-    going,
     first,
     note("E mais 1. Para ver todos: `factory work`."),
+    going,
   ]);
 });
 
@@ -276,7 +276,7 @@ test("of the Works at work, only the slot that is ending", async () => {
   const slots = [slotOf(running, "granted"), slotOf(leaving, "ending"), slotOf(queued, "granted")];
   contracts.slotOccupation.kept = { total: { limit: 3, taken: 3 }, slots };
   const { blocks } = (await contracts.views().status()).view;
-  expect(blocks.at(-2)).toEqual(
+  expect(blocks[2]).toEqual(
     taken(
       ["acme/app#2 w1", "main", "em encerramento", at("06:51"), "—"],
       ["acme/app#3 w1", "main", "em uso", at("06:51"), "—"],
@@ -317,10 +317,10 @@ describe("nobody says that nothing waits", () => {
     expect(view.blocks).not.toContainEqual(nothingWaits);
   });
 
-  test("what did not answer is told before the ones that wait", async () => {
+  test("what did not answer is told after the ones that wait", async () => {
     const { blocks } = (await gathered().views(failing["engineering-failures.list"]).status()).view;
-    expect(blocks[1]).toEqual(unavailable("Engenharia"));
-    expect(blocks[2]).toMatchObject({ heading: "Espera uma pessoa" });
+    expect(blocks.at(-1)).toEqual(unavailable("Engenharia"));
+    expect(blocks.at(-2)).toMatchObject({ heading: "Espera uma pessoa" });
   });
 
   test("with a damaged one, that is told once", async () => {
@@ -331,7 +331,7 @@ describe("nobody says that nothing waits", () => {
     const text =
       "O registro do Trabalho W1 está estragado. Siga «Registro estragado», no guia de instalação.";
     expect(view.complete).toBe(false);
-    expect(view.blocks.slice(1, -1)).toEqual([damaged(text)]);
+    expect(view.blocks.slice(2)).toEqual([damaged(text)]);
   });
 });
 
