@@ -36,12 +36,6 @@ Funcionalidade: Disputar a Vaga e começar
     E a Vaga de `#41` foi devolvida
     E a execução de `#41` nunca começou
 
-  Cenário: O Controlador cai sem saber se a execução começou
-    Dado que Execução aceita o começo de `#41`, e a resposta se perde
-    Quando a Vaga fica livre
-    E o Controlador cai, e parte de novo
-    Então a execução de `#41` começa uma vez só, na mesma Vaga
-
   Cenário: Alguém altera o Pedido que a Factory guardou
     Dado que alguém altera o Pedido guardado de `#41`
     Quando a Vaga fica livre

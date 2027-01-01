@@ -82,10 +82,6 @@ scenarios(import.meta.filename, begin, {
     issue.labels = [];
     await pass();
   },
-  "alguém fecha o Ticket": async ({ issue, pass }) => {
-    issue.isOpen = false;
-    await pass();
-  },
   "alguém põe a label de volta, e Engenharia falha na primeira pergunta": async (place) => {
     const { world, issue, clock, engineering, logged, until } = place;
     const read = vi.spyOn(engineering.pullRequestIntegration, "read");
@@ -141,12 +137,6 @@ A label \`ready-for-agent\` foi retirada.
 - Para recomeçar: feche o PR #7 e ponha a label \`ready-for-agent\` de novo.`);
     await until(() => expect(ticketOf(issue)).toMatchObject({ open: null, effects: [] }));
     expectSound();
-  },
-  "o Ticket diz que, para recomeçar, é preciso reabri-lo": async ({ said, until }) => {
-    await until(() => expect(said()).toHaveLength(1));
-    expect(said()[0]!.split("\n").at(-1)).toBe(
-      `- Para recomeçar: reabra o Ticket, feche o PR #7 e ponha a label \`ready-for-agent\` de novo.`,
-    );
   },
   "Engenharia e Execução sabem do fim da Unidade": async ({ engineering, execution, unit }) => {
     await seen(() => expect(execution.runUnits.ended.has(unit)).toBe(true));

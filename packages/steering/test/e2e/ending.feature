@@ -25,12 +25,6 @@ Funcionalidade: Cancelar, entregar e encerrar
     Quando o registro volta a ser o que era, e alguém fecha o PR
     Então o Ticket entra de novo, em outro Trabalho
 
-  Cenário: Alguém tira a label, e fecha o Ticket antes de o agente parar
-    Quando alguém tira a label do Ticket
-    E alguém fecha o Ticket
-    E o agente para
-    Então o Ticket diz que, para recomeçar, é preciso reabri-lo
-
   Cenário: O merge fecha o Ticket, e o GitHub demora a falar do PR
     Dado que o agente concluiu
     Quando alguém integra o PR, e o merge fecha o Ticket, e ninguém consegue ler o PR

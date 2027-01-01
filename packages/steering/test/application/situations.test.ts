@@ -369,6 +369,8 @@ test("what breaks in the work loop is a step of the Work, until something else t
   const { work } = await shown({ process, works });
   expect(work.steps.map(({ step }) => step)).toEqual([
     "release-slot",
+    // To tell the ticket, to evaluate and to begin: each of them asks for the Change.
+    "read-change",
     "read-change",
     "read-change",
   ]);

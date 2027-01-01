@@ -182,7 +182,7 @@ test("one that has its slot is not in the queue any more, and it still says what
   });
 });
 
-test.each<[Owed, step: string | null]>([
+test.each<[Owed, step: string]>([
   [{ to: "execution", kind: "check-again", run: "r1", stop: "s1", act: "a" }, "check-again"],
   [{ to: "execution", kind: "environment", run: "r1", need: "n", allocation: "a" }, "environment"],
   [{ to: "engineering", kind: "registration" }, "register-unit"],
@@ -190,7 +190,7 @@ test.each<[Owed, step: string | null]>([
   [{ to: "engineering", kind: "unit-ended", endedAt: now }, "end-unit"],
   [{ to: "execution", kind: "unit-ended", endedAt: now }, "end-run-unit"],
   [ofAllocation, "release-slot"],
-  [{ to: "ticket", kind: "outcome" }, null],
+  [{ to: "ticket", kind: "outcome" }, "read-change"],
 ])("the step that goes out with %o", (owed, step) => {
   expect(stepOf({ ...owed, number: 1 })).toBe(step);
 });

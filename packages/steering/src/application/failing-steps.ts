@@ -51,8 +51,7 @@ const brokenDebts = (unit: string, work: Work, all: readonly Broken[]): readonly
   brokenAmong(
     receivers.flatMap((receiver) => {
       const due = dueTo(work, receiver);
-      const step = due && stepOf(due);
-      return step ? [[debtsTo(unit, receiver), `pay ${keyOf(due)}`, step] as const] : [];
+      return due ? [[debtsTo(unit, receiver), `pay ${keyOf(due)}`, stepOf(due)] as const] : [];
     }),
     all,
   );

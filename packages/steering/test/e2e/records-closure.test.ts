@@ -37,12 +37,17 @@ recordsClosureContractTests("real", async (t) => {
 });
 
 test("one item for each thing that is missing, and who solves it", async (t) => {
-  const { ticket, tickets, work, damage, module } = await recordingFor(t);
+  const { ticket, tickets, records, work, damage, module } = await recordingFor(t);
   const wait = "Inicie o Controlador e espere.";
   const repair = "Siga «Registro estragado», no guia de instalação.";
-  const unitOf = (number: number, change: (work: Work) => Work) => {
+  const unitOf = (
+    number: number,
+    change: (work: Work) => Work,
+    withdrawn: string | null = null,
+  ) => {
     const unit = `unit ${number}`;
-    const id = ticket(number, "", { unit });
+    const withdrawal = withdrawn === null ? null : { code: withdrawn, text: "" };
+    const id = ticket(number, "", { unit, withdrawal });
     work(unit, change(workOf(id, number)));
     return { id, unit };
   };
@@ -95,6 +100,9 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
       { ...owe(8, { type: "notice" }), id: "other" },
     ],
   }));
+  // Nobody decided yet what follows from it. To cancel the first one again would be refused.
+  unitOf(51, (one) => one, "label-removed");
+  unitOf(52, (one) => one, "ticket-closed");
 
   const ofWork = (number: number, cycle = 1) => `Trabalho w${cycle} de acme/app#${number}`;
   const goesOn = (number: number, cycle = 1) => ({
@@ -133,11 +141,24 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
       unconfirmed("Reivindicação", 50),
       unconfirmed("Aviso a1", 50),
       unconfirmed("Aviso", 50),
+      { subject: ofWork(51), cause: "Não terminou.", action: wait },
+      goesOn(52),
       damaged(ofWork(47)),
       damaged("Ticket acme/app#48"),
       damaged("Ticket acme/app#49"),
     ],
   });
+
+  // The repository leaves the Definition: what stopped there is over, and what is still tried is not.
+  const left = async () => {
+    const { effects } = await module().steeringFailures.list();
+    const answer = await module().recordsClosure.check();
+    const items = answer.kind === "pending" ? answer.items : [];
+    return [effects.length, items.filter(({ subject }) => subject.endsWith("#45")).length];
+  };
+  expect(await left()).toEqual([2, 3]);
+  records.saveCycle(records.cycle(), []);
+  expect(await left()).toEqual([0, 2]);
 });
 
 test("with nothing else missing, each damaged record says which one it is", async (t) => {

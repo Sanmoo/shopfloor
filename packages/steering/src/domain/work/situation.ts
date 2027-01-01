@@ -118,8 +118,8 @@ export const brokenStep = (
   fact: stepFacts.internalFailure(step),
 });
 
-/** Which step it is that somebody hears of this. null: of none, because it is of Steering alone. */
-export function stepOf(due: Due): WorkStep | null {
+/** Which step it is that somebody hears of this. */
+export function stepOf(due: Due): WorkStep {
   switch (due.kind) {
     case "registration":
       return "register-unit";
@@ -127,8 +127,9 @@ export function stepOf(due: Due): WorkStep | null {
       return due.to === "engineering" ? "end-unit" : "end-run-unit";
     case "end-allocation":
       return "release-slot";
+    // To tell the ticket how it ended, the Factory first asks what Engineering has of it.
     case "outcome":
-      return null;
+      return "read-change";
     case "level":
     case "reserve":
     case "environment":

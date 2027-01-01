@@ -61,7 +61,7 @@ scenarios(import.meta.filename, begin, {
     const { unreadable } = await list();
     expect(unreadable.map((one) => one.what.replaceAll("`", ""))).toEqual([what]);
   },
-  "mostra um defeito que se repete há mais de cinco vezes": async ({ list, workOf }) => {
+  "mostra um defeito que já se repetiu mais de cinco vezes": async ({ list, workOf }) => {
     const { failures, unreadable } = await list();
     const { unit } = workOf("#41");
     expect(unreadable[0]!.units).toEqual([unit]);
@@ -83,10 +83,10 @@ scenarios(import.meta.filename, begin, {
     expect(await mayGoOn(place, reference)).toBe("yes");
     expect(place.saidIn(reference)).toHaveLength(1);
   },
-  "os registros não podem ser encerrados por causa de {code}": async ({ module }, subject) => {
+  "os registros não podem ser encerrados, por causa de {code}": async ({ module }, what) => {
     const answer = await module().recordsClosure.check();
     expect(answer.kind === "pending" && answer.items).toContainEqual({
-      subject,
+      subject: what.replace(/^o /, ""),
       cause: "O registro não pode ser lido.",
       action: "Siga «Registro estragado», no guia de instalação.",
     });
