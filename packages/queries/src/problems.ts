@@ -22,19 +22,6 @@ export type Found = readonly [
 /** The Works that they cite, by their units. null: Steering did not answer. */
 export type Cited = ReadonlyMap<string, Awaited<ReturnType<WorkSituation["read"]>> | null>;
 
-const defectsIn = ([, resources, administration, execution, steering, engineering]: Found) =>
-  (
-    [
-      ["Administração", administration],
-      ["Recursos", resources],
-      ["Execução", execution],
-      ["Engenharia", engineering],
-      ["Condução", steering],
-    ] as const
-  ).flatMap(([context, answer]) =>
-    (answer?.failures ?? []).map((failure) => ({ context, ...failure })),
-  );
-
 /** The records that nobody can read. `units`: of the Works that are left without them. */
 const damagedIn = ([, resources, , execution, steering, engineering]: Found) => [
   ...(resources?.unreadable ?? []).map((one) => ({ ...one, units: [] })),
@@ -47,10 +34,46 @@ const damagedIn = ([, resources, , execution, steering, engineering]: Found) => 
   ...(steering?.unreadable ?? []),
 ];
 
+/** What cannot be read, and the Works that are left without it. */
+const identitiesIn = (found: Found) =>
+  new Set(damagedIn(found).flatMap(({ id, units }) => [id, ...units]));
+
+/** Without the ones that only say that a record is damaged: it says so itself. */
+function defectsIn(found: Found) {
+  const [, resources, administration, execution, steering, engineering] = found;
+  const unreadable = identitiesIn(found);
+  const all = [
+    ["Administração", administration],
+    ["Recursos", resources],
+    ["Execução", execution],
+    ["Engenharia", engineering],
+    ["Condução", steering],
+  ] as const;
+  return all.flatMap(([context, answer]) =>
+    (answer?.failures ?? [])
+      .filter(
+        ({ object, operation }) =>
+          operation !== "plan" || !object.split("/").some((part) => unreadable.has(part)),
+      )
+      .map((failure) => ({ context, ...failure })),
+  );
+}
+type Steps = NonNullable<Found[4]>["steps"];
+/** Without the ones that a defect or a damaged record holds, which are told there, and that `check` does not try again. A reading of the pull
+ *  request that breaks is in no other list. */
+function stepsIn(found: Found): Steps {
+  const unreadable = identitiesIn(found);
+  return (found[4]?.steps ?? []).filter(({ step, unit, fact }) =>
+    fact.code === "internal-failure"
+      ? step === "integration"
+      : step !== "read-change" || !unreadable.has(unit),
+  );
+}
+
 /** What does not go on, in a ticket or in one of its Works. */
-const stoppedIn = ([, , , , steering]: Found) => [
-  ...(steering?.steps ?? []).map(({ step, ...rest }) => ({ what: steps[step], ...rest })),
-  ...(steering?.effects ?? []).map(({ type, ...rest }) => ({
+const stoppedIn = (found: Found) => [
+  ...stepsIn(found).map(({ step, ...rest }) => ({ what: steps[step], ...rest })),
+  ...(found[4]?.effects ?? []).map(({ type, ...rest }) => ({
     what: effectTypes[type],
     unit: null,
     ...rest,
@@ -69,8 +92,7 @@ export const howMany = (found: Found): number =>
   (found[0]?.issues.length ?? 0) +
   (found[3]?.unconfirmed.length ?? 0) +
   damagedIn(found).length +
-  // A step that a defect holds is in the defects too.
-  stoppedIn(found).filter(({ fact }) => fact?.code !== "internal-failure").length +
+  stoppedIn(found).length +
   defectsIn(found).filter(({ exhausted }) => exhausted).length;
 
 /** Where there may be more. */
@@ -99,6 +121,11 @@ export function problems(
   const named = (unit: string) => {
     const work = cited.get(unit);
     return work?.kind === "known" ? nameOf(work) : unit;
+  };
+  /** With the Work that it is of, if it is a cited one. */
+  const objectOf = (object: string) => {
+    const work = [...cited].find(([unit]) => object.includes(unit))?.[1];
+    return work?.kind === "known" ? `${object} (${nameOf(work)})` : object;
   };
   const [attention, , , execution] = found;
   const issues = attention?.issues ?? [];
@@ -160,7 +187,7 @@ export function problems(
       ["Contexto", "O quê", "Operação", "Vezes", "Próxima tentativa", "Mensagem"],
       defects.map(({ context, object, operation, times, nextAt, message }) => [
         context,
-        object,
+        objectOf(object),
         operation,
         String(times),
         show(nextAt),
