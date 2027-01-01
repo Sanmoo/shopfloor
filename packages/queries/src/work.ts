@@ -144,9 +144,24 @@ const queueIn = ({ queue }: KnownWork): readonly Block[] =>
 const allOf = (causes: readonly { readonly text: string }[]) =>
   causes.map(({ text }) => text).join(" ") || null;
 
-type Shown = Pick<KnownRun, "occurrences" | "stops">;
+type Shown = Pick<KnownRun, "occurrences" | "stops" | "native">;
+const notBegun: Shown = { occurrences: [], stops: [], native: [] };
 
-function runIn({ occurrences: all, stops }: Shown, show: Common["show"]): Block {
+/** Why the publication does not leave, which no answer of its own says: nothing does while nobody can read the ticket, which authorizes it. */
+function waitOfPublication({ unit, ticket }: WorkAnswers, { native }: Shown): string | null {
+  const known = knownIn(ticket);
+  const isPublishing = native.some(({ answer }) => answer === "under-way");
+  return isPublishing && known?.openUnit === unit && known.reading.state === "inconclusive"
+    ? `Espera o GitHub: ${known.reading.fact!.text}.`
+    : null;
+}
+
+/** `wait`: of the activity in progress. */
+function runIn(
+  { occurrences: all, stops }: Shown,
+  wait: string | null,
+  show: Common["show"],
+): Block {
   const causesAt = (position: string | null) =>
     stops
       .filter((stop) => stop.position === position)
@@ -159,7 +174,8 @@ function runIn({ occurrences: all, stops }: Shown, show: Common["show"]): Block 
         step,
         occurrences[state],
         show(since),
-        allOf([...causesAt(position), ...(delay ? [delay.reason] : [])]),
+        allOf([...causesAt(position), ...(delay ? [delay.reason] : [])]) ??
+          (state === "in-progress" ? wait : null),
       ]),
       ...stops
         .filter(({ position }) => position === null)
@@ -174,12 +190,14 @@ function runIn({ occurrences: all, stops }: Shown, show: Common["show"]): Block 
   );
 }
 
-function runOf({ run }: WorkAnswers, { show }: Common): readonly Part[] {
+function runOf(answers: WorkAnswers, { show }: Common): readonly Part[] {
+  const { run } = answers;
   if (run === undefined) return [];
   if (run === null) return ["Execução"];
   if (run.kind === "unreadable")
     return [damaged("O registro da execução deste Trabalho está estragado. ")];
-  return [runIn(run.kind === "known" ? run : { occurrences: [], stops: [] }, show)];
+  const known = run.kind === "known" ? run : notBegun;
+  return [runIn(known, waitOfPublication(answers, known), show)];
 }
 
 /** Only when its line has something to show: some run began, and Execution answers. */
