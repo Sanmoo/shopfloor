@@ -1,6 +1,168 @@
 # Guia de uso
 
-Para quem usa a Factory no dia a dia, com ela já instalada pelo [guia de instalação](installation.md), que também explica as palavras usadas aqui.
+Para quem usa a Factory, com ela já instalada pelo [guia de instalação](installation.md).
+
+- Pediu um trabalho, ou vai pedir: [O Ticket e o PR no dia a dia](#o-ticket-e-o-pr-no-dia-a-dia).
+- Vai dizer à Factory como trabalhar, com que modelos e em que repositórios: [Escrever a Definição](#escrever-a-definição).
+- Procura um comando, ou o sentido de uma tela: [A linha de comando](#a-linha-de-comando).
+- Quer o código que um agente escreveu, ou a Factory não conseguiu publicá-lo: [O código do Trabalho](#o-código-do-trabalho).
+
+## O Ticket e o PR no dia a dia
+
+A Factory lê issues do GitHub, põe agentes de IA para escrever o código e abre o PR. Para pedir um trabalho e receber o PR, você só precisa do GitHub.
+
+Ela roda na máquina de alguém do time. Os comandos deste capítulo, que começam por `factory`, são digitados no terminal dessa máquina. Se ela não é a sua, mande a linha a quem cuida dela.
+
+### Pedir um trabalho
+
+1. Escreva a issue, como em [O que escrever na issue](#o-que-escrever-na-issue).
+2. Recarregue a página e leia o texto de agora. A Factory não sabe se alguém o mudou enquanto você o lia.
+3. Com a issue aberta, ponha nela a label `ready-for-agent`. O seu time pode ter escolhido outro nome.
+
+A partir daí, a issue é um **Ticket.** É assim que a Factory a chama nos comentários dela.
+
+**A label é uma autorização,** e vale para o texto que está na issue naquela hora. Quem pode pôr labels no repositório pode dá-la.
+
+- **O agente recebe** o título, a descrição e os comentários de quem pode escrever no repositório.
+- **Fica de fora, sem aviso,** o comentário de outra pessoa ou de um programa. Se ele importa, repita-o num comentário seu antes de pôr a label.
+- **Não entra** o que for escrito ou editado depois que a Factory assume o Ticket. Para mudar o pedido, [recomece](#cancelar-e-recomeçar).
+- **Se quem abriu a issue não é do time e muda o texto depois da label,** a Factory não assume o Ticket, mesmo que o time também mexa no texto depois. Leia o que está lá: se serve, retire a label e ponha-a de novo. Se o autor não para de mudar, abra você uma issue com o que foi aprovado.
+
+### O que escrever na issue
+
+O **Builder,** o agente que escreve o código, trabalha só com o que está escrito. Nesta versão da Factory, ele não faz perguntas. Uma boa issue:
+
+- **Diz por onde testar:** a função, a rota ou o comando em que o comportamento novo aparece. Uma linha basta, na issue ou na issue-mãe. Sem ela, o Builder escolhe por onde, testa ali e avisa no PR. Mas ele pode escolher mal.
+- **Cita a issue-mãe na seção `Parent`,** se há uma. O Builder a lê como parte do pedido. Ela e qualquer outra issue citada têm de ser do mesmo repositório.
+- **Só cita documentos que abrem sem senha:** arquivos do próprio repositório e páginas públicas.
+- **Não pede coisas contrárias.** Entre dois textos que divergem, o Builder segue o mais novo.
+
+```markdown
+Com dois itens no carrinho, o total repete o frete. O frete é um só por pedido.
+
+Testar pela função `total`, de `src/cart.ts`.
+
+## Parent
+
+#40
+```
+
+**Se falta algo, ou o pedido se contradiz,** o Builder não adivinha. Se ainda não mudou o código, ele para, e a issue recebe um comentário com o motivo. Se já mudou, o PR sai com o que há, e a dúvida vai nos alertas dele.
+
+### O que aparece, e quando
+
+| Quando                             | O que aparece                                                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cerca de um minuto depois da label | Um comentário na issue: «**Trabalho w1.** A Factory assumiu este Ticket.» Um **Trabalho** é cada vez que ela atende o Ticket: `w1` é o primeiro, `w2`, o segundo |
+| Enquanto o agente trabalha         | Nada. Pode levar horas, e a Factory atende um Ticket por vez: os outros esperam na fila                                                                          |
+| Quando ela precisa de alguém       | Um comentário na issue, com o que houve e o que fazer. É um [Aviso](#quando-a-factory-precisa-de-você)                                                           |
+| Quando o código está pronto        | O PR, em rascunho, ligado à issue, com um comentário da Factory. Veja [Revisar o PR](#revisar-o-pr)                                                              |
+| Depois que você integra o PR       | Nenhum comentário. A Factory retira a label e fecha a issue, se ela ainda está aberta                                                                            |
+| Quando o trabalho é cancelado      | Um comentário na issue: «**Trabalho w1 cancelado**», com o que ficou guardado e como recomeçar                                                                   |
+
+Num comentário ou num PR da Factory, o que vem depois da frase «Daqui em diante, quem escreve é o agente» ela não conferiu. Não rode um comando que apareça ali.
+
+Para saber a qualquer hora o que anda, o que está na fila e o que espera você, rode `factory status`. A tela está em [Ver a situação](#ver-a-situação).
+
+### Se nada aparece na issue
+
+Se em dois minutos não há um comentário, a Factory não assumiu o Ticket. **Ela não escreve o motivo na issue:** ele está em `factory status`, no fim da tela.
+
+```text
+Ticket recusado  Desde
+ana/loja#41      2026-12-30 13:02 UTC
+  Motivo: O PR https://github.com/ana/loja/pull/4, do Trabalho w1 cancelado, continua aberto.
+    Feche-o para a Factory começar de novo. Se ele for integrado, o Ticket conta como entregue. A
+    Factory confere de novo sozinha. Não mexa na label.
+```
+
+| O motivo diz que                                               | O que fazer                                                                                               |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| O PR do Trabalho anterior continua aberto                      | Feche-o                                                                                                   |
+| Um PR já diz que resolve este Ticket                           | Feche-o ou retire dele a ligação com a issue. Se ele já foi integrado, abra outra issue para o que falta  |
+| O Ticket tem sub-issues                                        | Ponha a label em cada uma das que faltam, ou separe-as deste Ticket                                       |
+| Alguém de fora do time mudou o texto depois da label           | Leia o texto de agora. Se ele serve, retire a label e ponha-a de novo                                     |
+| O GitHub não diz quando a label foi posta                      | O mesmo. Acontece com uma issue que veio de outro repositório                                             |
+| O Ticket já foi entregue, ou tem histórico de outra Instalação | Abra outra issue. **Instalação** é cada Factory instalada: conta também a de antes de uma troca de versão |
+
+Nos três primeiros casos, não mexa na label: corrija, e a Factory confere de novo sozinha em cerca de um minuto.
+
+Se a tela não mostra uma recusa, olhe o começo dela. «Controlador» tem de dizer «rodando»: é o processo da Factory. «Fontes lidas em» diz quando ela leu o GitHub pela última vez. Se não consegue ler, a tela diz por quê.
+
+### Quando a Factory precisa de você
+
+Ela para e escreve um **Aviso** na issue: o que houve, quem resolve e o que dá para fazer.
+
+> **Aviso a1: A atividade `build` chegou ao limite de tempo**
+>
+> Usou 241 de 240 minutos, e US$ 9,80 de US$ 25,00.
+>
+> **Quem resolve:** quem cuida deste Ticket
+>
+> - Na CLI da Instalação, `factory ticket 'ana/loja#41' a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 241.
+> - Para desistir: retire a label `ready-for-agent`.
+
+`a1` é o número do Aviso. Uma **atividade** é um passo do trabalho, e `build` é o de escrever o código. «Na CLI da Instalação» é no terminal da máquina em que a Factory roda. Copie a linha de lá, com as aspas, e troque `<n>` por um número:
+
+| A linha                                             | O que faz                                                                                                                                 |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `… a1 resume`                                       | Continua o Trabalho. Antes, corrija o que o Aviso aponta                                                                                  |
+| `… a1 resume minutes <n>` ou `… a1 resume cost <n>` | Aumenta o limite e continua. `<n>` é o novo total, em minutos ou em dólares, e não quanto somar. O custo é uma medida, e não uma cobrança |
+| `… a1 limit minutes <n>` ou `… a1 limit cost <n>`   | Só muda o limite. O Trabalho continua parado até o `resume`                                                                               |
+| `… a1 discard`                                      | Mostra o que a Factory não conseguiu guardar. Nada se perde ainda: [aceitar a perda](#os-comandos) pede uma segunda linha                 |
+
+Se a cota da assinatura do modelo acaba, não sai um Aviso: o Trabalho espera e volta sozinho. `factory status` diz até quando.
+
+**Nem todo Aviso tem número.** O mais comum dos que não têm é «O processo terminou sem mudar o código»: o agente não pôde seguir, e o motivo que ele deu está no fim do comentário. Corrija a issue e [recomece](#cancelar-e-recomeçar).
+
+### Interromper, ou mudar o limite
+
+Estas linhas servem também com o agente trabalhando. `ana/loja#41` é a issue 41 do repositório `ana/loja`:
+
+| Você quer                                                             | A linha                                                                                          |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Parar por agora. O que foi feito fica guardado                        | `factory ticket 'ana/loja#41' interrupt`                                                         |
+| Continuar o que você parou                                            | `factory ticket 'ana/loja#41' resume`                                                            |
+| Mudar quanto o Trabalho inteiro pode gastar, em minutos ou em dólares | `factory ticket 'ana/loja#41' limit minutes 600` ou `factory ticket 'ana/loja#41' limit cost 60` |
+
+### Revisar o PR
+
+**Nesta versão, a Factory não lê os checks, os reviews nem os comentários do PR.** Um comentário nele não chega a agente nenhum. Ela também não integra: quem revisa, tira o PR do rascunho e faz o merge é uma pessoa.
+
+Comece pelo comentário da Factory. Ele traz os alertas do agente, o que ficou diferente do pedido, a revisão que os próprios agentes fizeram e, no começo, o estado do Trabalho na hora que ele diz. «Esta versão da Factory não avalia a prontidão» quer dizer que ela não diz se o PR está pronto: quem diz é você.
+
+Se algo está errado, ou se um check falha, há dois caminhos:
+
+- **Corrija na própria branch e integre.** Conta como entregue.
+- **Ou [recomece](#cancelar-e-recomeçar),** com o que faltou escrito na issue.
+
+E três cuidados:
+
+- **Não mude a branch de destino do PR.** Integrado em outra, ele não conta como entrega, e a Factory avisa na issue.
+- **Fechar o PR sem integrar não encerra o Trabalho.** Ele continua à espera até alguém reabrir o PR ou cancelar.
+- **Não edite nem apague o comentário da Factory.** O editado, ela escreve de novo na próxima vez que tem algo a dizer. O apagado, só volta com `factory ticket 'ana/loja#41' check`.
+
+### Cancelar, e recomeçar
+
+**Para cancelar,** retire a label ou feche a issue. No terminal da Factory, `factory ticket 'ana/loja#41' cancel` faz o mesmo. Não dá para desfazer. Ela para o agente e então escreve «Trabalho w1 cancelado» na issue. Costuma levar um ou dois minutos. Se o GitHub não diz o que houve com o PR, pode levar meia hora.
+
+O PR e a branch ficam no GitHub, e a Factory não cuida mais deles. O código que não chegou a um PR [continua guardado](#o-código-do-trabalho) na máquina dela.
+
+**Para recomeçar,** porque o pedido mudou ou porque o PR não serve:
+
+1. Retire a label.
+2. Espere o comentário de cancelamento. Se a label volta antes, a Factory pode nem notar que ela saiu, e segue com o pedido antigo.
+3. Se há um PR, feche-o. Com ele aberto, a Factory não recomeça. Se ele foi integrado, o Ticket conta como entregue: abra outra issue.
+4. Corrija a issue, ou escreva nela, num comentário, o que faltou. O que está só no PR, o próximo agente não lê.
+5. Ponha a label de novo. Começa o `w2`, do código que está na branch de destino, e não do PR fechado.
+
+### Trocar o nome da label
+
+**Não mude o nome dela no GitHub.** Para a Factory, é como tirá-la de todos os Tickets do repositório: ela cancela os Trabalhos abertos, e desfazer a mudança não os traz de volta. Faça assim:
+
+1. Crie a label nova no GitHub, sem mexer na antiga.
+2. Ponha o nome novo na Definição, em `admissionLabel`, e [aplique-a](#mudar-a-definição-depois). Daí em diante, só a nova vale para pedir um trabalho. Numa issue que a Factory ainda não assumiu, ponha a nova.
+3. Apague a antiga só depois que os Trabalhos dela terminarem: até lá, é ela que os mantém.
 
 ## Escrever a Definição
 
@@ -71,32 +233,6 @@ O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e 
 | `end: nothing-to-change` | Não houve. O processo acaba, e o Ticket recebe um Aviso, que é um comentário da Factory que chama uma pessoa, com a `justification`                   |
 | `publish: pull-request`  | Houve. A Factory abre o PR, em rascunho. `show` diz o que ela mostra nele: os alertas, as diferenças em relação ao que foi pedido e a revisão interna |
 | `end: published`         | O processo acaba                                                                                                                                      |
-
-### Escrever um Ticket que o Builder termina
-
-O Builder trabalha só com o que está escrito: nesta Release, ele não faz perguntas. Um bom Ticket:
-
-- **Diz por onde testar:** a função, a rota ou o comando em que o comportamento novo aparece. Uma linha basta, no Ticket ou na issue-mãe: «Testar pela função `total`.» Sem ela, o Trabalho não para: o Builder escolhe por onde, testa ali e avisa nos alertas do PR. Mas ele pode escolher mal.
-- **Cita a issue-mãe na seção `Parent`,** se há uma. O Builder a lê como parte do pedido. Ela e qualquer outra issue citada têm de ser do mesmo repositório do Ticket.
-- **Só cita documentos que abrem sem senha:** arquivos do próprio repositório e páginas públicas.
-- **Não pede coisas contrárias.** Entre dois textos que divergem, o Builder segue o mais novo.
-
-```markdown
-Com dois itens no carrinho, o total repete o frete. O frete é um só por pedido.
-
-Testar pela função `total`, de `src/cart.ts`.
-
-## Parent
-
-#40
-```
-
-**Quando ele não pode seguir,** porque falta uma fonte, o pedido se contradiz ou o defeito não se reproduz, ele não adivinha:
-
-| Já havia commits? | O que acontece                                                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Não               | Não há PR, e o Ticket recebe um Aviso com o que falta. Para continuar, retire a label, espere o comentário de cancelamento, corrija o Ticket e ponha a label de novo |
-| Sim               | O PR sai com o que há, e a dúvida vai nos alertas dele                                                                                                               |
 
 ### Os limites
 
@@ -908,48 +1044,9 @@ Esta é a resposta do comando 1-9ce74b5f-d745-4c1d-89d0-eb65acc43018, que pode s
 
 A mensagem começa por «O Controlador está com a Instalação» e diz que ele não respondeu em 5 s. O código é 3. Nada foi enviado. Ele pode estar partindo: repita. Se continuar assim, leia o registro dele: é o que ele escreve no terminal em que roda ou, com o systemd, `journalctl --user -u factory.service`.
 
-## O Ticket e o PR no dia a dia
-
-**Para começar,** ponha a label de admissão, que na Definição modelo é `ready-for-agent`, numa issue aberta do alvo. Em cerca de um minuto, a Factory comenta nela que a assumiu; no fim, abre o PR. Os comentários dela dizem o que fazer em cada caso. O resto deste capítulo ainda está por escrever.
-
-**Só entra no pedido o comentário de quem pode escrever no repositório.** O de outra pessoa, ou de um programa, fica de fora, sem aviso no Ticket. Se ele importa, alguém do time o repete num comentário antes de pôr a label.
-
-**A label vale para o texto que estava no Ticket quando ela foi posta.** Se alguém de fora do time muda o título ou a descrição depois disso, o Ticket não entra, sem aviso nele, mesmo que o time também mexa no texto depois. Leia o texto de agora: se ele serve, retire a label e ponha-a de novo. O que só o time muda não pede isso.
-
-- **Recarregue a página antes de pôr a label.** A Factory não sabe se alguém mudou o texto enquanto você o lia.
-- **Se o autor não para de mudar o texto,** abra você um Ticket com o que foi aprovado.
-- **Numa issue que veio de outro repositório,** o GitHub às vezes não diz quando a label foi posta. Se quem a abriu não é do time, retire a label e ponha-a de novo.
-
-**Não mude o nome da label de admissão no GitHub.** Para a Factory, é como tirá-la de todos os Tickets do repositório: ela cancela os Trabalhos abertos, e desfazer a mudança não os traz de volta. Para trocar de label:
-
-1. Crie a label nova no GitHub, sem mexer na antiga.
-2. Ponha o nome novo na Definição e aplique a versão. Daí em diante, só a nova admite um Ticket. Num Ticket que ainda não entrou, ponha a nova.
-3. Apague a antiga só depois que os Trabalhos dela terminarem: até lá, é ela que os mantém.
-
 ## O código do Trabalho
 
 **A branch do Trabalho é só da Factory.** Ela se chama, na Definição modelo, `factory/41-7c2e1b90`: o número do Ticket e o começo do UUID do Trabalho. O agente não envia nada ao GitHub: quem envia a branch, abre o PR e escreve nele é a Factory. Se alguém muda a branch antes de a Factory terminar de publicar, ela para e avisa no Ticket.
-
-### O que fazer com o PR
-
-**Nesta Release, a Factory não lê os checks, os reviews nem os comentários do PR.** Um comentário nele não chega a agente nenhum. Revise o PR como o de qualquer pessoa. Se algo está errado, ou se o `ci` falha, há dois caminhos:
-
-- **Corrija na própria branch e integre.** Conta como entregue: o que vale é o PR ser integrado na branch de destino.
-- **Ou recomece:**
-  1. Tire a label do Ticket.
-  2. Espere o comentário de cancelamento.
-  3. Feche o PR.
-  4. Escreva **no Ticket** o que faltou. O que está só no PR, o próximo agente não lê.
-  5. Ponha a label de novo.
-
-Um PR integrado em outra branch não conta como entrega: `factory work` avisa.
-
-### O comentário da Factory no PR
-
-A Factory mantém um comentário só no PR, com o estado do Trabalho.
-
-- **Se alguém o edita,** ela o escreve de novo na próxima vez que tem algo a dizer, e conta ali que uma pessoa o mudou.
-- **Se alguém o apaga,** ela não o recria sozinha. `factory work` mostra «Comentário do PR: impedido», e o comando `check` no Ticket, que está na mesma tela, o traz de volta.
 
 ### Exportar os commits
 
