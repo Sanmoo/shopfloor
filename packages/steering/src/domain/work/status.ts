@@ -1,7 +1,8 @@
 import type { Block } from "../texts/block.ts";
 import { goingOnText } from "../texts/reply.ts";
-import { closedReviewText, type StatusCode, statusText } from "../texts/status.ts";
+import { closedReviewText, heldText, type StatusCode, statusText } from "../texts/status.ts";
 import { isLimitReached, isRunDue, type Notice } from "./due.ts";
+import { goesOnAlone } from "./passing.ts";
 import type { Seen } from "./run.ts";
 import { isRestricted, knownRun, type Work } from "./work.ts";
 
@@ -37,6 +38,7 @@ function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
     [doing === "waits-quota", "waits-quota"],
     [isRunDue(work) || needsSlot, "queued"],
     [doing === "waits-checks", "waits-checks"],
+    [doing === "stopped" && goesOnAlone(work), "waits-checks"],
     // Without a notice yet, a run that stopped does not wait for a review, and neither does one between two steps.
     [doing === "stopped", "waits-person"],
     [currentRun !== null, "running"],
@@ -44,14 +46,17 @@ function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
   return rows.find(([holds]) => holds)?.[1] ?? "waits-review";
 }
 
+function textOf({ currentRun, isPullRequestClosed }: Work, code: StatusCode): string {
+  if (code === "waits-review" && isPullRequestClosed) return closedReviewText;
+  if (code === "waits-checks" && currentRun?.seen.doing === "stopped") return heldText;
+  return statusText(code, currentRun?.seen.until ?? null);
+}
+
 /** With what the team reads of it now. `work` itself when that does not change. */
 export function shownAs(work: Work, notices: readonly Notice[], now: string): Work {
   const code = codeOf(work, notices);
   const isReview = code === "waits-review";
-  const text =
-    isReview && work.isPullRequestClosed
-      ? closedReviewText
-      : statusText(code, work.currentRun?.seen.until ?? null);
+  const text = textOf(work, code);
   const { shown } = work;
   if (shown.code === code && shown.text === text) return work;
   // It waits for something else since somebody closed the pull request, or reopened it.

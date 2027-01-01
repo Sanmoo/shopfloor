@@ -1,3 +1,4 @@
+import type { Stop } from "./run.ts";
 import { type Work, knownRun, owing, withRun } from "./work.ts";
 
 /** What holds a stop for now, and goes away without the team. */
@@ -13,13 +14,24 @@ const waitsFor: ReadonlyMap<string, keyof Passing> = new Map([
   ["operating-condition", "mayAct"],
 ]);
 
+const waitOf = ({ fact, acts }: Stop["causes"][number]): keyof Passing | undefined =>
+  acts.includes("checkAgain") ? waitsFor.get(fact.code) : undefined;
+
+/** Nobody has to do anything for what stopped the current run: the Factory checks it again when its time comes, or is about to. */
+export function goesOnAlone(work: Work): boolean {
+  const { stops } = knownRun(work, work.currentRun!.run);
+  const isChecking = (act: string) =>
+    work.debts.queue.some((debt) => debt.kind === "check-again" && debt.act === act);
+  const goesOn = ({ stop, act }: (typeof stops)[number]) =>
+    stop.causes.every((cause) => waitOf(cause) !== undefined) && (act === null || isChecking(act));
+  return stops.length > 0 && stops.every(goesOn);
+}
+
 /** The stops of the current run with a cause that passed. Each one is checked again by itself only once. */
 export function passedStops(work: Work, now: Passing): readonly string[] {
   if (work.currentRun === null) return [];
   return knownRun(work, work.currentRun.run).stops.flatMap(({ stop, act }) => {
-    const waits = stop.causes.flatMap(({ fact, acts }) =>
-      acts.includes("checkAgain") ? (waitsFor.get(fact.code) ?? []) : [],
-    );
+    const waits = stop.causes.flatMap((cause) => waitOf(cause) ?? []);
     return act === null && waits.length > 0 && waits.every((wait) => now[wait]) ? stop.stop : [];
   });
 }
