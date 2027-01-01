@@ -12,6 +12,7 @@ factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. \`check\` tenta de novo o que parou
+factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; grava os commits do Trabalho num arquivo do Git
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -33,6 +34,12 @@ factory definition                          Mostra a Definição aplicada
 factory definition --history [--limit <n>]  As aplicações
 factory definition check [commit]           Confere um commit, ou a ponta da branch
 factory definition apply <commit>           Aplica um commit
+`;
+const ofWork = `\
+factory work                            Lista os Trabalhos ativos
+factory work --ended [--limit <n>]      Os encerrados
+factory work <trabalho>                 Mostra um Trabalho
+factory work <trabalho> export <pasta>  Grava os commits do Trabalho num arquivo do Git
 `;
 const ofResource =
   "factory resource <identidade> verify  Lê de novo, no provedor, a situação de uma Sandbox\n";
@@ -76,6 +83,8 @@ test.for([
   { line: "factory session export --help", out: ofSession },
   { line: "factory help ticket", out: ofTicket },
   { line: "factory ticket acme/app#41 --help", out: ofTicket },
+  { line: "factory help work", out: ofWork },
+  { line: "factory work acme/app#41 w2 export --help", out: ofWork },
   { line: "factory --version", out: "0.1.0\n" },
 ])("`$line` only writes, and ends with 0", async ({ line, out }) => {
   const { asked, run } = installation();
@@ -90,12 +99,15 @@ test("`factory run` is of the assembly, and the CLI says nothing", async () => {
 });
 
 const id = "1-6a3f0c52-0d3b-4d0e-9f57-3c1f2f0a7b11";
+const unit = "7c2e1b90-0000-4000-8000-000000000002";
 const notALimit = (value: string) =>
   `\`${value}\` não é um número de 1 a 1000. Use um como \`50\`.`;
 const notATicket = (value: string) =>
   `\`${value}\` não é um Ticket. Use a referência, como \`acme/app#41\`, ou o endereço da issue.`;
 const notAnIdentity = (value: string) =>
   `\`${value}\` não é a identidade de um comando. Use uma como \`${id}\`.`;
+const notAWork = (value: string) =>
+  `\`${value}\` não é um Trabalho. Use o Ticket e, se quiser, o número do Trabalho, como \`acme/app#41 w2\`, ou o UUID.`;
 
 describe("a line that is not valid ends with 2, with the help, and opens nothing", () => {
   test.for([
@@ -174,6 +186,19 @@ describe("a line that is not valid ends with 2, with the help, and opens nothing
       problem: notATicket(value),
       help: ofTicket,
     })),
+    ...[
+      { line: "factory work --limit 5", problem: "`--limit` não vale aqui." },
+      { line: "factory work --ended --limit 0", problem: notALimit("0") },
+      { line: "factory work acme/app#41 --ended", problem: "`--ended` não vale aqui." },
+      { line: "factory work acme/app#41 w0", problem: "Não entendi `w0`." },
+      { line: "factory work acme/app#41 w2 w3", problem: "Não entendi `w3`." },
+      { line: "factory work acme/app#41 export", problem: "Falta a pasta." },
+      { line: "factory work acme/app#41 export a b", problem: "Não entendi `b`." },
+      { line: "factory work export /tmp", problem: notAWork("export") },
+      { line: "factory work w2", problem: notAWork("w2") },
+      { line: "factory work 7c2e1b90", problem: notAWork("7c2e1b90") },
+      { line: `factory work ${unit} w2`, problem: notAWork(`${unit} w2`) },
+    ].map((each) => ({ ...each, help: ofWork })),
     {
       line: "factory resource verify",
       problem: "Falta a identidade do Recurso.",

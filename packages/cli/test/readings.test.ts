@@ -7,6 +7,8 @@ const lines = [
   { line: "factory problem", name: "problems" },
   { line: "factory ticket", name: "tickets" },
   { line: "factory ticket acme/app#41", name: "ticket" },
+  { line: "factory work", name: "works" },
+  { line: "factory work 7c2e1b90-0000-4000-8000-000000000002", name: "work" },
   { line: "factory image", name: "images" },
   { line: "factory config", name: "configuration" },
   { line: "factory config --history", name: "configurationHistory" },

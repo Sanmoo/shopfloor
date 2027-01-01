@@ -3,7 +3,9 @@ import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { installationControlStandIn } from "@factory/administration/api-test/installation-control";
 import { installationPreparationStandIn } from "@factory/administration/api-test/installation-preparation";
 import { definitionApplicationStandIn } from "@factory/definition/api-test/definition-application";
+import { changeExportStandIn } from "@factory/engineering/api-test/change-export";
 import { runSessionsStandIn } from "@factory/execution/api-test/run-sessions";
+import { unitReferenceStandIn } from "@factory/queries/api-test/unit-reference";
 import { viewsStandIn } from "@factory/queries/api-test/views";
 import { resourceActsStandIn } from "@factory/resources/api-test/resource-acts";
 import { ticketCommandsStandIn } from "@factory/steering/api-test/ticket-commands";
@@ -18,15 +20,19 @@ export function installation() {
   const runSessions = runSessionsStandIn();
   const ticketCommands = ticketCommandsStandIn();
   const views = viewsStandIn();
+  const unitReference = unitReferenceStandIn();
+  const changeExport = changeExportStandIn();
   const contracts: Contracts = {
     epoch: epochStandIn(),
     views,
+    unitReference,
     configurationApplication,
     definitionApplication,
     installationControl,
     resourceActs,
     runSessions,
     ticketCommands,
+    changeExport,
   };
   /** What `open` was asked, and how many of them are still open. */
   const asked: Parameters<CliDeps["open"]>[0][] = [];
@@ -70,7 +76,9 @@ export function installation() {
     resourceActs,
     runSessions,
     ticketCommands,
+    changeExport,
     views,
+    unitReference,
     asked,
     state,
     said,
