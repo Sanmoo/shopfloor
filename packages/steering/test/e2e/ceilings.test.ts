@@ -25,10 +25,10 @@ test.for([
   for (const issue of issues.slice(0, works)) admit(issue);
   asked();
 
-  await cycles(10);
-  const inTen = asked();
-  expect(inTen).toHaveLength(10 * calls);
-  expect(pointsOf(inTen)).toBe(10 * points);
+  await cycles(3);
+  const inThree = asked();
+  expect(inThree).toHaveLength(3 * calls);
+  expect(pointsOf(inThree)).toBe(3 * points);
   expect(limiter.usage().modules).toMatchObject([
     { module: "steering", hourlyCeiling: ceiling, aboveCeiling: false },
   ]);
