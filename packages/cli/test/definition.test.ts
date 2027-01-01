@@ -167,6 +167,20 @@ describe("`factory definition check`", () => {
     expect(await run(`factory definition check ${commit}`)).toEqual(done);
   });
 
+  test("in a narrow window, the problem stays in its line, and not what is shorter", async () => {
+    const { definitionApplication, run } = installation();
+    const answer = { kind: "inconclusive", ...checked, diagnostics: [unread] } as const;
+    definitionApplication.expected.set(commit, { check: answer });
+    const { out } = await run(`factory definition check ${commit}`, {
+      widths: { out: 30, err: null },
+    });
+    expect(out).toContain(`\
+Onde  Problema
+—     \`old\` não existe.
+  Como corrigir: Use outro.
+`);
+  });
+
   test("incomplete-commit", async () => {
     const { run } = installation();
     const out = "Use o commit inteiro, com 40 dígitos.\n";

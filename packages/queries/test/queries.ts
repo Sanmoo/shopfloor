@@ -143,5 +143,6 @@ export const table = (
 
 export const waiting = ["O quê", "Situação", "Desde"];
 export const nothingWaits = table("Espera uma pessoa", waiting, [], {
+  main: "Situação",
   empty: "Nada espera uma pessoa.",
 });
