@@ -13,7 +13,7 @@ import {
   withEpisode,
 } from "./episode.ts";
 import type { Fact } from "./fact.ts";
-import { leftAs, outcomeOf, takenWith, withLeft, withLoss } from "./preservation.ts";
+import { outcomeOf, takenWith, withLeft, withLoss } from "./preservation.ts";
 
 type Prepared = Extract<SandboxCode, { readonly kind: "prepared" }>;
 
@@ -56,7 +56,7 @@ export function vanished(
   return withLeft(next, { sandbox, outcome: outcomeOf(next, lost), isFinal });
 }
 
-/** The team gave up what was at risk. Resources already lets go of the sandbox. */
+/** The team gave up what was at risk. */
 export function discarded(
   change: Change,
   { sandbox, atRisk: commits, isDataMissing, hasStash, nested }: Episode,
@@ -64,7 +64,7 @@ export function discarded(
 ): Change {
   const loss = { sandbox, at, isDiscarded: true, commits, isDataMissing, hasStash, nested };
   const over = settled(withEpisode(change, sandbox, { discardedBy: act }), sandbox);
-  return leftAs(withLoss(over, loss), { sandbox, outcome: "loss-recorded", isFinal: true });
+  return withLeft(withLoss(over, loss), { sandbox, outcome: "loss-recorded", isFinal: true });
 }
 
 /** `hasPublication`: the run asked for one, and it may have prepared nothing. `retained`: Execution could not save the work, and knows of no episode. */

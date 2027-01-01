@@ -102,14 +102,10 @@ export const outcomeOf = (change: Change, lost: Unsaved): Outcome => {
   return isNothing(lost) ? "nothing-to-preserve" : "loss-recorded";
 };
 
-/** Nothing else runs there. What was seen there stays: some of it may be here already, without a record. */
-export const leftAs = <Any extends Change>(change: Any, left: Left): Any => ({
-  ...change,
-  left: [...change.left.filter(({ sandbox }) => sandbox !== left.sandbox), left],
-});
-/** The same, and Resources has to be told, once. */
+/** Nothing else runs there, and Resources has to be told, once. What was seen there stays: some of it may be here already, without a record. */
 export function withLeft(change: Change, left: Left): Change {
-  const next = leftAs(change, left);
+  const others = change.left.filter(({ sandbox }) => sandbox !== left.sandbox);
+  const next = { ...change, left: [...others, left] };
   return leftIn(change, left.sandbox) === undefined
     ? withDebt(next, { sandbox: left.sandbox, act: "release" })
     : next;

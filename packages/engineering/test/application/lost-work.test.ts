@@ -66,17 +66,25 @@ test("the team gives up what it was shown: that is the loss, and nobody touches 
     { ...lost, sandbox: "S1", isDiscarded: true, at: expect.any(String) as string },
   ]);
   expect(changeOf()).toMatchObject({ debts: [], left: [{ isFinal: true }] });
-  // Resources let go of it before.
-  expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1"]);
+  // Only now may the sandbox end, and once.
+  expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1", "release S1"]);
   // It is known what there was: nobody says that there may be more.
   expect(await told(place)).toEqual(["stash-lost", "nested-repository", "commits-lost"]);
 });
 
 test("the discard is of its episode only, and the answers of the acts stay", async () => {
-  const place = await failed();
-  place.local.receiving = null;
-  await place.preserve();
+  const place = await failed({}, { final: false });
+  const { leave, local, preserve, preservation } = place;
+  local.receiving = null;
+  await preserve({ cessation: 2, final: false });
+  // The agent went on there, and that is at risk now: nobody gave it up.
+  leave("c2");
+  local.receiving = "damaged";
+  await preserve({ cessation: 3, final: false });
   expect(await discard(place)).toEqual({ kind: "already-closed" });
+  expect(await read(place, "e2")).toMatchObject({ kind: "open", atRisk: commits("c2") });
+  expect([...preservation.standIn.episodes]).toEqual([["S1", "e2"]]);
+  expect([...preservation.standIn.released]).toEqual([]);
   expect(await discard(place, "act-1", "e9")).toEqual({ kind: "unknown-episode" });
   expect(await read(place)).toEqual({ kind: "closed" });
   expect(await place.create().read({ unit: "nobody", episode: "e1" })).toEqual({
@@ -172,7 +180,7 @@ test.each(["preserve", "inspect"] as const)(
     expect(lossesIn(place)).toMatchObject([{ ...none, isDiscarded: true }]);
     expect(changeOf()).toMatchObject({ occurrences: [{ points: [point("c1")] }], debts: [] });
     expect(await place.preserve({ cessation: 3 })).toEqual({ kind: "loss-recorded" });
-    expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1"]);
+    expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1", "release S1"]);
   },
 );
 
@@ -199,7 +207,7 @@ test.each(["preserve", "inspect"] as const)(
     expect(lossesIn(place)).toMatchObject([{ ...none, commits: commits("c1") }]);
     expect(changeOf()).toMatchObject({ episodes: [{ isOpen: false }] });
     expect(changeOf().occurrences[0]!.points).toEqual([point("d1")]);
-    expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1"]);
+    expect(preservation.told).toEqual(["openEpisode S1 e1", "closeEpisode S1 e1", "release S1"]);
   },
 );
 
@@ -778,12 +786,12 @@ test("the sandbox ended, and Execution still asks after the start", async () => 
 
 const closing = "closeEpisode S1 e1";
 const acts = {
-  "the discard": [discard, [closing]],
+  "the discard": [discard, [closing, "release S1"]],
   "the notice of Resources": [notice, [closing, "release S1"]],
   "the end of the run": [async (place: Place) => await end(place, { episode: "e1" }), []],
 } as const;
 const falls = [
-  ["the discard", 3],
+  ["the discard", 5],
   ["the notice of Resources", 5],
   ["the end of the run", 1],
 ] as const;

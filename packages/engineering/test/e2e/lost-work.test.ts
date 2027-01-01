@@ -47,11 +47,10 @@ test("the team gives up only what is nowhere else: what came before a fall comes
   const atRisk = [{ commit: c2, subject: "c2" }];
   expect(await module().preservationRisk.read(known)).toMatchObject({ atRisk, dataMissing: true });
 
-  // Resources lets go of it first.
-  sandboxPreservation.released.add("S1");
   const act = { ...known, act: "act-1" };
   expect(await module().preservationRisk.discarded(act)).toEqual({ kind: "recorded" });
   expect(sandboxPreservation.episodes.size).toBe(0);
+  expect([...sandboxPreservation.released]).toEqual(["S1"]);
   sandboxSituation.situations.set("S1", { kind: "alive" });
   sandboxOperation.disconnect("S1");
   expect(await preserve(3)).toEqual({ kind: "loss-recorded" });
