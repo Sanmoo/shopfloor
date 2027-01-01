@@ -13,20 +13,14 @@ import {
   runOver,
   type Work,
 } from "../../src/domain/work/work.ts";
-import { asked, newWork, over, published, spent } from "../runs.ts";
+import { asked, newWork, nothingFound, over, published, spent } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const later = "2026-12-26T10:01:00.000Z";
 const cause = { code: "one", text: "one" };
-const notice = (code: string, who: Notice["who"]): Notice => ({
-  notice: "a1",
-  code,
-  who,
-  openedAt: now,
-});
-const person = notice("work-limit", "ticket");
-const nobody = notice("integration-undetermined", "nobody");
-const atRisk = notice("progress-at-risk", "installation");
+const notice = (code: string): Notice => ({ number: 1, code });
+const person = notice("work-limit");
+const atRisk = notice("progress-at-risk");
 
 type Activity = RunReading["occurrences"][number];
 const activity = (state: Activity["state"], code?: string, until: string | null = null) => ({
@@ -52,7 +46,7 @@ const reading =
   ) =>
     evaluated(
       work,
-      { change: null, integration: null, run: { spent, occurrences, stops, native: [] } },
+      { ...nothingFound, run: { spent, occurrences, stops, native: [] } },
       { notices, now },
     );
 const inSlot = reading(starting);
@@ -125,7 +119,6 @@ const table: Readonly<Record<StatusCode, readonly [text: string, ...rows: readon
   "waits-quota": [
     "espera a cota do modelo até 2026-12-26 15:00 UTC",
     ["an activity has no model", outside([quota])],
-    ["the notice asks nothing of anybody", outside([quota]), [nobody]],
     ["it asks for a slot too", need(outside([quota]))],
   ],
   queued: [

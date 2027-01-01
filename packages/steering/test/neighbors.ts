@@ -8,6 +8,7 @@ import {
   changeSituationStandIn,
   sampleChange,
 } from "@factory/engineering/api-test/change-situation";
+import { preservationRiskStandIn } from "@factory/engineering/api-test/preservation-risk";
 import { pullRequestIntegrationStandIn } from "@factory/engineering/api-test/pull-request-integration";
 import { readinessSituationStandIn } from "@factory/engineering/api-test/readiness-situation";
 import { workUnitsStandIn } from "@factory/engineering/api-test/work-units";
@@ -52,7 +53,14 @@ function engineeringStandIn() {
     }
     return answer;
   };
-  return { workUnits, changeSituation, readinessSituation, pullRequestIntegration };
+  const preservationRisk = preservationRiskStandIn();
+  return {
+    workUnits,
+    changeSituation,
+    readinessSituation,
+    pullRequestIntegration,
+    preservationRisk,
+  };
 }
 
 /** Who hears of a Work, as `createSteering` receives them. The ones of Execution know the same runs. */

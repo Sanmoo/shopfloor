@@ -124,7 +124,6 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       definitionContent,
       now,
     });
-    const send = createSend({ tickets, tracker, operatingCondition, now });
     const contents = contentsInMemory(files, writes);
     const giveBirth = createBirth({ tickets, works, now });
     const newId = () => `act${(ids += 1)}`;
@@ -134,6 +133,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const shared = { tickets, records, works, control, operatingCondition, ...others, ask, now };
     const debts = createPay({ ...shared, tellOutcome: createTellOutcome(shared) });
     const evaluate = createEvaluate(shared);
+    const send = createSend({ ...shared, tracker, isHeard: evaluate.isHeard });
     const contest = createContest({ ...shared, newId });
     const start = createStart({ ...shared, contents, evaluate });
     const integration = createIntegration(shared);

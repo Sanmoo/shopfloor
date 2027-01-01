@@ -391,7 +391,7 @@ export function runOver(work: Work, run: string, over: Over): Work {
     isAttended: work.isAttended || over.outcome === "concluded",
     debts: withoutCurrentRun(work.debts),
   };
-  return owing(seeking(rest, null), { to: "ticket", kind: "run-over", run });
+  return seeking(rest, null);
 }
 
 /** By the runs that are over. Each one counts once, however many times its end comes. */

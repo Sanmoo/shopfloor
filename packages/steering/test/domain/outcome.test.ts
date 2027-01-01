@@ -257,8 +257,8 @@ test("the ticket is closed while nobody knows whether Engineering has the unit: 
   expect(concluded(notRegistered(next), now).status).toBe("ended");
 });
 
-test("with the outcome, nothing else that the ticket was owed matters", () => {
-  expect(dueTo(still, "ticket")).toMatchObject({ kind: "run-over" });
+test("the ticket hears of the outcome once", () => {
+  expect(dueTo(still, "ticket")).toBeUndefined();
   const last = ended(canceled(still, byOperator), now);
   const due = dueTo(last, "ticket")!;
   expect(due).toMatchObject({ kind: "outcome" });

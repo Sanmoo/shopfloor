@@ -318,7 +318,6 @@ test.for<[string, (work: Work) => Work]>([
     const said = { over, stops: [], allocation: "allocation of r1", ending: null };
     expect(work().currentRun).toBeNull();
     expect(knownRun(work(), "r1")).toMatchObject(said);
-    expect(work().debts.queue).toMatchObject([{ to: "ticket", kind: "run-over", run: "r1" }]);
     // The allocation may be keeping what nobody could save: only the event tells.
     expect(process.owed()).toEqual([]);
 

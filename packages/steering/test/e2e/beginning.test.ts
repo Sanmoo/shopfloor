@@ -158,7 +158,7 @@ scenarios(import.meta.filename, begin, {
     const end = { outcome: "complete", show: [] } as const;
     const head = { unit, run, number: 1, at: textOf(clock.now()) };
     await module().runEndings.concluded({ ...head, end, spent });
-    await seen(() => expect(workFor(reference).debts.queue).toMatchObject([{ to: "ticket" }]));
+    await seen(() => expect(workFor(reference).debts.queue).toEqual([]));
   },
   "a Vaga de {code} foi devolvida": async ({ resources, allocationOf, expectSound }, reference) => {
     const id = allocationOf(reference)!;

@@ -1,4 +1,9 @@
-import type { Binding, OpenUnit } from "../src/domain/ticket/ticket.ts";
+import {
+  type Binding,
+  newTicket,
+  type OpenUnit,
+  type Ticket,
+} from "../src/domain/ticket/ticket.ts";
 
 /** What an entry fixed, for the tests that do not care how. */
 export const openUnit = (unit: string, change: Partial<Binding> = {}): OpenUnit => ({
@@ -28,4 +33,30 @@ export const openUnit = (unit: string, change: Partial<Binding> = {}): OpenUnit 
     readAt: "2026-12-26T10:00:00.000Z",
   },
   withdrawal: null,
+});
+
+const now = "2026-12-26T10:00:00.000Z";
+const item = {
+  kind: "found",
+  isOpen: true,
+  isInSource: true,
+  hasSubIssues: false,
+  labels: ["go"],
+} as const;
+const page = {
+  reference: "acme/a#41",
+  title: "",
+  url: "https://github.com/acme/a/issues/41",
+  editedAt: null,
+  foreignPullRequest: null,
+};
+/** The ticket 41, with the unit `u1` open. */
+export const openTicket = (change: Partial<Binding> = {}): Ticket => ({
+  ...newTicket(
+    { source: 1, node: "I_1", number: 41, createdAt: now },
+    { observation: { kind: "observed", sentAt: now, item }, page },
+    "go",
+  ),
+  cycles: 1,
+  open: openUnit("u1", { label: "go", ...change }),
 });

@@ -64,6 +64,11 @@ _Avoid_: spec, que é do método do processo
 
 **Captura**: A leitura completa do Ticket que vira uma versão do Pedido, R1.
 
+**Aviso** (`notice`): Publicação que comunica algo que precisa de uma pessoa: uma Parada, ou um fato do Trabalho. Leva referência `aN` do Ticket quando uma das saídas é um comando que cita o Aviso. Um episódio tem no máximo um Aviso aberto, mesmo que o fato apareça em mais de um contexto. Se muda o tipo, outro toma o lugar dele.
+_Avoid_: notificação, mensagem
+
+**Causa de um Aviso**: Cada coisa que precisa ser resolvida para o Aviso fechar.
+
 **Comando** (`command`): Pedido estruturado de uma pessoa sobre um Trabalho. Nunca é inferido de texto livre. Não é o Comando de um processo, que é de Definição.
 
 **Ato**: O que o comando pede. Cada ato tem uma palavra.

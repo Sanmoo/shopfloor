@@ -1,12 +1,18 @@
+import { cancellationText } from "../texts/cancellation.ts";
+import { claimText } from "../texts/claim.ts";
+import { noticeText } from "../texts/notice.ts";
+import { assembled } from "../texts/publication.ts";
 import { askedAgain, type Effect, type Intention, isComment, newEffect } from "./effect.ts";
-import type { Ticket } from "./ticket.ts";
+import type { Notice } from "./notice.ts";
+import { placeIn, type Ticket } from "./ticket.ts";
 
 /** Two of the same decision leave in this order. */
 const order: Readonly<Record<Intention["type"], number>> = {
   claim: 0,
-  "admission-label": 1,
-  cancellation: 2,
-  close: 3,
+  notice: 1,
+  "admission-label": 2,
+  cancellation: 3,
+  close: 4,
 };
 
 /** What a decision makes the Factory owe to the ticket. `draw`: another identity. The issue is closed only once in its whole life. */
@@ -55,9 +61,42 @@ export const isCancellationShown = (ticket: Ticket, unit: string): boolean =>
     ({ intention }) => intention.type === "cancellation" && intention.unit === unit,
   );
 
-/** Nobody announces a Work that already ended. */
-export const holds = ({ open }: Ticket, { intention }: Effect): boolean =>
-  intention.type !== "claim" || open?.unit === intention.unit;
+const noticeOf = ({ notices }: Ticket, { id }: Effect): Notice | undefined =>
+  notices.open.find((notice) => notice.id === id);
+
+/** Nobody announces a Work that already ended, nor what does not last any more. */
+export function holds(ticket: Ticket, effect: Effect): boolean {
+  const { intention } = effect;
+  if (intention.type === "notice") return noticeOf(ticket, effect) !== undefined;
+  return intention.type !== "claim" || ticket.open?.unit === intention.unit;
+}
+
+/** What the comment says now. Only of an effect that holds. null: it is not a comment. */
+export function bodyOf(ticket: Ticket, effect: Effect): string | null {
+  const { id, intention } = effect;
+  switch (intention.type) {
+    case "claim":
+    case "cancellation": {
+      const { type, cycle, unit } = intention;
+      const text = type === "claim" ? claimText(intention) : cancellationText(intention);
+      return assembled({ type, id, number: `w${cycle}`, unit }, text);
+    }
+    case "notice": {
+      const { number, replaces, about } = noticeOf(ticket, effect)!;
+      const { text, agent } = noticeText(about.facts, { ...placeIn(ticket), number }, replaces);
+      const marker = {
+        type: "notice",
+        id,
+        number: number === null ? null : `a${number}`,
+        unit: null,
+      };
+      return assembled(marker, text, agent);
+    }
+    case "admission-label":
+    case "close":
+      return null;
+  }
+}
 
 /** `at`: when the newest one was written. */
 export const readTo = (ticket: Ticket, at: string | null): Ticket =>

@@ -67,6 +67,7 @@ test("each source finds the tickets with its own label, whatever the case, and o
     delivered: null,
     followed: 0,
     effects: [],
+    notices: { last: 0, open: [], closed: [] },
     publications: [],
     hadToClose: false,
     commentsReadTo: null,

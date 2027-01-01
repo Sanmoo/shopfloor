@@ -14,9 +14,6 @@ import type { createTellOutcome } from "./tell-outcome.ts";
 import { readTicket, registrationOf } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
 
-/** Nobody writes in the ticket yet what a run says: it stays recorded until the end of the Work, and then does not matter any more. */
-type Told = Exclude<Due, { readonly kind: "stop" | "run-over" }>;
-
 /** Tells each receiver what a Work owes to it, one thing at a time, until it answers. */
 export function createPay({
   tickets,
@@ -40,7 +37,7 @@ export function createPay({
   readonly resources: { readonly slots: Slots };
   readonly ask: Ask;
 }) {
-  async function tell(unit: string, due: Told) {
+  async function tell(unit: string, due: Due) {
     switch (due.kind) {
       case "level":
         return runControl.setLevel({ run: due.run, version: due.version, level: due.level });
@@ -77,10 +74,8 @@ export function createPay({
     }
   }
 
-  function next(unit: string, receiver: Receiver): Told | undefined {
-    const due = dueTo(readWork(works, unit), receiver);
-    return due?.kind === "stop" || due?.kind === "run-over" ? undefined : due;
-  }
+  const next = (unit: string, receiver: Receiver): Due | undefined =>
+    dueTo(readWork(works, unit), receiver);
 
   return {
     /** What names the next thing to go out to a receiver. undefined: nothing is owed to it. */
@@ -142,7 +137,7 @@ export function createPay({
         case "final": {
           const { outcome, spent } = answer;
           // Only what is of a run gets this answer, and nothing of it is owed to Execution any more.
-          const { run } = due as Extract<Told, { readonly run: string }>;
+          const { run } = due as Extract<Due, { readonly run: string }>;
           works.update(unit, (work) => runOver(work, run, { outcome, spent }));
           return undefined;
         }
@@ -150,7 +145,7 @@ export function createPay({
         case "not-needed": {
           const { kind } = answer;
           // Only an environment that was offered gets this answer.
-          const offer = due as Extract<Told, { readonly kind: "environment" }>;
+          const offer = due as Extract<Due, { readonly kind: "environment" }>;
           works.update(unit, (work) => environmentAnswered(work, offer, kind === "taken"));
           return undefined;
         }

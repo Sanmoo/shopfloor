@@ -12,6 +12,19 @@ export const inOneLine = (text: string): string => text.replace(/[\p{Cc}\p{Zl}\p
 export const quoted = (name: string): string =>
   `\`${firstOf(inOneLine(name.replaceAll("`", "")), 200)}\``;
 
+/** As the team finds it. Who made it wrote the subject, which may say nothing. */
+export const commitShown = ({
+  commit,
+  subject,
+}: {
+  readonly commit: string;
+  readonly subject: string;
+}): string =>
+  [commit.slice(0, 7), subject]
+    .map(quoted)
+    .filter((each) => /[^`\s]/.test(each))
+    .join(" ");
+
 export function listed(items: readonly string[]): string {
   const rest = items.length - mostInList;
   const shown = items.slice(0, mostInList).join(", ");
@@ -28,3 +41,17 @@ export function thirdParty(text: string): string {
   const note = isCut ? "\n(só o final; a íntegra está na CLI)" : "";
   return `${fence}\n${shown}\n${fence}${note}`;
 }
+
+/** What a limit is of, and how the team reads it: whole minutes, or dollars of micro dollars. */
+export const amounts = {
+  minutes: {
+    name: "tempo",
+    show: (value: number) => String(value),
+    unit: (value: number) => (value === 1 ? " minuto" : " minutos"),
+  },
+  cost: {
+    name: "custo",
+    show: (value: number) => `US$ ${(value / 1_000_000).toFixed(2).replace(".", ",")}`,
+    unit: () => "",
+  },
+};

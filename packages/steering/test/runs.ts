@@ -26,10 +26,20 @@ export const finished = (work: Work, run = "r1"): Work =>
   runEnded(work, { run, number: 9 }, over, {});
 
 /** What the other modules say when nothing happened yet. */
-export const nothingFound: Findings = { change: null, integration: null, run: null };
+export const nothingFound: Findings = {
+  change: null,
+  integration: null,
+  run: null,
+  risks: [],
+  undetermined: null,
+};
 /** The first version is in the pull request. */
 export const published: Findings = {
-  change: { versions: [{ number: 1 }], publishedVersion: 1, pullRequest: { number: 7 } },
+  ...nothingFound,
+  change: {
+    versions: [{ number: 1, tip: "3".repeat(40) }],
+    publishedVersion: 1,
+    pullRequest: { number: 7 },
+  },
   integration: "open",
-  run: null,
 };

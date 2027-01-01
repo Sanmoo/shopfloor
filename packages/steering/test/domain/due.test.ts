@@ -120,12 +120,12 @@ test("another limit is the reserve of the current run, less what the ones before
 
 const running = runAsked(fresh, asked("r1"));
 const needing = environmentNeeded(running, { run: "r1", number: 1 }, "need-1");
-const notice: Notice = { notice: "a1", code: "work-limit", who: "ticket", openedAt: now };
+const notice: Notice = { number: 1, code: "work-limit" };
 test.for<[string, Work, readonly Notice[], Work["seeks"]]>([
   ["a run is due", fresh, [], "run"],
   ["the current run asks for an environment", needing, [], "environment"],
   ["the current run has what it needs", running, [], null],
-  ["a notice only tells something", fresh, [{ ...notice, notice: null }], "run"],
+  ["a notice only tells something", fresh, [{ ...notice, number: null }], "run"],
   ["a notice waits for a command", fresh, [notice], null],
   ["the same, with an environment to ask for", needing, [notice], null],
   ["a restriction", interrupted(fresh, now), [], null],

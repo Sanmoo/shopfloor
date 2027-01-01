@@ -17,16 +17,16 @@ export function authorizationIn(
   return authorizationFor(open, reading);
 }
 
-/** What the ticket says now of a Work that did not end. null: nobody can read it, or it lost the unit. */
+/** What the ticket says now of a Work that did not end, and what it tells the team of it. null: nobody can read it, or it lost the unit. */
 export function standingOf(
   { tickets, records }: { readonly tickets: TicketRepository; readonly records: CycleRecords },
   unit: string,
   { ticket: id }: Work,
-): Standing | null {
+): (Standing & { readonly notices: readonly Notice[] }) | null {
   const ticket = tickets.find(id);
   if (ticket === undefined || ticket === "damaged" || ticket.open?.unit !== unit) return null;
   const { state, fact } = authorizationIn(records, id, ticket, ticket.open);
-  const { delivered } = ticket;
+  const { delivered, notices } = ticket;
   return {
     withdrawal: state === "withdrawn" ? fact : null,
     deliveredElsewhere: delivered && {
@@ -34,8 +34,6 @@ export function standingOf(
       text: `o PR de w${delivered.cycle} foi integrado, e o Ticket conta como entregue`,
     },
     isKnown: state !== "inconclusive",
+    notices: notices.open.map(({ number, about }) => ({ number, code: about.facts.code })),
   };
 }
-
-/** What the ticket has open that somebody has to look at. Nobody writes one yet. */
-export const openNotices: readonly Notice[] = [];
