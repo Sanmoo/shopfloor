@@ -5,12 +5,10 @@ import { effectOf, isOutOfSource } from "./effects.ts";
 import type { Ticket } from "./ticket.ts";
 
 /** Every one that the Factory does not try any more by itself. */
-export const stoppedIn = ({ effects, notices }: Ticket): readonly Checked[] =>
-  effects.filter(isStopped).map((effect) => {
-    const notice = notices.open.find(({ id }) => id === effect.id)?.number ?? null;
-    const name = effectName(effect, notice);
-    return { kind: "effect", effect: effect.id, name };
-  });
+export const stoppedIn = (ticket: Ticket): readonly Checked[] =>
+  ticket.effects
+    .filter(isStopped)
+    .map((effect) => ({ kind: "effect", effect: effect.id, name: effectName(ticket, effect) }));
 
 /** What came of the step that was asked for. null: it is still to end. */
 export function effectSaid(
