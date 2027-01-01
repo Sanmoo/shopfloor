@@ -12,6 +12,7 @@ import type { LiveBindings } from "@factory/definition/api/live-bindings";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { ObservedIntegration } from "@factory/engineering/api/observed-integration";
 import type { PreservationRisk } from "@factory/engineering/api/preservation-risk";
+import type { PullRequestActs } from "@factory/engineering/api/pull-request-acts";
 import type { PullRequestIntegration } from "@factory/engineering/api/pull-request-integration";
 import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { WorkAuthorization } from "@factory/engineering/api/work-authorization";
@@ -130,6 +131,7 @@ export type Deps = {
     readinessSituation: ReadinessSituation;
     preservationRisk: PreservationRisk;
     pullRequestIntegration: PullRequestIntegration;
+    pullRequestActs: PullRequestActs;
   };
 };
 
@@ -221,6 +223,7 @@ export async function createSteering(
     onFailure: (ticket, command, error) =>
       log({ code: "command-not-decided", ticket, command, error }),
   });
+  const debts = createPay({ ...shared, tellOutcome: createTellOutcome(shared) });
   const work = createWork({
     tickets,
     records,
@@ -232,10 +235,10 @@ export async function createSteering(
     commands,
     control,
     evaluate,
-    debts: createPay({ ...shared, tellOutcome: createTellOutcome(shared) }),
+    debts,
     integration,
     contest,
-    start: createStart({ ...shared, contents, evaluate }),
+    start: createStart({ ...shared, contents, evaluate, debts }),
   });
   return {
     ticketCommands: commands.ticketCommands,
@@ -258,7 +261,7 @@ export async function createSteering(
     liveBindings: createLiveBindings(tickets),
     ticketReading,
     ...createRunAuthorization({ tickets, records, works }),
-    ...createListening({ works, wake, now }),
+    ...createListening({ works, control, wake, now }),
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {

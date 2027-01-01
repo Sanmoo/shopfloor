@@ -1,4 +1,6 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
+import { blockText } from "../domain/texts/block.ts";
+import { shownIn } from "../domain/ticket/notices.ts";
 import { answerTo } from "../domain/work/authorization.ts";
 import type { Answer, WorkAct } from "../domain/commands/given.ts";
 import { answerIn, obeyed } from "../domain/work/commands.ts";
@@ -6,7 +8,7 @@ import { checkingAgain, passedStops } from "../domain/work/passing.ts";
 import { settled } from "../domain/work/due.ts";
 import { shownAs } from "../domain/work/status.ts";
 import { concluded } from "../domain/work/outcome.ts";
-import { controlled, type Work } from "../domain/work/work.ts";
+import { controlled, showing, type Work } from "../domain/work/work.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { standingOf } from "./standing.ts";
 import { changeWork, readWork } from "./work-record.ts";
@@ -37,7 +39,16 @@ export function createControl(deps: {
   function decide(unit: string, work: Work): Work {
     const now = deps.now();
     const { followed, notices } = heard(unit, work, now);
-    return shownAs(concluded(settled(followed, notices), now), notices, now);
+    return withBlock(shownAs(concluded(settled(followed, notices), now), notices, now));
+  }
+
+  /** With what the comment of its pull request has to say. Also of one that ended, when somebody merges it after that. */
+  function withBlock(work: Work): Work {
+    const { registration, cycle, shown: state, status } = work;
+    const ticket = registration === "done" ? deps.tickets.find(work.ticket) : undefined;
+    if (typeof ticket !== "object") return work;
+    const notices = status === "active" ? shownIn(ticket) : [];
+    return showing(work, blockText({ ticket: ticket.page.reference, cycle, state, notices }));
   }
 
   function isAuthorized(unit: string, work: Work): boolean {
@@ -50,6 +61,7 @@ export function createControl(deps: {
     heard,
     follow,
     decide,
+    withBlock,
     /** With all of it taken on, and recorded. Who begins something asks for this, and then waits for nothing. */
     settle(unit: string): Work {
       changeWork(works, unit, (work) => decide(unit, work));
@@ -62,8 +74,10 @@ export function createControl(deps: {
     ): { readonly name: "control" | "check-again"; readonly mark: string } | null {
       const next = decide(unit, work);
       if (next !== work) {
-        const { status, restrictions, seeks, shown } = next;
-        const mark = [status, ...restrictions.map(({ code }) => code), seeks, shown.code].join();
+        const { status, restrictions, seeks, shown, debts } = next;
+        const codes = restrictions.map(({ code }) => code);
+        // What is owed has another number each time: only the block may change, more than once.
+        const mark = [status, ...codes, seeks, shown.code, debts.last].join();
         return { name: "control", mark };
       }
       // Almost no Work has a stop that waits for this, and each look asks all of them: the ticket is read again only for the ones that do.

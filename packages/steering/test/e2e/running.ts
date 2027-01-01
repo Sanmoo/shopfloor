@@ -57,7 +57,8 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
     const broken = failures(database).map(({ object }) => object);
     for (const unit of issues.map(unitOf)) {
       if (broken.includes(`work/${unit}`)) continue;
-      expect(control.pending(unit, works.find(unit) as Work)).toBeNull();
+      const work = works.find(unit) as Work;
+      if (work.status !== "ended") expect(control.pending(unit, work)).toBeNull();
       const isBroken = broken.includes(`work-debts/${unit}/execution`);
       if (!isBroken) expect(dueTo(works.find(unit) as Work, "execution")).toBeUndefined();
     }

@@ -337,7 +337,8 @@ describe("the ticket is told how the Work ended", () => {
     const change = kept.get(unit)!;
     place.issue.labels = [];
     place.during.after = async ({ name }) => {
-      if (name === "workUnits.end") kept.set(unit, "unreadable");
+      // The last thing that it hears before the ticket hears of the end.
+      if (name === "pullRequestActs.informWorkBlock") kept.set(unit, "unreadable");
     };
     await expect(place.go(1)).rejects.toThrow(
       `Engineering cannot read its record of the unit ${unit}`,

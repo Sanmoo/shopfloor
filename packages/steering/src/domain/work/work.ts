@@ -122,6 +122,8 @@ export type Work = {
   readonly unreadSince: string | null;
   /** What was answered to each command that it decided. shortcut: none ever leaves; nobody gives thousands of them to one Work. */
   readonly commands: readonly { readonly id: string; readonly answer: Answer }[];
+  /** What the comment of its pull request says of it, or is about to. null: Engineering does not have the unit yet. */
+  readonly block: string | null;
   /** What the team reads of it. `since`: when it became so. */
   readonly shown: Fact & { readonly code: StatusCode; readonly since: string };
 };
@@ -164,6 +166,7 @@ export const born = (
   silentSince: null,
   unreadSince: null,
   commands: [],
+  block: null,
   shown: { code: "queued", text: statusText("queued", null), since: now },
 });
 
@@ -318,6 +321,12 @@ export const registered = (work: Work, branch: string | null): Work => ({
   failed: without(work, "register-unit"),
   debts: withoutRegistration(work.debts),
 });
+
+/** Before the unit is there, Engineering has no comment to write it in. */
+export const showing = (work: Work, block: string): Work =>
+  work.registration !== "done" || work.block === block
+    ? work
+    : owing({ ...work, block }, { to: "engineering", kind: "block" });
 
 /** What was asked for, or given, for a run that nobody asked for yet goes back, also if nobody knows whether it was given. */
 function givenBack(work: Work): Work {

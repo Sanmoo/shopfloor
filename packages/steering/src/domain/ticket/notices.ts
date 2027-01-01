@@ -1,3 +1,4 @@
+import type { Block } from "../texts/block.ts";
 import { noticeSaid, type Place } from "../texts/notice.ts";
 import { effectOf, owing } from "./effects.ts";
 import { type About, closedAs, type Notice } from "./notice.ts";
@@ -7,8 +8,19 @@ import { placeIn, type Ticket } from "./ticket.ts";
 export const isToldOf = ({ notices }: Ticket, all: readonly About[]): boolean =>
   JSON.stringify(notices.open.map(({ about }) => about)) === JSON.stringify(all);
 
+/** As the comment of the pull request shows them. */
+export const shownIn = (ticket: Ticket): Block["notices"] =>
+  ticket.notices.open
+    .toSorted((one, other) => one.openedAt.localeCompare(other.openedAt))
+    .map(({ number, comment, about }) => {
+      const place = { ...placeIn(ticket), number: number ?? 0 };
+      const { title, who, acts } = noticeSaid(about.facts, place);
+      const url = comment === null ? null : `${ticket.page.url}#issuecomment-${comment}`;
+      return { number, url, title, who, acts };
+    });
+
 /** Whether the team may have read it. */
-const mayBeRead = (ticket: Ticket, { id }: Notice): boolean =>
+export const mayBeRead = (ticket: Ticket, { id }: Notice): boolean =>
   effectOf(ticket, id)?.sending !== null;
 
 const takesCommand = ({ facts }: About, place: Omit<Place, "number">): boolean =>
@@ -53,6 +65,7 @@ export function told(
       id: owed.effects[ticket.effects.length + index]!.id,
       number: takesCommand(about, place) ? (number += 1) : null,
       openedAt: tools.now,
+      comment: null,
       replaces: before && mayBeRead(ticket, before) ? name : null,
       about,
     };

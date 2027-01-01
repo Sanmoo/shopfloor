@@ -17,6 +17,8 @@ export type Notice = {
   /** 1, of `a1`. null: no command mentions it. */
   readonly number: number | null;
   readonly openedAt: string;
+  /** The identity of its comment. null: no reading showed it yet. */
+  readonly comment: number | null;
   /** The one that it takes the place of, as the team reads it. null: none that the team may have read. */
   readonly replaces: string | null;
   readonly about: About;

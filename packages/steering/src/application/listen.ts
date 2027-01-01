@@ -10,6 +10,7 @@ import {
 } from "../domain/work/events.ts";
 import { mergeSeen } from "../domain/work/outcome.ts";
 import type { Work } from "../domain/work/work.ts";
+import type { createControl } from "./control.ts";
 import type { WorkRepository } from "./ports.ts";
 
 /**
@@ -18,10 +19,12 @@ import type { WorkRepository } from "./ports.ts";
  */
 export function createListening({
   works,
+  control: { withBlock },
   wake,
   now,
 }: {
   readonly works: WorkRepository;
+  readonly control: Pick<ReturnType<typeof createControl>, "withBlock">;
   /** Somebody may have to hear of it. */
   readonly wake: (unit: string) => void;
   readonly now: () => string;
@@ -54,7 +57,7 @@ export function createListening({
     },
     observedIntegration: {
       integrated: async ({ unit, pullRequest }) =>
-        record(unit, (work) => mergeSeen(work, { pullRequest, branch: null }, now())),
+        record(unit, (work) => withBlock(mergeSeen(work, { pullRequest, branch: null }, now()))),
       integratedElsewhere: async ({ unit, pullRequest, branch }) =>
         record(unit, (work) => mergeSeen(work, { pullRequest, branch }, now())),
     },
