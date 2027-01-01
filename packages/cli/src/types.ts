@@ -80,6 +80,8 @@ export type CliDeps = {
   /** Whole lines, without the last line break. `out`: what a context answered. `err`: what is of the CLI. */
   out(text: string): void;
   err(text: string): void;
+  /** Of the window of each one. null: it goes to a file or to a program. */
+  readonly widths: { readonly out: number | null; readonly err: number | null };
 };
 
 /** 0: what was asked holds. 1: a defect of the CLI, or a failure of the storage. 2: refused, and the same line would be again. 3: not now, and nothing changed. 4: nobody

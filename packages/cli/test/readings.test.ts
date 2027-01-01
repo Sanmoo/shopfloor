@@ -33,6 +33,18 @@ test("a view that lacks a part ends with 3", async () => {
   expect(await run("factory status")).toEqual({ kind: "done", code: 3, out, err: "" });
 });
 
+test("what is read goes as wide as the window of the output, and what is of the CLI, as the other one", async () => {
+  const { views, run } = installation();
+  views.shown.status = {
+    complete: true,
+    blocks: [{ kind: "note", tone: "plain", text: "Nada parou." }],
+  };
+  const narrow = { out: 8, err: null };
+  expect(await run("factory status", { widths: narrow })).toMatchObject({ out: "Nada\nparou.\n" });
+  const { err } = await run("factory nope", { widths: narrow });
+  expect(err).toContain("Não existe `factory nope`.\n");
+});
+
 test("without records, only `factory status` has an answer", async () => {
   const { run } = installation();
   const opened: Opened = { kind: "no-records", hasConfiguration: true };

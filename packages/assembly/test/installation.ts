@@ -204,6 +204,7 @@ export async function installationFor(t: TestContext) {
         open: (request) => openForCli(deps, request, here),
         out: (text) => (said.out += `${text}\n`),
         err: (text) => (said.err += `${text}\n`),
+        widths: { out: null, err: null },
       });
       return { ...ended, ...said };
     },

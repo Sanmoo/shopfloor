@@ -58,6 +58,7 @@ export function installation() {
       },
       out: (text) => (said.out += `${text}\n`),
       err: (text) => (said.err += `${text}\n`),
+      widths: { out: null, err: null },
       ...deps,
     });
     return { ...ended, ...said };
