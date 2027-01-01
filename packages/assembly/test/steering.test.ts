@@ -113,5 +113,6 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
     code: 0,
     out: expect.stringContaining("ainda espera o Controlador ser iniciado") as string,
   });
+  expect((await said("factory ticket acme/shop#41")).out).toContain(" cancel em andamento");
   expect(world.provider.problems).toEqual([]);
 });

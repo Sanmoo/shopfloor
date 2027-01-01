@@ -50,6 +50,8 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "views.problems",
     "views.quota",
     "views.status",
+    "views.ticket",
+    "views.tickets",
   ]);
   expect(usedFunctions.toSorted()).toEqual(answered.toSorted());
 });
