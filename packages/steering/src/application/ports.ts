@@ -36,7 +36,7 @@ export type TicketRepository = {
   withUnit(unit: string): Ticket | undefined;
   /** Whether a ticket of the Installation ever opened it. */
   knowsUnit(unit: string): boolean;
-  /** The digest of every content that a ticket or a reading mentions. null: a record is damaged, and nobody knows all of them. */
+  /** The digest of every content that a ticket, a Work or a reading mentions. null: a record is damaged, and nobody knows all of them. */
   mentioned(): ReadonlySet<string> | null;
   /** Without the damaged ones. By the identity. */
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
@@ -77,6 +77,10 @@ export type WorkRepository = {
   update(unit: string, decide: (current: Work) => Work): void;
   /** The ones that did not end. Also the damaged ones. */
   going(): readonly string[];
+  /** All the ones of a ticket, the oldest first. */
+  ofTicket(ticket: string): readonly { readonly unit: string; readonly work: Work | "damaged" }[];
+  /** The ones whose end waits for a reading of the pull requests. Also the damaged ones. */
+  awaitingReading(): readonly { readonly ticket: string; readonly unit: string }[];
   /** The ones that owe something to somebody, also after they ended. Also the damaged ones. */
   owing(): readonly { readonly unit: string; readonly receivers: readonly Receiver[] }[];
   /** The ones that wait for a slot, in the order in which they get one. Also the damaged ones. */

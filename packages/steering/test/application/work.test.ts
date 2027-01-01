@@ -38,14 +38,19 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
           ticket: id,
           cycle: 1,
           sequence: 1,
+          base: "main",
+          request: ticket().open!.request.digest,
           limits: { minutes: 180, costMicroUsd: 20_000_000 },
           status: "active",
+          endedAt: null,
           restrictions: [],
+          closing: null,
           currentRun: null,
           runs: [],
           integration: null,
           isAttended: false,
           registration: "none",
+          branch: null,
           debts: { last: 0, queue: [] },
           outcome: null,
           seeks: null,
@@ -63,7 +68,7 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
 );
 
 test("a ticket that lost the label before its Work was born: it is born, and ends", async () => {
-  const { create, clock, issue, ticket, kept } = await asking();
+  const { create, clock, issue, kept } = await asking();
   const process = create();
   await process.enter();
   issue.labels = [];
@@ -71,8 +76,8 @@ test("a ticket that lost the label before its Work was born: it is born, and end
   await process.look();
   const done = await process.control();
   expect(done.map(([, name]) => name)).toEqual(["pay", "control"]);
-  expect(kept.works.get(ticket().open!.unit)).toMatchObject({
-    status: "ending",
+  expect([...kept.works.values()][0]).toMatchObject({
+    status: "ended",
     outcome: { cause: { code: "label-removed" } },
   });
 });
@@ -104,7 +109,10 @@ test("a batch that fails suspends the Work, without a write in the ticket, and t
 
 test("the Work of a delivered ticket waits for its pull request to be read", async () => {
   const { process, kept, id, ticket, work, unit } = await running();
-  kept.tickets.set(id, { ...ticket(), delivered: "https://github.com/acme/a/pull/7" });
+  kept.tickets.set(id, {
+    ...ticket(),
+    delivered: { cycle: 1, url: "https://github.com/acme/a/pull/7" },
+  });
   await process.control();
   expect(work()).toMatchObject({
     status: "active",

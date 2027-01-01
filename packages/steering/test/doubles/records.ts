@@ -105,7 +105,8 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
       if (damaged.size > 0) return null;
       const read = [...kept.readings.values()].flatMap(({ items }) => Object.values(items));
       const requests = [...tickets.values()].flatMap(({ open }) => open?.request ?? []);
-      return new Set([...read, ...requests].map(({ digest }) => digest));
+      const ofWorks = [...kept.works.values()].map(({ request }) => request);
+      return new Set([...[...read, ...requests].map(({ digest }) => digest), ...ofWorks]);
     },
     observed() {
       reach(writes);

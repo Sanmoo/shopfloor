@@ -3,9 +3,9 @@ import { scenarios } from "@factory/shared/scenarios";
 import { textOf } from "@factory/shared/clock";
 import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
-import { ended } from "../../src/domain/work/status.ts";
-import { canceled, knownRun, runOver, spentOf, type Work } from "../../src/domain/work/work.ts";
-import { over, spent } from "../runs.ts";
+import { ended } from "../../src/domain/work/outcome.ts";
+import { canceled, knownRun, spentOf, type Work } from "../../src/domain/work/work.ts";
+import { finished, over, spent } from "../runs.ts";
 import { runningFor } from "./running.ts";
 
 const until = { interval: 1, timeout: 5_000 };
@@ -73,9 +73,7 @@ scenarios(import.meta.filename, begin, {
   ) => {
     const { unit, run } = requestFor(reference);
     const cause = { code: "one", text: "one" };
-    works.update(unit, (work) =>
-      ended(canceled(runOver(work, run, over), cause), textOf(clock.now())),
-    );
+    works.update(unit, (work) => ended(canceled(finished(work, run), cause), textOf(clock.now())));
     spies.endUnit.mockImplementation(broken);
   },
   "que Execução falha a cada ordem de suspender": ({ spies, execution }) => {
@@ -214,7 +212,7 @@ scenarios(import.meta.filename, begin, {
     reference,
   ) => {
     const head = { ...requestFor(reference), number: 4, at: textOf(clock.now()) };
-    const check = () => expect(workFor(reference).debts.queue).toMatchObject([{ to: "ticket" }]);
+    const check = () => expect(workFor(reference).debts.queue).toEqual([]);
     // The loop already sleeps when it comes: without somebody to wake it, nothing goes out until the next minute.
     module().start();
     await clock.advance(0);

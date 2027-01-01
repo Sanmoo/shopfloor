@@ -6,7 +6,7 @@ import { steps, ticketsIn } from "../../src/adapters/records.ts";
 import { worksIn } from "../../src/adapters/works.ts";
 import { newTicket, unitEnded } from "../../src/domain/ticket/ticket.ts";
 import { runEnded } from "../../src/domain/work/events.ts";
-import { ended } from "../../src/domain/work/status.ts";
+import { ended } from "../../src/domain/work/outcome.ts";
 import {
   canceled,
   dueTo,
@@ -108,7 +108,7 @@ test("what is owed to each receiver is found after the records are opened again,
   const { works, memory, clock } = recordsFor(t);
   const run = asked("r1");
   works.create("u1", runAsked(newWork("41"), run));
-  works.create("u2", registered(newWork("42")));
+  works.create("u2", registered(newWork("42"), "b"));
   works.create("u3", newWork("43"));
   const found = () => {
     const database = memory.open();
@@ -121,13 +121,13 @@ test("what is owed to each receiver is found after the records are opened again,
   works.update("u2", (work) => ended(canceled(work, cause), now));
   expect(found()).toEqual([
     { unit: "u1", receivers: ["execution"] },
-    { unit: "u2", receivers: ["engineering"] },
+    { unit: "u2", receivers: ["engineering", "ticket"] },
   ]);
   works.update("u1", (work) => runEnded(work, { run: "r1", number: 1 }, over, {}));
   works.update("u2", (work) => paid(work, dueTo(work, "engineering")!));
   expect(found()).toEqual([
     { unit: "u1", receivers: ["resources", "ticket"] },
-    { unit: "u2", receivers: ["execution"] },
+    { unit: "u2", receivers: ["execution", "ticket"] },
   ]);
 });
 
@@ -145,6 +145,34 @@ test("who waits for a slot is found in the order of the admission, also with a d
   expect(works.contesting()).toEqual(["u2", "u3", "u1"]);
   database.transaction((db) => db.run("UPDATE works SET document = '{' WHERE id = 'u3'"));
   expect(works.contesting()).toEqual(["u2", "u3", "u1"]);
+});
+
+test("the Works of a ticket, and the ones whose end waits for a reading, are found also with a damaged record", (t) => {
+  const { works, database } = recordsFor(t);
+  works.create("u2", registered(newWork("41", 2), "b"));
+  works.create("u1", newWork("41"));
+  works.create("u3", newWork("42"));
+  expect(works.ofTicket("41").map(({ unit }) => unit)).toEqual(["u1", "u2"]);
+  expect(works.awaitingReading()).toEqual([]);
+  for (const object of ["integration/41", "integration/42"])
+    database.transaction((db) =>
+      db.run("INSERT INTO failures VALUES (?, 'read', 1, ?, ?, 'one', 0)", object, now, now),
+    );
+  works.update("u2", (work) => canceled(work, cause));
+  expect(works.awaitingReading()).toEqual([{ unit: "u2", ticket: "41" }]);
+  const { document } = database.read.one("SELECT document FROM works WHERE id = 'u2'")!;
+  const write = (text: string) =>
+    database.transaction((db) => db.run("UPDATE works SET document = ? WHERE id = 'u2'", text));
+  for (const text of ["{", "{}"]) {
+    write(text);
+    expect(works.awaitingReading()).toHaveLength(1);
+    expect(works.ofTicket("41")).toMatchObject([{ unit: "u1" }, { unit: "u2", work: "damaged" }]);
+  }
+  write(String(document));
+  // Nobody has to read anything for it any more.
+  works.update("u2", (work) => ended(work, now));
+  expect(works.awaitingReading()).toEqual([]);
+  expect(failures(database).map(({ object }) => object)).toEqual(["integration/42"]);
 });
 
 test("a run on its way is found until it is given up, and then what failed with it is over", (t) => {

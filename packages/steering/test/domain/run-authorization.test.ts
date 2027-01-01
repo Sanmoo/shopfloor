@@ -1,27 +1,26 @@
 import { expect, test } from "vitest";
 import { answerTo } from "../../src/domain/work/authorization.ts";
-import { ended } from "../../src/domain/work/status.ts";
+import { ended, mergeSeen } from "../../src/domain/work/outcome.ts";
 import {
   canceled,
   interrupted,
-  mergeSeen,
   runAsked,
   runOver,
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
-import { asked, newWork, over } from "../runs.ts";
+import { asked, finished, newWork, over } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "label-removed", text: "a label `go` foi retirada" };
-const authorized: Standing = { withdrawal: null, isDeliveredElsewhere: false, isKnown: true };
-const everything: Standing = { withdrawal: cause, isDeliveredElsewhere: true, isKnown: false };
+const authorized: Standing = { withdrawal: null, deliveredElsewhere: null, isKnown: true };
+const everything: Standing = { withdrawal: cause, deliveredElsewhere: cause, isKnown: false };
 
 const free = runAsked(newWork("github:1:7"), asked("r1"));
 const checking = mergeSeen(free, "undetermined", now);
 const interruptedToo = interrupted(checking, now);
 const ending = canceled(interruptedToo, cause);
-const last = ended(runOver(ending, "r1", over), now);
+const last = ended(finished(ending), now);
 const no = (code: string, text: string) => ({ kind: "no", reason: { code, text } });
 
 type Row = readonly [string, run: string, Work, Standing | null, answer: object];

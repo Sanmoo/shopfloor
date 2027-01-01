@@ -6,12 +6,12 @@ import {
   canceled,
   controlled,
   interrupted,
-  mergeSeen,
   resumed,
   runAsked,
   runOver,
   type Work,
 } from "../../src/domain/work/work.ts";
+import { mergeSeen } from "../../src/domain/work/outcome.ts";
 import { asked, newWork, nothingFound, over, published, spent } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
@@ -101,7 +101,7 @@ describe.for(cases)("$name", ({ work, findings, isDue, isSilent }) => {
   });
 
   test("nothing begins while something holds it, and nobody is told", () => {
-    const unknown = { withdrawal: null, isDeliveredElsewhere: false, isKnown: false };
+    const unknown = { withdrawal: null, deliveredElsewhere: null, isKnown: false };
     const closed = { ...unknown, withdrawal: { ...cause, code: "ticket-closed" }, isKnown: true };
     for (const held of [
       interrupted(work, now),

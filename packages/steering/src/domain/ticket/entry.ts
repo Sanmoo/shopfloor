@@ -47,7 +47,7 @@ export function obstacleIn(ticket: Ticket, hasDefinition: boolean): Outcome | nu
   const wait = waitIn(ticket, hasDefinition);
   if (delivered === null && wait === null) return null;
   return {
-    refusals: delivered === null ? null : [refusals.alreadyDelivered(delivered)],
+    refusals: delivered === null ? null : [refusals.alreadyDelivered(delivered.url)],
     waits: wait,
     trouble: null,
     isOfCycle: wait !== null,

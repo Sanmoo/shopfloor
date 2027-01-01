@@ -20,6 +20,7 @@ import { readDigests } from "./readings.ts";
  * `observation`: the number of the last one that was recorded.
  * `owes`: the last observation is still to be followed. `next_effect`: when the next step of an effect is, or null without any.
  * `works.id`: the unit. `works.owes`: who still has to know something of it, with commas. Empty: nobody.
+ * `works.request`: the digest of the content with its request. `works.awaits_reading`: its end waits for the pull requests of the ticket.
  * `works.sequence`: its place in the queue, where it is only while `is_contesting`. `works.starting`: the run that is on its way to Execution.
  * `identities`: what was drawn, and may not be drawn again: a marker, or the beginning of the reference of a unit.
  * `counters.admissions`: the place of the last one in the order. `counters.bindings`: another number after each binding.
@@ -64,6 +65,8 @@ export const steps: readonly Step[] = [
      sequence INTEGER NOT NULL,
      is_contesting INTEGER NOT NULL,
      starting TEXT,
+     request TEXT NOT NULL,
+     awaits_reading INTEGER NOT NULL,
      UNIQUE (ticket, cycle)
    ) STRICT;
    CREATE TABLE identities (
@@ -217,8 +220,11 @@ export function ticketsIn(
       // The column says how many there are, also when a document lost its own.
       const { open } = database.read.one("SELECT count(open_unit) AS open FROM tickets")!;
       const isWhole = digests.length === open && !all.some((found) => "damaged" in found);
+      const ofWorks = database.read.all("SELECT request FROM works");
       const read = readDigests(database, clock);
-      return isWhole && read ? new Set([...digests, ...read]) : null;
+      return isWhole && read
+        ? new Set([...digests, ...ofWorks.map(({ request }) => String(request)), ...read])
+        : null;
     },
     observed: () =>
       tickets

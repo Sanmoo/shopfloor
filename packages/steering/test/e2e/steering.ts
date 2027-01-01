@@ -152,6 +152,7 @@ export async function steeringFor(
     memory.discard();
   });
 
+  const works = worksIn(database, clock);
   const find = (id: string) => {
     const row = database.read.one("SELECT * FROM tickets WHERE id = ?", id);
     return row && keptIn<Ticket>(row);
@@ -207,7 +208,12 @@ export async function steeringFor(
       return calls.slice(asked, (asked = calls.length));
     },
     /** The Works, for what no other module asks for yet. */
-    works: worksIn(database, clock),
+    works,
+    /** Why the last Work of the ticket ended, if it did. */
+    causeOf: (id: string) => {
+      const { work } = works.ofTicket(id).at(-1)!;
+      return work === "damaged" ? undefined : work.outcome?.cause.code;
+    },
     ticketOf: (issue: Issue) => find(idOf(issue))?.aggregate,
     /** A ticket with an open unit, for who does not care how it entered. */
     admit: (issue: Issue) => {

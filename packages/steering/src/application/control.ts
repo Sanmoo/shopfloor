@@ -3,10 +3,13 @@ import { answerTo } from "../domain/work/authorization.ts";
 import { checkingAgain, passedStops } from "../domain/work/passing.ts";
 import { settled } from "../domain/work/due.ts";
 import { shownAs } from "../domain/work/status.ts";
-import { controlled, type Work } from "../domain/work/work.ts";
+import { concluded } from "../domain/work/outcome.ts";
+import { canceled, controlled, type Work } from "../domain/work/work.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { openNotices, standingOf } from "./standing.ts";
 import { changeWork, readWork } from "./work-record.ts";
+
+const byOperator = { code: "canceled-by-operator", text: "cancelado na Instalação" };
 
 /** What makes a Work stop, with nothing but what is recorded here: a defect in another module does not keep an agent going. And what lets a stop go on without the team. */
 export function createControl(deps: {
@@ -32,7 +35,8 @@ export function createControl(deps: {
   /** What the team reads goes along: who makes a Work stop does not wait for another module to say so. */
   function decide(unit: string, work: Work): Work {
     const now = deps.now();
-    return shownAs(settled(follow(unit, work, now), openNotices), openNotices, now);
+    const next = concluded(settled(follow(unit, work, now), openNotices), now);
+    return shownAs(next, openNotices, now);
   }
 
   function isAuthorized(unit: string, work: Work): boolean {
@@ -68,6 +72,9 @@ export function createControl(deps: {
     },
     /** Decides again, with what is recorded when it runs. */
     run: (unit: string): void => works.update(unit, (work) => decide(unit, work)),
+    /** A person gives it up. Nothing that happens later takes this back, but a merge of its pull request. */
+    cancel: (unit: string): void =>
+      works.update(unit, (work) => decide(unit, canceled(work, byOperator))),
     /** Answers for how long to wait while the Installation is stopping. */
     checkAgain: async (unit: string): Promise<{ readonly waitSeconds: number } | undefined> => {
       const { kind } = await deps.operatingCondition.check({ act: "effect" });

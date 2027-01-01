@@ -57,7 +57,10 @@ test("a batch that fails is not known at once, and the next one frees the run on
 
 test("another cycle that was delivered holds at once", async () => {
   const { ask, kept, id, ticket } = await asked();
-  kept.tickets.set(id, { ...ticket(), delivered: "https://github.com/acme/a/pull/7" });
+  kept.tickets.set(id, {
+    ...ticket(),
+    delivered: { cycle: 1, url: "https://github.com/acme/a/pull/7" },
+  });
   expect(await ask()).toEqual(
     no("delivered-elsewhere", "outro Trabalho deste Ticket já foi entregue"),
   );

@@ -101,8 +101,8 @@ export type Ticket = {
   readonly open: OpenUnit | null;
   /** How many were opened: the number of the last one. */
   readonly cycles: number;
-  /** The address of the pull request that was merged. It never enters again. */
-  readonly delivered: string | null;
+  /** The first cycle whose pull request was merged, with its address. It never enters again. */
+  readonly delivered: { readonly cycle: number; readonly url: string } | null;
   /** The number of the last observation that the work loop took on. */
   readonly followed: number;
   /** The ones that are not over. */

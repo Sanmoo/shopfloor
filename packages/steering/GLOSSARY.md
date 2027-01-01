@@ -45,6 +45,14 @@ _Avoid_: bloqueado, Impedimento
 
 **Disputa** (`contest`): A escolha de quem recebe uma Vaga livre.
 
+**Entrega**: Integração confirmada do PR próprio no destino vinculado.
+
+**Desfecho do Trabalho** (`outcome`): Entregue ou Cancelado.
+
+**Entregue** (`delivered`): Desfecho do Trabalho cujo PR próprio foi integrado no destino vinculado, por quem for.
+
+**Cancelado** (`canceled`): Desfecho do Trabalho encerrado sem Entrega. Pode mudar para Entregue, se o PR for integrado depois.
+
 **Efeito no Ticket** (`effect`): Escrita da Factory no tracker sobre um Ticket, com intenção registrada antes e confirmação por leitura.
 
 **Publicação**: Comentário da Factory no Ticket, reconhecido pela conta e pelo marcador.

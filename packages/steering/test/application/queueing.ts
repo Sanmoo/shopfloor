@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import { knownRun, type Work } from "../../src/domain/work/work.ts";
 import { spent } from "../runs.ts";
-import { at, installation, label, minute } from "./installation.ts";
+import { at, idOf, installation, label, minute } from "./installation.ts";
 
 type Call = {
   readonly name: string;
@@ -17,7 +17,9 @@ export async function queueing(...numbers: readonly number[]) {
   // The identities go in the other way: the order of the queue is not theirs.
   const issues = numbers.toReversed().map((number) => world.open(repository, number, label));
   const issueOf = (number: number) => issues.find((issue) => issue.number === number)!;
-  const unitOf = (number: number) => place.ticketOf(issueOf(number))!.open!.unit;
+  /** Also after it ended. */
+  const unitOf = (number: number) =>
+    [...kept.works].find(([, { ticket }]) => ticket === idOf(issueOf(number)))![0];
   const workOf = (number: number) => kept.works.get(unitOf(number))!;
 
   /** What was asked of the other modules, with the answers. `before` and `after`: what happens around one of them. */

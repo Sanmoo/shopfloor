@@ -15,6 +15,7 @@ import { createContest } from "../../src/application/contest.ts";
 import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
 import { createEvaluate } from "../../src/application/evaluate.ts";
+import { createIntegration } from "../../src/application/integration.ts";
 import { createListening } from "../../src/application/listen.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createPay } from "../../src/application/pay.ts";
@@ -22,6 +23,7 @@ import { createRecover } from "../../src/application/recover.ts";
 import { createRunAuthorization } from "../../src/application/run-authorization.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
 import { createStart } from "../../src/application/start.ts";
+import { createTellOutcome } from "../../src/application/tell-outcome.ts";
 import { createTicketReading } from "../../src/application/ticket-reading.ts";
 import { deadlineOf } from "../../src/adapters/deadline.ts";
 import { createWork } from "../../src/application/work.ts";
@@ -110,34 +112,24 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     });
     const send = createSend({ tickets, tracker, operatingCondition, now });
     const contents = contentsInMemory(files, writes);
-    const enter = createEnter({
-      tickets,
-      records,
-      tracker,
-      contents,
-      operatingCondition,
-      definitionContent,
-      definitionBinding,
-      now,
-    });
     const giveBirth = createBirth({ tickets, works, now });
     const newId = () => `act${(ids += 1)}`;
     const control = createControl({ tickets, records, works, operatingCondition, newId, now });
     const within = deadlineOf(clock, stopping.signal);
     const ask = createAsk(within);
-    const debts = createPay({ works, ask, ...others });
-    const evaluate = createEvaluate({
-      works,
-      records,
-      control,
-      operatingCondition,
-      ...others,
-      ask,
-      now,
+    const shared = { tickets, records, works, control, operatingCondition, ...others, ask, now };
+    const debts = createPay({ ...shared, tellOutcome: createTellOutcome(shared) });
+    const evaluate = createEvaluate(shared);
+    const contest = createContest({ ...shared, newId });
+    const start = createStart({ ...shared, contents, evaluate });
+    const integration = createIntegration(shared);
+    const enter = createEnter({
+      ...shared,
+      tracker,
+      contents,
+      definitionContent,
+      definitionBinding,
     });
-    const beginning = { tickets, records, works, control, operatingCondition, ...others, ask, now };
-    const contest = createContest({ ...beginning, newId });
-    const start = createStart({ ...beginning, contents, evaluate });
     const work = createWork({
       tickets,
       records,
@@ -149,6 +141,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       control,
       evaluate,
       debts,
+      integration,
       contest,
       start,
     });
@@ -192,9 +185,14 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       },
       giveBirth,
       controlNow: control.run,
+      cancel: control.cancel,
+      tell: evaluate.tell,
+      /** What the loop does in one look at the pull requests for the end of a Work. Answers with what it did. */
+      readPullRequests: () => doAll("integration/"),
       ...createListening({ works, wake: evaluate.tell, now }),
       checkAgain: control.checkAgain,
       plan: planOf,
+      objects: work.objects,
       pay: debts.pay,
       nextTo: debts.next,
       /** What is still to go out, in the order in which the loop finds it. */

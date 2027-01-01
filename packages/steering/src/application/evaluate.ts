@@ -73,9 +73,16 @@ export function createEvaluate(deps: {
       const mark = markOf(unit, before);
       const { kind } = await deps.operatingCondition.check({ act: "observe" });
       if (kind === "withheld") return { waitSeconds: 60 };
-      const findings = await deps.ask(signal, `the situation of the Work ${unit}`, () =>
-        find(unit, before),
-      );
+      let findings: Findings | null | undefined;
+      try {
+        findings = await deps.ask(signal, `the situation of the Work ${unit}`, () =>
+          find(unit, before),
+        );
+      } catch (error) {
+        // It ended in the meantime: its failure would stay with nobody to end it.
+        if (readWork(works, unit).status === "ended") return undefined;
+        throw error;
+      }
       if (findings === undefined) return undefined;
 
       // From here on nothing waits: what is decided is recorded before anything else happens.

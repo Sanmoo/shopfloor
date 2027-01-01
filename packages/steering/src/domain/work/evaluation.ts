@@ -1,7 +1,8 @@
 import { type Notice, slotFor } from "./due.ts";
+import { mergeSeen } from "./outcome.ts";
 import type { Seen } from "./run.ts";
 import { shownAs } from "./status.ts";
-import { mergeSeen, seeking, type Work } from "./work.ts";
+import { seeking, type Work } from "./work.ts";
 
 /** What Execution says of a run. Only what is read here. */
 export type RunReading = {

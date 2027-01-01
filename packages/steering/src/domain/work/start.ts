@@ -6,12 +6,15 @@ import { begun, type FailedStep, levelled, owing, runAsked, seeking, type Work }
 /** What another module answered instead of doing its part. undefined: nothing. */
 export type Refusal = { readonly kind?: string; readonly reason?: string } | undefined;
 
-/** The same step waits longer each time. After a conflict it waits for a person: the same request would hear the same. */
+/**
+ * The same step waits longer each time. After a conflict it waits for a person: the same request would hear the same. The pull requests begin at the
+ * second wait: the fifth reading is then half an hour after the first, and with the longest cadence Engineering may need that long to say where one went.
+ */
 export function failing(work: Work, step: FailedStep["step"], why: Refusal, now: string): Work {
   const first = { failures: 0, since: now };
   const { failures, since } = work.failed?.step === step ? work.failed : first;
   const { kind: code = null, reason = null } = why ?? {};
-  const wait = delay(observation, failures) as number;
+  const wait = delay(observation, step === "integration" ? failures + 1 : failures) as number;
   const retryAt = code === "conflict" ? null : secondsAfter(now, wait);
   return { ...work, failed: { step, failures: failures + 1, since, retryAt, code, reason } };
 }

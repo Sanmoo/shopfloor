@@ -6,7 +6,7 @@ import { textOf } from "@factory/shared/clock";
 import { scenarios } from "@factory/shared/scenarios";
 import { expect, type TestContext, vi } from "vitest";
 import type { Work } from "../../src/domain/work/work.ts";
-import { label } from "../application/installation.ts";
+import { idOf, label } from "../application/installation.ts";
 import { spent } from "../runs.ts";
 import { steeringFor } from "./steering.ts";
 
@@ -14,11 +14,12 @@ const seen = (check: () => void) => vi.waitFor(check, { interval: 1, timeout: 5_
 
 async function begin(t: TestContext) {
   const place = await steeringFor(t);
-  const { world, module, restart, cycle, clock, ticketOf, works, resources } = place;
+  const { world, module, restart, cycle, clock, works, resources } = place;
   const repository = world.create("acme/a", 1);
   const issueOf = (reference: string) =>
     world.issues.find(({ number }) => `#${number}` === reference)!;
-  const unitOf = (reference: string) => ticketOf(issueOf(reference))!.open!.unit;
+  /** Also after it ended. */
+  const unitOf = (reference: string) => works.ofTicket(idOf(issueOf(reference)))[0]!.unit;
   /** What each Work got: the allocations, in order. */
   const granted = new Map<string, string[]>();
   const { slots } = resources;

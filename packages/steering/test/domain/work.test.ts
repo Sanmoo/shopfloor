@@ -1,12 +1,11 @@
 import { expect, test } from "vitest";
-import { ended } from "../../src/domain/work/status.ts";
+import { ended, mergeSeen } from "../../src/domain/work/outcome.ts";
 import {
   canceled,
   controlled,
   dueTo,
   interrupted,
   type Level,
-  mergeSeen,
   owing,
   paid,
   registered,
@@ -19,15 +18,16 @@ import {
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
-import { asked, newWork, over, spent } from "../runs.ts";
+import { asked, finished, newWork, over, spent } from "../runs.ts";
 
 const at = (time: string) => `2026-12-26T${time}.000Z`;
 const first = at("10:00:00");
 const later = at("10:01:00");
-const authorized: Standing = { withdrawal: null, isDeliveredElsewhere: false, isKnown: true };
+const authorized: Standing = { withdrawal: null, deliveredElsewhere: null, isKnown: true };
 const unread: Standing = { ...authorized, isKnown: false };
 const withdrawn = (code: string): Standing => ({ ...authorized, withdrawal: { code, text: code } });
-const deliveredElsewhere: Standing = { ...authorized, isDeliveredElsewhere: true };
+const elsewhere = { code: "delivered-elsewhere", text: "one" };
+const deliveredElsewhere: Standing = { ...authorized, deliveredElsewhere: elsewhere };
 
 const merges = {
   undetermined: "undetermined",
@@ -59,12 +59,11 @@ test.for<[string, readonly Step[], readonly Code[], Level]>([
   ["another cycle delivered", [says(deliveredElsewhere)], ["checking-integration"], "suspended"],
   [
     "another cycle delivered, and without the label",
-    [says({ ...withdrawn("label-removed"), isDeliveredElsewhere: true })],
+    [says({ ...withdrawn("label-removed"), deliveredElsewhere: elsewhere })],
     ["checking-integration"],
     "suspended",
   ],
   ["merged, nobody knows where", [isMerged("undetermined")], ["checking-integration"], "suspended"],
-  ["merged where it should", [isMerged("target")], [], "ended"],
   ["merged elsewhere", [isMerged("elsewhere")], [], "ended"],
 
   [
@@ -147,12 +146,14 @@ test("a canceled Work never goes back, and keeps its first cause", () => {
   ];
   for (const step of steps) expect(step(ending)).toBe(ending);
   // What is learned of the merge is kept, and holds nothing.
-  for (const where of ["undetermined", "target", "elsewhere"] as const)
+  for (const where of ["undetermined", "elsewhere"] as const)
     expect(isMerged(where)(ending)).toEqual({ ...ending, integration: merges[where] });
 
   expect(() => ended(ending, later)).toThrow("cannot end yet");
   expect(() => ended(running, later)).toThrow("cannot end yet");
-  const last = ended(runOver(ending, "r1", over), later);
+  // Nobody said what became of the work of its agent.
+  expect(() => ended(runOver(ending, "r1", over), later)).toThrow("cannot end yet");
+  const last = ended(finished(ending), later);
   expect(last).toMatchObject({ status: "ended", outcome: { cause } });
   expect(() => ended(last, later)).toThrow("cannot end yet");
   for (const step of steps) expect(step(last)).toBe(last);
@@ -274,10 +275,10 @@ test("what took the place of the one that was paid, or is of another run, is sti
 });
 
 test("Execution hears of the end of the unit only after Engineering, and nobody does of one that was never registered", () => {
-  const ending = canceled(runOver(running, "r1", over), { code: "one", text: "one" });
-  const others = ({ debts }: Work) => debts.queue.filter(({ to }) => to !== "ticket");
+  const ending = canceled(finished(running), { code: "one", text: "one" });
+  const others = ({ debts }: Work) => debts.queue.filter(({ kind }) => kind === "unit-ended");
   expect(others(ended(ending, later))).toEqual([]);
-  const last = ended(registered(ending), later);
+  const last = ended(registered(ending, "b"), later);
   expect(others(last)).toMatchObject([{ to: "engineering", kind: "unit-ended", endedAt: later }]);
   const due = dueTo(last, "engineering")!;
   const told = paid(last, due);

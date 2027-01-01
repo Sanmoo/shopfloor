@@ -9,6 +9,7 @@ import {
   receivers,
   withDebt,
   withoutCurrentRun,
+  withoutRegistration,
 } from "./debts.ts";
 import type { KnownRun, Over, RunRequest, Seen, Spent } from "./run.ts";
 
@@ -56,7 +57,7 @@ export type Start = {
 };
 /** What failed on the way to a run. `failures`: in a row. */
 export type FailedStep = {
-  readonly step: "slot" | "register-unit" | "read-change" | "start-run";
+  readonly step: "slot" | "register-unit" | "read-change" | "start-run" | "integration";
   readonly failures: number;
   readonly since: string;
   /** null: only a person makes it go on. */
@@ -77,12 +78,19 @@ export type Work = {
   readonly cycle: number;
   /** Its place among all the Works: smaller in the ones that were admitted before. */
   readonly sequence: number;
+  /** The branch that its pull request has to get to. */
+  readonly base: string;
+  /** The digest of the file with its request, which stays after the end too. */
+  readonly request: string;
   /** The ones of the binding, until somebody fixes others. */
   readonly limits: Balance;
   /** `ending`: the outcome is decided, and something still has to be proved before the end. */
   readonly status: "active" | "ending" | "ended";
+  readonly endedAt: string | null;
   /** While it is active. The oldest first. */
   readonly restrictions: readonly Restriction[];
+  /** What cancels it, if a reading of the pull requests proves that none of them was the cause. null: nothing to prove. */
+  readonly closing: Fact | null;
   readonly currentRun: CurrentRun | null;
   /** Every one that was asked for, in order. */
   readonly runs: readonly KnownRun[];
@@ -92,9 +100,11 @@ export type Work = {
   readonly isAttended: boolean;
   /** Of the unit, in Engineering, which then has to know when it ends. `asked`: without an answer that says so, it may have it. */
   readonly registration: "none" | "asked" | "done";
+  /** The name that Engineering gave it. null: it did not. */
+  readonly branch: string | null;
   /** What others still have to hear, besides what `currentRun` says that is owed. */
   readonly debts: Debts;
-  /** null: it is active. */
+  /** null: it is active. Until the end, and after it too, a canceled one may still be a delivered one. */
   readonly outcome: { readonly kind: "delivered" | "canceled"; readonly cause: Fact } | null;
   /** What it asks for a slot for, as the last evaluation found. null too as soon as it does not hold any more. */
   readonly seeks: "run" | "environment" | null;
@@ -118,7 +128,7 @@ export type Standing = {
   /** Why it no longer authorizes the Work. */
   readonly withdrawal: Fact | null;
   /** The pull request of another cycle was merged. */
-  readonly isDeliveredElsewhere: boolean;
+  readonly deliveredElsewhere: Fact | null;
   /** false: the last reading did not conclude. */
   readonly isKnown: boolean;
 };
@@ -126,20 +136,21 @@ export type Standing = {
 /** The entry opened a unit in the ticket. */
 export const born = (
   ticket: string,
-  { cycle, sequence, limits }: Pick<Work, "cycle" | "sequence" | "limits">,
+  bound: Pick<Work, "cycle" | "sequence" | "base" | "request" | "limits">,
   now: string,
 ): Work => ({
   ticket,
-  cycle,
-  sequence,
-  limits,
+  ...bound,
   status: "active",
+  endedAt: null,
   restrictions: [],
+  closing: null,
   currentRun: null,
   runs: [],
   integration: null,
   isAttended: false,
   registration: "none",
+  branch: null,
   debts: noDebts,
   outcome: null,
   seeks: null,
@@ -224,7 +235,7 @@ export function paid(work: Work, due: Due): Work {
 }
 
 /** Wherever it went, there is nothing else to do for it. */
-const isMerged = ({ integration }: Work): boolean =>
+export const isMerged = ({ integration }: Work): boolean =>
   integration !== null && integration !== "undetermined";
 
 function levelOf(work: Work): Level {
@@ -243,22 +254,31 @@ export function levelled(work: Work): Work {
 }
 
 /** `since`: null when the restriction does not hold any more. */
-function restricted(work: Work, code: Restriction["code"], since: string | null): Work {
+export function restricted(work: Work, code: Restriction["code"], since: string | null): Work {
   if (isRestricted(work, code) === (since !== null)) return work;
   const others = work.restrictions.filter((restriction) => restriction.code !== code);
   return { ...work, restrictions: since === null ? others : [...others, { code, since }] };
 }
 
-/** Without a delivery. It only ends when nothing acts for it any more. The first cause stays. */
+/** That step works, or does not matter any more. */
+const without = ({ failed }: Work, step: FailedStep["step"]): FailedStep | null =>
+  failed?.step === step ? null : failed;
+
+/** From here on nothing else begins. It only ends when nothing acts for it any more. */
+export const decided = (work: Work, outcome: NonNullable<Work["outcome"]>): Work =>
+  levelled({
+    ...work,
+    status: "ending",
+    restrictions: [],
+    closing: null,
+    failed: without(work, "integration"),
+    silentSince: null,
+    outcome,
+  });
+
+/** Without a delivery. The first cause stays. */
 export const canceled = (work: Work, cause: Fact): Work =>
-  work.status === "active"
-    ? levelled({
-        ...work,
-        status: "ending",
-        restrictions: [],
-        outcome: { kind: "canceled", cause },
-      })
-    : work;
+  work.status === "active" ? decided(work, { kind: "canceled", cause }) : work;
 
 /** Somebody told it to stop. */
 export const interrupted = (work: Work, now: string): Work =>
@@ -267,40 +287,32 @@ export const interrupted = (work: Work, now: string): Work =>
 /** Somebody told it to go on. Whatever else holds it still does. */
 export const resumed = (work: Work): Work => levelled(restricted(work, "interrupted", null));
 
-/** Its own pull request was merged. */
-export function mergeSeen(
-  work: Work,
-  integration: NonNullable<Work["integration"]>,
-  now: string,
-): Work {
-  // It was merged once: what was proved of it does not change.
-  if (isMerged(work)) return work;
-  const next = { ...work, integration };
-  return work.status === "active" && !isMerged(next)
-    ? levelled(restricted(next, "checking-integration", now))
-    : levelled(next);
-}
+/** A merge closes the ticket: before anybody calls it canceled, the pull requests have to be read. */
+const closingOf = ({ withdrawal, deliveredElsewhere }: Standing): Fact | null =>
+  deliveredElsewhere ?? (withdrawal?.code === "ticket-closed" ? withdrawal : null);
 
 /** What follows from what the ticket says. `work` itself when nothing changes. */
 export function controlled(work: Work, standing: Standing, now: string): Work {
   if (work.status !== "active") return work;
-  const { withdrawal, isDeliveredElsewhere, isKnown } = standing;
-  // A merge closes the ticket: before anybody calls it canceled, the pull request has to be read.
-  const mayBeDelivered = isDeliveredElsewhere || withdrawal?.code === "ticket-closed";
-  if (withdrawal !== null && !mayBeDelivered) return canceled(work, withdrawal);
-  const isChecking = mayBeDelivered || work.integration === "undetermined";
-  const read = restricted(work, "authorization-inconclusive", isKnown ? null : now);
+  const { withdrawal, isKnown } = standing;
+  const closing = closingOf(standing);
+  if (withdrawal !== null && closing === null) return canceled(work, withdrawal);
+  const isChecking = closing !== null || work.integration === "undetermined";
+  const next = closing?.code === work.closing?.code ? work : { ...work, closing };
+  const read = restricted(next, "authorization-inconclusive", isKnown ? null : now);
   return levelled(restricted(read, "checking-integration", isChecking ? now : null));
 }
 
 /** Before Engineering is asked. */
 export const registering = (work: Work): Work => ({ ...work, registration: "asked" });
 
-/** Engineering answered that it has the unit. */
-export const registered = (work: Work): Work => ({
+/** Engineering answered that it has the unit. Nobody has to ask it again. */
+export const registered = (work: Work, branch: string | null): Work => ({
   ...work,
   registration: "done",
-  failed: work.failed?.step === "register-unit" ? null : work.failed,
+  branch,
+  failed: without(work, "register-unit"),
+  debts: withoutRegistration(work.debts),
 });
 
 /** What was asked for, or given, for a run that nobody asked for yet goes back, also if nobody knows whether it was given. */

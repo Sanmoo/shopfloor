@@ -13,7 +13,8 @@ import {
   startEnded,
   startRefused,
 } from "../../src/domain/work/start.ts";
-import { ended, shownAs } from "../../src/domain/work/status.ts";
+import { ended } from "../../src/domain/work/outcome.ts";
+import { shownAs } from "../../src/domain/work/status.ts";
 import {
   canceled,
   dueTo,
@@ -192,8 +193,8 @@ test("each failure in a row waits longer, the slot goes back every time, and the
   // Another step has its own count, and does not hide that this one works.
   const other = failing(work, "start-run", undefined, at("11:00:00"));
   expect(other.failed).toMatchObject({ failures: 1, since: at("11:00:00"), code: null });
-  expect(registered(work)).toMatchObject({ registration: "done", failed: null });
-  expect(registered(other).failed).toBe(other.failed);
+  expect(registered(work, "b")).toMatchObject({ registration: "done", failed: null });
+  expect(registered(other, "b").failed).toBe(other.failed);
   expect(startAccepted({ ...sent, failed: other.failed }, "r1").failed).toBeNull();
 });
 
@@ -209,7 +210,6 @@ test("a Work does not end with a run on its way, nor before it is known whether 
   const ending = (work: Work) => canceled(work, cause);
   expect(() => ended(ending(prepared), now)).toThrow("cannot end yet");
   expect(() => ended(ending(registering(due)), now)).toThrow("cannot end yet");
-  expect(ended(ending(registered(registering(due))), now).debts.queue).toMatchObject([
-    { to: "engineering", kind: "unit-ended" },
-  ]);
+  const last = ended(ending(registered(registering(due), "b")), now);
+  expect(dueTo(last, "engineering")).toMatchObject({ kind: "unit-ended" });
 });

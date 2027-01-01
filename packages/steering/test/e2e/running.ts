@@ -17,11 +17,9 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   place.resources.slots.limit = numbers.length;
   const repository = world.create("acme/a", 1);
   const issues = numbers.map((number) => world.open(repository, number, label));
-  // By the column: a test may damage either document.
-  const unitOf = (issue: Issue) => {
-    const sql = "SELECT open_unit FROM tickets WHERE id = ?";
-    return String(database.read.one(sql, idOf(issue))!["open_unit"]);
-  };
+  // By the column: a test may damage either document. Also after it ended.
+  const unitOf = (issue: Issue) =>
+    String(database.read.one("SELECT id FROM works WHERE ticket = ?", idOf(issue))?.["id"]);
   const workOf = (issue: Issue) => works.find(unitOf(issue)) as Work;
 
   const now = () => textOf(clock.now());

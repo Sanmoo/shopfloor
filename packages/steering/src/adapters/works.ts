@@ -2,10 +2,11 @@ import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database } from "@factory/shared/sqlite";
 import { forget } from "@factory/shared/work-loop";
-import { debtsTo, ofStart, ofWork } from "../application/objects.ts";
+import { debtsTo, ofIntegration, ofStart, ofWork } from "../application/objects.ts";
 import type { WorkRepository } from "../application/ports.ts";
 import { type Receiver, receivers } from "../domain/work/debts.ts";
 import { isContesting } from "../domain/work/contest.ts";
+import { awaitsReading } from "../domain/work/outcome.ts";
 import { dueTo, keyOf, owedReceivers, type Work } from "../domain/work/work.ts";
 
 const answer = { kind: "kept" };
@@ -21,6 +22,8 @@ export const workColumnsOf = (work: Work) => ({
   sequence: work.sequence,
   is_contesting: Number(isContesting(work)),
   starting: work.start && work.start.run,
+  request: work.request,
+  awaits_reading: Number(awaitsReading(work)),
 });
 
 /** What failed before with what is not the next thing to go out any more: it is over, and the next one does not wait for it. */
@@ -34,6 +37,8 @@ function forgotten(unit: string, before: Work, after: Work) {
     .map((receiver) => debtsTo(unit, receiver));
   const { start } = before;
   if (start !== null && after.start === null) objects.push(`${ofStart}${start.run}`);
+  if (awaitsReading(before) && !awaitsReading(after))
+    objects.push(`${ofIntegration}${before.ticket}`);
   return objects.map((object) => ({ kind: "forget", object }) as const);
 }
 
@@ -67,6 +72,15 @@ export function worksIn(database: Database, clock: Clock): WorkRepository {
       database.read
         .all("SELECT id FROM works WHERE status <> 'ended' ORDER BY id")
         .map(({ id }) => String(id)),
+    ofTicket: (ticket) =>
+      works.where("ticket = ? ORDER BY cycle", ticket).map((found) => ({
+        unit: found.id,
+        work: "aggregate" in found && isWhole(found.aggregate) ? found.aggregate : "damaged",
+      })),
+    awaitingReading: () =>
+      database.read
+        .all("SELECT id, ticket FROM works WHERE awaits_reading = 1 ORDER BY id")
+        .map(({ id, ticket }) => ({ unit: String(id), ticket: String(ticket) })),
     owing: () =>
       database.read
         .all("SELECT id, owes FROM works WHERE owes <> '' ORDER BY id")
