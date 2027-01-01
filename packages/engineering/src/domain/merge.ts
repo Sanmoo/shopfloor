@@ -20,6 +20,10 @@ export type Merge = {
   readonly outcome: "integrated" | "integrated-elsewhere" | null;
   /** Steering knows the outcome. */
   readonly isTold: boolean;
+  /** The team asked for one more reading. */
+  readonly isToCheck: boolean;
+  /** When that one ended, whatever it showed. null: another one came since, or nobody asked. */
+  readonly checkedAt: string | null;
 };
 
 const prefix = "unit/";
@@ -36,6 +40,16 @@ export const newMerge = (seenAt: string): Merge => ({
   missedAt: null,
   outcome: null,
   isTold: false,
+  isToCheck: false,
+  checkedAt: null,
+});
+/** The team asks for one more reading. */
+export const toCheck = (merge: Merge): Merge => ({ ...merge, isToCheck: true });
+/** And it ended. */
+export const checked = (merge: Merge, checkedAt: string): Merge => ({
+  ...merge,
+  isToCheck: false,
+  checkedAt,
 });
 
 /** With what one more reading says of it. */

@@ -55,7 +55,7 @@ export function observed(known: Observed, sighting: Sighting, now: string): Obse
   const isDenied = known.state === "merged" && state !== "merged";
   if (!isNewer || isDenied) return known;
   const isMerged = state === "merged";
-  const next = isMerged ? landed(merge ?? newMerge(sentAt), landing) : null;
+  const next = isMerged ? { ...landed(merge ?? newMerge(sentAt), landing), checkedAt: null } : null;
   return { ...known, url, state, readAt: sentAt, merge: next };
 }
 
@@ -76,13 +76,15 @@ export function dueOf({
     : { kind: "seek", readAt, landing };
 }
 
+export const effectOf = (unit: string) => `${unit}/integration`;
 /** While nobody knows into which branch it was merged. */
 export function pendingMerge(unit: string, { linked }: OwnPullRequest) {
   if (!linked?.merge || linked.merge.outcome !== null) return null;
+  const { seenAt, checkedAt } = linked.merge;
   return {
-    effect: `${unit}/integration`,
+    effect: effectOf(unit),
     type: "integration",
-    since: linked.merge.seenAt,
-    lastCheckedAt: linked.readAt,
+    since: seenAt,
+    lastCheckedAt: checkedAt ?? linked.readAt,
   } as const;
 }

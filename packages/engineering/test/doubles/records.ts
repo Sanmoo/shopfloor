@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { Receipt } from "@factory/shared/receipts";
 import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type {
   AnswerRecords,
@@ -10,6 +12,7 @@ import type {
   PreservationRequest,
   PublicationRepository,
   Ready,
+  Receipts,
   RepositoryRecords,
 } from "../../src/application/ports.ts";
 import type { Cycle } from "../../src/domain/cycle.ts";
@@ -34,6 +37,8 @@ export type AnswerState = {
   readonly inspected: Map<string, Inspected>;
   readonly preserved: Map<string, Outcome>;
   readonly told: Map<string, ToolAnswer>;
+  /** By the command. */
+  readonly receipts: Map<string, { readonly receipt: Receipt; readonly answer: { kind: string } }>;
 };
 const attemptIn = ({ unit, run, position, attempt }: ActivityRef) =>
   `${unit}/${run}/${position}/${attempt}`;
@@ -47,12 +52,33 @@ function keepOnce<Answer>(answers: Map<string, Answer>, id: string, answer: Answ
   answers.set(id, answer);
 }
 
+const obey = ({ receipts }: AnswerState, receipt: Receipt | undefined) =>
+  receipt && keepOnce(receipts, receipt.id, { receipt, answer: { kind: "accepted" } });
+
+export function receiptsInMemory({ receipts }: AnswerState, writes: Writes): Receipts {
+  return {
+    given<Answer>({ id, act, input }: Receipt) {
+      reach(writes);
+      const known = receipts.get(id);
+      if (known === undefined) return undefined;
+      const isSame = known.receipt.act === act && isDeepStrictEqual(known.receipt.input, input);
+      return isSame ? (known.answer as Answer) : { kind: "conflict" };
+    },
+    keep(receipt, answer) {
+      reach(writes);
+      keepOnce(receipts, receipt.id, { receipt, answer });
+      writes.done += 1;
+    },
+  };
+}
+
 /** `kept`: what a small database would have, by the unit. */
 export function changesInMemory(
   kept: Map<string, Change>,
-  { ready, inspected, preserved, told }: AnswerState,
+  answers: AnswerState,
   writes: Writes,
-): Pick<ChangeRepository, "find" | "read" | "update" | "owing" | "looking"> {
+): Pick<ChangeRepository, "find" | "read" | "all" | "update" | "owing" | "looking"> {
+  const { ready, inspected, preserved, told } = answers;
   const those = (isAsked: (change: Change) => boolean) => {
     reach(writes);
     return [...kept]
@@ -66,10 +92,12 @@ export function changesInMemory(
   return {
     find,
     read: find,
+    all: () => those(() => true).map((each) => ({ ...each, branch: each.change.branch })),
     update(unit, decide, answered) {
       reach(writes);
       const next = decide(kept.get(unit)!);
-      if (answered && "ready" in answered)
+      if (answered && "receipt" in answered) obey(answers, answered.receipt);
+      else if (answered && "ready" in answered)
         keepOnce(
           ready,
           `${attemptIn(answered.request)}/${answered.request.sandbox}`,
@@ -91,6 +119,7 @@ export function changesInMemory(
 /** `kept`: by the id. */
 export function publicationsInMemory(
   kept: Map<string, Publication>,
+  answers: AnswerState,
   writes: Writes,
 ): Omit<PublicationRepository, "damaged"> {
   return {
@@ -103,8 +132,9 @@ export function publicationsInMemory(
       kept.set(publicationId(publication), publication);
       writes.done += 1;
     },
-    update(id, decide) {
+    update(id, decide, receipt) {
       reach(writes);
+      obey(answers, receipt);
       kept.set(id, decide(kept.get(id)!));
       writes.done += 1;
     },
@@ -127,6 +157,7 @@ export function publicationsInMemory(
 export function pullRequestsInMemory(
   kept: Map<string, OwnPullRequest>,
   changes: ReadonlyMap<string, Change>,
+  answers: AnswerState,
   writes: Writes,
 ): Omit<OwnPullRequestRepository, "damaged"> {
   function find(unit: string) {
@@ -136,8 +167,9 @@ export function pullRequestsInMemory(
   return {
     find,
     read: find,
-    save(unit, own) {
+    save(unit, own, receipt) {
       reach(writes);
+      obey(answers, receipt);
       kept.set(unit, own);
       writes.done += 1;
     },
@@ -164,6 +196,7 @@ export function commentsInMemory(
   kept: Map<string, Comment>,
   pullRequests: ReadonlyMap<string, OwnPullRequest>,
   changes: ReadonlyMap<string, Change>,
+  answers: AnswerState,
   writes: Writes,
 ): Omit<CommentRepository, "damaged"> {
   function find(unit: string) {
@@ -173,8 +206,9 @@ export function commentsInMemory(
   return {
     find,
     read: find,
-    save(unit, comment) {
+    save(unit, comment, receipt) {
       reach(writes);
+      obey(answers, receipt);
       kept.set(unit, comment);
       writes.done += 1;
     },

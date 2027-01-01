@@ -81,6 +81,8 @@ export type Episode = Omit<Unsaved, "commits"> & {
   readonly isActive: boolean;
   /** The act of the team that gave the work up. */
   readonly discardedBy: string | null;
+  /** The command of the team that asked for one more try, until it ends. */
+  readonly askedBy: string | null;
 };
 /** What Resources still has to be told about a sandbox. After `release`, the sandbox may end. */
 export type Debt = { readonly sandbox: string } & (

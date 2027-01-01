@@ -3,11 +3,12 @@ import { assert } from "vitest";
 import type { EngineeringFailures } from "../src/api/engineering-failures.ts";
 
 type Listed = Awaited<ReturnType<EngineeringFailures["list"]>>;
+export type Damaged = "a Mudança" | "a Publicação" | "o PR" | "o comentário";
 
 export type EngineeringFailuresSetup = {
   failures: EngineeringFailures;
-  /** Registers a unit and damages the record of its Change. Gives back the unit. */
-  damageChange: () => Promise<string>;
+  /** Registers a unit and damages its record of this kind. Gives back the unit. */
+  damage: (what: Damaged) => Promise<string>;
   /** At 10:00 of 2026-12-26, the first copy of the repository 777 breaks, with `Error: broken`. */
   fail: () => Promise<void>;
   /** The same copy goes through, one second later. */
@@ -21,6 +22,11 @@ async function listed(
   const answer = await failures.list();
   assert.deepEqual(answer, { kind: "read", failures: [], unreadable: [], ...expected });
   return answer;
+}
+
+async function damaged(setup: EngineeringFailuresSetup, what: Damaged): Promise<Listed> {
+  const id = await setup.damage(what);
+  return await listed(setup, { unreadable: [{ what, id }] });
 }
 
 export const engineeringFailuresContractTests = contractTests<
@@ -46,10 +52,10 @@ export const engineeringFailuresContractTests = contractTests<
         await listed(setup, {});
         return answer;
       },
-      "a damaged Change": async (setup) => {
-        const id = await setup.damageChange();
-        return await listed(setup, { unreadable: [{ what: "a Mudança", id }] });
-      },
+      "a damaged Change": (setup) => damaged(setup, "a Mudança"),
+      "a damaged Publication": (setup) => damaged(setup, "a Publicação"),
+      "a damaged pull request": (setup) => damaged(setup, "o PR"),
+      "a damaged comment": (setup) => damaged(setup, "o comentário"),
     },
   },
 });

@@ -9,8 +9,10 @@ import {
   cycleIn,
   publicationsIn,
   pullRequestsIn,
+  receiptsIn,
   steps,
 } from "../../src/adapters/records.ts";
+import type { Receipt } from "../../src/application/ports.ts";
 import { type Comment, noComment } from "../../src/domain/comment.ts";
 import { newMerge } from "../../src/domain/merge.ts";
 import {
@@ -381,5 +383,52 @@ test("the last cycle, with what failed in it", (t) => {
   ]) {
     cycles.save(cycle);
     expect(cycles.find()).toEqual(cycle);
+  }
+});
+
+test("what a command asks for is recorded with its receipt, or neither is", (t) => {
+  const database = databaseFor(t);
+  const clock = controlledClock("2026-12-26T10:00:00.000Z");
+  const receipts = receiptsIn(database);
+  const changes = changesIn(database, clock);
+  const publications = publicationsIn(database, clock);
+  const pullRequests = pullRequestsIn(database, clock);
+  const comments = commentsIn(database, clock);
+  const asked = { attempt: 1, request: 1, version: "c1", title: null, body: null, show: [] };
+  const publication = newPublication({ unit: "w1", run: "r1", position: "1" }, asked, "x");
+  changes.create("w1", change);
+  publications.create(publication);
+  pullRequests.save("w1", { tip: null, linked: null });
+  comments.save("w1", noComment);
+  const acts: Record<string, [read: () => unknown, ask: (receipt: Receipt) => void]> = {
+    changes: [
+      () => changes.find("w1"),
+      (receipt) => changes.update("w1", () => ({ ...change, loose: ["c1"] }), { receipt }),
+    ],
+    publications: [
+      () => publications.find("w1/r1/1"),
+      (receipt) => publications.update("w1/r1/1", (one) => ({ ...one, isToCheck: true }), receipt),
+    ],
+    "pull requests": [
+      () => pullRequests.find("w1"),
+      (receipt) => pullRequests.save("w1", { tip: "c1", linked: null }, receipt),
+    ],
+    comments: [
+      () => comments.find("w1"),
+      (receipt) => comments.save("w1", { ...noComment, isToCheck: true }, receipt),
+    ],
+  };
+  const fall =
+    "CREATE TRIGGER fall BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT, 'fell'); END";
+  for (const [act, [read, ask]] of Object.entries(acts)) {
+    const receipt = { id: `1-${act}`, at: "x", author: "ana", act, input: { unit: "w1" } };
+    const before = read();
+    database.transaction((db) => db.run(fall));
+    expect(() => ask(receipt)).toThrow("fell");
+    database.transaction((db) => db.run("DROP TRIGGER fall"));
+    expect([read(), receipts.given(receipt)]).toEqual([before, undefined]);
+    ask(receipt);
+    expect(read()).not.toEqual(before);
+    expect(receipts.given(receipt)).toEqual({ kind: "accepted" });
   }
 });

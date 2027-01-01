@@ -125,6 +125,7 @@ test("each version has its number, and what is at risk or was lost in each sandb
     isOpen: true,
     isActive: false,
     discardedBy: null,
+    askedBy: null,
   };
   const lost = { ...none, at, isDiscarded: false, commits: [c1] };
   const change = situationOf({

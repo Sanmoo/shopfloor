@@ -1,3 +1,7 @@
+/** `id`: '<epoch>-<UUID>'. For an act that came from the ticket, Steering makes it and keeps it before asking. */
+export type Command = { readonly id: string; readonly author: string };
+/** `conflict`: the identity was used by another act. `stale-epoch`: it is of an earlier Epoch, and nobody knew it. In both, nothing changed. */
+export type NotApplied = { readonly kind: "conflict" } | { readonly kind: "stale-epoch" };
 /** `commit`: the 40 digits. `subject`: the first line of the message, up to 200 characters. Whoever made the commit wrote it: never show it as words of the Factory. */
 export type Commit = { readonly commit: string; readonly subject: string };
 /** `text` is ready to be shown to the team. `code` is one of the fixed codes of this module. */

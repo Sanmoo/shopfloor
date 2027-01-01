@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
 import {
@@ -19,6 +20,7 @@ import { gitHubFake } from "@factory/shared/github-fake";
 import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { assert, expect, type TestContext, vi } from "vitest";
+import type { Damaged } from "../../api-test/engineering-failures.ts";
 import { observedIntegrationStandIn } from "../../api-test/observed-integration.ts";
 import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { steps } from "../../src/adapters/records.ts";
@@ -27,6 +29,14 @@ import { type GitHubState, worldOf } from "../doubles/github.ts";
 import { runHere } from "../sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
 import { branchesOf, commitOnly, git, refsOf } from "../git.ts";
+
+/** Creates it. `?`: the unit. */
+const damaged = {
+  "a Publicação":
+    "INSERT INTO publications (id, document, unit, is_open, is_owing) VALUES (?1 || '/r1/1', 'x', ?1, 1, 0)",
+  "o PR": "INSERT INTO pull_requests (id, document, node) VALUES (?, 'x', 'PR_1')",
+  "o comentário": "INSERT INTO comments (id, document) VALUES (?, 'x')",
+} as const;
 
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
 const pem = key.export({ type: "pkcs8", format: "pem" });
@@ -59,6 +69,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const database = memory.open();
   const definitionContent = definitionContentStandIn();
   const operatingCondition = operatingConditionStandIn();
+  const epoch = epochStandIn();
   const pollingCadence = pollingCadenceStandIn();
   pollingCadence.values = { seconds: 60 };
   const workAuthorization = workAuthorizationStandIn();
@@ -89,7 +100,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     clock,
     log,
     github,
-    administration: { operatingCondition, pollingCadence },
+    administration: { operatingCondition, pollingCadence, epoch },
     definition: { definitionContent },
     resources: {
       declarationCheck: declarationCheckStandIn(),
@@ -122,6 +133,12 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     return { header, token };
   }
 
+  /** The record of the Change of the unit is no longer what was kept. */
+  const damageChange = (unit: string) =>
+    database.transaction((db) =>
+      db.run("UPDATE changes SET document = substr(document, 2) WHERE id = ?", unit),
+    );
+
   let requests = 0;
   const folderOf = (number: number) => join(directory, "repositories", `${number}.git`);
   return {
@@ -136,6 +153,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     definitionContent,
     operatingCondition,
     pollingCadence,
+    epoch,
     limiter,
     workAuthorization,
     nativeAnswers,
@@ -202,11 +220,12 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
           unit,
         )
         .map(({ tip }) => String(tip)),
-    /** The record of the Change of the unit is no longer what was kept. */
-    damageChange: (unit: string) =>
-      database.transaction((db) =>
-        db.run("UPDATE changes SET document = substr(document, 2) WHERE id = ?", unit),
-      ),
+    damageChange,
+    /** The record of this kind of the unit cannot be read any more, or never could. */
+    damage: (what: Damaged, unit: string) =>
+      what === "a Mudança"
+        ? damageChange(unit)
+        : database.transaction((db) => db.run(damaged[what], unit)),
     /** What is true at the end of every case with `git`: nothing was lost, left behind or told. */
     expectSound: async (number = 777) => {
       const cwd = folderOf(number);
@@ -231,6 +250,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
         "repositories",
         "answers",
         "failures",
+        "receipts",
       ];
       const rows = tables.map((table) => database.read.all(`SELECT * FROM ${table}`));
       const seen = JSON.stringify([rows, logged, commands.map(({ args }) => args)]);

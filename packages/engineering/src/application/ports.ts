@@ -10,19 +10,42 @@ import type { Publication } from "../domain/publication.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
 
+type Kind = { readonly kind: string };
+/** Who asked, when and for what. `id`: of the command. */
+export type Receipt = {
+  readonly id: string;
+  readonly at: string;
+  readonly author: string;
+  readonly act: string;
+  readonly input: object;
+};
+/** What each command of the team was answered. */
+export type Receipts = {
+  /** undefined: it is a new one. */
+  given<Answer extends Kind>(receipt: Receipt): Answer | { readonly kind: "conflict" } | undefined;
+  keep(receipt: Receipt, answer: Kind): void;
+};
+/** In the repositories, `receipt`: of the command that asks for it. It is kept with the answer `accepted`, in the same transaction. */
+
 /** By the unit. */
 export type ChangeRepository = {
   /** Throws when the record is damaged. */
   find(unit: string): Change | undefined;
   /** The same, and never throws because of a damaged record. */
   read(unit: string): Change | "damaged" | undefined;
+  /** From the first to the last. Never throws because of a damaged record. */
+  all(): readonly {
+    readonly unit: string;
+    readonly branch: string;
+    readonly change: Change | "damaged";
+  }[];
   /** Whether a unit of that repository has the name, also when its record is damaged. */
   isNameTaken(change: Pick<Change, "repository" | "branch">): boolean;
   /** Throws if the unit exists, or if another one of the repository has the name of the branch. */
   create(unit: string, change: Change): void;
   /** One transaction. Throws if the unit does not exist. `answered`: kept with the change; throws if the request already has an answer. */
   update(unit: string, decide: (current: Change) => Change, answered?: Answered): void;
-  /** The ones where another module still has to be told something. Without the ones whose record cannot be read. */
+  /** The ones where another module still has to be told something, or the team asked for one more try. Without the ones whose record cannot be read. */
   owing(): readonly { readonly unit: string; readonly change: Change }[];
   /** The ones where something was seen in a sandbox, and is not all here. The same. */
   looking(): ReturnType<ChangeRepository["owing"]>;
@@ -36,7 +59,7 @@ export type PublicationRepository = {
   /** Throws if it exists. */
   create(publication: Publication): void;
   /** One transaction. Throws if it does not exist. */
-  update(id: string, decide: (current: Publication) => Publication): void;
+  update(id: string, decide: (current: Publication) => Publication, receipt?: Receipt): void;
   /** From the oldest to the newest. */
   ofUnit(unit: string): readonly Publication[];
   /** The same, and never throws because of a damaged record. */
@@ -54,7 +77,7 @@ export type OwnPullRequestRepository = {
   /** The same, and never throws because of a damaged record. */
   read(unit: string): OwnPullRequest | "damaged" | undefined;
   /** Creates it, or takes the place of what was there. Throws if another unit has the same pull request. */
-  save(unit: string, own: OwnPullRequest): void;
+  save(unit: string, own: OwnPullRequest, receipt?: Receipt): void;
   /** The ones that a cycle reads: of a unit that goes on, or merged. Not after the outcome of the merge. By the repository. Without the ones whose record cannot be read. */
   followed(): readonly Followed[];
   /** The units where somebody still has to find out the outcome of a merge, or to tell it. The same. */
@@ -70,7 +93,7 @@ export type CommentRepository = {
   /** The same, and never throws because of a damaged record. */
   read(unit: string): Comment | "damaged" | undefined;
   /** Creates it, or takes the place of what was there. */
-  save(unit: string, comment: Comment): void;
+  save(unit: string, comment: Comment, receipt?: Receipt): void;
   /**
    * The units with a pull request where something may have to be written: the ones that go on, and the ones that ended and did not rest yet,
    * or rested before the outcome of the merge. Without the ones whose record cannot be read.
@@ -106,7 +129,8 @@ export type Answered =
   | { readonly request: PreparationRequest; readonly ready: Ready }
   | { readonly request: InspectionRequest; readonly inspected: Inspected }
   | { readonly request: PreservationRequest; readonly outcome: Outcome }
-  | { readonly request: ToolCall; readonly told: ToolAnswer };
+  | { readonly request: ToolCall; readonly told: ToolAnswer }
+  | { readonly receipt: Receipt };
 /** What was answered for good, by the request. */
 export type AnswerRecords = {
   /** The commit whose Declaration was the answer. */
