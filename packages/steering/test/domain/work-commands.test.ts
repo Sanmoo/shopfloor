@@ -29,7 +29,7 @@ const refused = (code: string, text: string): Reply => ({
 });
 const answers = {
   interrupt: accepted(
-    "O Trabalho w1 foi interrompido. Para continuar: `factory ticket acme/a#41 resume`.",
+    "O Trabalho w1 foi interrompido. Para continuar: `factory ticket 'acme/a#41' resume`.",
   ),
   interruptAgain: refused("already-interrupted", "O Trabalho w1 já está interrompido."),
   resumeNothing: refused("not-interrupted", "O Trabalho w1 não está interrompido."),

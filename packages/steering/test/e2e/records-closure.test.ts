@@ -108,12 +108,12 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
   const goesOn = (number: number, cycle = 1) => ({
     subject: ofWork(number, cycle),
     cause: "Não terminou.",
-    action: `Cancele: \`factory ticket acme/app#${number} cancel\`.`,
+    action: `Cancele: \`factory ticket 'acme/app#${number}' cancel\`.`,
   });
   const unconfirmed = (subject: string, number: number) => ({
     subject: `${subject} em acme/app#${number}`,
     cause: "O GitHub ainda não confirmou.",
-    action: `${wait} Se parou: \`factory ticket acme/app#${number} check\`.`,
+    action: `${wait} Se parou: \`factory ticket 'acme/app#${number}' check\`.`,
   });
   const damaged = (subject: string) => ({
     subject,

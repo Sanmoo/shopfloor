@@ -15,7 +15,7 @@ import { openTicket } from "../open-unit.ts";
 import { asked, newWork, nothingFound, over, published } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
-const line = (form: string) => `factory ticket acme/a#41 ${form}`;
+const line = (form: string) => `factory ticket 'acme/a#41' ${form}`;
 const waiting = newWork("github:1:41");
 const running = runAsked(waiting, asked("r1"));
 
@@ -233,23 +233,23 @@ describe("a limit that leaves nothing", () => {
   test.for<readonly [string, string, string]>([
     [
       "a1 resume",
-      "Falta saldo de tempo: usou 90 de 90 minutos. Use `factory ticket acme/a#41 a1 resume minutes <n>`, com um número maior que 90.",
+      "Falta saldo de tempo: usou 90 de 90 minutos. Use `factory ticket 'acme/a#41' a1 resume minutes <n>`, com um número maior que 90.",
       "a1 resume minutes <n>",
     ],
     [
       "a1 resume minutes 90",
-      "Falta saldo de tempo: usou 90 de 90 minutos. Use `factory ticket acme/a#41 a1 resume minutes <n>`, com um número maior que 90.",
+      "Falta saldo de tempo: usou 90 de 90 minutos. Use `factory ticket 'acme/a#41' a1 resume minutes <n>`, com um número maior que 90.",
       "a1 resume minutes <n>",
     ],
     // The line brings the other one again: nothing of this command stays.
     [
       "a1 resume minutes 120 cost 3",
-      "Falta saldo de custo: usou US$ 3,20 de US$ 12,50. Use `factory ticket acme/a#41 a1 resume minutes <n> cost <n>`, com números maiores que 90 e 3,20.",
+      "Falta saldo de custo: usou US$ 3,20 de US$ 12,50. Use `factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>`, com números maiores que 90 e 3,20.",
       "a1 resume minutes <n> cost <n>",
     ],
     [
       "a1 resume cost 3,2",
-      "Falta saldo de tempo e de custo: usou 90 de 90 minutos, e US$ 3,20 de US$ 12,50. Use `factory ticket acme/a#41 a1 resume minutes <n> cost <n>`, com números maiores que 90 e 3,20.",
+      "Falta saldo de tempo e de custo: usou 90 de 90 minutos, e US$ 3,20 de US$ 12,50. Use `factory ticket 'acme/a#41' a1 resume minutes <n> cost <n>`, com números maiores que 90 e 3,20.",
       "a1 resume minutes <n> cost <n>",
     ],
   ])("%s", ([text, said, next]) => {
@@ -262,7 +262,7 @@ describe("a limit that leaves nothing", () => {
     const work = spending(time, { seconds: 240 * 60 });
     expect(give("a1 resume minutes 500", work).answer).toEqual(
       refused(
-        "Falta saldo de tempo no limite total do Trabalho: usou 240 de 240 minutos. Use `factory ticket acme/a#41 limit minutes <n>`, com um número maior que 240. Depois, repita o comando.",
+        "Falta saldo de tempo no limite total do Trabalho: usou 240 de 240 minutos. Use `factory ticket 'acme/a#41' limit minutes <n>`, com um número maior que 240. Depois, repita o comando.",
         "limit minutes <n>",
       ),
     );
@@ -273,7 +273,7 @@ describe("a limit that leaves nothing", () => {
     const between = { ...runOver(own, "r1", over), limits: { ...waiting.limits, minutes: 91 } };
     const said = (used: string, least: number) =>
       refused(
-        `Falta saldo de tempo: usou ${used} minutos. Use \`factory ticket acme/a#41 a1 resume minutes <n>\`, com um número maior que ${least}.`,
+        `Falta saldo de tempo: usou ${used} minutos. Use \`factory ticket 'acme/a#41' a1 resume minutes <n>\`, com um número maior que ${least}.`,
         "a1 resume minutes <n>",
       );
     const { answer, next } = give("a1 resume minutes 230", own);
@@ -458,7 +458,7 @@ test("who resumes reads every notice that is open, and who did not have to, what
   expect(give("resume", work).answer).toEqual({
     kind: "refused",
     code: "not-interrupted",
-    text: "O Trabalho w1 não está interrompido. Para seguir depois de um Aviso: `factory ticket acme/a#41 a1 resume`.",
+    text: "O Trabalho w1 não está interrompido. Para seguir depois de um Aviso: `factory ticket 'acme/a#41' a1 resume`.",
     next: line("a1 resume"),
   });
 });

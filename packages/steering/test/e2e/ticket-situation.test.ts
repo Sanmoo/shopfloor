@@ -27,7 +27,7 @@ ticketSituationContractTests("stand-in", async () => {
       const { ticket, notices } = sampleTicket();
       const url = "https://github.com/acme/shop/issues/41";
       const acts = ["resume", "limit"].map(
-        (act) => `factory ticket acme/shop#41 a1 ${act} minutes <n>`,
+        (act) => `factory ticket 'acme/shop#41' a1 ${act} minutes <n>`,
       );
       keep({
         ticket: { ...ticket, reference: "acme/shop#41", url },

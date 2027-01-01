@@ -3,7 +3,7 @@ import { sampleStop } from "@factory/execution/api-test/run-events";
 import { describe, expect, test } from "vitest";
 import { linked } from "./linked.ts";
 
-const line = "factory ticket acme/a#41";
+const line = "factory ticket 'acme/a#41'";
 const nothing = {
   kind: "refused",
   code: "ref-closed",

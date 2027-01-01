@@ -89,7 +89,7 @@ export type KnownWork = {
     readonly at: string;
     readonly lost: readonly string[];
   }[];
-  /** The whole lines that would be accepted now for this Work, ready to copy: 'factory ticket acme/app#41 cancel'. */
+  /** The whole lines that would be accepted now for this Work, ready to copy: `factory ticket 'acme/app#41' cancel`. */
   readonly acts: readonly string[];
 };
 export type WorkStep =

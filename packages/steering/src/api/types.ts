@@ -19,6 +19,6 @@ export type OpenNotice = {
   readonly title: string;
   readonly who: Who;
   readonly openedAt: string;
-  /** The whole lines it accepts now, ready to copy: 'factory ticket acme/app#41 a1 resume minutes <n>'. Never `cancel`, which is of the Work. */
+  /** The whole lines it accepts now, ready to copy: `factory ticket 'acme/app#41' a1 resume minutes <n>`. Never `cancel`, which is of the Work. */
   readonly acts: readonly string[];
 };

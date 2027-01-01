@@ -108,7 +108,7 @@ describe("what the team reads of what Execution did", () => {
     await give("a1 limit minutes 120");
     expect(await after(1)).toEqual({
       kind: "accepted",
-      text: "O limite de tempo desta atividade foi de 90 para 120 minutos. Para continuar: `factory ticket acme/a#41 a1 resume`.",
+      text: "O limite de tempo desta atividade foi de 90 para 120 minutos. Para continuar: `factory ticket 'acme/a#41' a1 resume`.",
     });
     expect(stops()).toMatchObject([{ causes: [{ limits: { minutes: 120 } }] }]);
     await give("a1 resume");
@@ -130,7 +130,7 @@ describe("what the team reads of what Execution did", () => {
     const { give, after, resolve, rest, replyTo } = await following("time-exhausted");
     await give("a1 limit minutes 10");
     expect(await after(1)).toMatchObject({
-      text: "O limite de tempo desta atividade foi de 90 para 10 minutos. Para continuar: `factory ticket acme/a#41 a1 resume minutes <n>`.",
+      text: "O limite de tempo desta atividade foi de 90 para 10 minutos. Para continuar: `factory ticket 'acme/a#41' a1 resume minutes <n>`.",
     });
     await give("a1 limit minutes 95");
     resolve(sampleStop("time-exhausted").stop);
@@ -171,7 +171,7 @@ describe("what the team reads of what Execution did", () => {
     await give("a1 resume");
     expect(await after(1)).toEqual({
       kind: "accepted",
-      text: "a1 resolvido: a Factory vai verificar de novo. Ainda impede o Trabalho: ele está interrompido (`factory ticket acme/a#41 resume`); a2: A Factory não consegue ler os registros deste Trabalho.",
+      text: "a1 resolvido: a Factory vai verificar de novo. Ainda impede o Trabalho: ele está interrompido (`factory ticket 'acme/a#41' resume`); a2: A Factory não consegue ler os registros deste Trabalho.",
     });
   });
 
@@ -209,14 +209,14 @@ describe("what the team reads of what Execution did", () => {
     await give("a1 resume minutes 120");
     expect(await after(1)).toMatchObject({
       code: "no-balance",
-      text: "Falta saldo de tempo: usou 90 de 120 minutos. Use `factory ticket acme/a#41 a1 resume minutes <n>`, com um número maior que 90. O que já mudou: limite de tempo de 90 para 120 minutos.",
-      next: "factory ticket acme/a#41 a1 resume minutes <n>",
+      text: "Falta saldo de tempo: usou 90 de 120 minutos. Use `factory ticket 'acme/a#41' a1 resume minutes <n>`, com um número maior que 90. O que já mudou: limite de tempo de 90 para 120 minutos.",
+      next: "factory ticket 'acme/a#41' a1 resume minutes <n>",
     });
     lacking = "reserve-time";
     await give("a1 resume");
     expect(await after(1)).toMatchObject({
       code: "no-balance",
-      next: "factory ticket acme/a#41 limit minutes <n>",
+      next: "factory ticket 'acme/a#41' limit minutes <n>",
     });
     stopActs.proceed = proceed;
   });

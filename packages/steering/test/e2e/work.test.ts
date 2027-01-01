@@ -64,7 +64,7 @@ scenarios(import.meta.filename, begin, {
     { shown, module },
     form,
   ) => {
-    const line = `factory ticket acme/a${reference} ${form} <n>`;
+    const line = `factory ticket 'acme/a${reference}' ${form} <n>`;
     expect((await shown()).acts[0]).toBe(line);
     const ticket = await module().ticketSituation.read({ ticket: `acme/a${reference}` });
     expect(ticket).toMatchObject({

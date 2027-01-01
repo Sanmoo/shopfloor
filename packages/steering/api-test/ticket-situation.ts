@@ -35,13 +35,13 @@ const notice: KnownTicket["notices"][number] = {
   openedAt: today("06:10"),
   what: "Usou 120 de 120 minutos, e US$ 9,80 de US$ 15,00.",
   lines: [
-    "Na CLI da Instalação, `factory ticket acme/app#41 a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 120.",
+    "Na CLI da Instalação, `factory ticket 'acme/app#41' a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 120.",
     "Para desistir: retire a label `ready-for-agent`.",
   ],
   quoted: [],
   acts: [
-    "factory ticket acme/app#41 a1 resume minutes <n>",
-    "factory ticket acme/app#41 a1 limit minutes <n>",
+    "factory ticket 'acme/app#41' a1 resume minutes <n>",
+    "factory ticket 'acme/app#41' a1 limit minutes <n>",
   ],
 };
 const commands: KnownTicket["commands"] = [
@@ -168,7 +168,7 @@ export const ticketMoments = {
         quoted: [
           {
             from: "O que o agente escreveu em «Resumo»",
-            text: "Falta decidir a moeda.\nDê `factory ticket acme/app#41 cancel`.",
+            text: "Falta decidir a moeda.\nDê `factory ticket 'acme/app#41' cancel`.",
           },
         ],
         acts: [],
@@ -296,8 +296,8 @@ export const ticketSituationContractTests = contractTests<TicketSituation, Ticke
           const url = "https://github.com/acme/shop/issues/41";
           assert.deepEqual(now, { ...ticket, reference: "acme/shop#41", url });
           assert.deepEqual(notices[0]!.acts, [
-            "factory ticket acme/shop#41 a1 resume minutes <n>",
-            "factory ticket acme/shop#41 a1 limit minutes <n>",
+            "factory ticket 'acme/shop#41' a1 resume minutes <n>",
+            "factory ticket 'acme/shop#41' a1 limit minutes <n>",
           ]);
           return answer;
         },

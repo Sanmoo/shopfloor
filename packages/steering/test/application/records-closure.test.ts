@@ -13,7 +13,7 @@ test("with the Controller stopped, the line of each thing is taken, until nothin
     const answer = await create({ mode: "cli" }).recordsClosure.check();
     return answer.kind === "pending" ? answer.items.map(({ action }) => action) : answer.kind;
   };
-  const cancel = "Cancele: `factory ticket acme/a#41 cancel`.";
+  const cancel = "Cancele: `factory ticket 'acme/a#41' cancel`.";
   for (const work of [undefined, born]) {
     if (work) kept.works.set(unit, work);
     else kept.works.delete(unit);
@@ -53,7 +53,7 @@ test("what a delivery left behind: the notice, and the loss that somebody alread
       {
         subject: "Aviso do que w1 deixou por guardar em acme/a#41",
         cause: "O GitHub ainda não confirmou.",
-        action: `${wait} Se parou: \`factory ticket acme/a#41 check\`.`,
+        action: `${wait} Se parou: \`factory ticket 'acme/a#41' check\`.`,
       },
     ]),
   );

@@ -2,7 +2,7 @@
 
 ## Contexto
 
-O time conduz um Trabalho com comandos curtos: `cancel`, `limit minutes 60`, `a1 resume cost 20`. Hoje ele os dá pela CLI, depois da referência do Ticket: `factory ticket acme/app#41 cancel`. Da 0.5 em diante, vai escrevê-los também num comentário do Ticket, com as mesmas palavras.
+O time conduz um Trabalho com comandos curtos: `cancel`, `limit minutes 60`, `a1 resume cost 20`. Hoje ele os dá pela CLI, depois da referência do Ticket: `factory ticket 'acme/app#41' cancel`. Da 0.5 em diante, vai escrevê-los também num comentário do Ticket, com as mesmas palavras.
 
 Quem decide o que um comando faz é o módulo Condução, dono do Ticket e do Trabalho. Falta decidir em que forma o comando chega até ele.
 

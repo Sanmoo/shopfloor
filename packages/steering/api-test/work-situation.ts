@@ -20,7 +20,7 @@ const ticket: TicketRef = {
   title: "Somar dois números",
   url: "https://github.com/acme/app/issues/41",
 };
-const line = (text: string) => `factory ticket acme/app#41 ${text}`;
+const line = (text: string) => `factory ticket 'acme/app#41' ${text}`;
 const limits = [line("limit minutes <n>"), line("limit cost <n>")];
 const ofNotice = [line("a1 resume minutes <n>"), line("a1 limit minutes <n>")];
 /** What a Work that goes on takes. */

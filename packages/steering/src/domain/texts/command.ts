@@ -1,6 +1,7 @@
 import { type Form, forms, type Limit, type Written } from "../commands/command.ts";
 
-const lineOf = (ticket: string, form: string): string => `factory ticket ${ticket} ${form}`;
+// Without the quotes, zsh with `extendedglob` takes the `#` for a pattern, and refuses the line.
+const lineOf = (ticket: string, form: string): string => `factory ticket '${ticket}' ${form}`;
 
 /** A command of the team, whole and ready to be copied. `ticket`: its reference. `form`: `a1 resume`. */
 export const commandLine: (ticket: string, form: Written) => string = lineOf;
