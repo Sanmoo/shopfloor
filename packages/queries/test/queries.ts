@@ -9,6 +9,7 @@ import { imageListStandIn } from "@factory/resources/api-test/image-list";
 import { resourceAttentionStandIn } from "@factory/resources/api-test/resource-attention";
 import { resourceFailuresStandIn } from "@factory/resources/api-test/resource-failures";
 import { slotOccupationStandIn } from "@factory/resources/api-test/slot-occupation";
+import { sampleTicket, ticketSituationStandIn } from "@factory/steering/api-test/ticket-situation";
 import type { Block, Cell } from "../src/api/types.ts";
 import { createQueries } from "../src/module.ts";
 
@@ -17,7 +18,7 @@ type Deps = Parameters<typeof createQueries>[0];
 export const c1 = "1".repeat(40);
 export const c2 = "2".repeat(40);
 
-/** An Installation whose Controller runs, in São Paulo. `views`: with what `broken` puts in the place of a contract. */
+/** An Installation whose Controller runs, in São Paulo, and that knows the ticket of the sample, without an open Work. `views`: with what `broken` puts in the place of a contract. */
 export function installation() {
   const contracts = {
     administrationFailures: administrationFailuresStandIn(),
@@ -31,7 +32,9 @@ export function installation() {
     resourceAttention: resourceAttentionStandIn(),
     resourceFailures: resourceFailuresStandIn(),
     executionFailures: executionFailuresStandIn(),
+    ticketSituation: ticketSituationStandIn(),
   };
+  contracts.ticketSituation.tickets = [sampleTicket({ openUnit: null })];
   contracts.installationView.controller = {
     state: "running",
     since: "2026-12-26T01:12:00.000Z",
@@ -62,9 +65,9 @@ export function installation() {
   };
   const logged: unknown[] = [];
   const log = (entry: unknown) => void logged.push(entry);
-  const views = (broken: Partial<Deps> = {}) =>
-    createQueries({ log, ...contracts, ...broken }).views;
-  return { ...contracts, logged, views };
+  const queries = (broken: Partial<Deps> = {}) => createQueries({ log, ...contracts, ...broken });
+  const views = (broken?: Partial<Deps>) => queries(broken).views;
+  return { ...contracts, logged, queries, views };
 }
 
 export const cause = new Error("broken");
@@ -84,6 +87,8 @@ export const failing = {
   "resource-attention.list": { resourceAttention: { list: fail } },
   "resource-failures.list": { resourceFailures: { list: fail } },
   "execution-failures.list": { executionFailures: { list: fail } },
+  "ticket-situation.list": { ticketSituation: { read: fail, list: fail } },
+  "ticket-situation.read": { ticketSituation: { read: fail, list: fail } },
 } satisfies Record<string, Partial<Deps>>;
 
 const cell = (text: string): Cell => ({ text, link: null });
@@ -98,24 +103,27 @@ export const unavailable = (context = "Administração"): Block => ({
 /** `next`: below each item, by its label. */
 export const facts = (
   heading: string | null,
-  items: Record<string, string>,
+  items: Record<string, string | Cell>,
   next: Record<string, readonly string[]> = {},
 ): Block => ({
   kind: "facts",
   heading,
   items: Object.entries(items).map(([label, value]) => ({
     label,
-    value: cell(value),
+    value: typeof value === "string" ? cell(value) : value,
     next: next[label] ?? [],
   })),
 });
 export const damaged = (text: string): Block => ({ kind: "note", tone: "bad", text });
-/** `next`: the line below each row, or none. */
+/** `next`: what is below each row, or null. */
 export const table = (
   heading: string | null,
   columns: readonly string[],
   rows: readonly (readonly string[])[],
-  { empty = null, next = [] }: { empty?: string | null; next?: readonly (string | null)[] } = {},
+  {
+    empty = null,
+    next = [],
+  }: { empty?: string | null; next?: readonly (string | readonly string[] | null)[] } = {},
 ): Block => ({
   kind: "table",
   heading,
