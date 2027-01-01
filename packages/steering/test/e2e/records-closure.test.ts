@@ -74,7 +74,7 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
     // Nobody observes it any more.
     asksToEnter: false,
     effects: [
-      owe(1, { type: "cancellation" } as Intention),
+      owe(1, { type: "cancellation", cycle: 1 } as Intention),
       // It stopped without an answer: nobody knows whether it is there.
       owe(2, label, { nextAt: null }),
       // GitHub said no, and it is over.
@@ -87,7 +87,7 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
   tickets.update(loose, (one) => ({
     ...given(one, { id: "1", by: "ana", at: today("07:00"), text: "cancel", asks }),
     // Its Work ended: the next step only ends it.
-    effects: [owe(5, { type: "claim", unit: "before" } as Intention)],
+    effects: [owe(5, { type: "claim", cycle: 1, unit: "before" } as Intention)],
   }));
   const open = ticket(50, "", { unit: "unit 50" });
   work("unit 50", workOf(open, 50));
@@ -95,7 +95,7 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
     ...one,
     notices: { last: 1, open: [notices.limit, { ...notices.elsewhere, id: "other" }], closed: [] },
     effects: [
-      owe(6, { type: "claim", unit: "unit 50" } as Intention),
+      owe(6, { type: "claim", cycle: 1, unit: "unit 50" } as Intention),
       { ...owe(7, { type: "notice" }), id: notices.limit.id },
       { ...owe(8, { type: "notice" }), id: "other" },
     ],
@@ -127,8 +127,8 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
       goesOn(42, 2),
       { subject: ofWork(43), cause: "Não terminou.", action: wait },
       { subject: ofWork(44), cause: "Falta avisar os outros módulos.", action: wait },
-      unconfirmed("Comentário de cancelamento", 45),
-      unconfirmed("Retirada da label", 45),
+      unconfirmed("Comentário de cancelamento de w1", 45),
+      unconfirmed("Retirada da label `ready-for-agent`", 45),
       unconfirmed("Fechamento do Ticket", 45),
       {
         subject: "Comando `cancel` em acme/app#46",
@@ -138,9 +138,9 @@ test("one item for each thing that is missing, and who solves it", async (t) => 
       // No command reaches it: its ticket cannot be read.
       { subject: ofWork(48), cause: "Não terminou.", action: repair },
       goesOn(50),
-      unconfirmed("Reivindicação", 50),
-      unconfirmed("Aviso a1", 50),
-      unconfirmed("Aviso", 50),
+      unconfirmed("Reivindicação de w1", 50),
+      unconfirmed("Comentário do Aviso a1", 50),
+      unconfirmed("Comentário de um Aviso", 50),
       { subject: ofWork(51), cause: "Não terminou.", action: wait },
       goesOn(52),
       damaged(ofWork(47)),

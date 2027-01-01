@@ -1,5 +1,6 @@
 import type { Reply } from "../commands/given.ts";
 import type { Effect } from "../ticket/effect.ts";
+import type { Ticket } from "../ticket/ticket.ts";
 import type { FailedStep } from "../work/work.ts";
 import { savedText } from "./notice-reply.ts";
 import { inOneLine, quoted } from "./parts.ts";
@@ -8,13 +9,14 @@ import { accepted, offered } from "./reply.ts";
 const done = (name: string): string => `${name}: resolvido.`;
 const notYet = (name: string, why: string): string => `${name}: ainda não: ${why}.`;
 
-/** `notice`: the number of the one that it is about, if that is what it is. */
-export function effectName({ intention }: Effect, notice: number | null): string {
+export function effectName({ notices }: Ticket, { id, intention }: Effect): string {
   switch (intention.type) {
     case "claim":
       return `Reivindicação de w${intention.cycle}`;
-    case "notice":
-      return notice === null ? "Comentário de um Aviso" : `Comentário do Aviso a${notice}`;
+    case "notice": {
+      const number = notices.open.find((notice) => notice.id === id)?.number;
+      return number ? `Comentário do Aviso a${number}` : "Comentário de um Aviso";
+    }
     case "left-at-risk":
       return `Aviso do que w${intention.cycle} deixou por guardar`;
     case "cancellation":

@@ -1,10 +1,10 @@
 import type { RecordsClosure } from "@factory/administration/api/records-closure";
 import type { Item } from "@factory/administration/api/types";
+import { effectName } from "../domain/texts/check.ts";
 import { commandLine } from "../domain/texts/command.ts";
 import { quoted } from "../domain/texts/parts.ts";
 import type { Given } from "../domain/commands/given.ts";
 import { carrying, undecided } from "../domain/ticket/commands.ts";
-import type { Effect } from "../domain/ticket/effect.ts";
 import { lastingEffects } from "../domain/ticket/effects.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
 import { owedReceivers, type Work } from "../domain/work/work.ts";
@@ -13,25 +13,6 @@ import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts"
 // The records are closed with the Controller stopped, and then nothing goes on by itself.
 const wait = "Inicie o Controlador e espere.";
 const howToRepair = "Siga «Registro estragado», no guia de instalação.";
-
-function nameOf({ notices }: Ticket, { id, intention }: Effect): string {
-  switch (intention.type) {
-    case "claim":
-      return "Reivindicação";
-    case "notice": {
-      const number = notices.open.find((notice) => notice.id === id)?.number;
-      return number ? `Aviso a${number}` : "Aviso";
-    }
-    case "admission-label":
-      return "Retirada da label";
-    case "cancellation":
-      return "Comentário de cancelamento";
-    case "left-at-risk":
-      return `Aviso do que w${intention.cycle} deixou por guardar`;
-    case "close":
-      return "Fechamento do Ticket";
-  }
-}
 
 /** Without its authorization, a Work cancels itself as soon as it goes on. One whose ticket was closed first asks whether it was delivered. */
 const isLeaving = ({ open }: Ticket): boolean => {
@@ -75,7 +56,7 @@ function missingInTicket(ticket: Ticket, hasSource: boolean): readonly Item[] {
     ...lastingEffects(ticket)
       .filter(({ refusal, nextAt }) => nextAt !== null || (refusal === null && hasSource))
       .map((effect) => ({
-        subject: `${nameOf(ticket, effect)} em ${reference}`,
+        subject: `${effectName(ticket, effect)} em ${reference}`,
         cause: "O GitHub ainda não confirmou.",
         action: `${wait} Se parou: \`${commandLine(reference, "check")}\`.`,
       })),
