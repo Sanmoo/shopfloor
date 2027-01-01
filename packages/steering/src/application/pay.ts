@@ -1,3 +1,4 @@
+import type { PullRequestActs } from "@factory/engineering/api/pull-request-acts";
 import type { WorkUnits } from "@factory/engineering/api/work-units";
 import type { RunControl } from "@factory/execution/api/run-control";
 import type { RunReserve } from "@factory/execution/api/run-reserve";
@@ -20,7 +21,7 @@ export function createPay({
   works,
   tellOutcome,
   execution: { runControl, runReserve, stopActs, runUnits },
-  engineering: { workUnits },
+  engineering: { workUnits, pullRequestActs },
   resources: { slots },
   ask,
 }: {
@@ -33,7 +34,10 @@ export function createPay({
     readonly stopActs: StopActs;
     readonly runUnits: RunUnits;
   };
-  readonly engineering: { readonly workUnits: WorkUnits };
+  readonly engineering: {
+    readonly workUnits: WorkUnits;
+    readonly pullRequestActs: PullRequestActs;
+  };
   readonly resources: { readonly slots: Slots };
   readonly ask: Ask;
 }) {
@@ -64,6 +68,10 @@ export function createPay({
         return answer.kind === "conflict"
           ? ({ kind: "has-unit", branch: null } as const)
           : ({ kind: "has-no-unit" } as const);
+      }
+      case "block": {
+        const { block } = readWork(works, unit);
+        return pullRequestActs.informWorkBlock({ unit, version: due.number, text: block! });
       }
       case "outcome":
         return { kind: "found", found: await tellOutcome.find(unit) } as const;
@@ -132,6 +140,9 @@ export function createPay({
           throw new Error(
             `${keyOf(due)} of the Work ${unit} was asked for before as something else`,
           );
+        case "too-long":
+        case "reserved-marker":
+          throw new Error(`Engineering did not take the block of the Work ${unit}: ${answer.kind}`);
         case "invalid":
           throw new Error(`${keyOf(due)} of the Work ${unit} was refused: ${answer.reason}`);
         case "final": {
@@ -157,6 +168,8 @@ export function createPay({
         case "ending":
         case "ended":
         case "recorded":
+        // The comment stays as it was.
+        case "unit-ended":
           works.update(unit, (work) => paid(work, due));
           return undefined;
       }

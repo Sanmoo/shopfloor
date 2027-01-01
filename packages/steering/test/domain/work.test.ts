@@ -14,6 +14,7 @@ import {
   resumed,
   runAsked,
   runOver,
+  showing,
   spentOf,
   type Standing,
   type Work,
@@ -229,6 +230,19 @@ test("the spent of each run that is over counts once", () => {
     costMicroUsd: 6_400_000,
     unknownMessages: 2,
   });
+});
+
+test("what the comment of the pull request says is owed once, as it is now, and before the end of the unit", () => {
+  const work = newWork("github:1:7");
+  expect(showing(work, "one")).toBe(work);
+  const one = showing(registered(work, "b"), "one");
+  expect(showing(one, "one")).toBe(one);
+  const last = showing(ended(canceled(one, elsewhere), first), "two");
+  expect(last.block).toBe("two");
+  expect(last.debts.queue.filter(({ to }) => to === "engineering")).toMatchObject([
+    { kind: "block", number: 4 },
+    { kind: "unit-ended" },
+  ]);
 });
 
 test("a reserve is owed in the next version, only of the current run", () => {

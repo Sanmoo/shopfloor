@@ -704,7 +704,7 @@ describe("a fall", () => {
     return falls;
   }
   const everyOne = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
-  const writesOfStory = 40;
+  const writesOfStory = 53;
   const callsOfStory = 19;
   const afterCalls = everyOne(callsOfStory).map((calls) => ({ calls }));
   const falls = [
@@ -821,7 +821,7 @@ describe("a run that Execution refused, and that a late request began all the sa
     return { ...place, falls, done, late: late!, open: open(), work: workOf(41) };
   }
 
-  const writesOfStory = 21;
+  const writesOfStory = 30;
   test("the story has as many writes as the falls below", async () => {
     expect((await tell(null)).done).toBe(writesOfStory);
   });

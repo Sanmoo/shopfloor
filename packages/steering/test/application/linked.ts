@@ -157,7 +157,9 @@ export async function linked() {
   for (const [subject, functions] of Object.entries(subjects))
     for (const [name, member] of Object.entries(functions)) {
       const isCall =
-        /^(read\w*|(request|end|register|implement|set(Level)?|check|provide\w+|send)$)/.test(name);
+        /^(read\w*|(request|end|register|implement|set(Level)?|check|provide\w+|inform\w+|send)$)/.test(
+          name,
+        );
       if (typeof member !== "function" || !isCall) continue;
       const real = member as (request: object) => Promise<{ kind: string }>;
       const called = async (request: Call["request"]) => {
@@ -335,6 +337,7 @@ export async function linked() {
       const change = changeSituation.kept.get(unit) as ReturnType<typeof sampleChange>;
       changeSituation.kept.set(unit, { ...change, effects } as typeof change);
       if (!integration.kind.startsWith("integrated")) return;
+      engineering.pullRequestActs.last.add(unit);
       merged.set(unit, { isTold: false });
       if (isGoing && integration.kind === "integrated") judged.mergedBeforeEnd.add(unit);
       if (isWatched) tellMerge(unit);

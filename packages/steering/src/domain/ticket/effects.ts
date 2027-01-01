@@ -48,6 +48,13 @@ export const withoutEffect = (ticket: Ticket, id: string): Ticket => ({
   effects: ticket.effects.filter((effect) => effect.id !== id),
 });
 
+/** A reading showed it. `comment`: its identity, or null when it is none. */
+export function confirmed(ticket: Ticket, id: string, comment: number | null): Ticket {
+  const { notices } = ticket;
+  const open = notices.open.map((notice) => (notice.id === id ? { ...notice, comment } : notice));
+  return withoutEffect({ ...ticket, notices: { ...notices, open } }, id);
+}
+
 export const withoutEffects = (ticket: Ticket): Ticket => ({ ...ticket, effects: [] });
 
 /** The Factory writes nothing more in it. */

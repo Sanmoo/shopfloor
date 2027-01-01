@@ -8,6 +8,7 @@ import {
   changeSituationStandIn,
   sampleChange,
 } from "@factory/engineering/api-test/change-situation";
+import { pullRequestActsStandIn } from "@factory/engineering/api-test/pull-request-acts";
 import { preservationRiskStandIn } from "@factory/engineering/api-test/preservation-risk";
 import { pullRequestIntegrationStandIn } from "@factory/engineering/api-test/pull-request-integration";
 import { readinessSituationStandIn } from "@factory/engineering/api-test/readiness-situation";
@@ -54,12 +55,20 @@ function engineeringStandIn() {
     return answer;
   };
   const preservationRisk = preservationRiskStandIn();
+  const pullRequestActs = pullRequestActsStandIn();
+  const end = workUnits.end.bind(workUnits);
+  workUnits.end = async (request) => {
+    const answer = await end(request);
+    pullRequestActs.ended.add(request.unit);
+    return answer;
+  };
   return {
     workUnits,
     changeSituation,
     readinessSituation,
     pullRequestIntegration,
     preservationRisk,
+    pullRequestActs,
   };
 }
 

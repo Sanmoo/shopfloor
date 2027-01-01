@@ -61,6 +61,7 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
           silentSince: null,
           unreadSince: null,
           commands: [],
+          block: null,
           shown: { code: "queued", text: "na fila", since: "2026-12-26T10:00:00.000Z" },
         },
       ],
@@ -96,14 +97,14 @@ test("a batch that fails suspends the Work, without a write in the ticket, and t
   await clock.advance(minute);
   await process.look();
   expect(await process.control()).toEqual([
-    [`work/${unit}`, "control", "active,authorization-inconclusive,,running"],
+    [`work/${unit}`, "control", "active,authorization-inconclusive,,running,0"],
   ]);
   expect(work().currentRun).toMatchObject({ level: "suspended", version: 1 });
 
   tracker.refuse = () => null;
   await clock.advance(2 * minute);
   await process.look();
-  expect(await process.control()).toEqual([[`work/${unit}`, "control", "active,,running"]]);
+  expect(await process.control()).toEqual([[`work/${unit}`, "control", "active,,running,0"]]);
   expect(work()).toMatchObject({ restrictions: [], currentRun: { level: "free", version: 2 } });
   expect([...kept.tickets.values()]).toEqual(before);
 });

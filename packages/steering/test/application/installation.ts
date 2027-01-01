@@ -135,7 +135,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const evaluate = createEvaluate(shared);
     const send = createSend({ ...shared, tracker, isHeard: evaluate.isHeard });
     const contest = createContest({ ...shared, newId });
-    const start = createStart({ ...shared, contents, evaluate });
+    const start = createStart({ ...shared, contents, evaluate, debts });
     const integration = createIntegration(shared);
     const readPrevious = createPrevious({
       ...shared,
@@ -220,7 +220,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       tell: evaluate.tell,
       /** What the loop does in one look at the pull requests for the end of a Work. Answers with what it did. */
       readPullRequests: () => doAll("integration/"),
-      ...createListening({ works, wake: evaluate.tell, now }),
+      ...createListening({ works, control, wake: evaluate.tell, now }),
       checkAgain: control.checkAgain,
       plan: planOf,
       objects: work.objects,

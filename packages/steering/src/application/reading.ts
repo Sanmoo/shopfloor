@@ -15,7 +15,8 @@ export type Seen =
   | Refusal
   /** The ticket left the source, or was deleted. */
   | { readonly kind: "gone" }
-  | { readonly kind: "there" }
+  /** `comment`: its identity, or null when it is none. */
+  | { readonly kind: "there"; readonly comment: number | null }
   /** The step may not read more. */
   | { readonly kind: "partial"; readonly pass: Pass }
   | {
@@ -82,7 +83,8 @@ export function readerOf(
       left -= 1;
       const page = await tracker.readComments({ ...place, from, purpose, signal });
       if (page.kind !== "read") return page;
-      if (publicationIn(page.comments, effect.id)) return { kind: "there" };
+      const found = publicationIn(page.comments, effect.id);
+      if (found) return { kind: "there", comment: found.id };
       const newest = page.comments.map(({ createdAt }) => createdAt).reduce(later, from ?? "");
       if (!page.hasMore)
         return { kind: "absent", place, label: null, startedAt, readTo: newest || null };
@@ -109,7 +111,7 @@ export function readerOf(
         );
       const label = labelIn(item, effect);
       const isDone = effect.intention.type === "close" ? !item.isOpen : label === null;
-      if (isDone) return { kind: "there" };
+      if (isDone) return { kind: "there", comment: null };
       return { kind: "absent", place, label, startedAt, readTo: null };
     },
 

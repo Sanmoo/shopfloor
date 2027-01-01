@@ -21,6 +21,8 @@ export type Owed =
     }
   /** Of a Work that has to end: it asked for it before, and nobody knows whether Engineering has the unit. */
   | { readonly to: "engineering"; readonly kind: "registration" }
+  /** What the comment of the pull request says of the Work. The text is in the Work, as it is now. */
+  | { readonly to: "engineering"; readonly kind: "block" }
   /** Engineering hears it first, and only then Execution is owed it. */
   | {
       readonly to: "engineering" | "execution";
@@ -39,10 +41,14 @@ export type Debts = { readonly last: number; readonly queue: readonly Debt[] };
 export const noDebts: Debts = { last: 0, queue: [] };
 
 export function withDebt({ last, queue }: Debts, owed: Owed): Debts {
-  const number = last + 1;
-  // The ticket hears only the last outcome.
-  const others = queue.filter(({ kind }) => kind !== "outcome" || owed.kind !== "outcome");
-  return { last: number, queue: [...others, { ...owed, number }] };
+  const debt = { ...owed, number: last + 1 };
+  const isOnlyLast = owed.kind === "outcome" || owed.kind === "block";
+  const others = queue.filter(({ kind }) => !isOnlyLast || kind !== owed.kind);
+  // Once Engineering hears that the unit ended, it takes no block.
+  return {
+    last: debt.number,
+    queue: owed.kind === "block" ? [debt, ...others] : [...others, debt],
+  };
 }
 
 /** Without what nobody has to hear any more, now that the current run is over: only of it may there be any. */

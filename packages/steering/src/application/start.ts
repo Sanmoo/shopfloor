@@ -15,6 +15,7 @@ import { registered, registering, type Start, type Work } from "../domain/work/w
 import type { Ask } from "./ask.ts";
 import type { createControl } from "./control.ts";
 import type { createEvaluate } from "./evaluate.ts";
+import type { createPay } from "./pay.ts";
 import type { Contents, CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { readTicket, registrationOf } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
@@ -33,6 +34,7 @@ export function createStart(deps: {
   readonly contents: Contents;
   readonly control: Pick<ReturnType<typeof createControl>, "settle">;
   readonly evaluate: Pick<ReturnType<typeof createEvaluate>, "run" | "pending">;
+  readonly debts: Pick<ReturnType<typeof createPay>, "pay">;
   readonly operatingCondition: OperatingCondition;
   readonly engineering: { readonly workUnits: WorkUnits };
   readonly execution: { readonly workRuns: WorkRuns };
@@ -147,6 +149,9 @@ export function createStart(deps: {
       return undefined;
     }
     if (!(await prepare(unit, run, signal))) return undefined;
+    // The comment of the pull request says something of the Work from the beginning.
+    control.settle(unit);
+    await deps.debts.pay(unit, "engineering", signal);
     // What the last evaluation found may be old: since then somebody may not answer any more, or this Controller just started.
     await evaluate.run(unit, signal);
     // Something happened while they answered, and nobody knows yet what follows from it.

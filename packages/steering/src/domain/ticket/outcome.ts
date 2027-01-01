@@ -4,6 +4,7 @@ import { concluded } from "./commands.ts";
 import type { Intention } from "./effect.ts";
 import { owing } from "./effects.ts";
 import type { Fact } from "./observation.ts";
+import { mayBeRead } from "./notices.ts";
 import { type Ticket, unitEnded } from "./ticket.ts";
 
 type OwnCause = Exclude<Cancellation["cause"], { cycle: number }>["code"];
@@ -29,11 +30,9 @@ const withDelivery = (ticket: Ticket, { unit, cycle, pullRequest }: Heard): Tick
 });
 
 /** What the team reads, or nothing: in a ticket that left the source the Factory does not write. */
-function cancellationOf(
-  { delivered, observation: { item } }: Ticket,
-  heard: Heard,
-  label: string,
-): readonly Intention[] {
+function cancellationOf(ticket: Ticket, heard: Heard, label: string): readonly Intention[] {
+  const { delivered, observation, notices } = ticket;
+  const { item } = observation;
   const { unit, cycle, cause, pullRequest, code, isAtRisk, nextLabel } = heard;
   if (cause.code === "out-of-source") return [];
   // Whoever canceled it, with a delivery this is what matters from now on.
@@ -51,7 +50,9 @@ function cancellationOf(
     pullRequest,
     code,
     isAtRisk,
-    superseded: [],
+    superseded: notices.open.flatMap((notice) =>
+      notice.number !== null && mayBeRead(ticket, notice) ? `a${notice.number}` : [],
+    ),
   };
   return [shown];
 }

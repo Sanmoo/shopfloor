@@ -11,6 +11,7 @@ import {
 } from "../domain/ticket/effect.ts";
 import {
   bodyOf,
+  confirmed,
   effectOf,
   holds,
   isOutOfSource,
@@ -60,6 +61,8 @@ export function createSend(deps: {
     tickets.update(id, (ticket) => readTo(withEffect(ticket, effect), newest));
   const end = (id: string, effect: Effect) =>
     tickets.update(id, (ticket) => withoutEffect(ticket, effect.id));
+  const finish = (id: string, effect: Effect, { comment }: Extract<Seen, { kind: "there" }>) =>
+    tickets.update(id, (ticket) => confirmed(ticket, effect.id, comment));
   const endAll = (id: string) => tickets.update(id, withoutEffects);
 
   /** Nothing was learned, or nothing left. A limit does not take a step. */
@@ -83,7 +86,7 @@ export function createSend(deps: {
   async function confirmSent({ id, reader }: Step, effect: Effect, seen: Absent) {
     save(id, effect);
     const again = await reader.lookAgain(effect, seen);
-    if (again.kind === "there") end(id, effect);
+    if (again.kind === "there") finish(id, effect, again);
     else save(id, stepped(effect, now()));
   }
 
@@ -147,7 +150,7 @@ export function createSend(deps: {
       case "gone":
         return endAll(id);
       case "there":
-        return end(id, effect);
+        return finish(id, effect, seen);
       case "partial":
         return save(id, stepped({ ...effect, pass: seen.pass }, now()));
       case "limited":
