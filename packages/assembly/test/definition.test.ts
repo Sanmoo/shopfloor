@@ -1,7 +1,7 @@
-import { generateKeyPairSync } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { writeKey } from "./definition-repository.ts";
 import { installationFor, onlyPrograms } from "./installation.ts";
 
 test("GitHub is asked with the App of the Configuration, and without its key nothing leaves the machine", async (t) => {
@@ -22,13 +22,7 @@ test("GitHub is asked with the App of the Configuration, and without its key not
   expect(fetch).not.toHaveBeenCalled();
 
   // With it, the same line asks: this is the way that it would leave by.
-  const { privateKey } = generateKeyPairSync("rsa", {
-    modulusLength: 2048,
-    privateKeyEncoding: { type: "pkcs8", format: "pem" },
-    publicKeyEncoding: { type: "spki", format: "pem" },
-  });
-  await mkdir(join(root, "credentials"));
-  await writeFile(join(root, "credentials/github-app.pem"), privateKey, { mode: 0o600 });
+  await writeKey(root);
   const { out, ...ended } = (await line("factory definition check")) as { out: string };
   expect(ended).toMatchObject({ code: 3 });
   expect(out).toContain("O GitHub não emitiu o token de acesso: a conexão caiu.");

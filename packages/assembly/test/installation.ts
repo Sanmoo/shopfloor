@@ -94,11 +94,12 @@ export async function installationFor(t: TestContext) {
   let definition: Created["definition"];
   let resources: Created["resources"];
   let execution: Created["execution"];
+  let engineering: Created["engineering"];
   const ofTheRelease = {
     ...here,
     async create(context, open) {
       const created = await modules.create(context, open);
-      ({ administration, definition, resources, execution } = created);
+      ({ administration, definition, resources, execution, engineering } = created);
       return created;
     },
   } satisfies Modules;
@@ -213,13 +214,14 @@ export async function installationFor(t: TestContext) {
         definition: Created["definition"],
         resources: Created["resources"],
         execution: Created["execution"],
+        engineering: Created["engineering"],
       ) => Promise<unknown> = async () => {},
     ) => {
       const { code, started, stop } = start(change);
       let worked: Promise<unknown> | undefined;
       const run = async () => {
         await started();
-        worked = work(administration, definition, resources, execution);
+        worked = work(administration, definition, resources, execution, engineering);
         await worked;
         await stop();
       };
