@@ -53,8 +53,10 @@ export type OwnPullRequestRepository = {
   read(unit: string): OwnPullRequest | "damaged" | undefined;
   /** Creates it, or takes the place of what was there. Throws if another unit has the same pull request. */
   save(unit: string, own: OwnPullRequest): void;
-  /** The ones that a cycle reads: of a unit that goes on, or already merged. By the repository. Without the ones whose record cannot be read. */
+  /** The ones that a cycle reads: of a unit that goes on, or merged. Not after the outcome of the merge. By the repository. Without the ones whose record cannot be read. */
   followed(): readonly Followed[];
+  /** The units where somebody still has to find out the outcome of a merge, or to tell it. The same. */
+  unsettled(): readonly string[];
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
 };
@@ -210,6 +212,7 @@ export type PullRequestReadings = {
   read(
     nodes: readonly string[],
     signal: AbortSignal,
+    purpose: "periodic" | "on-demand",
   ): Promise<
     | { readonly kind: "read"; readonly found: ReadonlyMap<string, Sighting> }
     | Exclude<Reading, { readonly kind: "read" }>
@@ -245,9 +248,9 @@ export type LocalRepositories = {
   has(number: number): boolean;
   /** The first copy, whole or nothing. Throws, and changes nothing, if the repository is already there. */
   copy(from: Remote): Promise<{ readonly kind: "copied" } | NotBrought>;
-  /** Brings the tip of the branch, and keeps it for the unit. `damaged`: another try will not work either. */
+  /** Brings the tip of the branch, and keeps it for the unit. `unit`: null when none needs it after the next tip comes. `damaged`: another try will not work either. */
   fetch(
-    from: Remote & { readonly unit: string },
+    from: Remote & { readonly unit: string | null },
   ): Promise<
     { readonly kind: "kept"; readonly commit: string } | { readonly kind: "damaged" } | NotBrought
   >;
@@ -283,6 +286,15 @@ export type LocalRepositories = {
     },
     take: (into: string) => Promise<{ readonly kind: "done" } | NotTaken>,
   ): Promise<{ readonly kind: "kept" | "damaged" | "full" | "failed" } | NotTaken>;
+  /** Whether `commit` is `tip`, or comes before it. It may not even be here. `failed`: nobody knows. */
+  includes(what: {
+    readonly number: number;
+    readonly tip: string;
+    readonly commit: string;
+    /** false: a "no" would change nothing. Then, one that is not here is `failed`, and nobody reads all the history. */
+    readonly canDeny: boolean;
+    readonly signal: AbortSignal;
+  }): Promise<{ readonly kind: "yes" | "no" | "failed" }>;
   /** The commits that `commit` has and none of `without` does. `isRelated`: they have one in common. */
   commitsIn(
     range: Omit<Range, "without"> & { readonly without: readonly string[] },

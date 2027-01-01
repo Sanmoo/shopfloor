@@ -37,7 +37,7 @@ async function following(t: TestContext, count: number, repositories: number) {
     const url = `https://github.com/${repository.name}/pull/${number}`;
     pullRequests.save(unit, {
       tip: null,
-      linked: { number, node, url, state: "open", readAt: null },
+      linked: { number, node, url, state: "open", readAt: null, merge: null },
     });
     open.push({ unit, one });
   }
@@ -68,12 +68,14 @@ async function following(t: TestContext, count: number, repositories: number) {
       expect(provider.problems).toEqual([]);
       expect(logged).toEqual([]);
       expect((await place.module().engineeringFailures.list()).failures).toEqual([]);
-      for (const row of database.read.all("SELECT document, node, is_merged FROM pull_requests")) {
+      for (const row of database.read.all(
+        "SELECT document, node, integration FROM pull_requests",
+      )) {
         const { document, ...columns } = row;
         const { linked } = JSON.parse(String(document)) as OwnPullRequest;
         expect(columns).toEqual({
           node: linked!.node,
-          is_merged: Number(linked!.state === "merged"),
+          integration: linked!.merge && "undetermined",
         });
       }
     },

@@ -65,9 +65,42 @@ export async function commitOnly(
   return await commit(cwd, ref, "x", ["deleteall\n", ...Object.entries(files).map(modified)]);
 }
 
-/** One more commit in the branch, which may not exist yet, with another content in `code.txt`. Answers it. */
-export async function commitTo(cwd: string, ref: string, content: string): Promise<string> {
-  return await commit(cwd, ref, content, [modified(["code.txt", content])]);
+/** One more commit in the branch, which may not exist yet, with another content in one file. Answers it. */
+export async function commitTo(
+  cwd: string,
+  ref: string,
+  content: string,
+  path = "code.txt",
+): Promise<string> {
+  return await commit(cwd, ref, content, [modified([path, content])]);
+}
+
+const team = ["-c", "user.name=Team", "-c", "user.email=team@example.invalid"];
+/** The three ways that GitHub has to bring a branch to another one. Answers the commit that it says that brought it: the last one. */
+export async function mergeTo(
+  cwd: string,
+  into: string,
+  head: string,
+  way: "merge" | "squash" | "rebase",
+): Promise<string> {
+  /** What `from` changed since `base`, over `onto`. */
+  async function bring(from: string, base: string, onto: string, parents: readonly string[]) {
+    const merged = ["merge-tree", "--write-tree", `--merge-base=${base}`, onto, from];
+    const tree = await git(cwd, merged);
+    const args = ["commit-tree", tree, "-m", way, ...parents.flatMap((each) => ["-p", each])];
+    return await git(cwd, [...team, ...args]);
+  }
+  let tip = await git(cwd, ["rev-parse", into]);
+  const start = await git(cwd, ["merge-base", into, head]);
+  if (way === "rebase") {
+    const own = await git(cwd, ["rev-list", "--reverse", `${start}..${head}`]);
+    for (const each of own.split("\n")) tip = await bring(each, `${each}^`, tip, [tip]);
+  } else {
+    const last = await git(cwd, ["rev-parse", head]);
+    tip = await bring(head, start, tip, way === "merge" ? [tip, last] : [tip]);
+  }
+  await git(cwd, ["update-ref", into, tip]);
+  return tip;
 }
 
 async function commit(cwd: string, ref: string, message: string, changes: readonly string[]) {

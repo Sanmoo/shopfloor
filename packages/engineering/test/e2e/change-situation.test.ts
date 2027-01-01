@@ -47,6 +47,12 @@ changeSituationContractTests("stand-in", async () => {
       change({ publishedVersion: 1, pullRequest, readAt: later });
       return { ...pullRequest, readAt: later };
     },
+    async merge() {
+      const [since, nextAt] = ["2026-12-26T10:11:00.000Z", "2026-12-26T10:12:00.000Z"];
+      const effect = { effect: "u1/integration", type: "integration", since, nextAt } as const;
+      change({ readAt: since, effects: [{ ...effect, lastCheckedAt: since }] });
+      return { since, nextAt };
+    },
     async fail() {
       failed(at);
       return { episode, commit };
@@ -112,6 +118,25 @@ changeSituationContractTests("real", async (t) => {
           const answer = await place.module().changeSituation.read({ unit: w1 });
           assert(answer.kind === "known" && answer.readAt !== null);
           return { ...pullRequest, readAt: answer.readAt };
+        },
+        { timeout: 9_000, interval: 5 },
+      );
+    },
+    async merge() {
+      // GitHub does not say which commit it is.
+      place.state.repositories[0]!.pullRequests[0]!.state = "merged";
+      await place.clock.advance(60_000);
+      return await vi.waitFor(
+        async () => {
+          const { readinessSituation, changeSituation } = place.module();
+          const readiness = await readinessSituation.read({ unit: w1 });
+          assert(readiness.kind === "known" && readiness.state === "integrated");
+          const change = await changeSituation.read({ unit: w1 });
+          const since = change.kind === "known" && change.readAt;
+          assert(since);
+          const [cycle] = database.read.all("SELECT started_at FROM cycle");
+          const next = Temporal.Instant.from(String(cycle!["started_at"])).add({ minutes: 1 });
+          return { since, nextAt: next.toString({ fractionalSecondDigits: 3 }) };
         },
         { timeout: 9_000, interval: 5 },
       );

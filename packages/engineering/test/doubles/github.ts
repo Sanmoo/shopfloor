@@ -19,6 +19,8 @@ export type PullRequestState = {
   base: string;
   body: string;
   state: PullRequest["state"];
+  /** What GitHub says that brought it. null, or without it: GitHub does not say. */
+  mergeCommit?: string | null;
 };
 type RepositoryState = {
   number: number;
@@ -266,9 +268,12 @@ export function readingsIn(
       const found = state.repositories.flatMap((repository) =>
         (state.stale ?? repository).pullRequests
           .filter(({ node }) => nodes.includes(node) && !state.halves!.has(node))
-          .map(
-            (one) => [one.node, { sentAt, url: urlOf(repository, one), state: one.state }] as const,
-          ),
+          .map((one) => {
+            const { node, state: now_, mergeCommit: commit, base: branch } = one;
+            const isLanded = now_ === "merged" && commit;
+            const landing = isLanded ? { commit, branch, repository: repository.name } : null;
+            return [node, { sentAt, url: urlOf(repository, one), state: now_, landing }] as const;
+          }),
       );
       await state.onTheWay?.();
       return isBroken
@@ -300,7 +305,7 @@ export function worldOf(state: GitHubState): World {
     isCrossRepository: one.isFromFork,
     author: one.author,
     mergedAt: one.state === "merged" ? "2026-12-26T10:00:00Z" : null,
-    mergeCommit: null,
+    mergeCommit: one.state === "merged" && one.mergeCommit ? { oid: one.mergeCommit } : null,
     repository: { databaseId: repository.number, nameWithOwner: repository.name },
   });
   const followed = (node: string) =>

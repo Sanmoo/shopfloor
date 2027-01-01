@@ -40,7 +40,7 @@ export type LocalState = {
   /** What every delivery that arrives answers, and every reading of commits. null: it works. */
   receiving: "damaged" | "full" | "failed" | null;
   /** What of the commits cannot be read. */
-  studying: "commits" | "files" | "messages" | "workflows" | null;
+  studying: "history" | "commits" | "files" | "messages" | "workflows" | null;
 };
 
 /** The commit, and all that comes before it. */
@@ -98,7 +98,7 @@ export function localRepositoriesInMemory(
       const { tip: commit } = found;
       const { objects, refs } = at(number);
       for (const one of historyOf(commit)) objects.add(one);
-      refs.set(refOf({ unit, commit }), commit);
+      if (unit !== null) refs.set(refOf({ unit, commit }), commit);
       refs.set(`refs/targets/${from.branch}`, commit);
       writes.done += 1;
       return { kind: "kept", commit };
@@ -144,6 +144,11 @@ export function localRepositoriesInMemory(
       }
       writes.done += 1;
       return { kind: "kept" };
+    },
+    async includes({ tip, commit }) {
+      reach(writes);
+      if (state.studying === "history") return { kind: "failed" };
+      return { kind: historyOf(tip).includes(commit) ? "yes" : "no" };
     },
     async commitsIn({ commit, without }) {
       reach(writes);

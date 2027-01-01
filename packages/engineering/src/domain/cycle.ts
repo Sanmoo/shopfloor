@@ -96,19 +96,20 @@ function troubled(
 }
 
 /** After the first requests. `parts`: what to ask again now. Before the time to divide, one that failed whole blames nobody, and the next cycle asks for it again. */
-export function afterFirst(
+export function afterFirst<One extends Asked>(
   { division, startedAt }: Cycle & { readonly startedAt: string },
-  first: readonly Asked[],
-): { readonly known: Asked[]; readonly parts: Group[]; readonly division: Trouble | null } {
-  const known: Asked[] = [];
-  const unblamed: Asked[] = [];
+  first: readonly One[],
+): { readonly known: One[]; readonly parts: Group[]; readonly division: Trouble | null } {
+  const known: One[] = [];
+  const unblamed: One[] = [];
   const parts: Group[] = [];
-  for (const { group, reading } of first) {
+  for (const one of first) {
+    const { group, reading } = one;
     const smaller = divided(group);
     if (reading.kind === "failed" && smaller.length > 0) {
       parts.push(...smaller);
-      unblamed.push({ group, reading: { ...reading, kind: "not-done" } });
-    } else known.push({ group, reading });
+      unblamed.push({ ...one, reading: { ...reading, kind: "not-done" } });
+    } else known.push(one);
   }
   if (division && division.retryAt > startedAt && parts.length > 0)
     return { known: [...known, ...unblamed], parts: [], division };

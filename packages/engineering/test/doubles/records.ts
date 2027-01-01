@@ -143,10 +143,16 @@ export function pullRequestsInMemory(
       reach(writes);
       const all = [...kept].flatMap(([unit, { linked }]) => {
         const { repository, endedAt } = changes.get(unit)!;
-        const isRead = linked && (endedAt === null || linked.state === "merged");
+        const isRead = linked && (linked.merge ? linked.merge.outcome === null : endedAt === null);
         return isRead ? [{ unit, node: linked.node, repository: repository.toLowerCase() }] : [];
       });
       return all.toSorted((one, other) => one.repository.localeCompare(other.repository));
+    },
+    unsettled() {
+      reach(writes);
+      return [...kept]
+        .filter(([, { linked }]) => linked?.merge?.isTold === false)
+        .map(([id]) => id);
     },
   };
 }

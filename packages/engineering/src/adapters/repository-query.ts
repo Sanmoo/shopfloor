@@ -6,6 +6,9 @@ const denials = new Set(["NOT_FOUND", "FORBIDDEN"]);
 const typeOfError = z.string().optional().catch(undefined);
 const failure = z.object({ errors: z.array(z.object({ type: typeOfError })).min(1) });
 
+/** The 40 digits. */
+export const commitName = z.string().regex(/^[0-9a-f]{40}$/);
+
 /** `owner/name`. It becomes part of an address. */
 export const repositoryName = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
 

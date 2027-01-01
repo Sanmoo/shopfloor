@@ -61,7 +61,7 @@ test("the pull request of a version: how it is born, and who knows of it", async
     { unit: w1, run: "r1", position: "1", attempt: 1, answer: { ...done, number: 2 } },
   ]);
   const { number, url } = done.pullRequest;
-  const linked = { number, url, node: "PR_777_1", state: "open", readAt: null };
+  const linked = { number, url, node: "PR_777_1", state: "open", readAt: null, merge: null };
   expect([...place.pullRequests]).toEqual([[w1, { tip: "c1", linked }]]);
   expect(await situationsOf(place)).toMatchObject({
     publishedVersion: 1,

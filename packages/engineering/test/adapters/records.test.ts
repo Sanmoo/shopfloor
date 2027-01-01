@@ -10,6 +10,7 @@ import {
   pullRequestsIn,
   steps,
 } from "../../src/adapters/records.ts";
+import { newMerge } from "../../src/domain/merge.ts";
 import {
   attempted,
   looked,
@@ -194,6 +195,7 @@ test("no two units have the same pull request", (t) => {
     url: "https://x",
     state: "open",
     readAt: null,
+    merge: null,
   } as const;
   expect(pullRequests.read("w1")).toBeUndefined();
   for (const unit of ["w1", "w2"]) pullRequests.save(unit, { tip: "c1", linked: null });
@@ -209,7 +211,7 @@ test("no two units have the same pull request", (t) => {
   expect(pullRequests.find("w2")).toEqual({ tip: "c1", linked: null });
 });
 
-test("the ones that a cycle reads are of a unit that goes on, or were merged, and have a record that can be read", (t) => {
+test("the ones that a cycle reads are of a unit that goes on, or were merged, until the outcome, and have a record that can be read", (t) => {
   const database = databaseFor(t);
   const clock = controlledClock("2026-12-26T10:00:00.000Z");
   const changes = changesIn(database, clock);
@@ -217,17 +219,24 @@ test("the ones that a cycle reads are of a unit that goes on, or were merged, an
   const endedAt = "2026-12-26T09:00:00.000Z";
   const units = {
     "goes on": { repository: "acme/Shop" },
-    merged: { state: "merged" },
+    merged: { merge: {} },
+    "ended, and not told": { endedAt, merge: { outcome: "integrated" } },
+    told: { merge: { outcome: "integrated-elsewhere", isTold: true } },
     closed: { state: "closed", repository: "acme/a" },
     "ended, and open": { endedAt },
-    "ended, and merged": { endedAt, state: "merged" },
+    "ended, and merged": { endedAt, merge: {} },
     "only the branch": { node: null },
-    damaged: {},
+    damaged: { merge: {} },
   } as const;
   for (const [unit, other] of Object.entries(units)) {
-    const { node, state, ...rest } = { node: `PR of ${unit}`, state: "open" as const, ...other };
-    changes.create(unit, { ...change, branch: unit, ...rest });
-    const linked = node === null ? null : { number: 1, node, url: "x", state, readAt: null };
+    const { node, ...rest } = { node: `PR of ${unit}`, ...other };
+    const { state = "open", merge, ...work } = { state: undefined, merge: undefined, ...rest };
+    changes.create(unit, { ...change, branch: unit, ...work });
+    const known = {
+      state: merge ? "merged" : state,
+      merge: merge ? { ...newMerge(endedAt), ...merge } : null,
+    } as const;
+    const linked = node === null ? null : { number: 1, node, url: "x", readAt: null, ...known };
     pullRequests.save(unit, { tip: "c1", linked });
   }
   database.transaction((db) =>
@@ -245,6 +254,33 @@ test("the ones that a cycle reads are of a unit that goes on, or were merged, an
     followed("merged"),
     followed("goes on", "acme/shop"),
   ]);
+  expect(pullRequests.unsettled().toSorted()).toEqual([
+    "ended, and merged",
+    "ended, and not told",
+    "merged",
+  ]);
+});
+
+test("once Steering knows the outcome, nothing of the merge is left to do, nor its failures", (t) => {
+  const database = databaseFor(t);
+  const pullRequests = pullRequestsIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
+  const at = "2026-12-26T10:00:00.000Z";
+  database.transaction((db) =>
+    db.run(
+      `INSERT INTO failures (object, operation, times, first_at, next_at, message)
+       VALUES ('unit/w1', 'deliver-integration', 1, ?, ?, 'x')`,
+      at,
+      at,
+    ),
+  );
+  const linked = { number: 7, node: "PR_7", url: "x", state: "merged", readAt: at } as const;
+  const save = (isTold: boolean) => {
+    const merge = { ...newMerge(at), outcome: "integrated", isTold } as const;
+    pullRequests.save("w1", { tip: "c1", linked: { ...linked, merge } });
+    return [pullRequests.unsettled(), failures(database).length];
+  };
+  expect(save(false)).toEqual([["w1"], 1]);
+  expect(save(true)).toEqual([[], 0]);
 });
 
 test("the last cycle, with what failed in it", (t) => {

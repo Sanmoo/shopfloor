@@ -50,7 +50,9 @@ import { createTargets } from "./adapters/targets.ts";
 import type { ChangeSituation } from "./api/change-situation.ts";
 import type { ChangeExport } from "./api/change-export.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
+import type { ObservedIntegration } from "./api/observed-integration.ts";
 import type { PreservationRisk } from "./api/preservation-risk.ts";
+import type { PullRequestIntegration } from "./api/pull-request-integration.ts";
 import type { WorkAuthorization } from "./api/work-authorization.ts";
 import type { ReadinessSituation } from "./api/readiness-situation.ts";
 import type { WorkUnits } from "./api/work-units.ts";
@@ -62,6 +64,7 @@ import { createChangeExport } from "./application/change-export.ts";
 import { createCopies } from "./application/copies.ts";
 import { createCopyCode } from "./application/copy-code.ts";
 import { createDebts } from "./application/debts.ts";
+import { createDetermine } from "./application/determine.ts";
 import { createEffectiveDeclaration } from "./application/effective-declaration.ts";
 import { createEpisodes } from "./application/episodes.ts";
 import { createFindWhatCame } from "./application/find-what-came.ts";
@@ -73,6 +76,8 @@ import { createPrepare } from "./application/prepare.ts";
 import { createPreservationRisk } from "./application/preservation-risk.ts";
 import { createPreserve } from "./application/preserve.ts";
 import { createPublishActivity } from "./application/publish-activity.ts";
+import { createPullRequestIntegration } from "./application/pull-request-integration.ts";
+import { createReadPullRequests } from "./application/read-pull-requests.ts";
 import { createReceiving } from "./application/receiving.ts";
 import { createRequestPreservation } from "./application/request-preservation.ts";
 import { createResourceChanges } from "./application/resource-changes.ts";
@@ -125,7 +130,7 @@ export type Deps = {
     sandboxPreservation: SandboxPreservation;
   };
   execution: { nativeAnswers: NativeAnswers };
-  steering: { workAuthorization: WorkAuthorization };
+  steering: { workAuthorization: WorkAuthorization; observedIntegration: ObservedIntegration };
 };
 
 export type Adapters = {
@@ -147,6 +152,7 @@ export type Module = {
   runEndings: RunEndings;
   resourceChanges: ResourceChanges;
   publishActivity: PublishActivity;
+  pullRequestIntegration: PullRequestIntegration;
 };
 
 export async function createEngineering(
@@ -231,13 +237,30 @@ export async function createEngineering(
     }),
     wake: (object) => loop?.wake(object),
   });
+  const readings = createPullRequestReadings({ github, log });
+  const readPullRequests = createReadPullRequests({
+    pullRequests,
+    readings,
+    onFailure: (unit, error) => log({ code: "pull-request-not-recorded", unit, error }),
+    now,
+  });
+  const cycleRecords = cycleIn(database);
   const cycles = createObserve({
     ...administration,
     pullRequests,
-    cycles: cycleIn(database),
-    readings: createPullRequestReadings({ github, log }),
-    onFailure: (unit, error) => log({ code: "pull-request-not-recorded", unit, error }),
+    cycles: cycleRecords,
+    readings,
+    readPullRequests,
     now,
+  });
+  const determine = createDetermine({
+    ...administration,
+    ...deps.steering,
+    changes,
+    pullRequests,
+    cycles: cycleRecords,
+    repositories,
+    wake: (object) => loop?.wake(object),
   });
   const around = {
     ...resources,
@@ -309,7 +332,12 @@ export async function createEngineering(
       }),
     },
     preservationRisk: createPreservationRisk(around),
-    ...createSituations({ changes, publications, pullRequests }),
+    ...createSituations({
+      changes,
+      publications,
+      pullRequests,
+      nextCycleAt: cycles.nextAt,
+    }),
     changeExport: createChangeExport({
       changes,
       repositories,
@@ -323,6 +351,18 @@ export async function createEngineering(
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
     publishActivity,
+    pullRequestIntegration: createPullRequestIntegration({
+      ...administration,
+      changes,
+      publications,
+      pullRequests,
+      settle,
+      readPullRequests,
+      determine,
+      onFailure: (unit, error) => log({ code: "integration-not-determined", unit, error }),
+      now,
+      stopping: stopping.signal,
+    }),
     async recover() {
       await repositories.recover();
       await findWhatCame();
@@ -331,12 +371,14 @@ export async function createEngineering(
       loop = startWorkLoop({
         objects: () => [
           ...cycles.objects(),
+          ...determine.objects(),
           ...copies.objects(),
           ...debts.objects(),
           ...publishActivity.objects(),
         ],
         plan(object, instant) {
           if (cycles.isOf(object)) return cycles.plan();
+          if (determine.isOf(object)) return determine.plan(object);
           if (debts.isOf(object)) return debts.plan(object);
           return publishActivity.isOf(object)
             ? publishActivity.plan(object, instant)

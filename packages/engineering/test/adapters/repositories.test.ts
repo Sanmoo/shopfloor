@@ -270,6 +270,57 @@ const lend = async (path: string) => {
   const { mode } = await stat(dirname(path));
   return { mode: mode & 0o777, bytes: await readFile(path) };
 };
+test("whether the tip has a commit: one that is not here is denied only by a history that is whole", async (t) => {
+  const { folder, logged, repositories } = await adapterFor(t, runGit);
+  await git(folder, ["init", "--quiet", "--bare"]);
+  const main = "refs/heads/main";
+  const commits = [];
+  for (const text of ["1", "2", "3"]) commits.push(await commitTo(folder, main, text));
+  const [first, second, tip] = commits as [string, string, string];
+  // Another history, and a commit beside this one.
+  const apart = await commitTo(folder, "refs/heads/release", "x");
+  await git(folder, ["update-ref", "refs/heads/later", first]);
+  const beside = await commitTo(folder, "refs/heads/later", "y");
+  // One file for each object.
+  const [pack] = await readdir(join(folder, "objects/pack")).catch(() => []);
+  expect(pack).toBeUndefined();
+  const { signal } = from;
+  const answerTo = async (commit: string) =>
+    (await repositories.includes({ number: 777, tip, commit, canDeny: true, signal })).kind;
+
+  for (const commit of [first, second, tip]) expect(await answerTo(commit)).toBe("yes");
+  for (const commit of [apart, beside, c1]) expect(await answerTo(commit)).toBe("no");
+  const unheard = { number: 777, tip, commit: c1, canDeny: false, signal };
+  expect(await repositories.includes(unheard)).toEqual({ kind: "failed" });
+  expect(logged).toEqual([]);
+
+  const fileOf = (commit: string) => join(folder, "objects", commit.slice(0, 2), commit.slice(2));
+  await rm(fileOf(second));
+  for (const commit of [second, apart, c1]) expect(await answerTo(commit)).toBe("failed");
+  const aborted = { number: 777, tip, commit: first, canDeny: true, signal: AbortSignal.abort() };
+  expect(await repositories.includes(aborted)).toEqual({ kind: "failed" });
+});
+
+test.for([
+  // As when the system refuses to open a file for a moment.
+  { name: "has it: nobody knows", history: `${c2}\n${c1}\n`, kind: "failed" },
+  { name: "is long and does not: no", history: `${c2}\n`.repeat(30_000), kind: "no" },
+])("the first look does not find the commit, and the history $name", async (given, t) => {
+  const answers: Readonly<Record<string, string>> = {
+    "cat-file": `${c1} missing\n`,
+    "rev-list": given.history,
+  };
+  const run = async (command: Parameters<typeof runGit>[0]): Promise<Outcome> => {
+    const stdout = Buffer.from(answers[programOf(command)!]!);
+    if (stdout.length > command.maxOutputBytes) return { kind: "output-too-large" };
+    return { kind: "exited", code: 0, stdout, stderr: "" };
+  };
+  const { repositories } = await adapterFor(t, run);
+  const { signal } = from;
+  const asked = { number: 777, tip: c2, commit: c1, canDeny: true, signal };
+  expect(await repositories.includes(asked)).toEqual({ kind: given.kind });
+});
+
 test("a bundle has the commits of the unit and all that comes before them, and is gone after its use", async (t) => {
   const { directory, folder, repositories, kept } = await repositoryFor(t);
   const { commit } = kept;

@@ -49,6 +49,8 @@ export type ChangeSituationSetup = {
     readonly url: string;
     readonly readAt: string;
   }>;
+  /** Somebody merged the pull request, and nobody knows where yet. Answers when it was seen, and when the Factory reads it again. */
+  merge: () => Promise<{ readonly since: string; readonly nextAt: string }>;
   /** The agent stopped with a commit, a stash and a Git repository inside the code, and nothing could be saved. */
   fail: () => Promise<{ readonly episode: string; readonly commit: Commit }>;
   /** Somebody tries again, later, and it fails again. */
@@ -110,6 +112,19 @@ export const changeSituationContractTests = contractTests<ChangeSituation, Chang
             readAt,
           });
           assert.deepEqual(answer, { kind: "known", ...published });
+          return answer;
+        },
+        "somebody merged it, and where is still to be known": async (setup) => {
+          await setup.accept();
+          await setup.publish();
+          const { since, nextAt } = await setup.merge();
+          const answer = await known(setup, setup.unit);
+          const [{ effect, ...pending }, ...others] = answer.effects as [
+            (typeof answer.effects)[0],
+          ];
+          assert.isNotEmpty(effect);
+          assert.deepEqual(pending, { type: "integration", since, nextAt, lastCheckedAt: since });
+          assert.isEmpty(others);
           return answer;
         },
         "what could not be saved is at risk, until it is": async (setup) => {

@@ -18,12 +18,16 @@ const one = (number: number, state: string, mergedAt: string | null = null) => (
   url: `https://github.com/acme/shop/pull/${number}`,
   state,
   mergedAt,
-  mergeCommit: null,
-  baseRefName: "main",
+  mergeCommit: mergedAt ? { oid: "3".repeat(40) } : null,
+  baseRefName: "release/2.x",
   repository: { databaseId: 777, nameWithOwner: "acme/shop" },
 });
+const landing = { commit: "3".repeat(40), branch: "release/2.x", repository: "acme/shop" };
 const seen = (number: number, state: string) =>
-  [`PR_${number}`, { sentAt, state, url: one(number, "").url }] as const;
+  [
+    `PR_${number}`,
+    { sentAt, state, url: one(number, "").url, landing: state === "merged" ? landing : null },
+  ] as const;
 
 /** The adapter over these answers, in order. The last one repeats. */
 function readingsFor(...replies: readonly Reply[]) {
@@ -38,7 +42,12 @@ function readingsFor(...replies: readonly Reply[]) {
   };
   const readings = createPullRequestReadings({ github, log: (entry) => void logged.push(entry) });
   const { signal } = new AbortController();
-  return { github, logged, read: (...nodes: string[]) => readings.read(nodes, signal), readings };
+  return {
+    github,
+    logged,
+    read: (...nodes: string[]) => readings.read(nodes, signal, "periodic"),
+    readings,
+  };
 }
 
 test("what GitHub answered about one that it does not find, in the query that it measured", async () => {
@@ -60,6 +69,9 @@ test.for<[what: string, came: unknown, errors?: object[]]>([
   ["something that is not a pull request", {}],
   ["another state", one(2, "DRAFT")],
   ["no address", { ...one(2, "OPEN"), url: "" }],
+  ["one merged into no branch", { ...one(2, "MERGED", date), baseRefName: "" }],
+  ["one of no repository", { ...one(2, "MERGED", date), repository: null }],
+  ["a merge with half a commit", { ...one(2, "MERGED", date), mergeCommit: { oid: "333" } }],
   ["a closed one that was merged", one(2, "CLOSED", date)],
   ["an open one that was merged", one(2, "OPEN", date)],
   [
@@ -74,6 +86,15 @@ test.for<[what: string, came: unknown, errors?: object[]]>([
   const found = new Map([seen(1, "open"), seen(3, "merged"), seen(4, "closed")]);
   expect(await read("PR_1", "PR_2", "PR_3", "PR_4")).toEqual({ kind: "read", found });
   expect(logged).toMatchObject([{ problems: [{ node: "PR_2" }] }]);
+});
+
+test("GitHub does not say which commit brought one: it was merged all the same", async () => {
+  const merged = { ...one(1, "MERGED", date), mergeCommit: null };
+  const { read, logged } = readingsFor(answered({ data: { p0: merged } }));
+  const [node, sighting] = seen(1, "merged");
+  const found = new Map([[node, { ...sighting, landing: null }]]);
+  expect(await read("PR_1")).toEqual({ kind: "read", found });
+  expect(logged).toEqual([]);
 });
 
 const data = { p0: one(1, "OPEN") };
@@ -134,7 +155,7 @@ test("a stop does not wait for the access of now", async () => {
   await read("PR_1");
   github.permissions.mockReturnValue(new Promise(() => {}));
   const stopping = new AbortController();
-  const reading = readings.read(["PR_1"], stopping.signal);
+  const reading = readings.read(["PR_1"], stopping.signal, "periodic");
   stopping.abort();
   await reading;
   expect(github.graphql).toHaveBeenCalledTimes(2);
@@ -142,6 +163,8 @@ test("a stop does not wait for the access of now", async () => {
 
 test("a stop is not a problem to tell", async () => {
   const { readings, logged } = readingsFor({ ...late, reason: "aborted", retryAt: null });
-  expect(await readings.read(["PR_1"], AbortSignal.abort())).toMatchObject({ kind: "failed" });
+  expect(await readings.read(["PR_1"], AbortSignal.abort(), "on-demand")).toMatchObject({
+    kind: "failed",
+  });
   expect(logged).toEqual([]);
 });

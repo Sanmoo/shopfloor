@@ -3,7 +3,7 @@ import type { Log } from "@factory/shared/log";
 import { z } from "zod";
 import type { CodeHost } from "../application/ports.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
-import { findRepository, repositoryName } from "./repository-query.ts";
+import { commitName, findRepository, repositoryName } from "./repository-query.ts";
 
 export const refOf = (branch: string) => `refs/heads/${branch}`;
 /** Of the branch `a/b/c`, `refs/heads/a` and `refs/heads/a/b`. While one of them exists, the branch cannot. */
@@ -46,7 +46,7 @@ const pullRequest = z.object({
 /** With the `above<n>`, which depend on the branch. */
 const repository = z.looseObject({
   nameWithOwner: repositoryName,
-  ref: z.object({ target: z.object({ oid: z.string().regex(/^[0-9a-f]{40}$/) }) }).nullable(),
+  ref: z.object({ target: z.object({ oid: commitName }) }).nullable(),
   below: z
     .object({ nodes: z.array(z.object({ prefix: z.string(), name: z.string() })) })
     .nullable(),

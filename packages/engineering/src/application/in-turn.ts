@@ -1,13 +1,13 @@
-export type InTurn = <T>(sandbox: string, work: () => Promise<T>) => Promise<T>;
+export type InTurn = <T>(place: string, work: () => Promise<T>) => Promise<T>;
 
-/** One operation at a time in each sandbox, in the order that they were asked for. */
+/** One operation at a time in each place, as a sandbox, in the order that they were asked for. */
 export function createInTurn(): InTurn {
   const last = new Map<string, Promise<unknown>>();
-  return async (sandbox, work) => {
-    const mine = (last.get(sandbox) ?? Promise.resolve()).then(work);
+  return async (place, work) => {
+    const mine = (last.get(place) ?? Promise.resolve()).then(work);
     // Only who asked for it receives its failure.
     last.set(
-      sandbox,
+      place,
       mine.catch(() => undefined),
     );
     return await mine;
