@@ -31,7 +31,7 @@ scenarios(import.meta.filename, begin, {
   "que um agente trabalha na Execução do processo E1, com um comando rodando na Sandbox": async (
     world,
   ) => {
-    const { inTime, e1, runs } = world;
+    const { inTime, e1, runs, ran } = world;
     await world.start([
       [{ do: "talk", untold: 2 }, { do: "leave-grandchild" }, { do: "bash", command: "npm test" }],
       // The next one stays in its first turn too, however slow this machine is.
@@ -40,6 +40,8 @@ scenarios(import.meta.filename, begin, {
     await inTime(() => {
       const [agent] = e1().invocations;
       expect(agent && runs.callsOf(agent.id)).toHaveLength(1);
+      // The call is recorded before the command gets to the sandbox.
+      expect(ran).toHaveLength(1);
     });
     world.space = spaceOf(world.first().process!);
   },
