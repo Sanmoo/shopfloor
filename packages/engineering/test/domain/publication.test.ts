@@ -198,9 +198,11 @@ test("the branch is expected at the last commit that was confirmed", () => {
       { kind: "confirmed" },
       after(seconds).toString(),
     );
-  expect(confirmedTip([])).toBeNull();
-  expect(confirmedTip([ends.uncertain, ends.refused])).toBeNull();
-  expect(confirmedTip([at("c1", 5), at("c2", 9), at("c0", 1), ends.held])).toBe("c2");
+  const change = { versions: ["c0", "c1", "c2", "c3"].map((tip) => ({ tip, promotedAt: "" })) };
+  expect(confirmedTip([], change)).toBeNull();
+  expect(confirmedTip([ends.uncertain, ends.refused], change)).toBeNull();
+  // The clock went back before the last one.
+  expect(confirmedTip([at("c1", 9), at("c2", 5), at("c0", 1), ends.held], change)).toBe("c2");
 });
 
 describe("a pull request that is not where it should be", () => {

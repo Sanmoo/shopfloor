@@ -1,5 +1,5 @@
 import { delay, effectCheck } from "@factory/shared/retry";
-import type { OccurrenceId } from "./change.ts";
+import type { Change, OccurrenceId } from "./change.ts";
 import { absentAfterSending, type Fact, noAnswer, operatingConditionStopped } from "./fact.ts";
 import type { Linked } from "./pull-request.ts";
 
@@ -362,13 +362,15 @@ export function pendingIn(publication: Publication) {
   } as const;
 }
 
-/** The last commit that the Factory confirmed in the branch of the unit. null: none yet. */
-export function confirmedTip(publications: readonly Publication[]): string | null {
-  const confirmed = publications.filter(({ branch }) => branch.confirmedAt !== null);
-  const [last] = confirmed.toSorted((one, other) =>
-    Temporal.Instant.compare(other.branch.confirmedAt!, one.branch.confirmedAt!),
+/** The last commit that the Factory confirmed in the branch of the unit. By the order of the versions, and not by the hour: the clock may go back. null: none yet. */
+export function confirmedTip(
+  publications: readonly Publication[],
+  { versions }: Pick<Change, "versions">,
+): string | null {
+  const confirmed = new Set(
+    publications.flatMap(({ branch, asked }) => (branch.confirmedAt ? [asked.version] : [])),
   );
-  return last?.asked.version ?? null;
+  return versions.findLast(({ tip }) => confirmed.has(tip))?.tip ?? null;
 }
 
 /** Whether a sending of the unit ever left. A person may then have a commit over one of the Factory, also when nobody confirmed it. */

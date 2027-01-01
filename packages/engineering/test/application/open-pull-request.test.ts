@@ -609,6 +609,21 @@ describe("the unit already has a pull request", () => {
     expect(await situationsOf(place)).toMatchObject({ publishedVersion: 2 });
   });
 
+  test("the clock went back between two versions: the last one is still the one on GitHub, and the next one leaves", async () => {
+    const place = await published();
+    for (const [index, version] of ["c2", "c3"].entries()) {
+      place.clock.set("2026-12-26T08:00:00.000Z");
+      place.promote(version);
+      const position = String(index + 2);
+      await place.ask({ position, version });
+      await place.finish();
+      const answer = await place.create().publish.state({ ...first, position });
+      expect(answer).toMatchObject({ kind: "done", tip: version });
+      expect(await situationsOf(place)).toMatchObject({ publishedVersion: index + 2 });
+    }
+    expect(place.sent).toEqual(["c1", "c2", "c3"]);
+  });
+
   test("somebody closed it: no other takes its place", async () => {
     const place = await published();
     place.app.pullRequests[0]!.state = "closed";
