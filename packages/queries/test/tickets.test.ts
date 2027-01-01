@@ -310,11 +310,6 @@ describe("a ticket", () => {
 });
 
 describe("in the status", () => {
-  const row = (
-    ticket: string,
-    { text, howToRetry }: { text: string; howToRetry: string },
-    since: string,
-  ) => [ticket, `${text} ${howToRetry}`, since];
   const ticketOf = (number: number) => ({
     ...sampleTicket().ticket,
     reference: `acme/app#${number}`,
@@ -325,30 +320,30 @@ describe("in the status", () => {
 
   test("the tickets that did not enter wait for a person, the oldest first, after the rest", async () => {
     const { ticketSituation, resourceFailures, views } = installation();
-    resourceFailures.kept = { failures: [], unreadable: [{ what: "a Imagem", id: "I1" }] };
     ticketSituation.tickets = [
       sampleTicket({ ticket: ticketOf(41), refusals: [newer], openUnit: null }),
       sampleTicket({ ticket: ticketOf(42), refusals: [older, newer], openUnit: null }),
     ];
-    const { view } = await views().status();
-    expect(view.complete).toBe(true);
-    expect(view.blocks[1]).toEqual(
+    const refused = (heading: string | null) =>
       table(
-        "Espera uma pessoa",
-        waiting,
+        heading,
+        ["Ticket recusado", "Desde", "Motivo"],
         [
-          ["Problemas", "1 problema na Instalação", "—"],
-          row("acme/app#42", older, "2026-12-26 03:00 -03:00"),
-          row("acme/app#41", newer, "2026-12-26 04:00 -03:00"),
-          row("acme/app#42", newer, "2026-12-26 04:00 -03:00"),
+          ["acme/app#42", "2026-12-26 03:00 -03:00", "Veio antes. Abra outro Ticket."],
+          ["acme/app#41", "2026-12-26 04:00 -03:00", "Veio depois. Abra outro Ticket."],
+          ["acme/app#42", "2026-12-26 04:00 -03:00", "Veio depois. Abra outro Ticket."],
         ],
-        {
-          main: "Situação",
-          empty: "Nada espera uma pessoa.",
-          next: ["factory problem", null, null, null],
-        },
-      ),
-    );
+      );
+    const shown = async () => (await views().status()).view.blocks.slice(1, -1);
+    expect(await shown()).toEqual([refused("Espera uma pessoa")]);
+    resourceFailures.kept = { failures: [], unreadable: [{ what: "a Imagem", id: "I1" }] };
+    expect(await shown()).toEqual([
+      table("Espera uma pessoa", waiting, [["Problemas", "1 problema na Instalação", "—"]], {
+        main: "Situação",
+        next: ["factory problem"],
+      }),
+      refused(null),
+    ]);
   });
 
   test("a damaged one may wait for a person", async () => {
@@ -357,14 +352,6 @@ describe("in the status", () => {
     const { view } = await views().status();
     expect(view.complete).toBe(false);
     expect(view.blocks).toContainEqual(damagedTicket);
-    expect(JSON.stringify(view.blocks)).not.toContain("Nada espera uma pessoa.");
-  });
-
-  test("an open Work may wait for a person too", async () => {
-    const { ticketSituation, views } = installation();
-    ticketSituation.tickets = [sampleTicket()];
-    const { view } = await views().status();
-    expect(view.complete).toBe(true);
     expect(JSON.stringify(view.blocks)).not.toContain("Nada espera uma pessoa.");
   });
 

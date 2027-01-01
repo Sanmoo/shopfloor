@@ -3,10 +3,12 @@ import type { ControllerState } from "@factory/administration/api/installation-v
 import type { Waiting } from "@factory/administration/api/types";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
 import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
-import { facts, table } from "./blocks.ts";
+import type { WorkStatusCode, WorkSummary } from "@factory/steering/api/work-situation";
+import { facts, note, table } from "./blocks.ts";
 import { howMany, notAnswered, type Found } from "./problems.ts";
 import type { Common, Part } from "./screen.ts";
 import { refused, sorted, type Tickets } from "./tickets.ts";
+import { damagedWorks, momentOf, nameOf, readableIn, type WorkList } from "./works.ts";
 
 function stateOf(controller: ControllerState, show: Common["show"]): string {
   switch (controller.state) {
@@ -95,7 +97,12 @@ type Answers = readonly [
   Slots | null,
   Found,
   Tickets | null,
+  Works,
 ];
+/** `ended`: only the last ones. */
+type Works = Readonly<Record<"needsPerson" | "active" | "ended", WorkList>>;
+
+const listed = (list: WorkList) => readableIn(list?.works ?? []);
 
 const revisionOf = ({ revision }: Configuration) =>
   revision ? `revisão ${revision.number}` : "nenhuma";
@@ -107,7 +114,7 @@ type Row = {
   readonly what: string;
   readonly situation: string;
   readonly since?: string;
-  readonly next: string | null;
+  readonly next: string | readonly string[] | null;
 };
 
 function waitingOfConfiguration({ declared }: Configuration): readonly Row[] {
@@ -143,56 +150,100 @@ function waitingOfProblems(found: Found): readonly Row[] {
   return [{ what: "Problemas", situation, next: "factory problem" }];
 }
 
+const byAge = (one: { readonly openedAt: string }, other: { readonly openedAt: string }) =>
+  one.openedAt.localeCompare(other.openedAt);
+
+/** `line`: of its ticket. */
+function waitingOfNotice(notices: WorkSummary["notices"], line: string): Omit<Row, "what"> | null {
+  const [oldest, ...others] = notices.filter(({ who }) => who !== "nobody").toSorted(byAge);
+  if (!oldest) return null;
+  const { notice, title, openedAt, acts } = oldest;
+  const count = others.length;
+  const more = count === 0 ? "" : ` (e mais ${count} ${count === 1 ? "Aviso" : "Avisos"})`;
+  const situation = `${notice ? `${notice}: ` : ""}${title}${more}`;
+  return { situation, since: openedAt, next: acts[0] ?? line };
+}
+
+/** Of one that somebody interrupted, or whose pull request waits for the review. */
+function waitingOfState({ status, pullRequest }: WorkSummary, line: string): Omit<Row, "what"> {
+  const { code, text, since } = status;
+  if (code === "interrupted") return { situation: text, since, next: `${line} resume` };
+  if (!pullRequest) return { situation: text, since, next: line };
+  // It waits for the review, or something is wrong with the pull request or with its reading.
+  const situation = text.replace("PR", `PR #${pullRequest.number}`);
+  return { situation, since, next: pullRequest.url };
+}
+
+/** The first reason that fits is the one that holds it. */
+function waitingOfWork(work: WorkSummary): Row {
+  const { ticket, cycle, retainedSince } = work;
+  const line = `factory ticket '${ticket.reference}'`;
+  const retained = retainedSince !== null && {
+    situation: "encerrado, com progresso por guardar: segura a Vaga",
+    since: retainedSince,
+    next: [`${line} check`, `${line} w${cycle} discard`],
+  };
+  const why = retained || waitingOfNotice(work.notices, line) || waitingOfState(work, line);
+  return { what: nameOf(work), ...why };
+}
+
 /** The ones that did not enter, the oldest first. */
-const waitingOfTickets = (readable: ReturnType<typeof sorted>["readable"]): readonly Row[] =>
-  readable
+const refusalsIn = (observed: Tickets | null) =>
+  (observed ? sorted(observed).readable : [])
     .flatMap(({ ticket: { reference }, refusals }) =>
-      refusals.map((refusal) => ({
-        what: reference,
-        situation: refused(refusal),
-        since: refusal.since,
-        next: null,
-      })),
+      refusals.map((refusal) => ({ reference, ...refusal })),
     )
     .toSorted((one, other) => one.since.localeCompare(other.since));
 
-function waitingIn(
-  [configuration, definition, , found, observed]: Answers,
-  { installation, show }: Common,
-): readonly Part[] {
+/** Who did not answer, and the records that nobody can read: something may wait there too. */
+function unknownIn([configuration, definition, slots, found, observed, works]: Answers) {
+  const lists = Object.values(works);
+  const parts: readonly Part[] = [
+    ...(configuration ? [] : ["Administração" as const]),
+    ...(definition ? [] : ["Definição" as const]),
+    ...(slots ? [] : ["Recursos" as const]),
+    ...notAnswered(found),
+    ...(observed ? sorted(observed).warnings : []),
+    ...damagedWorks(lists.flatMap((list) => list?.works ?? [])),
+    ...(observed && !lists.includes(null) ? [] : ["Condução" as const]),
+  ];
+  return parts;
+}
+
+function waitingIn(answers: Answers, { installation, isKnown, show }: Common): readonly Part[] {
+  const [configuration, definition, , found, observed, works] = answers;
   const rows = [
     ...(configuration ? waitingOfConfiguration(configuration) : []),
     ...(definition ? waitingOfDefinition(definition) : []),
   ];
-  // Closed records refuse the lines that would solve it.
-  const { readable, warnings } = observed ? sorted(observed) : { readable: [], warnings: [] };
   const waiting = [
+    // Closed records refuse the lines that would solve it.
     ...(installation?.closedAt ? [] : rows),
     ...waitingOfProblems(found),
-    ...waitingOfTickets(readable),
+    ...listed(works.needsPerson).map(waitingOfWork),
   ];
-  const missing: readonly Part[] = [
-    ...(configuration ? [] : ["Administração" as const]),
-    ...(definition ? [] : ["Definição" as const]),
-    ...notAnswered(found),
-    ...warnings,
-    ...(observed ? [] : ["Condução" as const]),
-  ];
-  // An open Work may wait for one too, and this view does not read it yet.
-  const unsure = [...missing, ...readable.filter(({ open }) => open)];
+  const refusals = refusalsIn(observed);
+  const unknown = unknownIn(answers);
+  const heading = "Espera uma pessoa";
   return [
+    // First: below a long list, nobody would see that it is not whole.
+    ...unknown,
     table(
-      "Espera uma pessoa",
+      heading,
       ["O quê", "Situação", "Desde"],
       waiting.map(({ what, situation, since }) => [what, situation, since ? show(since) : null]),
       {
         main: "Situação",
-        // Something may wait in what did not answer.
-        empty: unsure.length === 0 ? "Nada espera uma pessoa." : null,
+        empty: isKnown && refusals.length + unknown.length === 0 ? "Nada espera uma pessoa." : null,
         next: waiting.map(({ next }) => next),
       },
     ),
-    ...missing,
+    // Apart: a reason is a whole paragraph, and would push the others out of their columns.
+    table(
+      waiting.length === 0 ? heading : null,
+      ["Ticket recusado", "Desde", "Motivo"],
+      refusals.map((refusal) => [refusal.reference, show(refusal.since), refused(refusal)]),
+    ),
   ];
 }
 
@@ -201,14 +252,47 @@ const stateOfSlot: Record<Slots["slots"][number]["state"], string> = {
   ending: "em encerramento",
 };
 
-function takenIn([, , slots]: Answers, { show }: Common): readonly Part[] {
-  if (!slots) return ["Recursos"];
+const goingOn: readonly WorkStatusCode[] = ["running", "canceling"];
+/** More than that would push away what matters. */
+const shownOfQueue = 10;
+
+function worksIn([, , , , , works]: Answers, { show }: Common): readonly Part[] {
+  const waiting = new Set(listed(works.needsPerson).map(({ unit }) => unit));
+  const active = listed(works.active);
+  const isGoingOn = ({ status }: WorkSummary) => goingOn.includes(status.code);
+  const queue = active.filter((work) => !isGoingOn(work) && !waiting.has(work.unit));
+  const left = queue.length - shownOfQueue;
+  const rowsOf = (all: readonly WorkSummary[]) =>
+    all.map((work) => [nameOf(work), ...momentOf(work, show)]);
+  return [
+    table("Em andamento", ["O quê", "Situação", "Desde"], rowsOf(active.filter(isGoingOn)), {
+      main: "Situação",
+    }),
+    table(
+      "Na fila ou esperando",
+      ["O quê", "Situação", "Desde"],
+      rowsOf(queue.slice(0, shownOfQueue)),
+      { main: "Situação" },
+    ),
+    ...(left > 0 ? [note(`E mais ${left}. Para ver todos: \`factory work\`.`)] : []),
+    table("Encerrados", ["O quê", "Desfecho", "Fim"], rowsOf(listed(works.ended)), {
+      main: "Desfecho",
+    }),
+  ];
+}
+
+function takenIn([, , slots, , , works]: Answers, { show }: Common): readonly Part[] {
+  const known = Object.values(works).flatMap(listed);
+  const nameOfOwner = (unit: string) => {
+    const work = known.find((one) => one.unit === unit);
+    return work ? nameOf(work) : unit;
+  };
   return [
     table(
       "Vagas ocupadas",
       ["Para quem", "Provedor", "Situação", "Desde", "O que falta para soltar"],
-      slots.slots.map(({ owner, provider, state, since, waiting }) => [
-        owner.unit,
+      (slots?.slots ?? []).map(({ owner, provider, state, since, waiting }) => [
+        nameOfOwner(owner.unit),
         provider,
         stateOfSlot[state],
         show(since),
@@ -229,6 +313,7 @@ function inForceIn([configuration, definition]: Answers, common: Common): readon
 export const status = (answers: Answers, common: Common): readonly Part[] => [
   ...startOf(answers, common),
   ...waitingIn(answers, common),
+  ...worksIn(answers, common),
   ...takenIn(answers, common),
   ...inForceIn(answers, common),
 ];

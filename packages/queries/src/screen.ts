@@ -19,6 +19,8 @@ export type Part =
 export type Common = {
   /** null: it did not answer. */
   readonly installation: Awaited<ReturnType<InstallationView["view"]>> | null;
+  /** Whether who the Installation is and its time zone answered. */
+  readonly isKnown: boolean;
   /** An instant, in the time zone of the team. */
   readonly show: (instant: string) => string;
 };
@@ -66,11 +68,12 @@ export function screensOver({
       ]);
       const show = (instant: string) =>
         showInstant(instant, zone?.kind === "configured" ? zone.timeZone : "UTC");
+      const isKnown = installation !== null && zone !== null;
       const isStopped = installation?.controller.state === "stopped";
       const parts = [
         ...(isStopped ? [note("O Controlador está parado. Isto é o que estava gravado.")] : []),
-        ...(installation && zone ? [] : ["Administração" as const]),
-        ...partsOf(answer, { installation, show }),
+        ...(isKnown ? [] : ["Administração" as const]),
+        ...partsOf(answer, { installation, isKnown, show }),
       ];
 
       const blocks = parts.flatMap((part, index) => {

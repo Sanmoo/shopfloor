@@ -79,8 +79,17 @@ export function createQueries(deps: {
     read("ticket-situation.list", () => ticketSituation.list({ source }));
   const known = (written: string) =>
     read("ticket-situation.read", () => ticketSituation.read({ ticket: written }));
-  const worksIn = (state: "active" | "ended", limit: number | null) =>
+  const worksIn = (state: "active" | "ended" | "needs-person", limit: number | null) =>
     read("work-situation.list", () => deps.workSituation.list({ state, limit }));
+  /** Only the lists, which cost the same with one Work and with a hundred. */
+  async function worksNow() {
+    const [needsPerson, active, ended] = await Promise.all([
+      worksIn("needs-person", null),
+      worksIn("active", null),
+      worksIn("ended", 10),
+    ]);
+    return { needsPerson, active, ended };
+  }
   async function partsOfWork(unit: string) {
     const [situation, change, readiness, resources] = await Promise.all([
       read("work-situation.read", () => deps.workSituation.read({ unit })),
@@ -104,7 +113,15 @@ export function createQueries(deps: {
   return {
     views: {
       status: screen(
-        () => Promise.all([configurationNow(), definitionNow(), slots(), found(), listed(null)]),
+        () =>
+          Promise.all([
+            configurationNow(),
+            definitionNow(),
+            slots(),
+            found(),
+            listed(null),
+            worksNow(),
+          ]),
         status,
       ),
       problems: screen(found, problems),

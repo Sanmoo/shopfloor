@@ -1,6 +1,6 @@
 import { sampleUnit, sampleWorks } from "@factory/steering/api-test/work-situation";
 import { expect, test } from "vitest";
-import { damaged, installation, note, stopped, table } from "./queries.ts";
+import { damaged, gathered, installation, note, stopped, table } from "./queries.ts";
 
 const active = (...rows: string[][]) =>
   table(null, ["Trabalho", "Título", "Estado", "Desde", "Gasto"], rows, {
@@ -38,7 +38,7 @@ const ofEnded = [
 ];
 
 test("the active ones, in the order of the queue, and why each one waits", async () => {
-  const { views } = installation();
+  const { views } = gathered();
   // The limit is not of them.
   const answer = await views().works({ ended: false, limit: 1 });
   expect(answer).toEqual({ kind: "read", view: { complete: true, blocks: [active(...ofActive)] } });
@@ -49,13 +49,12 @@ test.for([
   { limit: 2, more: [note("Só os 2 mais recentes. Para ver mais: `--limit`.")] },
   { limit: 1, more: [note("Só o mais recente. Para ver mais: `--limit`.")] },
 ])("the last $limit that ended, and whether there are more", async ({ limit, more }) => {
-  const { view } = await installation().views().works({ ended: true, limit });
+  const { view } = await gathered().views().works({ ended: true, limit });
   expect(view).toEqual({ complete: true, blocks: [ended(...ofEnded.slice(0, limit)), ...more] });
 });
 
 test("without any, and without a Controller", async () => {
-  const { installationView, views, workSituation } = installation();
-  Object.assign(workSituation.lists, { active: [], ended: [] });
+  const { installationView, views } = installation();
   installationView.controller = { state: "stopped", end: null, at: null };
   const shown = async (isOfEnded: boolean) =>
     (await views().works({ ended: isOfEnded, limit: 50 })).view;
