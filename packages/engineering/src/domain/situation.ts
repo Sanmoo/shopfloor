@@ -1,5 +1,6 @@
 import type { Change, Loss } from "./change.ts";
 import { type Fact, lossAccepted, nestedLost, sandboxVanished, stashLost } from "./fact.ts";
+import { integrationOf } from "./merge.ts";
 import type { OwnPullRequest } from "./own-pull-request.ts";
 import { isLost } from "./preservation.ts";
 
@@ -38,11 +39,11 @@ export function changeNow(
   };
 }
 
-/** One that is already merged waits for somebody to find out into which branch. */
+/** What anyone may say of its pull request now. */
 export function readinessNow({ linked }: OwnPullRequest) {
   if (!linked) return { state: "none", integration: { kind: "no-pull-request" } } as const;
-  const { state } = linked;
+  const { state, merge } = linked;
   return state === "merged"
-    ? ({ state: "integrated", integration: { kind: "undetermined" } } as const)
+    ? ({ state: "integrated", integration: integrationOf(merge!) } as const)
     : { state, integration: { kind: state } };
 }

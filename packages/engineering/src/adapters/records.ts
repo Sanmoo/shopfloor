@@ -21,6 +21,7 @@ import type {
 import { type Cycle, type Followed, noCycle } from "../domain/cycle.ts";
 import type { Change, Outcome } from "../domain/change.ts";
 import { isOwing } from "../domain/episode.ts";
+import { type Merge, objectOf as mergeOf } from "../domain/merge.ts";
 import type { OwnPullRequest } from "../domain/own-pull-request.ts";
 import {
   isGoingOn,
@@ -36,7 +37,8 @@ import type { PendingCopy } from "../domain/repository.ts";
  * `changes.is_owing`: 1 while another module still has to be told something.
  * `publications.is_open`: 1 while GitHub still has to receive something, or to say whether it did.
  * `publications.is_owing`: 1 while Execution still has to be told an answer.
- * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch. `pull_requests.is_merged`: as it was last seen.
+ * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch.
+ * `pull_requests.integration`: null while nobody merged it. Then, `undetermined`, `untold` or `told`.
  * `cycle`: at most one line. `trouble`, `apart` and `division`: in JSON.
  * `repositories.pending`: the first copy, in JSON, while it is still to be done.
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
@@ -64,7 +66,7 @@ export const steps: readonly Step[] = [
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
      node TEXT UNIQUE,
-     is_merged INTEGER NOT NULL
+     integration TEXT
    ) STRICT;
    CREATE TABLE cycle (
      id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -228,6 +230,11 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
   };
 }
 
+const integrationIn = ({ outcome, isTold }: Merge) => {
+  if (outcome === null) return "undetermined";
+  return isTold ? "told" : "untold";
+};
+
 export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequestRepository {
   const pullRequests = documentRepository<OwnPullRequest, never>({
     database,
@@ -235,7 +242,7 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
     table: "pull_requests",
     columns: ({ linked }) => ({
       node: linked?.node ?? null,
-      is_merged: Number(linked?.state === "merged"),
+      integration: linked?.merge ? integrationIn(linked.merge) : null,
     }),
     apply: forget,
   });
@@ -246,7 +253,10 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
       return found && ("damaged" in found ? "damaged" : found.aggregate);
     },
     save(unit, aggregate) {
-      const decision = { aggregate, answer };
+      // A fall right after this would leave the failures of what is over.
+      const over = { kind: "forget", object: mergeOf(unit) } as const;
+      const records = aggregate.linked?.merge?.isTold ? [over] : [];
+      const decision = { aggregate, answer, records };
       if (pullRequests.find(unit)) pullRequests.update(unit, () => decision);
       else pullRequests.create(unit, decision);
     },
@@ -255,9 +265,16 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
       database.read.all(
         `SELECT pull_requests.id AS unit, node, repository
            FROM pull_requests JOIN changes ON changes.id = pull_requests.id
-          WHERE node IS NOT NULL AND (ended_at IS NULL OR is_merged) AND json_valid(pull_requests.document)
+          WHERE node IS NOT NULL AND json_valid(pull_requests.document)
+            AND (integration = 'undetermined' OR (integration IS NULL AND ended_at IS NULL))
           ORDER BY repository, unit`,
       ) as Followed[],
+    unsettled: () =>
+      database.read
+        .all(
+          "SELECT id FROM pull_requests WHERE integration IN ('undetermined', 'untold') AND json_valid(document)",
+        )
+        .map(({ id }) => String(id)),
     damaged: () =>
       pullRequests
         .where("TRUE")

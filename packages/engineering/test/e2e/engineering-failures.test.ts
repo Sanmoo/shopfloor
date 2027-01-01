@@ -89,10 +89,7 @@ test("a damaged record holds only its own unit, and a Change keeps its name", as
       `${w2.unit}/r1/1`,
       w2.unit,
     );
-    db.run(
-      "INSERT INTO pull_requests (id, document, node, is_merged) VALUES (?, 'x', 'PR_1', 0)",
-      w3.unit,
-    );
+    db.run("INSERT INTO pull_requests (id, document, node) VALUES (?, 'x', 'PR_1')", w3.unit);
   });
   expect((await engineeringFailures.list()).unreadable).toEqual([
     { what: "a Mudança", id: w1.unit },

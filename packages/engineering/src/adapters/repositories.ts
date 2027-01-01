@@ -200,7 +200,7 @@ export function createLocalRepositories(deps: {
       if (read.kind !== "done") return { kind: "failed" };
       const commit = lineIn(read.output);
       const updated = await updateRefs(cwd, [
-        `update ${unitRef({ unit, commit })} ${commit}`,
+        ...(unit === null ? [] : [`update ${unitRef({ unit, commit })} ${commit}`]),
         `update ${targetRef(from.branch)} ${commit}`,
         `delete ${provisional}`,
       ]);
@@ -278,6 +278,25 @@ export function createLocalRepositories(deps: {
         log({ code: "delivery-not-received", error });
         return { kind: "full" };
       }
+    },
+
+    async includes({ number, tip, commit, canDeny, signal }) {
+      const cwd = folderOf(number);
+      const asked = { input: `${commit}\n`, signal };
+      const found = await run(cwd, ["cat-file", "--batch-check=%(objecttype)"], asked);
+      if (found.kind !== "done") return { kind: "failed" };
+      if (lineIn(found.output) === "commit") {
+        const no = 1;
+        const compared = ["merge-base", "--is-ancestor", commit, tip];
+        const ran = await run(cwd, compared, { signal, no });
+        if (ran.kind === "done") return { kind: "yes" };
+        return { kind: ran.kind === "refused" && ran.code === no ? "no" : "failed" };
+      }
+      if (!canDeny) return { kind: "failed" };
+      // It never came, or it was damaged here. Only all the history of the tip, whole and without it, says which one.
+      const listed = await run(cwd, ["rev-list", tip], { signal, maxOutputBytes: largestList });
+      if (listed.kind !== "done") return { kind: "failed" };
+      return { kind: listed.output.includes(commit) ? "failed" : "no" };
     },
 
     async commitsIn({ number, commit, without }) {

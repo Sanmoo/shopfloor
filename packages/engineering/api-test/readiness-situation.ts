@@ -1,6 +1,7 @@
 import { contractTests } from "@factory/shared/contract-tests";
 import { assert } from "vitest";
 import type { KnownReadiness, ReadinessSituation } from "../src/api/readiness-situation.ts";
+import type { Integration } from "../src/api/types.ts";
 
 /** W1: its pull request is open, and the comment says all that there is to say. */
 export const sampleReadiness = (other: Partial<KnownReadiness> = {}): KnownReadiness => ({
@@ -19,7 +20,16 @@ export type ReadinessSituationSetup = {
   damage: (unit: string) => Promise<void>;
   /** The pull request of `unit` is open. */
   publish: () => Promise<void>;
+  /** Somebody merged it, and this is what the Factory knows of where. */
+  merge: (known: Merged) => Promise<void>;
 };
+
+const merged = [
+  { kind: "undetermined" },
+  { kind: "integrated" },
+  { kind: "integrated-elsewhere", branch: "release/2.x" },
+] as const satisfies readonly Integration[];
+export type Merged = (typeof merged)[number];
 
 async function withoutPullRequest({ open }: ReadinessSituationSetup, unit: string) {
   const answer = await (await open()).read({ unit });
@@ -46,6 +56,20 @@ export const readinessSituationContractTests = contractTests<
         assert.deepEqual(answer, { kind: "known", ...open });
         await withoutPullRequest(setup, setup.other);
         return answer;
+      },
+      "somebody merged it: nobody knows where yet, in the target, or in another branch": async (
+        setup,
+      ) => {
+        const answers = [];
+        await setup.publish();
+        for (const integration of merged) {
+          await setup.merge(integration);
+          const answer = await (await setup.open()).read({ unit: setup.unit });
+          const comment = { state: "none", cause: null } as const;
+          assert.deepEqual(answer, { kind: "known", state: "integrated", integration, comment });
+          answers.push(answer);
+        }
+        return answers.at(-1)!;
       },
     },
     "unknown-unit": {

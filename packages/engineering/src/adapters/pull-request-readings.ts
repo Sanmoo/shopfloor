@@ -5,6 +5,7 @@ import type { PullRequestReadings } from "../application/ports.ts";
 import type { Sighting } from "../domain/own-pull-request.ts";
 import { stateOf } from "./branch-query.ts";
 import { unlessAborted } from "./candidate-targets.ts";
+import { commitName, repositoryName } from "./repository-query.ts";
 
 /** One alias for each. The same text whose cost was measured on GitHub: 1 point for 25. */
 const queryOf = (
@@ -35,9 +36,19 @@ const pullRequest = z
     url: z.string().min(1),
     state: z.enum(["OPEN", "CLOSED", "MERGED"]),
     mergedAt: z.string().nullable(),
+    mergeCommit: z.object({ oid: commitName }).nullable(),
+    baseRefName: z.string().min(1),
+    repository: z.object({ nameWithOwner: repositoryName }),
   })
   // What was merged is neither open nor closed, whatever half of it says so.
   .refine(({ state, mergedAt }) => state === "MERGED" || mergedAt === null);
+
+const landingOf = ({ mergeCommit, baseRefName, repository }: z.infer<typeof pullRequest>) =>
+  mergeCommit && {
+    commit: mergeCommit.oid,
+    branch: baseRefName,
+    repository: repository.nameWithOwner,
+  };
 
 export function createPullRequestReadings({
   github,
@@ -59,7 +70,12 @@ export function createPullRequestReadings({
       const errors = whole.errors.filter(({ path }) => path[0] === `p${n}`);
       const { data: came, error } = pullRequest.safeParse(whole.data[`p${n}`]);
       if (came && errors.length === 0) {
-        found.set(node, { sentAt, url: came.url, state: stateOf[came.state] });
+        found.set(node, {
+          sentAt,
+          url: came.url,
+          state: stateOf[came.state],
+          landing: landingOf(came),
+        });
         refused.delete(node);
       } else if (!refused.has(node)) {
         // Only the first time: nobody may ever bring it back, and each cycle asks for it.
@@ -71,13 +87,13 @@ export function createPullRequestReadings({
   }
 
   return {
-    async read(nodes, signal) {
+    async read(nodes, signal, purpose) {
       if (isRefused || nodes.some((node) => refused.has(node)))
         // A stop does not wait for a token.
         await unlessAborted(github.permissions(), signal);
       const variables = Object.fromEntries(nodes.map((node, n) => [`p${n}`, node]));
       const query = queryOf(nodes);
-      const reply = await github.graphql({ purpose: "periodic", query, variables, signal });
+      const reply = await github.graphql({ purpose, query, variables, signal });
       if (reply.kind === "not-done" && reply.reason === "limited")
         return { kind: "limited", until: reply.retryAt };
       if (reply.kind !== "answered") {

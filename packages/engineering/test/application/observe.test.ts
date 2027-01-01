@@ -25,7 +25,10 @@ function following(...names: readonly string[]) {
     const unit = `w${String(index).padStart(3, "0")}`;
     const url = `https://github.com/acme/${name}/pull/${number}`;
     changes.set(unit, { ...change, repository: `acme/${name}`, branch: one.head });
-    pullRequests.set(unit, { tip: null, linked: { number, node, url, state, readAt: null } });
+    pullRequests.set(unit, {
+      tip: null,
+      linked: { number, node, url, state, readAt: null, merge: null },
+    });
     return { unit, one };
   });
   const situationOf = async (unit: string) => {

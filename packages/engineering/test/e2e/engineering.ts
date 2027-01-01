@@ -19,6 +19,7 @@ import { gitHubFake } from "@factory/shared/github-fake";
 import { openRateLimiter } from "@factory/shared/rate-limiter";
 import { memoryDatabase } from "@factory/shared/sqlite";
 import { assert, expect, type TestContext, vi } from "vitest";
+import { observedIntegrationStandIn } from "../../api-test/observed-integration.ts";
 import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { steps } from "../../src/adapters/records.ts";
 import { createEngineering, type Lifecycle, type Module } from "../../src/module.ts";
@@ -62,6 +63,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   pollingCadence.values = { seconds: 60 };
   const workAuthorization = workAuthorizationStandIn();
   const nativeAnswers = nativeAnswersStandIn();
+  const observedIntegration = observedIntegrationStandIn();
   const sandboxOperation = sandboxOperationStandIn(runHere(image));
   const sandboxSituation = sandboxSituationStandIn();
   const sandboxPreservation = sandboxPreservationStandIn();
@@ -96,7 +98,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
       sandboxPreservation,
     },
     execution: { nativeAnswers },
-    steering: { workAuthorization },
+    steering: { workAuthorization, observedIntegration },
   };
   const create = () => createEngineering(deps, { openDatabase: () => memory.open(), runGit: run });
   let module: Module & Lifecycle = await create();
@@ -137,6 +139,7 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
     limiter,
     workAuthorization,
     nativeAnswers,
+    observedIntegration,
     sandboxOperation,
     sandboxSituation,
     sandboxPreservation,

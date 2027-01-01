@@ -9,6 +9,7 @@ import { declarationCheckStandIn } from "@factory/resources/api-test/declaration
 import { sandboxSituationStandIn } from "@factory/resources/api-test/sandbox-situation";
 import { textOf } from "@factory/shared/clock";
 import { controlledClock } from "@factory/shared/controlled-clock";
+import { observedIntegrationStandIn } from "../../api-test/observed-integration.ts";
 import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createAdvance } from "../../src/application/advance.ts";
@@ -16,6 +17,7 @@ import { createBringTarget } from "../../src/application/bring-target.ts";
 import { createChangeExport } from "../../src/application/change-export.ts";
 import { createCopies } from "../../src/application/copies.ts";
 import { createDebts } from "../../src/application/debts.ts";
+import { createDetermine } from "../../src/application/determine.ts";
 import { createEpisodes } from "../../src/application/episodes.ts";
 import { createFindWhatCame } from "../../src/application/find-what-came.ts";
 import { createInTurn } from "../../src/application/in-turn.ts";
@@ -27,6 +29,8 @@ import { createObserve } from "../../src/application/observe.ts";
 import { createOpenPullRequest } from "../../src/application/open-pull-request.ts";
 import { createReceiving } from "../../src/application/receiving.ts";
 import { createPublishActivity } from "../../src/application/publish-activity.ts";
+import { createPullRequestIntegration } from "../../src/application/pull-request-integration.ts";
+import { createReadPullRequests } from "../../src/application/read-pull-requests.ts";
 import { createRequestPreservation } from "../../src/application/request-preservation.ts";
 import { createResourceChanges } from "../../src/application/resource-changes.ts";
 import { createRunEndings } from "../../src/application/run-endings.ts";
@@ -173,6 +177,9 @@ export function installation() {
   const pollingCadence = pollingCadenceStandIn();
   pollingCadence.values = { seconds: 60 };
   const nativeAnswers = nativeAnswersStandIn();
+  const observedIntegration = observedIntegrationStandIn();
+  /** What somebody asked the loop to look at. */
+  const woken: string[] = [];
   /** What the team has now. The units began with another one. */
   const applied = definitionContentStandIn();
   const definitionNow = sampleDefinition();
@@ -252,19 +259,32 @@ export function installation() {
       newId: () => `command-${(ids += 1)}`,
     });
     const codeHost = codeHostIn(github, graph, writes);
-    const cycles = createObserve({
+    const onFailure = (unit: string, error: unknown) => void logged.push({ unit, error });
+    const readPullRequests = createReadPullRequests({
       ...doubles,
-      cycles: cycleInMemory(kept, writes),
-      readings: {
-        ...readingsIn(github, now, writes),
-        cycleEnded: ({ hourlyCeiling }) => void ceilings.push(hourlyCeiling),
-      },
-      operatingCondition,
-      pollingCadence,
-      onFailure: (unit, error) => void logged.push({ unit, error }),
+      readings: readingsIn(github, now, writes),
+      onFailure,
       now,
     });
-    const publishing = { ...doubles, settle: createSettle(doubles), now };
+    const cycleRecords = cycleInMemory(kept, writes);
+    const cycles = createObserve({
+      ...doubles,
+      cycles: cycleRecords,
+      readings: { cycleEnded: ({ hourlyCeiling }) => void ceilings.push(hourlyCeiling) },
+      readPullRequests,
+      operatingCondition,
+      pollingCadence,
+      now,
+    });
+    const determine = createDetermine({
+      ...doubles,
+      cycles: cycleRecords,
+      operatingCondition,
+      observedIntegration,
+      wake: (object) => void woken.push(object),
+    });
+    const settle = createSettle(doubles);
+    const publishing = { ...doubles, settle, now };
     const publish = createPublishActivity({
       ...publishing,
       nativeAnswers,
@@ -305,7 +325,18 @@ export function installation() {
       preserve,
       requestPreservation,
       ...createPreservationRisk(around),
-      ...createSituations(doubles),
+      ...createSituations({ ...doubles, nextCycleAt: cycles.nextAt }),
+      /** Whether each pull request was integrated, read now. */
+      integration: createPullRequestIntegration({
+        ...doubles,
+        settle,
+        readPullRequests,
+        determine,
+        operatingCondition,
+        onFailure,
+        now,
+        stopping: stopping.signal,
+      }),
       ...createChangeExport(doubles),
       ...createResourceChanges(around),
       ...createRunEndings({ ...around, newId }),
@@ -323,6 +354,14 @@ export function installation() {
       publish,
       /** What the loop does in one look, for the cycle. Answers what its operation did. */
       observe: async () => await cycles.plan().due[0]!.run(stopping.signal),
+      /** What the loop does in one look at the merges. Answers what each operation did. */
+      determine: async () => {
+        const due = determine.objects().flatMap((object) => determine.plan(object).due);
+        return await Promise.all(due.map(({ run }) => run(stopping.signal)));
+      },
+      /** What the loop compares to know whether an operation on the merges did anything. */
+      marks: () =>
+        determine.objects().flatMap((object) => determine.plan(object).due.map(({ mark }) => mark)),
       /** What the loop does in one look at the publications. Answers what each operation did, or when the next one is. */
       send: async () => {
         const waits: unknown[] = [];
@@ -364,6 +403,8 @@ export function installation() {
     ceilings,
     pollingCadence,
     nativeAnswers,
+    observedIntegration,
+    woken,
     applied,
     logged,
     create,
