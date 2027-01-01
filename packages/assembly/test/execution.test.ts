@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type * as execution from "@factory/execution/module";
+import type * as resources from "@factory/resources/module";
 import { openDatabase } from "@factory/shared/sqlite";
 import { expect, test, vi } from "vitest";
 import { repositoryIn } from "./definition-repository.ts";
@@ -7,11 +8,24 @@ import { installationFor } from "./installation.ts";
 
 // `npm ci` installs it beside the tests, and never in the archive of a Release.
 const claudeCode = vi.hoisted(() => ({ isInstalled: true }));
+/** What the assembly gave to each one. */
+const given = vi.hoisted(() => ({}) as { execution: execution.Deps; resources: resources.Deps });
 vi.mock("@factory/execution/module", async (importOriginal) => {
   const real = await importOriginal<typeof execution>();
   const hasClaudeCode = () => claudeCode.isInstalled;
-  const createExecution = (deps: execution.Deps) => real.createExecution(deps, { hasClaudeCode });
+  const createExecution = (deps: execution.Deps) => {
+    given.execution = deps;
+    return real.createExecution(deps, { hasClaudeCode });
+  };
   return { ...real, createExecution };
+});
+vi.mock("@factory/resources/module", async (importOriginal) => {
+  const real = await importOriginal<typeof resources>();
+  const createResources = (deps: resources.Deps) => {
+    given.resources = deps;
+    return real.createResources(deps);
+  };
+  return { ...real, createResources };
 });
 
 /** What a person reads, without what aligns the columns. */
@@ -107,4 +121,41 @@ test("a Definition that uses Claude Code: without it nobody starts, and with it 
   expect(await line("factory status")).toMatchObject({
     out: expect.stringMatching(/ parado desde /) as string,
   });
+});
+
+test("what Execution and Resources ask of Engineering gets to it, each thing in its place", async (t) => {
+  const { live } = await installationFor(t);
+  const reached: string[] = [];
+  type Functions = Record<string, () => Promise<unknown>>;
+  await live({}, async (...[, , , , engineering]) => {
+    const { changeAroundActivity, changeTools, publishActivity, runEndings } = given.execution;
+    const contracts = {
+      changeAroundActivity: changeAroundActivity.engineering,
+      changeTools: changeTools.engineering,
+      publishActivity: publishActivity.engineering,
+      runEndings: runEndings.engineering,
+      resourceChanges: given.resources.resourceChanges.engineering,
+    };
+    for (const name of Object.keys(contracts) as (keyof typeof contracts)[]) {
+      const asking = contracts[name] as unknown as Functions;
+      const answering = engineering[name] as unknown as Functions;
+      for (const operation of Object.keys(asking)) {
+        vi.spyOn(answering, operation).mockResolvedValue(operation);
+        if ((await asking[operation]!()) === operation) reached.push(`${name}.${operation}`);
+      }
+    }
+  });
+  expect(reached).toEqual([
+    "changeAroundActivity.effectiveDeclaration",
+    "changeAroundActivity.prepare",
+    "changeAroundActivity.copyCode",
+    "changeAroundActivity.inspect",
+    "changeAroundActivity.preserve",
+    "changeTools.requestPreservation",
+    "publishActivity.request",
+    "publishActivity.state",
+    "runEndings.concluded",
+    "runEndings.ended",
+    "resourceChanges.changed",
+  ]);
 });

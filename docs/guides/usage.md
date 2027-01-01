@@ -455,7 +455,7 @@ Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b
 
 Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Com alguma ocupada, uma tabela diz por quem, desde quando e o que falta para soltá-la.
 
-Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3.
+Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3. Nesta Release, falta uma: se o que não abre é `records/engineering/records.db`, a tela não avisa, e quem diz é `factory run`.
 
 As horas saem no fuso de `timeZone`, do `config.yaml`.
 
