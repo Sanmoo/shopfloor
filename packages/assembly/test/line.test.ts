@@ -57,6 +57,7 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "views.ticket",
     "views.tickets",
     "views.work",
+    "views.workHistory",
     "views.works",
   ]);
   expect(usedFunctions.toSorted()).toEqual(answered.toSorted());
