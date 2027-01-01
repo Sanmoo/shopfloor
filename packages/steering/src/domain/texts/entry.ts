@@ -1,6 +1,6 @@
 import { showInstant } from "@factory/shared/display-time";
 import type { Fact, ForeignPullRequest } from "../ticket/observation.ts";
-import { quoted } from "./parts.ts";
+import { inOneLine, quoted } from "./parts.ts";
 
 /** Why a ticket may not enter, with what the team does about it. */
 export type Reason = Fact & { readonly howToRetry: string };
@@ -85,6 +85,15 @@ export const waits = {
     code: "label-being-removed",
     text: "a Factory ainda está retirando a label do ciclo anterior",
   },
+  /** `refusal`: what GitHub said. null: it did not confirm it, and nobody tries any more. `line`: what tries again. */
+  labelNotRemoved: (refusal: string | null, line: string): Fact => ({
+    code: "label-being-removed",
+    text: `${
+      refusal === null
+        ? "a Factory não conseguiu confirmar a retirada da label do ciclo anterior"
+        : `o GitHub recusou retirar a label do ciclo anterior: ${inOneLine(refusal).replace(/\.$/, "")}`
+    }. Para tentar de novo: \`${line}\``,
+  }),
   previousUndetermined: (cycle: number): Fact => ({
     code: "integration-undetermined",
     text: `a Factory confere se o PR de w${cycle} foi integrado`,

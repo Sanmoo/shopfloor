@@ -58,6 +58,16 @@ const givenUp: Journey = [
   (place) => place.publish(),
   (place) => place.merge(),
 ];
+/** It can be saved after the end, and the team asks for that. */
+const savedAfterEnd: Journey = [
+  (place) => place.label(),
+  (place) => place.openRun() && place.fail(),
+  (place) => place.cancel(),
+  (place) => {
+    place.mend();
+    return place.give("check");
+  },
+];
 /** The first Work is canceled with its pull request open. The label comes back, and another Work only begins when somebody closes it. */
 const secondCycle: Journey = [
   (place) => place.label(),
@@ -286,6 +296,19 @@ describe("what its agent did could not be saved", async () => {
     const place = await tell(givenUp, { act: { call: on.call, does: cancel } });
     expect(outcomesOf(place)).toHaveLength(1);
     expect(lossesOf(place)).toHaveLength(place.works()[0]!.work.discards.length);
+  });
+});
+
+describe("what its agent did is saved after the end", async () => {
+  const { writes, acting } = await pointsOf(savedAfterEnd, [3, 4]);
+
+  test.for([...writes, ...acting])("a fall after %o: one more try, and not two", async (fall) => {
+    const place = await tell(savedAfterEnd, { fall });
+    expect(place.engineering.changeActs.asked).toEqual(["e1"]);
+    expect([...place.kept.replies.values()].at(-1)).toEqual({
+      kind: "accepted",
+      text: "O que w1 deixou por guardar: o progresso foi guardado.",
+    });
   });
 });
 

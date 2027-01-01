@@ -201,13 +201,6 @@ describe("before a Work begins, and after it ends", () => {
   });
 });
 
-test("an act about all that stopped is not recorded: this Release does not have it", async () => {
-  const place = await working();
-  await expect(place.give("check")).rejects.toThrow("this Release does not do");
-  expect(place.ticket().commands).toEqual([]);
-  expect(place.kept.receipts.size).toBe(0);
-});
-
 test("what an act asks for begins at once, and does not wait for the next cycle", async () => {
   const place = await working();
   const { slots } = place.resources;

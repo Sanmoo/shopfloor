@@ -1,5 +1,4 @@
 import type { Epoch } from "@factory/administration/api/epoch";
-import type { ChangeActs } from "@factory/engineering/api/change-acts";
 import type { ChangeSituation, KnownChange } from "@factory/engineering/api/change-situation";
 import type { Before, Reply, Task } from "../domain/commands/given.ts";
 import {
@@ -12,6 +11,7 @@ import {
 import { secondsAfter } from "../domain/trouble.ts";
 import { holds, riskOf } from "../domain/work/errand.ts";
 import { knownRun } from "../domain/work/work.ts";
+import type { createAskAgain } from "./ask-again.ts";
 import type { createAskStop } from "./ask-stop.ts";
 import type { Ask } from "./ask.ts";
 import { type Place, secondsBetweenLooks, type Steps, type Waited } from "./errand-steps.ts";
@@ -39,7 +39,8 @@ function triedIn({ effects, episodes }: KnownChange, { kind }: Try, of: string |
 /** What is asked for here is only taken, and ends later. Engineering is who knows when, and what came of it. */
 export function createTryOnceMore({
   works,
-  engineering: { changeActs, changeSituation },
+  engineering: { changeSituation },
+  askAgain,
   steps: { record, askedNow, finish, pass, refuse, isOpen },
   askStop,
   epoch,
@@ -48,10 +49,8 @@ export function createTryOnceMore({
   now,
 }: {
   readonly works: WorkRepository;
-  readonly engineering: {
-    readonly changeActs: ChangeActs;
-    readonly changeSituation: ChangeSituation;
-  };
+  readonly engineering: { readonly changeSituation: ChangeSituation };
+  readonly askAgain: ReturnType<typeof createAskAgain>;
   readonly steps: Steps;
   readonly askStop: ReturnType<typeof createAskStop>;
   readonly epoch: Epoch;
@@ -86,14 +85,8 @@ export function createTryOnceMore({
     signal: AbortSignal,
   ): Promise<Waited> {
     const { command, unit } = place;
-    const request = { command: { id: task.id, author: command.by }, unit };
-    const what = `${task.kind} of the command ${command.id}`;
-    const answer = await ask(signal, what, async () =>
-      task.kind === "look-again"
-        ? await changeActs.checkAgain({ ...request, effect: of })
-        : await changeActs.preserveAgain({ ...request, episode: of }),
-    );
-    switch (answer?.kind) {
+    const answer = await askAgain({ kind: task.kind, id: task.id, unit, of }, command.by, signal);
+    switch (answer) {
       case undefined:
         return undefined;
       // It was saved before, or lost: the next look says which.
@@ -106,10 +99,6 @@ export function createTryOnceMore({
       case "run-still-open":
       case "stale-epoch":
         return withAnotherIdentity(place, task);
-      case "conflict":
-      case "unknown-episode":
-      case "unknown-effect":
-        throw new Error(`Engineering did not take ${what}: ${answer.kind}`);
     }
   }
 

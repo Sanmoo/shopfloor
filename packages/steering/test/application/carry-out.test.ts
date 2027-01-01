@@ -757,7 +757,7 @@ describe("a publication that nobody knows whether it got there", () => {
       place.changeActs.checkAgain = async () => ({ kind });
       await place.give("a1 resume");
       await expect(nextOf(place).run()).rejects.toThrow(
-        `Engineering did not take look-again of the command 1-c1: ${kind}`,
+        new RegExp(`^Engineering did not take look-again 1-.*: ${kind}$`),
       );
     },
   );

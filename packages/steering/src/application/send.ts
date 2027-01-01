@@ -16,7 +16,6 @@ import {
   holds,
   isOutOfSource,
   readTo,
-  tryingAgain,
   withEffect,
   withoutEffect,
   withoutEffects,
@@ -175,9 +174,3 @@ export function createSend(deps: {
     }
   };
 }
-
-/** A person asks for one more step of what stopped in the ticket. Whoever calls it wakes the work loop. */
-export const createTryAgain =
-  ({ tickets, now }: { readonly tickets: TicketRepository; readonly now: () => string }) =>
-  (id: string): void =>
-    tickets.update(id, (ticket) => tryingAgain(ticket, now()));

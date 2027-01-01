@@ -1,4 +1,5 @@
 import type { Cycle } from "../cycle.ts";
+import { commandLine } from "../texts/command.ts";
 import { type Reason, refusals, waits } from "../texts/entry.ts";
 import { markerStart } from "../texts/publication.ts";
 import { isDue, type Refusal, secondsAfter, type Trouble, troubled } from "../trouble.ts";
@@ -34,11 +35,14 @@ const refused = (all: readonly Reason[], isOfCycle = false): Outcome => ({
   isOfCycle,
 });
 
-function waitIn({ effects }: Ticket, hasDefinition: boolean): Fact | null {
+function waitIn({ effects, page }: Ticket, hasDefinition: boolean): Fact | null {
   if (!hasDefinition) return waits.definitionUnavailable;
   // The label that the Factory still removes would admit the ticket again, and nobody asked for it.
-  const isOfBefore = effects.some(({ intention }) => intention.type === "admission-label");
-  return isOfBefore ? waits.labelBeingRemoved : null;
+  const ofBefore = effects.find(({ intention }) => intention.type === "admission-label");
+  if (ofBefore === undefined) return null;
+  return ofBefore.nextAt === null
+    ? waits.labelNotRemoved(ofBefore.refusal, commandLine(page.reference, "check"))
+    : waits.labelBeingRemoved;
 }
 
 /** What is known without asking GitHub. null: nothing prevents the entry. */

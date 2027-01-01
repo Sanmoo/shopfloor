@@ -11,6 +11,7 @@ import {
 import { cycleIn, ticketsIn } from "../../src/adapters/records.ts";
 import { readCommand } from "../../src/domain/commands/command.ts";
 import { noCycle } from "../../src/domain/cycle.ts";
+import { checked } from "../../src/domain/texts/check.ts";
 import { nothingAtRisk, toConfirm, wasDiscardedAfterEnd } from "../../src/domain/texts/discard.ts";
 import {
   closedNotice,
@@ -30,7 +31,7 @@ import {
   wasLimited,
   wasResumed,
 } from "../../src/domain/texts/reply.ts";
-import type { NoticeAct, WorkAct, WorkDiscardAct } from "../../src/domain/commands/given.ts";
+import type { NoticeAct, TicketAct, WorkAct } from "../../src/domain/commands/given.ts";
 import { admitted } from "../../src/domain/ticket/entry.ts";
 import { newTicket } from "../../src/domain/ticket/ticket.ts";
 import { ended } from "../../src/domain/work/outcome.ts";
@@ -54,7 +55,7 @@ ticketCommandsContractTests("stand-in", async () => {
   let activity: { minutes: number; isResumed: boolean } | null = null;
   /** How many commits of a Work that is over could not be saved. */
   let left = 0;
-  const discarded = ({ code }: WorkDiscardAct) => {
+  const discarded = ({ code }: Extract<TicketAct, { type: "discard-work" }>) => {
     if (left === 0) return nothingAtRisk;
     const known = `00000${left}`;
     const loss = { commits: Array(left).fill("`c3d4e5f`"), dataMissing: false, safePoint: null };
@@ -83,8 +84,10 @@ ticketCommandsContractTests("stand-in", async () => {
     activity = { minutes: value!, isResumed: act.type === "resume-notice" };
     return wasCarriedOut({ notice: 1, hadEffect: true, done }, false, "Estado: em execução.");
   };
-  const answerTo = (act: Exclude<WorkAct, { type: "discard-notice" }> | WorkDiscardAct) => {
+  const answerTo = (act: Exclude<WorkAct, { type: "discard-notice" }> | TicketAct) => {
     switch (act.type) {
+      case "check":
+        return checked([], { isInStop: commands.isStopping, holds: null });
       case "discard-work":
         return discarded(act);
       case "resume-notice":
@@ -172,6 +175,8 @@ async function commandedFor(t: TestContext) {
   engineering.changeSituation.kept.set(unit, sampleChange());
   engineering.readinessSituation.kept.set(unit, sampleReadiness());
   engineering.pullRequestIntegration.kept.set(unit, { kind: "open" });
+  // It started, and waits for nothing.
+  place.execution.runControl.needs.set("r1", null);
   return { ...place, unit };
 }
 
@@ -233,8 +238,19 @@ ticketCommandsContractTests("real", async (t) => {
       const { cause } = risk;
       if (before) return;
       const openedAt = textOf(clock.now());
-      const episode = { episode: "e1", openedAt, lastTriedAt: openedAt, cause };
-      engineering.changeSituation.kept.set(unit, sampleChange({ episodes: [episode] }));
+      const { changeActs, changeSituation } = engineering;
+      const say = (lastTriedAt: string) => {
+        const episode = { episode: "e1", openedAt, lastTriedAt, cause };
+        changeSituation.kept.set(unit, sampleChange({ episodes: [episode] }));
+      };
+      say(openedAt);
+      changeActs.episodes.set("e1", { unit, state: "open" });
+      // It cannot be saved yet.
+      const preserveAgain = changeActs.preserveAgain.bind(changeActs);
+      changeActs.preserveAgain = async (asked) => {
+        say(textOf(clock.now().add({ seconds: 1 })));
+        return preserveAgain(asked);
+      };
       const head = { unit, run: "r1", number: 1, at: openedAt, spent };
       const retained = { allocation: "slot of r1", episode: "e1", cause };
       await module().runEndings.ended({ ...head, retained });

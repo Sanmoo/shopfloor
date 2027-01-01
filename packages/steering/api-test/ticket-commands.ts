@@ -109,6 +109,21 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
           assert.equal((await commands.give(request("resume", "1-c2"))).kind, "accepted");
           return answer;
         },
+        "all that stopped is tried again, and nothing did": async ({ open, late }) => {
+          const answer = await late((await open()).give(request("check")));
+          assert.equal(textOf(answer), "Nada parado neste Ticket.");
+          return answer;
+        },
+        "what saves the work of an agent, or gives it up, while the Installation is stopping":
+          async ({ open, late, retain, stop }) => {
+            await retain();
+            const commands = await open();
+            stop();
+            const answer = await late(commands.give(request("check")));
+            const shown = await late(commands.give(request("w1 discard", "1-c2")));
+            assert.deepInclude(shown, { kind: "refused", code: "discard-to-confirm" });
+            return answer;
+          },
         "without a Controller, and the same after it starts": async ({ open }) => {
           const answer = await (await open("cli")).give(request("interrupt"));
           assert.deepEqual(await (await open()).give(request("interrupt")), answer);
@@ -300,7 +315,8 @@ export function ticketCommandsStandIn(): TicketCommands & TicketCommandsControls
   ): Answer | undefined {
     const known = kept.get(id);
     if (known === undefined) {
-      if (isStopping) return { kind: "not-now" };
+      // What saves the work of an agent, or gives it up, goes on.
+      if (isStopping && !/"(check|w\d+ discard[^"]*)"\]$/.test(what)) return { kind: "not-now" };
       return Number.parseInt(id, 10) < epoch ? { kind: "stale-epoch" } : undefined;
     }
     if (known.what !== what) return { kind: "conflict" };

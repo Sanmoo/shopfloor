@@ -121,8 +121,13 @@ describe("each line of a notice is taken, and the ones of the Work too", () => {
     const place = await stopped("not-preserved");
     place.operatingCondition.isStopping = true;
     const { work, answers } = await giveAll(place);
-    expect(work.acts).toEqual([`factory ticket ${ticket} a1 resume`]);
-    expect(answers).toEqual([["a1 resume", "pending"]]);
+    expect(work.acts).toEqual(
+      ["a1 resume", "a1 discard"].map((act) => `factory ticket ${ticket} ${act}`),
+    );
+    expect(answers).toEqual([
+      ["a1 resume", "pending"],
+      ["a1 discard", "pending"],
+    ]);
   });
 });
 

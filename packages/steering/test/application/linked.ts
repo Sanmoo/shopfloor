@@ -221,6 +221,20 @@ export async function linked() {
     );
   }
 
+  let isMended = false;
+  /** Engineering tried to save it once more. */
+  function tryToSave(episode: string) {
+    if (isMended) return closeEpisode(episode, false);
+    if (![...atRisk.values()].some((each) => each.episode === episode)) return;
+    const { unit } = preservationRisk.episodes.get(episode)!;
+    const change = changeOf(unit);
+    const lastTriedAt = textOf(clock.now().add({ seconds: 1 }));
+    const episodes = change.episodes.map((each) =>
+      each.episode === episode ? { ...each, lastTriedAt } : each,
+    );
+    changeSituation.kept.set(unit, { ...change, episodes });
+  }
+
   function retainedIn(run: string): Retained | null {
     const left = atRisk.get(run);
     if (left === undefined) return null;
@@ -278,6 +292,7 @@ export async function linked() {
       release(run);
       askForEnvironment(run);
     },
+    "changeActs.preserveAgain accepted": ({ episode }) => tryToSave(episode as string),
     "preservationRisk.discarded recorded": ({ episode }) => closeEpisode(episode as string, true),
     "pullRequestIntegration.read read": ({ units }) => {
       for (const unit of units as string[]) {
@@ -404,6 +419,8 @@ export async function linked() {
     stops: () => stopsIn(openRun() ?? ""),
     fail,
     isAtRisk: () => atRisk.size > 0,
+    /** From now on, what could not be saved can. */
+    mend: () => void (isMended = true),
     /** Everything that could not be saved now is. */
     save: () => {
       for (const { episode } of atRisk.values()) closeEpisode(episode, false);

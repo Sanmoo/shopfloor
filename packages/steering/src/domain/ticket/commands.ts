@@ -1,4 +1,12 @@
-import type { Answer, Errand, Given, Over, Reply, WorkDiscard } from "../commands/given.ts";
+import type {
+  Answer,
+  Carried,
+  Errand,
+  Given,
+  Over,
+  Reply,
+  WorkDiscard,
+} from "../commands/given.ts";
 import { lossText } from "../texts/discard.ts";
 import { closedAs, type Notice } from "./notice.ts";
 import type { Ticket } from "./ticket.ts";
@@ -37,15 +45,17 @@ export function answered(ticket: Ticket, id: string, answer: Answer): Ticket {
   return isResumed && answer.kind === "accepted" ? withoutLimit(next, act.notice) : next;
 }
 
-export const errandIn = ({ commands }: Ticket, id: string): Errand | undefined => {
-  const answer = commands.find((command) => command.id === id)?.answer;
-  return typeof answer === "object" && answer?.kind === "errand" ? answer : undefined;
+export function carriedIn({ commands }: Ticket, id: string): Carried | undefined {
+  const answer = commands.find((command) => command.id === id)?.answer ?? null;
+  return answer === null || answer === "pending" || isReply(answer) ? undefined : answer;
+}
+export const errandIn = (ticket: Ticket, id: string): Errand | undefined => {
+  const carried = carriedIn(ticket, id);
+  return carried?.kind === "errand" ? carried : undefined;
 };
 /** The ones that somebody else has to carry out. */
-export const carrying = ({ commands }: Ticket): readonly string[] =>
-  commands.flatMap(({ id, answer }) =>
-    answer === null || answer === "pending" || isReply(answer) ? [] : id,
-  );
+export const carrying = (ticket: Ticket): readonly string[] =>
+  ticket.commands.flatMap(({ id }) => (carriedIn(ticket, id) ? id : []));
 
 /** What becomes of it when its Work ends: nothing more is done for it. Only a loss that the team accepted still holds: it is about what stays there. */
 function endedWith(
