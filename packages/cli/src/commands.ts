@@ -11,13 +11,14 @@ import {
   replyToVerify,
   replyToView,
 } from "./replies.ts";
+import { replyToGive } from "./ticket-replies.ts";
 import type { Contracts, Need, Reply } from "./types.ts";
 
 /** What was typed besides the words of the line. */
 export type Typed = {
   readonly id: string | null;
   readonly reference: string | null;
-  /** What comes after the act: a commit or a file. */
+  /** What comes after the act: a commit or a file. Of a ticket, everything after the reference. */
   readonly value: string | null;
   /** From 1 to 1000. */
   readonly limit: string | null;
@@ -32,17 +33,38 @@ type Called = {
   readonly function: string;
 };
 
+/** `name`: in the help. `form`: without it, only who owns the thing knows whether it exists. */
+type Reference =
+  /** `of`: what it is the identity of. */
+  | { readonly name: "<identidade>"; readonly of: "do Recurso" | "da Sessão" }
+  | {
+      readonly name: "<referência>";
+      readonly form: RegExp;
+      /** What it has to be. */
+      readonly what: string;
+    };
+
+const ticket: Reference = {
+  name: "<referência>",
+  // On GitHub, nothing else is part of a name.
+  form: /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/|[\w.-]+\/[\w.-]+#)[1-9]\d*$/i,
+  what: "um Ticket. Use a referência, como `acme/app#41`, ou o endereço da issue.",
+};
+
 /** A line, as the team types it. */
 export type Line = {
   readonly noun: string;
   /** null: the noun is the whole line. */
   readonly act: string | null;
-  /** An identity comes before the act: of what. It cannot be missing, in any line of the noun. */
-  readonly reference?: "do Recurso" | "da Sessão";
+  /** What comes before the act. It cannot be missing, in any line of the noun. */
+  readonly reference?: Reference;
   /** What makes it another line. The one without it comes first. */
   readonly option?: "history";
-  /** What comes after it, as the help shows. What is between `<` and `>` cannot be missing. */
-  readonly takes?: "[commit]" | "<commit>" | "<arquivo>" | "[--limit <n>]";
+  /** What comes after it, as the help shows. What is between `<` and `>` cannot be missing. `<texto>`: every word that is left, in
+   *  the place of the act. */
+  readonly takes?: "[commit]" | "<commit>" | "<arquivo>" | "<texto>" | "[--limit <n>]";
+  /** What `<texto>` may be, for the help. Who reads it is another context: its answer is the one that counts. */
+  readonly texts?: readonly (readonly [text: string, phrase: string])[];
   /** The phrase of the help. After the first line of a noun, it goes on from that one. */
   readonly help: string;
 } & (
@@ -216,6 +238,37 @@ export const lines: readonly Line[] = [
     },
   },
   {
+    noun: "ticket",
+    reference: ticket,
+    act: null,
+    takes: "<texto>",
+    texts: [
+      ["interrupt", "Interrompe o Trabalho e guarda o que já foi feito"],
+      ["resume", "Continua o Trabalho que foi interrompido"],
+      ["cancel", "Encerra o Trabalho sem entregar. Não dá para desfazer"],
+      ["limit minutes <n>", "Fixa o limite de tempo do Trabalho inteiro, em minutos"],
+      ["limit cost <n>", "Fixa o limite de custo do Trabalho inteiro, em dólares"],
+      [
+        "aN resume [minutes <n>] [cost <n>]",
+        "Continua depois do Aviso aN, como a1, e fixa o limite de que ele fala",
+      ],
+      ["aN limit minutes <n>", "Só fixa o limite de tempo de que o Aviso fala"],
+      ["aN limit cost <n>", "Só fixa o limite de custo de que o Aviso fala"],
+      ["aN discard [código]", "Mostra o que não foi guardado; com o código, aceita a perda"],
+      ["wN discard [código]", "O mesmo, num Trabalho que já terminou, como w1"],
+      ["check", "Tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket"],
+    ],
+    help: "Manda um comando a um Ticket. `check` tenta de novo o que parou",
+    kind: "with-identity",
+    needs: "act",
+    function: "ticket-commands.give",
+    async ask({ ticketCommands }, command, { reference, value }) {
+      // The line is not valid without both.
+      const given = { ticket: reference!, text: value! };
+      return replyToGive(await ticketCommands.give({ command, ...given }), given);
+    },
+  },
+  {
     noun: "image",
     act: null,
     help: "Lista as Imagens",
@@ -226,7 +279,7 @@ export const lines: readonly Line[] = [
   },
   {
     noun: "resource",
-    reference: "do Recurso",
+    reference: { name: "<identidade>", of: "do Recurso" },
     act: "verify",
     help: "Lê de novo, no provedor, a situação de uma Sandbox",
     kind: "with-identity",
@@ -240,7 +293,7 @@ export const lines: readonly Line[] = [
   },
   {
     noun: "session",
-    reference: "da Sessão",
+    reference: { name: "<identidade>", of: "da Sessão" },
     act: "export",
     takes: "<arquivo>",
     help: "Grava a conversa de um agente",

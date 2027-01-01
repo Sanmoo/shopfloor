@@ -107,5 +107,10 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
     code: 3,
     out: expect.stringContaining(item) as string,
   });
+  // Without a Controller, the answer does not wait for who would do it.
+  expect(await said("factory ticket acme/shop#41 cancel")).toEqual({
+    code: 0,
+    out: expect.stringContaining("ainda espera o Controlador ser iniciado") as string,
+  });
   expect(world.provider.problems).toEqual([]);
 });

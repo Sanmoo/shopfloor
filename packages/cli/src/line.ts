@@ -32,35 +32,37 @@ export const written = ({ noun, act, option }: Line, typed: Typed) =>
     .flat()
     .join(" ");
 
-const help = (items: readonly (readonly [line: string, phrase: string])[]): Block => ({
+const facts = (items: readonly (readonly [label: string, phrase: string])[]): Block => ({
   kind: "facts",
   heading: null,
-  items: items.map(([line, phrase]) => ({
-    label: `factory ${line}`,
+  items: items.map(([label, phrase]) => ({
+    label,
     value: { text: phrase, link: null },
     next: [],
   })),
 });
 
 const generalHelp = (): readonly Block[] => [
-  help(
+  facts(
     [...Map.groupBy(lines, ({ noun }) => noun)].map(([noun, ofNoun]) => [
-      noun,
+      `factory ${noun}`,
       ofNoun.map((line) => line.help).join("; "),
     ]),
   ),
   note("Para ver as linhas de um: `factory help config`."),
 ];
 
-const helpOf = (ofNoun: readonly Line[]) =>
-  help(
+const helpOf = (ofNoun: readonly Line[]): readonly Block[] => [
+  facts(
     ofNoun.map(({ noun, reference, act, option, takes = [], help: phrase }) => [
-      [noun, reference ? "<identidade>" : [], act ?? [], option ? `--${option}` : [], takes]
+      ["factory", noun, reference?.name ?? [], act ?? [], option ? `--${option}` : [], takes]
         .flat()
         .join(" "),
       phrase.charAt(0).toUpperCase() + phrase.slice(1),
     ]),
-  );
+  ),
+  ...ofNoun.flatMap(({ texts }) => (texts ? [note("O `<texto>` é um destes:"), facts(texts)] : [])),
+];
 
 type Option = {
   readonly name: string;
@@ -104,9 +106,11 @@ function wrongOption(found: readonly Option[], allowed: readonly string[]): stri
   return undefined;
 }
 
-/** What comes after the act, in a line that takes a commit or a file. */
-const valueIn = (words: readonly string[], line: Line | undefined) =>
-  line?.takes && line.takes !== "[--limit <n>]" ? words.slice(1, 2) : [];
+/** What is left of the words, in a line that takes a commit, a file or a text. */
+function valueIn(words: readonly string[], line: Line | undefined): readonly string[] {
+  if (line?.takes === "<texto>") return words;
+  return line?.takes && line.takes !== "[--limit <n>]" ? words.slice(1, 2) : [];
+}
 
 /** What is wrong with the words. `line`: the one that they name. */
 function wrongWord(
@@ -150,7 +154,9 @@ function lineOf(
   found: readonly Option[],
 ): { readonly line: Line | undefined; readonly allowed: readonly string[] } {
   const has = (option: string) => found.some(({ name }) => name === option);
-  const named = ofNoun.filter((line) => line.act === (act ?? null));
+  const named = ofNoun.filter((line) =>
+    line.takes === "<texto>" ? act !== undefined : line.act === (act ?? null),
+  );
   // `--id` is of an act, which is missing: a line of the CLI was copied by half.
   const isHalf = act === undefined && has("id") && !named.some(hasIdentity);
   const line = isHalf ? undefined : (named.find(({ option }) => option && has(option)) ?? named[0]);
@@ -163,7 +169,7 @@ function lineOf(
   return { line, allowed };
 }
 
-/** The identity, in a noun that has it, and the words after it. */
+/** What comes before the act, in a noun that has it, and the words after it. */
 function splitReference(
   ofNoun: readonly Line[],
   typed: readonly string[],
@@ -173,10 +179,15 @@ function splitReference(
   return [reference, words];
 }
 
-/** The act is in the place of the identity. */
-function lackingReference(ofNoun: readonly Line[], reference: string | null): string | undefined {
-  const thing = ofNoun.find(({ act }) => act !== null && act === reference)?.reference;
-  return thing && `Falta a identidade ${thing}.`;
+/** What is wrong with what comes before the act. */
+function wrongReference(ofNoun: readonly Line[], typed: string | null): string | undefined {
+  const expected = ofNoun.find(({ reference }) => reference)?.reference;
+  if (typed === null || !expected) return undefined;
+  if (expected.name === "<referência>") {
+    return expected.form.test(typed) ? undefined : `\`${typed}\` não é ${expected.what}`;
+  }
+  // The act is in its place.
+  return ofNoun.some(({ act }) => act === typed) ? `Falta a identidade ${expected.of}.` : undefined;
 }
 
 /** What is missing after the act. */
@@ -195,15 +206,16 @@ function readNoun(
   const ofNoun = lines.filter((line) => line.noun === noun);
   const [reference, words] = splitReference(ofNoun, typed);
   const { line, allowed } = lineOf(ofNoun, words[0], found);
-  const blocks = ofNoun.length === 0 ? generalHelp() : [helpOf(ofNoun)];
+  const blocks = ofNoun.length === 0 ? generalHelp() : helpOf(ofNoun);
 
   const problem =
-    lackingReference(ofNoun, isHelp ? null : reference) ??
+    wrongReference(ofNoun, isHelp ? null : reference) ??
     wrongWord(noun, words, ofNoun, line) ??
     wrongOption(found, allowed);
   if (problem !== undefined) return { kind: "invalid", blocks: [note(problem), ...blocks] };
   if (isHelp) return { kind: "help", blocks };
-  const [value = null] = valueIn(words, line);
+  const left = valueIn(words, line);
+  const value = left.length === 0 ? null : left.join(" ");
   const missing = lackingValue(line, value);
   if (missing !== undefined) return { kind: "invalid", blocks: [note(missing), ...blocks] };
   // The act is missing.

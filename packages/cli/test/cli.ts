@@ -6,6 +6,7 @@ import { definitionApplicationStandIn } from "@factory/definition/api-test/defin
 import { runSessionsStandIn } from "@factory/execution/api-test/run-sessions";
 import { viewsStandIn } from "@factory/queries/api-test/views";
 import { resourceActsStandIn } from "@factory/resources/api-test/resource-acts";
+import { ticketCommandsStandIn } from "@factory/steering/api-test/ticket-commands";
 import { runCli, type CliDeps, type Contracts, type Opened } from "../src/module.ts";
 
 /** An Installation of the Release 0.1.0, and what a person sees of each line. */
@@ -15,6 +16,7 @@ export function installation() {
   const definitionApplication = definitionApplicationStandIn();
   const resourceActs = resourceActsStandIn();
   const runSessions = runSessionsStandIn();
+  const ticketCommands = ticketCommandsStandIn();
   const views = viewsStandIn();
   const contracts: Contracts = {
     epoch: epochStandIn(),
@@ -24,6 +26,7 @@ export function installation() {
     installationControl,
     resourceActs,
     runSessions,
+    ticketCommands,
   };
   /** What `open` was asked, and how many of them are still open. */
   const asked: Parameters<CliDeps["open"]>[0][] = [];
@@ -65,6 +68,7 @@ export function installation() {
     installationControl,
     resourceActs,
     runSessions,
+    ticketCommands,
     views,
     asked,
     state,
