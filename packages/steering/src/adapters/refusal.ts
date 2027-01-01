@@ -6,6 +6,8 @@ import type { Refusal } from "../domain/trouble.ts";
 export function refusalOf(reply: Exclude<Reply, { kind: "answered" }>, log: Log): Refusal {
   if (reply.kind === "not-done" && reply.reason === "limited")
     return { kind: "limited", until: reply.retryAt };
-  log({ code: "github-not-read", reason: reply.reason });
+  // What a stop cut is not a failure of GitHub. Of what did not leave, `detail` says what to solve.
+  if (reply.reason !== "aborted")
+    log({ code: "github-not-read", reason: "detail" in reply ? reply.detail : reply.reason });
   return { kind: "failed", notBefore: reply.kind === "inconclusive" ? reply.retryAt : null };
 }
