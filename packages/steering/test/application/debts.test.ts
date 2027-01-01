@@ -318,14 +318,15 @@ test.for<[string, (work: Work) => Work]>([
     const said = { over, stops: [], allocation: "allocation of r1", ending: null };
     expect(work().currentRun).toBeNull();
     expect(knownRun(work(), "r1")).toMatchObject(said);
-    // The allocation may be keeping what nobody could save: only the event tells.
+    // Only the event tells that nobody uses the allocation.
     expect(process.owed()).toEqual([]);
 
     const retained = { allocation: "allocation of r1", episode: "e1", cause };
     await process.runEndings.ended({ unit, run: "r1", number: 1, at: now, spent, retained });
-    expect(knownRun(work(), "r1")).toMatchObject({ ...said, ending: { end: null, retained } });
+    const ending = { end: null, retained };
+    expect(knownRun(work(), "r1")).toMatchObject({ ...said, allocation: null, ending });
     expect(spentOf(work())).toEqual(spent);
-    expect(process.owed()).toEqual([]);
+    expect(process.owed()).toHaveLength(1);
   },
 );
 
