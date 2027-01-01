@@ -9,7 +9,7 @@ import { readComment } from "./comment-query.ts";
 import { commandIn, createGit } from "./git.ts";
 import { endOfPush } from "./push-output.ts";
 import { addressOf, folderIn } from "./repositories.ts";
-import { findRepository } from "./repository-query.ts";
+import { findRepository, logUnanswered } from "./repository-query.ts";
 
 const byName = `
   query ($owner: String!, $name: String!) {
@@ -132,7 +132,10 @@ export function createCodeHost(deps: {
     await renewAccess({ number });
     const self = await github.self();
     if (self.kind === "not-done" && self.reason === "limited") return { kind: "limited" } as const;
-    if (self.kind !== "known") return { kind: "inconclusive" } as const;
+    if (self.kind !== "known") {
+      logUnanswered(log, String(number), self);
+      return { kind: "inconclusive" } as const;
+    }
     const answer = await read(self.slug);
     if (answer.kind === "no-access") refused.add(number);
     return answer;

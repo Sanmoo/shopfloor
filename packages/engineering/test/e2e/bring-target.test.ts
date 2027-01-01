@@ -92,6 +92,7 @@ test("the access that the team has just given holds in the next request", async 
   await clock.advance(2 * 60_000);
   expect(await bring(w1)).toEqual({ commit: a1 });
   expect(tokens()).toBe(2);
+  expect(place.logged.splice(0)).toMatchObject([{ code: "github-not-read", reason: "network" }]);
   await place.expectSound();
 });
 
