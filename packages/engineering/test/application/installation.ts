@@ -1,3 +1,4 @@
+import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
 import {
@@ -14,6 +15,7 @@ import { workAuthorizationStandIn } from "../../api-test/work-authorization.ts";
 import { createWaiting } from "../../src/adapters/waiting.ts";
 import { createAdvance } from "../../src/application/advance.ts";
 import { createBringTarget } from "../../src/application/bring-target.ts";
+import { createChangeActs } from "../../src/application/change-acts.ts";
 import { createChangeExport } from "../../src/application/change-export.ts";
 import { createComment } from "../../src/application/comment.ts";
 import { createCopies } from "../../src/application/copies.ts";
@@ -32,6 +34,7 @@ import { createReceiving } from "../../src/application/receiving.ts";
 import { createPublishActivity } from "../../src/application/publish-activity.ts";
 import { createPullRequestIntegration } from "../../src/application/pull-request-integration.ts";
 import { createReadPullRequests } from "../../src/application/read-pull-requests.ts";
+import { createRecordsClosure } from "../../src/application/records-closure.ts";
 import { createRequestPreservation } from "../../src/application/request-preservation.ts";
 import { createResourceChanges } from "../../src/application/resource-changes.ts";
 import { createRunEndings } from "../../src/application/run-endings.ts";
@@ -62,6 +65,7 @@ import {
   cycleInMemory,
   publicationsInMemory,
   pullRequestsInMemory,
+  receiptsInMemory,
   repositoriesInMemory,
 } from "../doubles/records.ts";
 import { type Graph, localRepositoriesInMemory, type LocalState } from "../doubles/repositories.ts";
@@ -162,6 +166,7 @@ export function installation() {
     inspected: new Map(),
     preserved: new Map(),
     told: new Map(),
+    receipts: new Map(),
   };
   const sandboxes = new Map<string, SandboxState>();
   const folders: FolderState = new Map([["/home/ana", new Map()]]);
@@ -172,6 +177,7 @@ export function installation() {
   const logged: object[] = [];
   const definition: DefinitionState = new Map();
   const operatingCondition = operatingConditionStandIn();
+  const epoch = epochStandIn();
   const workAuthorization = workAuthorizationStandIn();
   const publications = new Map<string, Publication>();
   const pullRequests = new Map<string, OwnPullRequest>();
@@ -196,12 +202,13 @@ export function installation() {
     const stopping = new AbortController();
     const doubles = {
       changes: changesInMemory(changes, answers, writes),
-      publications: publicationsInMemory(publications, writes),
-      pullRequests: pullRequestsInMemory(pullRequests, changes, writes),
-      comments: commentsInMemory(comments, pullRequests, changes, writes),
+      publications: publicationsInMemory(publications, answers, writes),
+      pullRequests: pullRequestsInMemory(pullRequests, changes, answers, writes),
+      comments: commentsInMemory(comments, pullRequests, changes, answers, writes),
       records: repositoriesInMemory(records, writes),
       repositories: localRepositoriesInMemory(graph, github, local, writes),
       answers: answersInMemory(answers, writes),
+      receipts: receiptsInMemory(answers, writes),
       committedFiles: committedFilesInMemory(graph, local),
       commitExports: commitExportsInMemory(graph, local, folders),
       definitionFiles: definitionFilesInMemory(definition),
@@ -259,7 +266,7 @@ export function installation() {
       endsWithin,
     });
     const inspect = createInspect(around);
-    const preserve = createPreserve(around);
+    const { preserve, again } = createPreserve(around);
     const prepare = createPrepare({
       ...around,
       newId: () => `command-${(ids += 1)}`,
@@ -314,6 +321,26 @@ export function installation() {
       }),
       wake: () => {},
     });
+    const integration = createPullRequestIntegration({
+      ...doubles,
+      settle,
+      readPullRequests,
+      determine,
+      operatingCondition,
+      onFailure,
+      now,
+      stopping: stopping.signal,
+    });
+    const changeActs = createChangeActs({
+      ...doubles,
+      settle,
+      preserve: { again },
+      integration,
+      epoch,
+      operatingCondition,
+      now,
+      wake: (object) => void woken.push(object),
+    });
     /** What the loop does in one look. */
     async function work() {
       const plans = copies.objects().map((object) => copies.plan(object, clock.now()));
@@ -342,16 +369,14 @@ export function installation() {
       ...createPreservationRisk(around),
       ...createSituations({ ...doubles, nextCycleAt: cycles.nextAt, now }),
       /** Whether each pull request was integrated, read now. */
-      integration: createPullRequestIntegration({
-        ...doubles,
-        settle,
-        readPullRequests,
-        determine,
-        operatingCondition,
-        onFailure,
-        now,
-        stopping: stopping.signal,
-      }),
+      integration,
+      ...changeActs.acts,
+      /** What the loop does in one look, for what the team asked. Answers what each operation did. */
+      obey: async () => {
+        const due = changeActs.objects().flatMap((object) => changeActs.plan(object).due);
+        return await Promise.all(due.map(({ run }) => run(stopping.signal)));
+      },
+      closure: createRecordsClosure(doubles),
       ...createChangeExport(doubles),
       ...createResourceChanges(around),
       ...createRunEndings({ ...around, newId }),
@@ -422,6 +447,7 @@ export function installation() {
     preservation,
     definition,
     operatingCondition,
+    epoch,
     workAuthorization,
     publications,
     pullRequests,

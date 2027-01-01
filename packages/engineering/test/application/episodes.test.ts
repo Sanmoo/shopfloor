@@ -233,6 +233,7 @@ test("the episode of another sandbox is not of this one", async () => {
     nested: files(),
     isActive: false,
     discardedBy: null,
+    askedBy: null,
   };
   change({ episodes: [other] });
   leave("c1");

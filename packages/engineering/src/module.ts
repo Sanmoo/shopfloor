@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Epoch } from "@factory/administration/api/epoch";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { PollingCadence } from "@factory/administration/api/polling-cadence";
+import type { RecordsClosure } from "@factory/administration/api/records-closure";
 import type { CandidateValidation } from "@factory/definition/api/candidate-validation";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { ChangeAroundActivity } from "@factory/execution/api/change-around-activity";
@@ -41,6 +43,7 @@ import {
   cycleIn,
   publicationsIn,
   pullRequestsIn,
+  receiptsIn,
   repositoriesIn,
   steps,
 } from "./adapters/records.ts";
@@ -48,6 +51,7 @@ import { createPullRequestReadings } from "./adapters/pull-request-readings.ts";
 import { createLocalRepositories } from "./adapters/repositories.ts";
 import { createSandboxWorkspace } from "./adapters/sandbox-workspace.ts";
 import { createTargets } from "./adapters/targets.ts";
+import type { ChangeActs } from "./api/change-acts.ts";
 import type { ChangeSituation } from "./api/change-situation.ts";
 import type { ChangeExport } from "./api/change-export.ts";
 import type { EngineeringFailures } from "./api/engineering-failures.ts";
@@ -62,6 +66,7 @@ import { createWaiting, createWithDeadline } from "./adapters/waiting.ts";
 import { createAdvance } from "./application/advance.ts";
 import { createBringTarget } from "./application/bring-target.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createChangeActs } from "./application/change-acts.ts";
 import { createChangeExport } from "./application/change-export.ts";
 import { createComment } from "./application/comment.ts";
 import { createCopies } from "./application/copies.ts";
@@ -82,6 +87,7 @@ import { createPublishActivity } from "./application/publish-activity.ts";
 import { createPullRequestIntegration } from "./application/pull-request-integration.ts";
 import { createReadPullRequests } from "./application/read-pull-requests.ts";
 import { createReceiving } from "./application/receiving.ts";
+import { createRecordsClosure } from "./application/records-closure.ts";
 import { createRequestPreservation } from "./application/request-preservation.ts";
 import { createResourceChanges } from "./application/resource-changes.ts";
 import { createRunEndings } from "./application/run-endings.ts";
@@ -124,7 +130,11 @@ export type Deps = {
   log: Log;
   /** `of("engineering")`. */
   github: GitHub;
-  administration: { operatingCondition: OperatingCondition; pollingCadence: PollingCadence };
+  administration: {
+    operatingCondition: OperatingCondition;
+    pollingCadence: PollingCadence;
+    epoch: Epoch;
+  };
   definition: { definitionContent: DefinitionContent };
   resources: {
     declarationCheck: DeclarationCheck;
@@ -147,8 +157,10 @@ export type Module = {
   preservationRisk: PreservationRisk;
   changeSituation: ChangeSituation;
   readinessSituation: ReadinessSituation;
+  changeActs: ChangeActs;
   changeExport: ChangeExport;
   installationChanges: InstallationChanges;
+  recordsClosure: RecordsClosure;
   candidateValidation: CandidateValidation;
   changeAroundActivity: ChangeAroundActivity;
   changeTools: ChangeTools;
@@ -295,6 +307,32 @@ export async function createEngineering(
     now,
     stopping: stopping.signal,
   };
+  const { preserve, again } = createPreserve(around);
+  const pullRequestIntegration = createPullRequestIntegration({
+    ...administration,
+    changes,
+    publications,
+    pullRequests,
+    settle,
+    readPullRequests,
+    determine,
+    onFailure: (unit, error) => log({ code: "integration-not-determined", unit, error }),
+    now,
+    stopping: stopping.signal,
+  });
+  const changeActs = createChangeActs({
+    ...administration,
+    changes,
+    publications,
+    pullRequests,
+    comments,
+    receipts: receiptsIn(database),
+    settle,
+    preserve: { again },
+    integration: pullRequestIntegration,
+    now,
+    wake,
+  });
   return {
     workUnits: createWorkUnits({
       ...definition,
@@ -344,7 +382,7 @@ export async function createEngineering(
         repositories,
       }),
       inspect: createInspect(around),
-      preserve: createPreserve(around),
+      preserve,
       copyCode: createCopyCode({ changes, repositories, bringTarget, committedFiles }),
     },
     changeTools: {
@@ -377,18 +415,9 @@ export async function createEngineering(
     resourceChanges: createResourceChanges(around),
     publishActivity,
     pullRequestActs: comment.acts,
-    pullRequestIntegration: createPullRequestIntegration({
-      ...administration,
-      changes,
-      publications,
-      pullRequests,
-      settle,
-      readPullRequests,
-      determine,
-      onFailure: (unit, error) => log({ code: "integration-not-determined", unit, error }),
-      now,
-      stopping: stopping.signal,
-    }),
+    pullRequestIntegration,
+    changeActs: changeActs.acts,
+    recordsClosure: createRecordsClosure({ changes, publications, pullRequests, comments }),
     async recover() {
       await repositories.recover();
       await findWhatCame();
@@ -401,6 +430,7 @@ export async function createEngineering(
           ...comment.objects(),
           ...copies.objects(),
           ...debts.objects(),
+          ...changeActs.objects(),
           ...publishActivity.objects(),
         ],
         plan(object, instant) {
@@ -408,6 +438,7 @@ export async function createEngineering(
           if (determine.isOf(object)) return determine.plan(object);
           if (comment.isOf(object)) return comment.plan(object);
           if (debts.isOf(object)) return debts.plan(object);
+          if (changeActs.isOf(object)) return changeActs.plan(object);
           return publishActivity.isOf(object)
             ? publishActivity.plan(object, instant)
             : copies.plan(object, instant);

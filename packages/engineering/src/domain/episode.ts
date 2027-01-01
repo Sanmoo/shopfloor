@@ -154,8 +154,12 @@ export const paid = (change: Change, debt: Debt): Change => ({
 /** The ones that Resources still has to be told something about. */
 export const sandboxesOwing = ({ debts }: Change): ReadonlySet<string> =>
   new Set(debts.map(({ sandbox }) => sandbox));
-/** Whether another module still has to be told something. */
-export const isOwing = ({ debts }: Change): boolean => debts.length > 0;
+/** The ones that the team asked to try again. */
+export const askedIn = ({ episodes }: Change): readonly Episode[] =>
+  episodes.filter(({ isOpen, askedBy }) => isOpen && askedBy !== null);
+/** Whether another module still has to be told something, or the team asked for one more try. */
+export const isOwing = (change: Change): boolean =>
+  change.debts.length > 0 || askedIn(change).length > 0;
 
 /** `isActive`: the agent goes on there. */
 type Tried = {
@@ -196,11 +200,16 @@ export function atRisk<Any extends Change>(
   const known = triedAgain(change, sandbox, tried);
   if (openEpisodeIn(known, sandbox) !== undefined) return known;
   const { at: openedAt } = tried;
-  const discardedBy = null;
-  const episode = { id, sandbox, isOpen: true, openedAt, discardedBy, ...triedIn(tried) };
+  const byTeam = { discardedBy: null, askedBy: null };
+  const episode = { id, sandbox, isOpen: true, openedAt, ...byTeam, ...triedIn(tried) };
   const opened = { ...change, episodes: [...change.episodes, episode] };
   return withDebt(opened, { sandbox, act: "openEpisode", episode: id });
 }
+/** The try that the command asked for ended. One that came in the meantime still has its own. */
+export const triedFor = (change: Change, { sandbox, askedBy }: Episode): Change =>
+  openEpisodeIn(change, sandbox)?.askedBy === askedBy
+    ? withEpisode(change, sandbox, { askedBy: null })
+    : change;
 /** The work of the sandbox was saved, or it was lost. */
 export function settled<Any extends Change>(change: Any, sandbox: string): Any {
   const known = openEpisodeIn(change, sandbox);

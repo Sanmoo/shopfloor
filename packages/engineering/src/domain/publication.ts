@@ -345,6 +345,12 @@ export function looked(
     : settled(publication, end, now);
 }
 
+const effectOf = (publication: Publication, type: "branch" | "pull-request") =>
+  `${publicationId(publication)}/${type}`;
+/** Whether it is one of the two things that the publication sends. */
+export const hasEffect = (publication: Publication, effect: string): boolean =>
+  effect === effectOf(publication, "branch") ||
+  (publication.pullRequest !== null && effect === effectOf(publication, "pull-request"));
 /** What left, and nobody knows what became of it. `nextAt`: null when only somebody goes on. */
 export function pendingIn(publication: Publication) {
   const effect = effectIn(publication);
@@ -352,7 +358,7 @@ export function pendingIn(publication: Publication) {
   if (sending === null) return null;
   const type = publication.pullRequest ? "pull-request" : "branch";
   return {
-    effect: `${publicationId(publication)}/${type}`,
+    effect: effectOf(publication, type),
     type,
     since: sending.at,
     nextAt: isTheLast(effect)

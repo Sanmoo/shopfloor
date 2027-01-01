@@ -292,13 +292,15 @@ export function shownOf(
   return { state: comment.confirmed ? "current" : "none", cause: null };
 }
 
-/** While it is not known what became of a writing, or the Factory no longer writes. `nextAt`: null when only somebody goes on. */
+export const effectOf = (unit: string) => `${unit}/comment`;
+/** While it is not known what became of a writing, or the Factory no longer writes, also until the look that the team asked for. `nextAt`: null when only somebody goes on. */
 export function pendingComment(unit: string, comment: Comment, now: string) {
-  const { sending, blocked, steppedAt } = comment;
-  const since = sending?.at ?? blocked?.at;
-  if (since === undefined) return [];
+  const { sending, blocked, steppedAt, isToCheck } = comment;
+  // Who asked would take it for written.
+  const since = sending?.at ?? blocked?.at ?? (isToCheck ? steppedAt : null);
+  if (since === null) return [];
   const pending = {
-    effect: `${unit}/comment`,
+    effect: effectOf(unit),
     type: "comment",
     since,
     nextAt: blocked ? null : (nextLook(comment, now) ?? now),

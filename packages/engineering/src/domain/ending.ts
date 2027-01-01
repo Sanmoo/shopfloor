@@ -23,6 +23,12 @@ export const heldIn = (change: Change): readonly Prepared[] =>
     (code): code is Prepared => code.kind === "prepared" && !leftIn(change, code.sandbox),
   );
 
+/** No agent works there any more. */
+export const isRunOver = ({ sandboxes, overRuns }: Change, sandbox: string): boolean =>
+  sandboxes.some(
+    (code) => code.sandbox === sandbox && code.kind === "prepared" && overRuns.includes(code.run),
+  );
+
 /** Something is at risk there, and nobody saw what. */
 const unseen = (sandbox: string): Look =>
   glanceAt(sandbox, { head: null, branch: null, onlyThere: { commits: [], isCut: false } });

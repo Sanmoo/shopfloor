@@ -35,7 +35,14 @@ import type { AnswerRecords, ChangeRepository, SandboxWorkspace } from "./ports.
 import { type Decide, notReceived, type NotReceived, type Receiving } from "./receiving.ts";
 import type { ThreeSteps } from "./three-steps.ts";
 
-type Request = Parameters<ChangeAroundActivity["preserve"]>[0];
+type Asked = Parameters<ChangeAroundActivity["preserve"]>[0];
+/** `asked`: who gets the same answer if it asks again. null: the team, which sees what becomes of the episode. */
+type Request = Pick<Asked, "unit" | "sandbox" | "final" | "nothingRan"> & {
+  readonly asked: Asked | null;
+};
+/** Kept with what it says. */
+const answeredWith = (asked: Asked | null, outcome: Outcome) =>
+  asked ? { request: asked, outcome } : undefined;
 type Work = NonNullable<ReturnType<typeof workIn>>;
 /** `failure`: why not all of it came. */
 type Brought = { readonly look: Look; readonly failure: NotReceived | null };
@@ -53,7 +60,7 @@ export function createPreserve(deps: {
   readonly inTurn: InTurn;
   readonly threeSteps: ThreeSteps;
   readonly now: () => string;
-}): (request: Request) => Promise<Answer> {
+}) {
   const { changes, answers, receiving, episodes, workspace, threeSteps } = deps;
 
   function changeOf(unit: string): Change {
@@ -81,7 +88,7 @@ export function createPreserve(deps: {
     isGone = request.final,
   ): Answer {
     episodes.mayRecord();
-    const { unit, sandbox, final } = request;
+    const { unit, sandbox, final, asked } = request;
     // Nothing waits from here on: what is read is what is changed.
     const change = changeOf(unit) as StartedChange;
     const left = leftIn(change, sandbox);
@@ -100,7 +107,7 @@ export function createPreserve(deps: {
       final || left
         ? withoutLook(withLeft(next, { sandbox, outcome, isFinal: true }), sandbox)
         : next;
-    changes.update(unit, () => after, { request, outcome });
+    changes.update(unit, () => after, answeredWith(asked, outcome));
     return { kind: outcome };
   }
 
@@ -207,11 +214,11 @@ export function createPreserve(deps: {
   }
 
   async function answerTo(request: Request): Promise<Answer> {
-    const { unit, sandbox, final } = request;
+    const { unit, sandbox, final, asked } = request;
     const change = changeOf(unit);
     const left = leftIn(change, sandbox);
     // After the final one, nothing else runs there. Before it, an answer says nothing of the files.
-    const given = final ? undefined : answers.preservedIn(request);
+    const given = asked && !final ? answers.preservedIn(asked) : undefined;
     const known = left?.isFinal ? left.outcome : given;
     if (known === undefined) episodes.stopped(unit, sandbox);
     const answer = known === undefined ? await save(request, change) : { kind: known };
@@ -220,5 +227,14 @@ export function createPreserve(deps: {
     return answer;
   }
 
-  return (request) => deps.inTurn(request.sandbox, () => answerTo(request));
+  const inTurn = (request: Request) => deps.inTurn(request.sandbox, () => answerTo(request));
+  return {
+    preserve: (asked: Asked): Promise<Answer> => {
+      const { unit, sandbox, final, nothingRan } = asked;
+      return inTurn({ unit, sandbox, final, nothingRan, asked });
+    },
+    /** The run is over, and nobody else asks. */
+    again: (unit: string, sandbox: string): Promise<Answer> =>
+      inTurn({ unit, sandbox, final: true, nothingRan: false, asked: null }),
+  };
 }

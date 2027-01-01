@@ -1,8 +1,9 @@
 import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
+import { once, received, type Receipt, receiptsTable } from "@factory/shared/receipts";
 import type { Connection, Database, Step } from "@factory/shared/sqlite";
-import { failuresTable, forget } from "@factory/shared/work-loop";
+import { failuresTable } from "@factory/shared/work-loop";
 import type {
   Answered,
   AnswerRecords,
@@ -17,6 +18,7 @@ import type {
   PreservationRequest,
   PublicationRepository,
   Ready,
+  Receipts,
   RepositoryRecords,
 } from "../application/ports.ts";
 import { type Cycle, type Followed, noCycle } from "../domain/cycle.ts";
@@ -36,7 +38,7 @@ import type { PendingCopy } from "../domain/repository.ts";
 
 /**
  * `changes.id`: the unit. `changes.repository`: in lower case, because GitHub does not tell the case apart.
- * `changes.is_owing`: 1 while another module still has to be told something.
+ * `changes.is_owing`: 1 while another module still has to be told something, or the team asked to save some work again.
  * `publications.is_open`: 1 while GitHub still has to receive something, or to say whether it did.
  * `publications.is_owing`: 1 while Execution still has to be told an answer.
  * `pull_requests.id`: the unit. `pull_requests.node`: null while there is only a branch.
@@ -47,7 +49,7 @@ import type { PendingCopy } from "../domain/repository.ts";
  * `answers`: what was answered for good. `attempt`: the run, the position and the number, in JSON. `request`: what tells it apart in the attempt.
  */
 export const steps: readonly Step[] = [
-  `${failuresTable}
+  `${failuresTable} ${receiptsTable}
    CREATE TABLE changes (
      id TEXT PRIMARY KEY,
      document TEXT NOT NULL,
@@ -100,6 +102,17 @@ export const steps: readonly Step[] = [
 ];
 
 const answer = { kind: "kept" };
+
+type Obeyed = { readonly kind: "obeyed"; readonly receipt: Receipt };
+const obeyed = (receipt: Receipt | undefined): readonly Obeyed[] =>
+  receipt ? [{ kind: "obeyed", receipt }] : [];
+const keepReceipt = (db: Connection, { receipt }: { readonly receipt: Receipt }) =>
+  void once(db, receipt, () => ({ kind: "accepted" }));
+
+export const receiptsIn = (database: Database): Receipts => ({
+  given: (receipt) => received(database.read, receipt),
+  keep: (receipt, given) => void database.transaction((db) => once(db, receipt, () => given)),
+});
 
 const attemptOf = ({ run, position, attempt }: ActivityRef) =>
   JSON.stringify([run, position, attempt]);
@@ -155,7 +168,9 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       is_owing: Number(isOwing(change)),
     }),
     apply(db, answered) {
-      if ("ready" in answered) keepAnswer(db, preparationKey(answered.request), answered.ready);
+      if ("receipt" in answered) keepReceipt(db, answered);
+      else if ("ready" in answered)
+        keepAnswer(db, preparationKey(answered.request), answered.ready);
       else if ("inspected" in answered)
         keepAnswer(db, inspectionKey(answered.request), answered.inspected);
       else if ("outcome" in answered)
@@ -163,6 +178,10 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       else keepAnswer(db, toolKey(answered.request), answered.told);
     },
   });
+  const read: ChangeRepository["read"] = (unit) => {
+    const [found] = changes.where("id = ?", unit);
+    return found && ("damaged" in found ? "damaged" : found.aggregate);
+  };
   const readable = (condition: string) =>
     changes
       .where(condition)
@@ -171,10 +190,12 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       );
   return {
     find: (unit) => changes.find(unit),
-    read(unit) {
-      const [found] = changes.where("id = ?", unit);
-      return found && ("damaged" in found ? "damaged" : found.aggregate);
-    },
+    read,
+    all: () =>
+      database.read.all("SELECT id, branch FROM changes ORDER BY rowid").map(({ id, branch }) => {
+        const unit = String(id);
+        return { unit, branch: String(branch), change: read(unit)! };
+      }),
     isNameTaken: ({ repository, branch }) =>
       changes.where("repository = ? AND branch = ?", repository.toLowerCase(), branch).length > 0,
     create: (unit, aggregate) => void changes.create(unit, { aggregate, answer }),
@@ -195,7 +216,7 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
 }
 
 export function publicationsIn(database: Database, clock: Clock): PublicationRepository {
-  const publications = documentRepository<Publication, never>({
+  const publications = documentRepository<Publication, Obeyed>({
     database,
     clock,
     table: "publications",
@@ -204,7 +225,7 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
       is_open: Number(isGoingOn(publication)),
       is_owing: Number(owesAnswer(publication)),
     }),
-    apply: forget,
+    apply: keepReceipt,
   });
   const find = (id: string) => publications.find(id);
   const ofUnit = "unit = ? ORDER BY rowid";
@@ -212,13 +233,13 @@ export function publicationsIn(database: Database, clock: Clock): PublicationRep
     find,
     create: (aggregate) =>
       void publications.create(publicationId(aggregate), { aggregate, answer }),
-    update: (id, decide) =>
+    update: (id, decide, receipt) =>
       void publications.update(id, (current) => {
         const aggregate = decide(current);
         // A fall right after this would leave the failures of what is over.
         const over = { kind: "forget", object: objectOf(id) } as const;
         const isOver = !isGoingOn(aggregate) && !owesAnswer(aggregate);
-        return { aggregate, answer, records: isOver ? [over] : [] };
+        return { aggregate, answer, records: [...(isOver ? [over] : []), ...obeyed(receipt)] };
       }),
     ofUnit: (unit) => publications.where(ofUnit, unit).map(({ id }) => find(id)!),
     readOfUnit(unit) {
@@ -245,7 +266,7 @@ const integrationIn = ({ outcome, isTold }: Merge) => {
 };
 
 export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequestRepository {
-  const pullRequests = documentRepository<OwnPullRequest, never>({
+  const pullRequests = documentRepository<OwnPullRequest, Obeyed>({
     database,
     clock,
     table: "pull_requests",
@@ -253,7 +274,7 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
       node: linked?.node ?? null,
       integration: linked?.merge ? integrationIn(linked.merge) : null,
     }),
-    apply: forget,
+    apply: keepReceipt,
   });
   return {
     find: (unit) => pullRequests.find(unit),
@@ -261,10 +282,10 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
       const [found] = pullRequests.where("id = ?", unit);
       return found && ("damaged" in found ? "damaged" : found.aggregate);
     },
-    save(unit, aggregate) {
+    save(unit, aggregate, receipt) {
       // A fall right after this would leave the failures of what is over.
       const over = { kind: "forget", object: mergeOf(unit) } as const;
-      const records = aggregate.linked?.merge?.isTold ? [over] : [];
+      const records = [...(aggregate.linked?.merge?.isTold ? [over] : []), ...obeyed(receipt)];
       const decision = { aggregate, answer, records };
       if (pullRequests.find(unit)) pullRequests.update(unit, () => decision);
       else pullRequests.create(unit, decision);
@@ -293,12 +314,12 @@ export function pullRequestsIn(database: Database, clock: Clock): OwnPullRequest
 }
 
 export function commentsIn(database: Database, clock: Clock): CommentRepository {
-  const comments = documentRepository<Comment, never>({
+  const comments = documentRepository<Comment, Obeyed>({
     database,
     clock,
     table: "comments",
     columns: ({ rest }) => ({ rest }),
-    apply: forget,
+    apply: keepReceipt,
   });
   return {
     find: (unit) => comments.find(unit),
@@ -306,10 +327,11 @@ export function commentsIn(database: Database, clock: Clock): CommentRepository 
       const [found] = comments.where("id = ?", unit);
       return found && ("damaged" in found ? "damaged" : found.aggregate);
     },
-    save(unit, aggregate) {
+    save(unit, aggregate, receipt) {
       // A fall right after this would leave the failures of what is over.
       const over = { kind: "forget", object: commentOf(unit) } as const;
-      const decision = { aggregate, answer, records: aggregate.rest ? [over] : [] };
+      const records = [...(aggregate.rest ? [over] : []), ...obeyed(receipt)];
+      const decision = { aggregate, answer, records };
       if (comments.find(unit)) comments.update(unit, () => decision);
       else comments.create(unit, decision);
     },
