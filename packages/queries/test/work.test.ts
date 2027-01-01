@@ -109,6 +109,8 @@ const blocks = {
     [["implement", "parada", "2026-12-26 03:10 -03:00", "O tempo da atividade acabou."]],
     { empty: "Ainda não começou." },
   ),
+  toHistory: note("O que os agentes fizeram:"),
+  history: toCopy(["factory work 'acme/app#41' w2 --history"]),
   comment: facts("Comentário do PR", { Situação: "em dia" }),
   change: table(
     "Mudança",
@@ -237,6 +239,8 @@ test("with something in every block", async () => {
         [["a Factory não consegue ler o Ticket", "2026-12-26 03:30 -03:00"]],
       ),
       blocks.run,
+      blocks.toHistory,
+      blocks.history,
       facts("Comentário do PR", { Situação: "impedido", Motivo: "o comentário foi apagado" }),
       table(
         "Mudança",
@@ -436,6 +440,13 @@ describe("its run", () => {
     expect(await shown()).toEqual({ complete: true, blocks: but({ run }) });
   });
 
+  test("its agent just began, and spent nothing yet: what it does can be seen", async () => {
+    const { shown, workSituation } = stoppedWork();
+    const spent = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
+    workSituation.kept.set(sampleUnit, sampleWork({ spent }));
+    expect((await shown()).blocks).toContainEqual(blocks.history);
+  });
+
   test("the whole of it stopped; one activity waits also for the quota, and another is over, like the sandbox", async () => {
     const { ownerResources, run, runSituation, shown } = stoppedWork();
     ownerResources.kept.set(sampleUnit, [{ resource, provider: "main", ...situations.ended }]);
@@ -496,7 +507,7 @@ describe("a part that does not answer, or that cannot be read, does not hide the
     },
     {
       reading: "run-situation.read",
-      expected: but({ run: unavailable("Execução") }),
+      expected: but({ run: unavailable("Execução"), toHistory: null, history: null }),
     },
     {
       reading: "owner-resources.read",

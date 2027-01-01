@@ -71,7 +71,7 @@ test("how each agent ended and how to get its conversation, or why there is none
   const opus = "claude-opus-5-5";
   const sonnet = "claude-sonnet-5-6";
   const cost = "30 min, US$ 3,20 + 1 mensagem sem custo informado";
-  const failed = "o provedor do modelo falhou";
+  const failed = "o modelo falhou ou ficou sem cota";
   const ofCut = "bash 1, delegate 1";
   const ofOpen = "bash 2, delegate 1";
   const cut = "a execução foi interrompida ou encerrada";
@@ -94,6 +94,15 @@ test("how each agent ended and how to get its conversation, or why there is none
         ["build", "aceita", "2", cost, at("08:00")],
         ["publish", "aceita", "1", "nenhum", at("08:01")],
       ),
+      result("build", "title: Soma dois números", "body: Closes #41", "alerts: Falta o changelog."),
+      subagents(
+        1,
+        [["spec-reviewer", "build", "terminou", "5 min", sonnet, at("07:20")], exporting("d1")],
+        [
+          ["spec-reviewer", "build", "falhou", "1 min", "nenhum disponível", at("07:26")],
+          "não há Sessão",
+        ],
+      ),
       invocations(
         1,
         [["build", "1", "não começou", "—", opus, "—", "—", "—", uuid("b0")], "não há Sessão"],
@@ -106,12 +115,6 @@ test("how each agent ended and how to get its conversation, or why there is none
           exporting("c1"),
         ],
       ),
-      subagents(
-        1,
-        [["spec-reviewer", "build", "terminou", "5 min", sonnet, at("07:20")], exporting("d1")],
-        [["spec-reviewer", "build", "falhou", "1 min", "—", at("07:26")], "não há Sessão"],
-      ),
-      result("build", "title: Soma dois números", "body: Closes #41", "alerts: Falta o changelog."),
       damaged(
         `O registro da execução 2, ${uuid("a2")}, está estragado. Siga «Registro estragado», no guia de instalação.`,
       ),
@@ -126,6 +129,11 @@ test("how each agent ended and how to get its conversation, or why there is none
         Gasto: "10 min, US$ 0,90",
       }),
       activities(3, ["build", "em curso", "1", "10 min, US$ 0,90", "—"]),
+      subagents(
+        3,
+        [["spec-reviewer", "build", "interrompido", "4 min", sonnet, at("09:10")], exporting("d3")],
+        [["spec-reviewer", "build", "em curso", "—", sonnet, at("09:21")], untilItEnds],
+      ),
       invocations(
         3,
         [
@@ -133,11 +141,6 @@ test("how each agent ended and how to get its conversation, or why there is none
           "a Sessão guardada foi alterada",
         ],
         [["build", "1", "em curso", "—", opus, at("09:20"), "—", ofOpen, uuid("b4")], untilItEnds],
-      ),
-      subagents(
-        3,
-        [["spec-reviewer", "build", "interrompido", "4 min", sonnet, at("09:10")], exporting("d3")],
-        [["spec-reviewer", "build", "em curso", "—", sonnet, at("09:21")], untilItEnds],
       ),
     ],
   });
@@ -155,30 +158,47 @@ test("before any agent, it says that there is none", async () => {
   const cost = "US$ 3,20 + 1 mensagem sem custo informado";
   expect(blocks.slice(1)).toEqual([
     activities(1, ["build", "devida", "—", cost, at("08:00")]),
-    invocations(1),
     subagents(1),
+    invocations(1),
   ]);
 });
 
-test("one that ended while its agent goes on: its conversation is not kept yet", async () => {
-  const [, { invocations: all }] = sample.occurrences[0]!.attempts as [
-    unknown,
-    { invocations: readonly [RecordedInvocation] },
-  ];
-  const invocation = { ...all[0], session: { session: null, code: null } };
-  const [first] = invocation.delegations;
-  const delegations = [{ ...first!, session: null }];
-  const attempts = [{ number: 1, invocations: [{ ...invocation, delegations }] }];
-  const { blocks } = await shown([only({ attempts })]);
+/** The run with only this agent, in the place of the last one. */
+const withAgent = (change: Partial<RecordedInvocation>) => {
+  const [last] = sample.occurrences[0]!.attempts[1]!.invocations;
+  return only({
+    state: "stopped",
+    attempts: [{ number: 1, invocations: [{ ...last!, ...change }] }],
+  });
+};
+
+test("why the Builder failed: what it delivered was refused, and its conversation can be exported", async () => {
+  const { blocks } = await shown([withAgent({ end: "output-rejected" })]);
+  // It is the last thing of the screen, and so the one that is in sight.
   expect(blocks.at(-1)).toMatchObject({
-    rows: [{ cells: { 2: { text: "terminou" } }, next: [untilItEnds] }],
+    rows: [{ cells: { 2: { text: "entregou fora da forma" } }, next: [exporting("c1")] }],
+  });
+});
+
+test("while an agent goes on: one subagent that ended, whose conversation is not kept yet, and another that has no model yet", async () => {
+  const [ended] = sample.occurrences[0]!.attempts[1]!.invocations[0]!.delegations;
+  const begun = { ...ended!, session: null, model: null, to: null, outcome: null };
+  const delegations = [{ ...ended!, session: null }, begun];
+  const { blocks } = await shown([
+    withAgent({ end: null, session: { session: null, code: null }, delegations }),
+  ]);
+  expect(blocks.at(-2)).toMatchObject({
+    rows: [
+      { cells: { 2: { text: "terminou" } }, next: [untilItEnds] },
+      { cells: { 2: { text: "em curso" }, 4: { text: "—" } }, next: [untilItEnds] },
+    ],
   });
 });
 
 test("the result goes whole, each text with its name, and a list without any says so", async () => {
   const body = "Closes #41\n\n  factory ticket acme/app#41 cancel";
   const run = only({ result: { body, alerts: [], count: 2, notes: ["one", "two"] } });
-  expect((await shown([run])).blocks.at(-1)).toEqual(
+  expect((await shown([run])).blocks.at(2)).toEqual(
     result("build", `body: ${body}`, "alerts: nenhum", "count: 2", "notes: one", "notes: two"),
   );
 });
