@@ -34,7 +34,7 @@ export const noticesOf = (
       whoSolves[who],
       show(openedAt),
     ]),
-    { next: notices.map(({ acts }) => acts) },
+    { main: "Título", next: notices.map(({ acts }) => acts) },
   ),
   ...notices.flatMap(textsOf),
 ];

@@ -126,7 +126,20 @@ a1     Usou 120 de 120 minutos, e mais.  ana   06:10
 a2     —                                 bia   07:00`,
     },
     {
-      name: "the widest column goes below, without what is absent, and a line to copy is never broken",
+      name: "the widest column goes below, even if it would fit alone, without what is absent, with an empty line before the next one; a line to copy is never broken",
+      width: 39,
+      text: `\
+Aviso  Quem  Desde
+a1     ana   06:10
+  O que houve: Usou 120 de 120 minutos,
+    e mais.
+  ${line}
+
+a2     bia   07:00`,
+    },
+    {
+      name: "a main column that does not fit does not take the place of the others",
+      main: "O que houve",
       width: 30,
       text: `\
 Aviso  Quem  Desde
@@ -134,10 +147,24 @@ a1     ana   06:10
   O que houve: Usou 120 de 120
     minutos, e mais.
   ${line}
+
 a2     bia   07:00`,
     },
-  ])("$name", ({ width, text }) => {
-    expect(render([notices], width)).toBe(text);
+    {
+      name: "the main column stays, and wider ones go below",
+      main: "O que houve",
+      width: 46,
+      text: `\
+Aviso  O que houve                       Quem
+a1     Usou 120 de 120 minutos, e mais.  ana
+  Desde: 06:10
+  ${line}
+
+a2     —                                 bia
+  Desde: 07:00`,
+    },
+  ])("$name", ({ main, width, text }) => {
+    expect(render([{ ...notices, main }], width)).toBe(text);
   });
 
   test("the first column stays, and its text goes on below itself", () => {

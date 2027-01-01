@@ -14,11 +14,12 @@ export type Block =
       }[];
     }
   /** `empty`: what to say when there are no rows; null: the block is left out. `next`: what to run or to open, one per line, right below
-   *  its row. */
+   *  its row. `main`: the column that a narrow window keeps, after the first one. */
   | {
       readonly kind: "table";
       readonly heading: string | null;
       readonly columns: readonly string[];
+      readonly main?: string | undefined;
       readonly rows: readonly {
         readonly cells: readonly Cell[];
         readonly next: readonly string[];

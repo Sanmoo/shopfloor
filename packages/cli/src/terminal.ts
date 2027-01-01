@@ -63,33 +63,36 @@ function aligned(rows: readonly Row[], width: Width): readonly string[] {
 /** Never broken: who copies one takes it whole. */
 const toCopy = (lines: readonly string[]) => lines.map((line) => `  ${visible(line)}`);
 
-/** In a window, the first column stays, and so do the narrowest of the others, while they fit. What is in the rest goes below each row,
- *  after the name of its column. */
-function tableOf({ columns, rows }: Extract<Block, { kind: "table" }>, width: Width) {
+/** In a window, the first column stays. Then the main one, and the narrowest of the others, while they fit. What is in the rest goes below
+ *  each row, after the name of its column. */
+function tableOf({ columns, rows, main }: Extract<Block, { kind: "table" }>, width: Width) {
   const names = columns.map(inOneLine);
   const shownRows = rows.map(({ cells, next }) => ({ cells: cells.map(shown), next }));
   const widths = widthsOf([names, ...shownRows.map(({ cells }) => cells)], Infinity);
-  const sizeOf = (column: number) => (column === 0 ? 0 : widths[column]!);
-  const order = [...widths.keys()].toSorted((one, other) => sizeOf(one) - sizeOf(other));
+  const placeOf = (column: number) =>
+    column === 0 ? -2 : columns[column] === main ? -1 : widths[column]!;
   let room = (width ?? Infinity) + 2;
-  const inColumns = new Set(
-    order.filter((column) => (room -= widths[column]! + 2) >= 0 || column === 0),
-  );
+  const inColumns = new Set<number>();
+  for (const column of [...widths.keys()].toSorted((one, other) => placeOf(one) - placeOf(other))) {
+    const left = room - widths[column]! - 2;
+    if (left < 0 && column > 0) continue;
+    room = left;
+    inColumns.add(column);
+  }
   const isInColumns = (_: string, column: number) => inColumns.has(column);
   return aligned(
     [
       { cells: names.filter(isInColumns), below: [] },
-      ...shownRows.map(({ cells, next }) => ({
-        cells: cells.filter(isInColumns),
-        below: [
-          ...cells.flatMap((cell, column) =>
-            inColumns.has(column) || cell === "—"
-              ? []
-              : wrapped(`${names[column]}: ${cell}`, width, "  ", "    "),
-          ),
-          ...toCopy(next),
-        ],
-      })),
+      ...shownRows.map(({ cells, next }, index) => {
+        const moved = cells.flatMap((cell, column) =>
+          inColumns.has(column) || cell === "—"
+            ? []
+            : wrapped(`${names[column]}: ${cell}`, width, "  ", "    "),
+        );
+        // Without it, nobody sees where the next one begins.
+        const gap = moved.length > 0 && index < rows.length - 1 ? [""] : [];
+        return { cells: cells.filter(isInColumns), below: [...moved, ...toCopy(next), ...gap] };
+      }),
     ],
     width,
   );

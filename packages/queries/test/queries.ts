@@ -123,11 +123,17 @@ export const table = (
   {
     empty = null,
     next = [],
-  }: { empty?: string | null; next?: readonly (string | readonly string[] | null)[] } = {},
+    main,
+  }: {
+    empty?: string | null;
+    next?: readonly (string | readonly string[] | null)[];
+    main?: string;
+  } = {},
 ): Block => ({
   kind: "table",
   heading,
   columns,
+  main,
   rows: rows.map((cells, index) => ({
     cells: cells.map(cell),
     next: [next[index] ?? []].flat(),
