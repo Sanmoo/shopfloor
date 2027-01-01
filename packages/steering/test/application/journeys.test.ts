@@ -1,3 +1,4 @@
+import { sampleStop } from "@factory/execution/api-test/run-events";
 import { describe, expect, test } from "vitest";
 import { label } from "./installation.ts";
 import { type Linked, linked } from "./linked.ts";
@@ -19,6 +20,14 @@ const stoppedAndResumed: Journey = [
   (place) => place.label(),
   (place) => place.give("interrupt"),
   (place) => place.give("resume"),
+  (place) => place.publish(),
+  (place) => place.merge(),
+];
+/** Its activity gets to the limit, and somebody gives it more time. */
+const limitReached: Journey = [
+  (place) => place.label(),
+  (place) => place.stop(sampleStop("time-exhausted")),
+  (place) => place.give("a1 resume minutes 120"),
   (place) => place.publish(),
   (place) => place.merge(),
 ];
@@ -171,6 +180,34 @@ describe("stopped in the middle, and resumed", async () => {
       expect(place.execution.workRuns.runs.size).toBe(1);
       const slots = place.calls.filter(({ name }) => name === "slots.request");
       expect(new Set(slots.map(({ request }) => request["id"])).size).toBe(2);
+    },
+  );
+
+  test.for(calls)("the team cancels during the call $call, of $name", async ({ call }) => {
+    const place = await tell(journey, { act: { call, does: cancel } });
+    expect(outcomesOf(place)).toHaveLength(1);
+  });
+});
+
+describe("stopped by a limit, and resumed with another one", async () => {
+  const journey = limitReached;
+  const { writes, acting, calls } = await pointsOf(journey, [1, 3]);
+
+  test.for([{}, ...[...writes, ...acting].map((fall) => ({ fall }))])(
+    "the limit changes once, and the same attempt goes on: %o",
+    async (change) => {
+      const place = await tell(journey, change);
+      expect(outcomesOf(place)).toEqual(["delivered"]);
+      expect(place.execution.workRuns.runs.size).toBe(1);
+      const [run] = place.execution.workRuns.runs.keys();
+      const { limits } = place.execution.stopActs.runs.get(run!)!;
+      expect(limits).toMatchObject({ attempts: 3 });
+      const replies = [...place.kept.replies.values()];
+      expect(replies).toMatchObject([{ kind: "accepted" }]);
+      // After a fall, the run may already be over when somebody says it.
+      expect(replies[0]!.text).toMatch(
+        /^a1 resolvido: limite de tempo de 90 para 120 minutos\. Estado: (em execução|espera a revisão do PR)\.$/,
+      );
     },
   );
 

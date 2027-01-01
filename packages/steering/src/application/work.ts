@@ -5,6 +5,7 @@ import { agendaOf } from "../domain/ticket/effects.ts";
 import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
 import { undecided } from "../domain/ticket/commands.ts";
 import { followed, owesFollow } from "../domain/ticket/ticket.ts";
+import type { createCarryOut } from "./carry-out.ts";
 import type { createCommands } from "./commands.ts";
 import type { createContest } from "./contest.ts";
 import type { createControl } from "./control.ts";
@@ -15,6 +16,7 @@ import type { createEvaluate } from "./evaluate.ts";
 import {
   contestObject,
   debtsTo,
+  ofCommand,
   ofIntegration,
   ofEffects,
   ofStart,
@@ -38,7 +40,18 @@ const compare = (one: string, other: string): number => Number(one > other) - Nu
 /** The ones of the same instant stay as they are: by the identity. */
 const byAge = (one: Known, other: Known): number =>
   compare(one.ticket.createdAt, other.ticket.createdAt);
+type Instant = Temporal.Instant;
 type Waited = Promise<{ readonly waitSeconds: number } | void>;
+/** What is due of an object, and when to look again. */
+type Plan = {
+  readonly due: readonly {
+    readonly name: string;
+    readonly mark: string;
+    readonly series?: typeof urgent;
+    readonly run: (signal: AbortSignal) => Waited;
+  }[];
+  readonly next?: Instant;
+};
 
 /** What is pending, for the work loop. */
 export function createWork(deps: {
@@ -50,6 +63,7 @@ export function createWork(deps: {
   readonly send: (id: string, effect: string, signal: AbortSignal) => Waited;
   readonly giveBirth: (id: string, unit: string) => void;
   readonly commands: Pick<ReturnType<typeof createCommands>, "run">;
+  readonly carryOut: ReturnType<typeof createCarryOut>;
   readonly control: ReturnType<typeof createControl>;
   readonly evaluate: ReturnType<typeof createEvaluate>;
   readonly debts: ReturnType<typeof createPay>;
@@ -196,6 +210,26 @@ export function createWork(deps: {
     return { due: owesFollow(ticket) ? [following, ...deciding] : deciding };
   }
 
+  function planCommand(command: string) {
+    const { ticket } = tickets.carrying().find((each) => each.command === command)!;
+    const mark = deps.carryOut.pending(ticket, command);
+    if (mark === null) return { due: [] };
+    const run = (signal: AbortSignal) => deps.carryOut.run(ticket, command, signal);
+    return { due: [{ name: "carry-out", mark, run }] };
+  }
+
+  const plans: readonly (readonly [prefix: string, plan: (rest: string, now: Instant) => Plan])[] =
+    [
+      [ofStart, planStart],
+      [ofEffects, planEffects],
+      [ofCommand, planCommand],
+      [ofTicketDebts, planBirth],
+      [ofWorkDebts, planDebts],
+      [ofIntegration, planIntegration],
+      [ofWork, planWork],
+      [ofTicket, planTicket],
+    ];
+
   return {
     objects: () => [
       cycleObject,
@@ -203,6 +237,7 @@ export function createWork(deps: {
       contestObject,
       ...works.starting().map(({ run }) => `${ofStart}${run}`),
       ...tickets.owing().map((id) => `${ofTicket}${id}`),
+      ...tickets.carrying().map(({ command }) => `${ofCommand}${command}`),
       ...works.toBeBorn().map(({ ticket }) => `${ofTicketDebts}${ticket}`),
       ...tickets.withEffects().map((id) => `${ofEffects}${id}`),
       ...works.going().map((unit) => `${ofWork}${unit}`),
@@ -216,14 +251,8 @@ export function createWork(deps: {
       if (object === cycleObject) return planCycle(now);
       if (object === entryObject) return planEntry(now);
       if (object === contestObject) return planContest(now);
-      if (object.startsWith(ofStart)) return planStart(object.slice(ofStart.length), now);
-      if (object.startsWith(ofEffects)) return planEffects(object.slice(ofEffects.length), now);
-      if (object.startsWith(ofTicketDebts)) return planBirth(object.slice(ofTicketDebts.length));
-      if (object.startsWith(ofWorkDebts)) return planDebts(object.slice(ofWorkDebts.length));
-      if (object.startsWith(ofIntegration))
-        return planIntegration(object.slice(ofIntegration.length));
-      if (object.startsWith(ofWork)) return planWork(object.slice(ofWork.length));
-      return planTicket(object.slice(ofTicket.length));
+      const [prefix, plan] = plans.find(([each]) => object.startsWith(each))!;
+      return plan(object.slice(prefix.length), now);
     },
   };
 }

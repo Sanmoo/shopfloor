@@ -1,5 +1,5 @@
 import type { Cancellation } from "../texts/cancellation.ts";
-import { wasCanceled, wasDelivered } from "../texts/reply.ts";
+import { alreadyCanceled, alreadyDelivered, wasCanceled, wasDelivered } from "../texts/reply.ts";
 import { concluded } from "./commands.ts";
 import type { Intention } from "./effect.ts";
 import { owing } from "./effects.ts";
@@ -77,5 +77,7 @@ export function outcomeHeard(
   const reply = isDelivered
     ? wasDelivered(heard.cycle, heard.pullRequest!.number)
     : wasCanceled(heard.cycle);
-  return owing(concluded(unitEnded(known), reply), intentions, tools);
+  // The comment is still to go out.
+  const over = isDelivered ? alreadyDelivered(heard.cycle) : alreadyCanceled(heard.cycle, false);
+  return owing(concluded(unitEnded(known), reply, over), intentions, tools);
 }

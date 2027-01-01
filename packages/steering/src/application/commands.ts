@@ -2,10 +2,10 @@ import type { Epoch } from "@factory/administration/api/epoch";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { TicketCommands } from "../api/ticket-commands.ts";
 import { type Reading, readCommand } from "../domain/commands/command.ts";
-import type { Answer, Given } from "../domain/commands/given.ts";
+import type { Answer, Errand, Given, NoticeAct } from "../domain/commands/given.ts";
 import { formLines } from "../domain/texts/command.ts";
 import { noWork, outOfRange, pendingText, type Wait } from "../domain/texts/reply.ts";
-import { answered, given, undecided } from "../domain/ticket/commands.ts";
+import { answered, errandIn, given, undecided } from "../domain/ticket/commands.ts";
 import { isCancellationShown } from "../domain/ticket/effects.ts";
 import { referenceIn } from "../domain/ticket/reference.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
@@ -32,14 +32,30 @@ function asksOf(reading: Exclude<Reading, { readonly kind: "malformed" }>): Asks
     case "cancel":
       return { kind: "read", act: { type: act.type } };
     case "limit":
-      return { kind: "read", act };
-    case "check":
     case "resume-notice":
     case "limit-notice":
+      return { kind: "read", act };
+    case "check":
     case "discard-notice":
     case "discard-work":
       throw new Error(`this Release does not do ${act.type} yet`);
   }
+}
+
+/** It saves the work of an agent: that goes on while the Installation stops, and nothing else does. */
+const isTakenInStop = ({ notices }: Ticket, asks: Asks): boolean =>
+  asks.kind === "read" &&
+  asks.act.type === "resume-notice" &&
+  notices.open.some(
+    ({ number, about }) =>
+      number === (asks.act as NoticeAct).notice && about.facts.code === "progress-at-risk",
+  );
+
+function waitOfErrand({ tasks }: Errand, isStopping: boolean): Wait {
+  const kind = tasks[0]?.kind;
+  if (kind === "save-in-run" || kind === "save-after-run") return "saving";
+  if (isStopping) return "controller";
+  return kind === "look-again" ? "github" : "others";
 }
 
 /** What the team gives to a ticket: read, kept in order, decided one by one, and answered. */
@@ -105,7 +121,7 @@ export function createCommands(deps: {
     // The last one is over: it takes nothing more, and there is nothing to record in it.
     if (open === null) return alreadyOver(readWork(works, unit), isCancellationShown(ticket, unit));
     if (works.find(unit) === undefined) deps.giveBirth(id, unit);
-    return control.obey(unit, { id: command, act: asks.act }, page.reference);
+    return control.obey(unit, { id: command, act: asks.act }, ticket);
   }
 
   /** With what holds at this moment. Nothing, if somebody did it meanwhile. */
@@ -119,10 +135,11 @@ export function createCommands(deps: {
   }
 
   /** In the order in which they came. One with a defect does not hold the others. */
-  function decideAll(id: string): void {
-    for (const { id: command } of undecided(readTicket(tickets, id)))
+  function decideAll(id: string, isStopping: boolean): void {
+    const ticket = readTicket(tickets, id);
+    for (const { id: command, asks } of undecided(ticket))
       try {
-        decide(id, command);
+        if (!isStopping || isTakenInStop(ticket, asks)) decide(id, command);
       } catch (error) {
         deps.onFailure(id, command, error);
       }
@@ -131,10 +148,13 @@ export function createCommands(deps: {
   function waitOf(id: string, command: string, isStopping: boolean): Wait {
     if (mode === "cli") return "controller";
     const ticket = readTicket(tickets, id);
-    const isUndecided = undecided(ticket).some((each) => each.id === command);
-    if (!isUndecided && !isStill(readWork(works, ticket.open!.unit))) return "activity";
-    if (isStopping) return "controller";
-    return isUndecided ? "defect" : "github";
+    if (undecided(ticket).some((each) => each.id === command))
+      return isStopping ? "controller" : "defect";
+    const work = readWork(works, ticket.open!.unit);
+    const errand = errandIn(ticket, command);
+    if (errand && work.status === "active") return waitOfErrand(errand, isStopping);
+    if (!isStill(work)) return "activity";
+    return isStopping ? "controller" : "github";
   }
 
   async function resultOf(id: string, { command, text }: Request) {
@@ -160,10 +180,11 @@ export function createCommands(deps: {
       const reading = readCommand(request.text);
       if (reading.kind === "malformed") return { kind: "malformed", forms: formLines(reference) };
       const asks = asksOf(reading);
-      if (isStopping && !tickets.hasObeyed(request.command.id)) return { kind: "not-now" };
+      const isHeld = isStopping && !isTakenInStop(readTicket(tickets, id), asks);
+      if (isHeld && !tickets.hasObeyed(request.command.id)) return { kind: "not-now" };
       const taken = take(id, request, asks, epoch);
       if (taken.kind !== "taken") return taken;
-      if (!isStopping) decideAll(id);
+      decideAll(id, isStopping);
       return await resultOf(id, request);
     },
   };
@@ -172,7 +193,10 @@ export function createCommands(deps: {
     ticketCommands,
     /** What the work loop does for one that nobody decided. Answers for how long to wait while the Installation is stopping. */
     async run(id: string, command: string): Promise<{ readonly waitSeconds: number } | undefined> {
-      if (await isWithheld("accept")) return { waitSeconds: 60 };
+      const isStopping = await isWithheld("accept");
+      const ticket = readTicket(tickets, id);
+      const found = undecided(ticket).find((each) => each.id === command);
+      if (found && isStopping && !isTakenInStop(ticket, found.asks)) return { waitSeconds: 60 };
       decide(id, command);
       return undefined;
     },

@@ -9,6 +9,7 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { LiveBindings } from "@factory/definition/api/live-bindings";
+import type { ChangeActs } from "@factory/engineering/api/change-acts";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { ObservedIntegration } from "@factory/engineering/api/observed-integration";
 import type { PreservationRisk } from "@factory/engineering/api/preservation-risk";
@@ -52,6 +53,7 @@ import { createAsk } from "./application/ask.ts";
 import { createAuthorization } from "./application/authorization.ts";
 import { createBirth } from "./application/birth.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createCarryOut } from "./application/carry-out.ts";
 import { createCommands } from "./application/commands.ts";
 import { createContest } from "./application/contest.ts";
 import { createControl } from "./application/control.ts";
@@ -127,6 +129,7 @@ export type Deps = {
   };
   engineering: {
     workUnits: WorkUnits;
+    changeActs: ChangeActs;
     changeSituation: ChangeSituation;
     readinessSituation: ReadinessSituation;
     preservationRisk: PreservationRisk;
@@ -223,6 +226,14 @@ export async function createSteering(
     onFailure: (ticket, command, error) =>
       log({ code: "command-not-decided", ticket, command, error }),
   });
+  const carryOut = createCarryOut({
+    ...shared,
+    contents,
+    evaluate,
+    epoch: administration.epoch,
+    wake,
+    newId: randomUUID,
+  });
   const debts = createPay({ ...shared, tellOutcome: createTellOutcome(shared) });
   const work = createWork({
     tickets,
@@ -233,6 +244,7 @@ export async function createSteering(
     send,
     giveBirth,
     commands,
+    carryOut,
     control,
     evaluate,
     debts,

@@ -13,11 +13,12 @@ import {
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
+import { openTicket } from "../open-unit.ts";
 import { asked, finished, newWork } from "../runs.ts";
 
 const before = "2026-12-26T10:00:00.000Z";
 const now = "2026-12-26T10:01:00.000Z";
-const ticket = "acme/app#41";
+const ticket = openTicket();
 
 const accepted = (text: string): Reply => ({ kind: "accepted", text });
 const refused = (code: string, text: string): Reply => ({
@@ -28,7 +29,7 @@ const refused = (code: string, text: string): Reply => ({
 });
 const answers = {
   interrupt: accepted(
-    "O Trabalho w1 foi interrompido. Para continuar: `factory ticket acme/app#41 resume`.",
+    "O Trabalho w1 foi interrompido. Para continuar: `factory ticket acme/a#41 resume`.",
   ),
   interruptAgain: refused("already-interrupted", "O Trabalho w1 já está interrompido."),
   resumeNothing: refused("not-interrupted", "O Trabalho w1 não está interrompido."),
@@ -119,7 +120,11 @@ const situations: Readonly<Record<string, readonly [Work, readonly Answer[]]>> =
 };
 
 const obey = (work: Work, act: WorkAct) =>
-  obeyed(work, { id: "1-c1", act }, { ticket, now, settle: (next) => shownAs(next, [], now) });
+  obeyed(
+    work,
+    { id: "1-c1", act },
+    { ticket, now, settle: (next) => shownAs(next, [], now), newId: () => "1-new" },
+  );
 
 test.for(Object.entries(situations))("a Work %s answers to each act", ([, [work, expected]]) => {
   expect(acts.map((act) => answerIn(obey(work, act), "1-c1"))).toEqual(expected);

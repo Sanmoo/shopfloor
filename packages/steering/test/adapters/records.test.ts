@@ -3,6 +3,7 @@ import { memoryDatabase } from "@factory/shared/sqlite";
 import { failures } from "@factory/shared/work-loop";
 import { describe, expect, test, type TestContext } from "vitest";
 import { cycleIn, steps, ticketsIn } from "../../src/adapters/records.ts";
+import type { Errand } from "../../src/domain/commands/given.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import type { Source } from "../../src/domain/source.ts";
 import { answered, given } from "../../src/domain/ticket/commands.ts";
@@ -119,6 +120,17 @@ describe("what the team gives to a ticket", () => {
   const asks = { kind: "read", act: { type: "interrupt" } } as const;
   const interrupt = (id: string) => ({ id, by: "ana", at: now, text: "interrupt", asks });
   const reply = { kind: "accepted", text: "one" } as const;
+  const errand: Errand = {
+    kind: "errand",
+    notice: 1,
+    since: now,
+    resumes: true,
+    on: null,
+    tasks: [{ id: "1-x", kind: "read-request" }],
+    before: null,
+    hadEffect: false,
+    done: [],
+  };
 
   test("a name that another repository took is of the newest ticket, or of the one that still has a unit", (t) => {
     const { database } = databaseFor(t);
@@ -158,5 +170,33 @@ describe("what the team gives to a ticket", () => {
     expect(tickets.replyTo("1-b")).toBeUndefined();
     tickets.update("41", (ticket) => answered(ticket, "1-b", reply));
     expect(tickets.find("41")).toMatchObject({ commands: [] });
+  });
+
+  test("one that others have to carry out is found in the column, and what failed with it is over when it is", (t) => {
+    const { database } = databaseFor(t);
+    const tickets = ticketsIn(database, controlledClock(now));
+    for (const id of ["41", "42"]) {
+      tickets.create(id, ticketAt(Number(id), `acme/a#${id}`));
+      tickets.admit(id, entered);
+      tickets.update(id, (ticket) =>
+        given(given(ticket, interrupt(`1-${id}a`)), interrupt(`1-${id}b`)),
+      );
+    }
+    expect(tickets.carrying()).toEqual([]);
+    for (const id of ["41", "42"])
+      tickets.update(id, (ticket) => answered(ticket, `1-${id}b`, errand));
+    expect(tickets.replyTo("1-41b")).toBeUndefined();
+    database.transaction((db) => {
+      db.run("UPDATE tickets SET document = '!' WHERE id = '42'");
+      db.run(
+        "INSERT INTO failures (object, operation, times, first_at, next_at, message) VALUES ('command/1-41b', 'carry-out', 1, ?, ?, 'one')",
+        now,
+        now,
+      );
+    });
+    expect(tickets.carrying()).toEqual([{ ticket: "41", command: "1-41b" }]);
+    tickets.update("41", (ticket) => answered(ticket, "1-41b", reply));
+    expect([tickets.carrying(), failures(database)]).toEqual([[], []]);
+    expect(tickets.replyTo("1-41b")).toEqual(reply);
   });
 });

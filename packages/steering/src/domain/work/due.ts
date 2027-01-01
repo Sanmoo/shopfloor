@@ -1,3 +1,4 @@
+import type { Limit } from "../commands/command.ts";
 import type { Spent } from "./run.ts";
 import { type Balance, knownRun, reserved, seeking, spentOf, type Work } from "./work.ts";
 
@@ -32,11 +33,35 @@ export function totalSpent(work: Work): Spent {
 /** Without a current run, it is what the next one gets. */
 export const balanceOf = (work: Work): Balance => left(work.limits, totalSpent(work));
 
+/** null: there is no such limit. */
+export type Limits = { readonly [Name in keyof Balance]: number | null };
+const keys = { minutes: "minutes", cost: "costMicroUsd" } as const;
+/** The other limits stay. */
+export const withLimits = <Any extends Limits>(limits: Any, added: readonly Limit[]): Any =>
+  added.reduce((all, { limit, value }) => ({ ...all, [keys[limit]]: value }), limits);
+export const limitIn = (limits: Limits, limit: Limit["limit"]): number | null =>
+  limits[keys[limit]];
+
+/** What nothing is left of, as Execution sees it. */
+export const usedUp = (
+  { seconds, costMicroUsd: cost }: Spent,
+  { minutes, costMicroUsd }: Limits,
+): readonly Limit["limit"][] => [
+  ...(minutes !== null && seconds >= minutes * 60 ? (["minutes"] as const) : []),
+  ...(costMicroUsd !== null && cost >= costMicroUsd ? (["cost"] as const) : []),
+];
+
+const lackingIn = ({ minutes, costMicroUsd }: Balance): readonly Limit["limit"][] => [
+  ...(minutes < 1 ? (["minutes"] as const) : []),
+  ...(costMicroUsd < cent ? (["cost"] as const) : []),
+];
+/** What the limit of the whole Work does not leave: for the run that goes on or, without one, for the next. */
+export const lackingInAll = (work: Work): readonly Limit["limit"][] =>
+  work.currentRun
+    ? usedUp(work.currentRun.seen.spent, work.currentRun.reserve)
+    : lackingIn(balanceOf(work));
 /** Whether a run may begin with what is left. */
-export function hasBalance(work: Work): boolean {
-  const { minutes, costMicroUsd } = balanceOf(work);
-  return minutes >= 1 && costMicroUsd >= cent;
-}
+export const hasBalance = (work: Work): boolean => lackingIn(balanceOf(work)).length === 0;
 
 /** Only another limit lets it go on. One that spent everything, and has nothing else to begin, only waits for the review. */
 export function isLimitReached(work: Work): boolean {

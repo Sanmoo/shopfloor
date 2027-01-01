@@ -3,6 +3,8 @@ import type { Receiver } from "../domain/work/debts.ts";
 /** The objects of the work loop that are one for each ticket or Work: each one is followed by its identity. */
 export const ofTicket = "ticket/";
 export const ofTicketDebts = "ticket-debts/";
+/** One for each command that others have to carry out: one that fails does not hold the others. */
+export const ofCommand = "command/";
 export const ofEffects = "ticket-effects/";
 export const ofWork = "work/";
 /** One for each ticket: a reading brings the pull requests of all its Works. */

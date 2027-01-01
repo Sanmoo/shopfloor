@@ -201,9 +201,9 @@ describe("before a Work begins, and after it ends", () => {
   });
 });
 
-test("an act about a notice, or about what was lost, is not recorded: this Release does not have it", async () => {
+test("an act about what was lost, or about all that stopped, is not recorded: this Release does not have it", async () => {
   const place = await working();
-  for (const text of ["a1 resume", "a1 limit cost 5", "a1 discard", "w1 discard", "check"])
+  for (const text of ["a1 discard", "w1 discard", "check"])
     await expect(place.give(text)).rejects.toThrow("this Release does not do");
   expect(place.ticket().commands).toEqual([]);
   expect(place.kept.receipts.size).toBe(0);

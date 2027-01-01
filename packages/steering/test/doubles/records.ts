@@ -10,7 +10,7 @@ import type { Reply } from "../../src/domain/commands/given.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import { noReadings, type Outcome, type Readings } from "../../src/domain/readings.ts";
 import { type Source, sourceOf } from "../../src/domain/source.ts";
-import { undecided, withoutOver } from "../../src/domain/ticket/commands.ts";
+import { carrying, undecided, withoutOver } from "../../src/domain/ticket/commands.ts";
 import { nextEffectAt } from "../../src/domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../../src/domain/ticket/ticket.ts";
 import type { Work } from "../../src/domain/work/work.ts";
@@ -166,6 +166,12 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
       return [...tickets]
         .filter(([, ticket]) => owesFollow(ticket) || undecided(ticket).length > 0)
         .map(([id]) => id);
+    },
+    carrying() {
+      reach(writes);
+      return [...tickets].flatMap(([id, ticket]) =>
+        damaged.has(id) ? [] : carrying(ticket).map((command) => ({ ticket: id, command })),
+      );
     },
     withEffects() {
       reach(writes);
