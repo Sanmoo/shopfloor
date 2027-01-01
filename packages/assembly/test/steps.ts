@@ -32,6 +32,14 @@ export const common = {
     const claim = await until("the claim", () => comments[0], 1);
     expect(claim.body).toContain(`\n**Trabalho ${work}**\n\nA Factory assumiu este Ticket.\n`);
   },
+  "às {time} o time manda parar": async (solution: Solution, time: string) => {
+    await solution.at(time);
+    expect(await solution.type("factory stop")).toMatchObject({ code: 0 });
+  },
+  "às {time} o Controlador parte de novo": async (solution: Solution, time: string) => {
+    await solution.at(time);
+    await solution.run();
+  },
   "{word} tira o PR de rascunho": ({ github }: Solution, _person: string) => {
     Object.assign(github.pullRequests[0]!, { isDraft: false });
   },

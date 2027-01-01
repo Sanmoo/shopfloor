@@ -179,6 +179,8 @@ export async function installationFor(t: TestContext) {
           return entry;
         }),
     start,
+    /** The module of the last Controller. */
+    execution: () => execution,
     /** What a line of the CLI does, in the place of a process of its own. */
     open: (needs: Need, change: { release?: string; modules?: Modules } = {}) => {
       const { release = "0.1.0" } = change;

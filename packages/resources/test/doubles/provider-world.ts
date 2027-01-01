@@ -59,6 +59,8 @@ export function providerWorld(
       | "refused"
       | "does not arrive"
       | "its answer is lost",
+    /** Of `elapsed`. An instance whose end arrives before this is out of reach at once, and only then the provider shows that it ended. */
+    confirmsEndsFrom: 0,
     /** When the account was asked about, each end arrived, and an instance was read. */
     accounts: [] as string[],
     ends: [] as string[],
@@ -169,8 +171,12 @@ export function providerWorld(
       if (seenBy(access) !== "reached") breaks("an end left with the key of another account");
       if (world.end === "refused") return "refused";
       if (world.end === "has no effect") return "accepted";
-      found.state = world.end === "only stops" ? "stopped" : "deleted";
+      const left = world.end === "only stops" ? "stopped" : "deleted";
+      const confirm = () => void (found.state = left);
       found.program.eraseDisk();
+      const wait = world.confirmsEndsFrom - clock.elapsed();
+      if (wait > 0) clock.sleep(wait).then(confirm, confirm);
+      else confirm();
       return world.end === "its answer is lost" ? "unanswered" : "accepted";
     },
     async find(access, resource, known) {

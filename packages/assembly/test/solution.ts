@@ -35,7 +35,7 @@ const prepared = new Map<string, Buffer>();
  */
 export async function solutionFor(t: TestContext) {
   const quiet = quietOf(t);
-  const { root, clock, adapters, line, lines, logged, start } = await installationFor(t);
+  const { root, clock, adapters, line, lines, logged, start, execution } = await installationFor(t);
   const now = () => textOf(clock.now());
   /** What no step would see, because somebody of the Factory caught it. */
   const defects: unknown[] = [];
@@ -44,6 +44,8 @@ export async function solutionFor(t: TestContext) {
   };
   /** The test is over, and the Controller still has to leave. */
   let isEnding = false;
+  /** The last Controller. */
+  let controller: { code?: number } = {};
 
   const github = await gitHubWorld(t, clock, "acme/app");
   adapters.send = github.provider.send;
@@ -111,6 +113,14 @@ export async function solutionFor(t: TestContext) {
     return await commitOnly(path, "refs/heads/main", definition);
   }
 
+  /** When this instant of the day is, such as `10:00:00`, in `elapsed`. */
+  function elapsedAt(time: string): number {
+    const wanted = Temporal.Instant.from(`${now().slice(0, 11)}${time}Z`);
+    const end = clock.elapsed() + clock.now().until(wanted).total("milliseconds");
+    if (end < clock.elapsed()) throw new Error(`it is already ${now()}`);
+    return end;
+  }
+
   // It runs after the Controller stopped.
   t.onTestFinished(() => {
     check();
@@ -125,16 +135,19 @@ export async function solutionFor(t: TestContext) {
     /** The folder of the Installation. */
     root,
     clock,
+    execution,
     github,
     lizard,
     logged,
     until,
     type,
-    /** Lets the time pass until this instant of the day, such as `10:00:00`. */
+    /** The provider accepts each end, and only from this instant of the day on shows that it happened. */
+    confirmEndsFrom(time: string) {
+      lizard.confirmsEndsFrom = elapsedAt(time);
+    },
+    /** Lets the time pass until this instant of the day. */
     async at(time: string) {
-      const wanted = Temporal.Instant.from(`${now().slice(0, 11)}${time}Z`);
-      const end = clock.elapsed() + clock.now().until(wanted).total("milliseconds");
-      if (end < clock.elapsed()) throw new Error(`it is already ${now()}`);
+      const end = elapsedAt(time);
       await until(time, () => clock.elapsed() === end, (end - clock.elapsed()) / 60_000);
     },
     /** The next turn of the agent with this name: what it does as soon as it begins, and then it waits for `does`. An agent that begins
@@ -179,15 +192,17 @@ export async function solutionFor(t: TestContext) {
       }
       execFileSync("tar", ["-xpC", root], { input: copy });
     },
-    /** A Controller over what is there, which already attends. At the end of the test, the team stops it. */
+    /** What the last Controller left with. undefined: it did not leave. */
+    code: () => controller.code,
+    /** A Controller over what is there, which already attends: also after the last one left. At the end of the test, the team stops it. */
     async run() {
       const before = lines.length;
-      const controller = { code: undefined as number | undefined };
+      const mine: typeof controller = (controller = {});
       start().code.then(
-        (code) => (controller.code = code),
+        (code) => (mine.code = code),
         (error: unknown) => defects.push(error),
       );
-      const isOver = () => controller.code !== undefined;
+      const isOver = () => mine.code !== undefined;
       t.onTestFinished(async () => {
         isEnding = true;
         if (!isOver()) await type("factory stop");
@@ -195,7 +210,6 @@ export async function solutionFor(t: TestContext) {
       });
       const started = () => lines.slice(before).some((each) => each.includes("controller-started"));
       await until("the Controller started", started);
-      return controller;
     },
   };
 }
