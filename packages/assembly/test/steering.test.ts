@@ -102,11 +102,12 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
   });
   expect(code).toBe(0);
   expect((await said("factory status")).out).toContain("\nVagas 0 de 1\n");
-  const item = "\nCondução falta Trabalho w1 de acme/shop#41: Não terminou. Cancele: ";
-  expect(await said("factory records close")).toEqual({
-    code: 3,
-    out: expect.stringContaining(item) as string,
-  });
+  // Not the comment: the Factory found it in the ticket, and knows that it is its own.
+  const closing = await said("factory records close");
+  expect(closing.code).toBe(3);
+  expect(closing.out.match(/^Condução .*(?=`.*`\.)/gm)).toEqual([
+    "Condução falta Trabalho w1 de acme/shop#41: Não terminou. Cancele: ",
+  ]);
   // Without a Controller, the answer does not wait for who would do it.
   expect(await said("factory ticket acme/shop#41 cancel")).toEqual({
     code: 0,

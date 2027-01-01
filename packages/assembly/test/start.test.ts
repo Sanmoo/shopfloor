@@ -82,7 +82,7 @@ test.for([
   },
   {
     name: "with every problem",
-    content: example.replace("acme/", "").replace("123456", "none"),
+    content: example.replace("acme/", "").replace("id: 1", "id: none"),
     reasons: [
       "`config.yaml`, `definition.repository`: O valor de `definition.repository` não serve. Use `dono/nome`, de um repositório do GitHub, ou o caminho absoluto de um repositório Git local.",
       "`config.yaml`, `githubApp.id`: O valor de `githubApp.id` não serve. Use o número do GitHub App, sem aspas.",
@@ -203,9 +203,7 @@ test("the start applies nothing: the revision stays, and the change in the file 
 test("Administration works over the files of this Installation", async (t) => {
   const { root, clock, live } = await installationFor(t);
   await live({}, (administration) => administration.configurationApplication.apply({ command }));
-  const windows = [
-    { credential: "github:123456", bucket: null, until: "2026-12-24T11:00:00.000Z" },
-  ];
+  const windows = [{ credential: "github:1", bucket: null, until: "2026-12-24T11:00:00.000Z" }];
   const limits = { format: 1, windows: [{ ...windows[0], signals: 1 }] };
   await writeFile(join(root, "records", "provider-limits.json"), JSON.stringify(limits));
 
@@ -227,7 +225,7 @@ test("Administration works over the files of this Installation", async (t) => {
     },
     {
       kind: "known",
-      appId: 123456,
+      appId: 1,
       privateKeyPath: join(root, "credentials", "github-app.pem"),
     },
     { kind: "counted", credentials: [], windows },
