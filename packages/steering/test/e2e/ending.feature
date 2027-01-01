@@ -17,6 +17,7 @@ Funcionalidade: Cancelar, entregar e encerrar
     Quando o agente para
     Então o Ticket diz que o Trabalho foi cancelado, com o PR que ficou aberto
     E Engenharia e Execução sabem do fim da Unidade
+    E o Trabalho está: `cancelado: a Factory não cuida mais deste Trabalho`
 
   Cenário: Alguém tira a label, e fecha o Ticket antes de o agente parar
     Quando alguém tira a label do Ticket

@@ -3,8 +3,7 @@ import { showInstant } from "@factory/shared/display-time";
 /** `until`: null except in `waits-quota`, when the Factory tries again by itself. */
 const texts = {
   delivered: () => "entregue",
-  canceled: () =>
-    "cancelado: a Factory não cuida mais deste PR. Se ele for integrado, conta como entregue",
+  canceled: () => "cancelado: a Factory não cuida mais deste Trabalho",
   canceling: () => "cancelando",
   interrupted: () => "interrompido",
   running: () => "em execução",
