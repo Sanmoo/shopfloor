@@ -489,6 +489,7 @@ Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b
 - **`ana/loja#41 w1`** é o primeiro Trabalho daquele Ticket. Para ver tudo sobre ele: `factory work 'ana/loja#41' w1`.
 - **Um Ticket que a Factory recusou** sai também em «Espera uma pessoa», com o motivo e como tentar de novo.
 - **Da fila, saem só os 10 primeiros; dos encerrados, os 3 últimos.** `factory work` e `factory work --ended` listam os outros.
+- **Se a Factory não consegue ler uma fonte,** a linha «Fontes lidas em» diz qual, o motivo e quando ela tenta de novo. Enquanto isso, nenhum Ticket novo dela entra. Passou disso e continua: confira se o App ainda tem acesso ao repositório. `factory ticket` mostra a situação de cada fonte.
 - **«Nada espera uma pessoa.» só aparece quando a Factory conseguiu ler tudo.** Sem essa frase e sem a lista, olhe a linha que começa com «Atenção».
 
 Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Se um Trabalho que não está em andamento ocupa uma, uma tabela diz qual, desde quando e o que falta para soltá-la.

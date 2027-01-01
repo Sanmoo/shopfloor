@@ -7,7 +7,7 @@ import type { WorkStatusCode, WorkSummary } from "@factory/steering/api/work-sit
 import { facts, note, table } from "./blocks.ts";
 import { howMany, notAnswered, type Found } from "./problems.ts";
 import type { Common, Part } from "./screen.ts";
-import { refused, sorted, type Tickets } from "./tickets.ts";
+import { problemOf, refused, sorted, type Tickets } from "./tickets.ts";
 import { damagedWorks, momentOf, nameOf, readableIn, type WorkList } from "./works.ts";
 
 function stateOf(controller: ControllerState, show: Common["show"]): string {
@@ -58,11 +58,20 @@ const tableOfStop = (waiting: readonly Waiting[]) =>
 
 const slotsOf = ({ total }: Slots) => ["Vagas", `${total.taken} de ${total.limit}`] as const;
 
-/** The oldest reading: one that never was is older than any other. */
+/** The oldest reading: one that never was is older than any other. With what keeps a source from being read, which would look like one with
+ *  nothing to do. */
 function readAtOf({ sources }: Tickets, show: Common["show"]) {
-  const instants = sources.map(({ readAt }) => readAt ?? "");
-  const [oldest] = instants.toSorted((one, other) => one.localeCompare(other));
-  return ["Fontes lidas em", oldest ? show(oldest) : "ainda não"] as const;
+  const byReading = sources.toSorted((one, other) =>
+    (one.readAt ?? "").localeCompare(other.readAt ?? ""),
+  );
+  const oldest = byReading[0]?.readAt;
+  const seen = oldest ? show(oldest) : "ainda não";
+  const [first, ...others] = byReading.filter((source) => problemOf(source));
+  if (!first) return ["Fontes lidas em", seen] as const;
+  const which = sources.length === 1 ? "" : `${first.source}: `;
+  const noun = others.length === 1 ? "fonte" : "fontes";
+  const more = others.length === 0 ? "" : ` (e mais ${others.length} ${noun} com problema)`;
+  return ["Fontes lidas em", `${seen}; ${which}${problemOf(first)}${more}`] as const;
 }
 
 /** Of the Installation itself. */

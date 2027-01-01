@@ -25,7 +25,8 @@ export const sorted = ({ tickets }: Tickets) => ({
 /** Why the ticket did not enter, and how to try again. */
 export const refused = ({ text, howToRetry }: Refusal) => `${text} ${howToRetry}`;
 
-const problemOf = ({ problem, discoverySuspended }: ObservedSource) =>
+/** What keeps it, or the new tickets in it, from being read. */
+export const problemOf = ({ problem, discoverySuspended }: ObservedSource) =>
   [
     ...(problem ? [problem.text] : []),
     ...(discoverySuspended ? ["a busca de Tickets novos espera a cota"] : []),
