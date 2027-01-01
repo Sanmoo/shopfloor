@@ -5,6 +5,10 @@ export const ofTicket = "ticket/";
 export const ofTicketDebts = "ticket-debts/";
 export const ofEffects = "ticket-effects/";
 export const ofWork = "work/";
+/** One for each run that is on its way to Execution. */
+export const ofStart = "start/";
+/** One in the whole Installation: two Works never ask for a slot at the same time. */
+export const contestObject = "contest";
 export const ofWorkDebts = "work-debts/";
 /** One for each receiver too: what fails with one does not hold the others. */
 export const debtsTo = (unit: string, receiver: Receiver): string =>

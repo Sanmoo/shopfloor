@@ -13,5 +13,6 @@ export const createBirth =
     const { open } = readTicket(deps.tickets, id);
     // A document that can be read may have lost its unit.
     if (open?.unit !== unit) throw new Error(`the ticket ${id} cannot be read`);
-    deps.works.create(unit, born(id, open.cycle, open.binding.limits, deps.now()));
+    const { cycle, sequence, binding } = open;
+    deps.works.create(unit, born(id, { cycle, sequence, limits: binding.limits }, deps.now()));
   };

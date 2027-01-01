@@ -3,12 +3,23 @@ import { nextCycle, shortestCadence } from "../domain/cycle.ts";
 import { agendaOf } from "../domain/ticket/effects.ts";
 import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
 import { followed } from "../domain/ticket/ticket.ts";
+import type { createContest } from "./contest.ts";
 import type { createControl } from "./control.ts";
 import type { Known } from "./groups.ts";
 import type { createEvaluate } from "./evaluate.ts";
-import { debtsTo, ofEffects, ofTicket, ofTicketDebts, ofWork, ofWorkDebts } from "./objects.ts";
+import {
+  contestObject,
+  debtsTo,
+  ofEffects,
+  ofStart,
+  ofTicket,
+  ofTicketDebts,
+  ofWork,
+  ofWorkDebts,
+} from "./objects.ts";
 import { type createPay, isPayable, type Payable } from "./pay.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
+import type { createStart } from "./start.ts";
 import { readTicket } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
 
@@ -33,8 +44,13 @@ export function createWork(deps: {
   readonly control: ReturnType<typeof createControl>;
   readonly evaluate: ReturnType<typeof createEvaluate>;
   readonly debts: ReturnType<typeof createPay>;
+  readonly contest: ReturnType<typeof createContest>;
+  readonly start: ReturnType<typeof createStart>;
 }) {
   const { tickets, records, works, observe, enter, send, control, evaluate, debts } = deps;
+  const { contest, start } = deps;
+  /** While the Controller was off, a label may have gone away: no run begins before this one reads the tickets. */
+  let hasRead = false;
   /** The last ticket was not even evaluated: the Installation is stopping, and the others would hear the same. */
   let isEntryHeld = false;
 
@@ -43,7 +59,12 @@ export function createWork(deps: {
     // The cadence of now may be any other: `observe` asks for it, and waits.
     const next = nextCycle(cycle, shortestCadence, now.toString({ fractionalSecondDigits: 3 }));
     if (next !== null) return { due: [], next: Temporal.Instant.from(next) };
-    return { due: [{ name: "observe", mark: cycle.startedAt ?? "first", run: observe }] };
+    const run = async (signal: AbortSignal) => {
+      const wait = await observe(signal);
+      hasRead ||= wait === undefined;
+      return wait;
+    };
+    return { due: [{ name: "observe", mark: cycle.startedAt ?? "first", run }] };
   }
 
   /** The oldest ticket first: the order of admission is the one of the queue. One object, because only one enters at a time. */
@@ -117,9 +138,24 @@ export function createWork(deps: {
     // Something else of the same look may have put another one first: that one goes out by its own name, or the failures of this one would grow.
     const run = async (signal: AbortSignal) =>
       debts.next(unit, receiver) === next ? await debts.pay(unit, receiver, signal) : undefined;
-    // An agent that has to stop works, and spends, until Execution hears of it.
-    const series = next.startsWith("level") ? urgent : internalFailure;
+    const series = debts.isUrgent(unit, receiver) ? urgent : internalFailure;
     return { due: [{ name: `pay ${next}`, mark: next, series, run }] };
+  }
+
+  /** One object, because the slots are given one by one, in the order of the queue. */
+  function planContest() {
+    const mark = hasRead ? contest.pending() : null;
+    if (mark === null) return { due: [] };
+    const run = (signal: AbortSignal) => contest.run(signal);
+    return { due: [{ name: "choose", mark, series: urgent, run }] };
+  }
+
+  function planStart(run: string) {
+    const { unit } = works.starting().find((each) => each.run === run)!;
+    const mark = hasRead ? start.pending(unit) : null;
+    if (mark === null) return { due: [] };
+    const advance = (signal: AbortSignal) => start.run(unit, run, signal);
+    return { due: [{ name: "advance", mark, series: urgent, run: advance }] };
   }
 
   function planFollow(id: string) {
@@ -132,6 +168,8 @@ export function createWork(deps: {
     objects: () => [
       cycleObject,
       entryObject,
+      contestObject,
+      ...works.starting().map(({ run }) => `${ofStart}${run}`),
       ...tickets.owing().map(({ id }) => `${ofTicket}${id}`),
       ...works.toBeBorn().map(({ ticket }) => `${ofTicketDebts}${ticket}`),
       ...tickets.withEffects().map((id) => `${ofEffects}${id}`),
@@ -146,6 +184,8 @@ export function createWork(deps: {
     plan(object: string, now: Temporal.Instant) {
       if (object === cycleObject) return planCycle(now);
       if (object === entryObject) return planEntry(now);
+      if (object === contestObject) return planContest();
+      if (object.startsWith(ofStart)) return planStart(object.slice(ofStart.length));
       if (object.startsWith(ofEffects)) return planEffects(object.slice(ofEffects.length), now);
       if (object.startsWith(ofTicketDebts)) return planBirth(object.slice(ofTicketDebts.length));
       if (object.startsWith(ofWorkDebts)) return planDebts(object.slice(ofWorkDebts.length));

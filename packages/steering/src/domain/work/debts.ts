@@ -11,6 +11,14 @@ export type Owed =
       readonly stop: string;
       readonly act: string;
     }
+  /** The allocation that the run asked for. Until it answers, it may already be in use. */
+  | {
+      readonly to: "execution";
+      readonly kind: "environment";
+      readonly run: string;
+      readonly need: string;
+      readonly allocation: string;
+    }
   /** Engineering hears it first, and only then Execution is owed it. */
   | {
       readonly to: "engineering" | "execution";
@@ -51,6 +59,9 @@ export function withDebt({ last, queue }: Debts, owed: Owed): Debts {
 export const withoutCurrentRun = ({ last, queue }: Debts): Debts => ({
   last,
   queue: queue.filter(
-    (debt) => debt.kind !== "check-again" && !(debt.kind === "stop" && debt.is === "open"),
+    (debt) =>
+      debt.kind !== "check-again" &&
+      debt.kind !== "environment" &&
+      !(debt.kind === "stop" && debt.is === "open"),
   ),
 });

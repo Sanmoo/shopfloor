@@ -48,8 +48,12 @@ export function shownAs(work: Work, notices: readonly Notice[], now: string): Wo
 
 /** The last step of a Work whose outcome is decided. Nobody looks at it any more to say how it is. */
 export function ended(work: Work, endedAt: string): Work {
-  if (work.status !== "ending" || work.currentRun !== null)
+  const { status, currentRun, start, registration } = work;
+  // While nobody knows whether Engineering has the unit, nobody would tell it that the unit ended.
+  if (status !== "ending" || currentRun !== null || start !== null || registration === "asked")
     throw new Error("the Work cannot end yet");
   const over = shownAs({ ...work, status: "ended" }, [], endedAt);
-  return work.isRegistered ? owing(over, { to: "engineering", kind: "unit-ended", endedAt }) : over;
+  return registration === "done"
+    ? owing(over, { to: "engineering", kind: "unit-ended", endedAt })
+    : over;
 }

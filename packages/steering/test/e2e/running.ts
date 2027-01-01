@@ -3,11 +3,9 @@ import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
 import { cycleIn, ticketsIn } from "../../src/adapters/records.ts";
 import { createControl } from "../../src/application/control.ts";
-import { shownAs } from "../../src/domain/work/status.ts";
-import { dueTo, runAsked, type Work } from "../../src/domain/work/work.ts";
+import { dueTo, type Work } from "../../src/domain/work/work.ts";
 import { idOf, label } from "../application/installation.ts";
 import type { Issue } from "../doubles/github.ts";
-import { asked } from "../runs.ts";
 import { steeringFor } from "./steering.ts";
 
 const until = { interval: 1, timeout: 5_000 };
@@ -16,6 +14,7 @@ const until = { interval: 1, timeout: 5_000 };
 export async function runningFor(t: TestContext, ...numbers: readonly number[]) {
   const place = await steeringFor(t);
   const { world, module, entry, cycle, clock, ticketOf, works, database, deps, provider } = place;
+  place.resources.slots.limit = numbers.length;
   const repository = world.create("acme/a", 1);
   const issues = numbers.map((number) => world.open(repository, number, label));
   // By the column: a test may damage either document.
@@ -30,7 +29,7 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   module().start();
   await cycle();
   await vi.waitFor(() => {
-    for (const issue of issues) expect(workOf(issue).status).toBe("active");
+    for (const issue of issues) expect(workOf(issue)).toMatchObject({ status: "active" });
     for (const { comments } of issues) expect(comments).toHaveLength(1);
   }, until);
   // GitHub shows the claim.
@@ -40,11 +39,11 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   }, until);
   await clock.advance(50_000);
   await cycle();
+  await vi.waitFor(() => {
+    for (const { shown, start } of issues.map(workOf))
+      expect({ code: shown.code, start }).toEqual({ code: "running", start: null });
+  }, until);
   await module().stop();
-  for (const [index, issue] of issues.entries())
-    works.update(unitOf(issue), (work) =>
-      shownAs(runAsked(work, asked(`r${index + 1}`)), [], now()),
-    );
 
   const tickets = ticketsIn(database, clock);
   const control = createControl({

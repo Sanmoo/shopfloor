@@ -13,8 +13,10 @@ import {
   interrupted,
   paid,
   registered,
+  registering,
   reserved,
   runAsked,
+  seeking,
 } from "../../src/domain/work/work.ts";
 import { openUnit } from "../open-unit.ts";
 import { asked, newWork, over } from "../runs.ts";
@@ -127,6 +129,39 @@ test("what is owed to each receiver is found after the records are opened again,
     { unit: "u1", receivers: ["resources", "ticket"] },
     { unit: "u2", receivers: ["execution"] },
   ]);
+});
+
+test("who waits for a slot is found in the order of the admission, also with a damaged record", (t) => {
+  const { works, database } = recordsFor(t);
+  for (const [unit, sequence] of [
+    ["u1", 30],
+    ["u2", 4],
+    ["u3", 5],
+  ] as const) {
+    works.create(unit, newWork(unit, 1, sequence));
+    expect(works.contesting()).not.toContain(unit);
+    works.update(unit, (work) => ({ ...work, seeks: "run" }));
+  }
+  expect(works.contesting()).toEqual(["u2", "u3", "u1"]);
+  database.transaction((db) => db.run("UPDATE works SET document = '{' WHERE id = 'u3'"));
+  expect(works.contesting()).toEqual(["u2", "u3", "u1"]);
+});
+
+test("a run on its way is found until it is given up, and then what failed with it is over", (t) => {
+  const { works, database } = recordsFor(t);
+  const { run, allocation } = asked("r1");
+  const start = { run, allocation, request: null, isRefused: false };
+  works.create("u1", { ...newWork("41"), seeks: "run", start });
+  expect(works.starting()).toEqual([{ unit: "u1", run }]);
+  for (const object of ["start/r1", "start/r2"])
+    database.transaction((db) =>
+      db.run("INSERT INTO failures VALUES (?, 'advance', 1, ?, ?, 'one', 0)", object, now, now),
+    );
+  const failed = () => failures(database).map(({ object }) => object);
+  works.update("u1", (work) => registering(work));
+  expect(failed()).toHaveLength(2);
+  works.update("u1", (work) => seeking(canceled(work, cause), null));
+  expect([works.starting(), failed()]).toEqual([[], ["start/r2"]]);
 });
 
 test("what failed with a debt is over as soon as another one goes out first, and only with that receiver", (t) => {

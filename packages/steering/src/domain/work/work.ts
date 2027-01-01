@@ -10,7 +10,7 @@ import {
   withDebt,
   withoutCurrentRun,
 } from "./debts.ts";
-import type { KnownRun, Over, Seen, Spent } from "./run.ts";
+import type { KnownRun, Over, RunRequest, Seen, Spent } from "./run.ts";
 
 /** What the current run may still do. */
 export type Level = "free" | "suspended" | "interrupted" | "ended";
@@ -38,6 +38,34 @@ export type CurrentRun = {
   readonly seen: Seen;
 };
 
+/** The slot that it asks for. One at a time, and for one need. */
+export type SlotRequest = {
+  /** It is also the identity of the allocation. */
+  readonly id: string;
+  /** Why it did not get one the last time. null: nobody knows what became of the request. */
+  readonly refusal: string | null;
+};
+/** A run that has its slot, on the way to Execution. */
+export type Start = {
+  readonly run: string;
+  readonly allocation: string;
+  /** null: nobody asked for the run yet. From then on it is the current one, and the request goes out again as it is, until Execution answers. */
+  readonly request: RunRequest | null;
+  /** Execution did not take it. It is over only when no request that is late can begin it any more. */
+  readonly isRefused: boolean;
+};
+/** What failed on the way to a run. `failures`: in a row. */
+export type FailedStep = {
+  readonly step: "slot" | "register-unit" | "read-change" | "start-run";
+  readonly failures: number;
+  readonly since: string;
+  /** null: only a person makes it go on. */
+  readonly retryAt: string | null;
+  /** What the other module answered, and why. `code` null: nothing. */
+  readonly code: string | null;
+  readonly reason: string | null;
+};
+
 /** `branch`: where its own pull request went, or null when it is where the binding says. */
 export type Merge = { readonly pullRequest: number; readonly branch: string | null };
 
@@ -47,6 +75,8 @@ export type Work = {
   readonly ticket: string;
   /** 1, of `w1`. */
   readonly cycle: number;
+  /** Its place among all the Works: smaller in the ones that were admitted before. */
+  readonly sequence: number;
   /** The ones of the binding, until somebody fixes others. */
   readonly limits: Balance;
   /** `ending`: the outcome is decided, and something still has to be proved before the end. */
@@ -60,14 +90,21 @@ export type Work = {
   readonly integration: "undetermined" | Merge | null;
   /** The request had its implementation: a run concluded, or published. It stays so. */
   readonly isAttended: boolean;
-  /** Engineering has the unit, and has to know when it ends. */
-  readonly isRegistered: boolean;
+  /** Of the unit, in Engineering, which then has to know when it ends. `asked`: without an answer that says so, it may have it. */
+  readonly registration: "none" | "asked" | "done";
   /** What others still have to hear, besides what `currentRun` says that is owed. */
   readonly debts: Debts;
   /** null: it is active. */
   readonly outcome: { readonly kind: "delivered" | "canceled"; readonly cause: Fact } | null;
-  /** What the last evaluation found that it asks for a slot for. Who gives one confirms it with `slotFor`. */
+  /** What it asks for a slot for, as the last evaluation found. null too as soon as it does not hold any more. */
   readonly seeks: "run" | "environment" | null;
+  /** null: it did not ask for one, or it got it. */
+  readonly slot: SlotRequest | null;
+  readonly start: Start | null;
+  /** The last step that failed, until it works. */
+  readonly failed: FailedStep | null;
+  /** Since when the file with its request is not there, or is another: nothing begins without it. */
+  readonly requestLostSince: string | null;
   /** Since when nothing would happen to it any more without a person, who does not know. */
   readonly silentSince: string | null;
   /** Since when it cannot be evaluated, because another module has a damaged record of it. */
@@ -87,9 +124,14 @@ export type Standing = {
 };
 
 /** The entry opened a unit in the ticket. */
-export const born = (ticket: string, cycle: number, limits: Balance, now: string): Work => ({
+export const born = (
+  ticket: string,
+  { cycle, sequence, limits }: Pick<Work, "cycle" | "sequence" | "limits">,
+  now: string,
+): Work => ({
   ticket,
   cycle,
+  sequence,
   limits,
   status: "active",
   restrictions: [],
@@ -97,10 +139,14 @@ export const born = (ticket: string, cycle: number, limits: Balance, now: string
   runs: [],
   integration: null,
   isAttended: false,
-  isRegistered: false,
+  registration: "none",
   debts: noDebts,
   outcome: null,
   seeks: null,
+  slot: null,
+  start: null,
+  failed: null,
+  requestLostSince: null,
   silentSince: null,
   unreadSince: null,
   shown: { code: "queued", text: statusText("queued", null), since: now },
@@ -182,16 +228,17 @@ const isMerged = ({ integration }: Work): boolean =>
   integration !== null && integration !== "undetermined";
 
 function levelOf(work: Work): Level {
-  if (work.status !== "active" || isMerged(work)) return "ended";
+  if (work.status !== "active" || isMerged(work) || work.start?.isRefused) return "ended";
   if (isRestricted(work, "interrupted")) return "interrupted";
   return work.restrictions.length > 0 ? "suspended" : "free";
 }
 
 /** Whatever changes what the level comes from ends here: nobody sees one without the other. */
-function levelled(work: Work): Work {
+export function levelled(work: Work): Work {
   const { currentRun: run } = work;
   const level = levelOf(work);
-  if (run === null || run.level === level) return work;
+  // Execution never goes back from the end.
+  if (run === null || run.level === level || run.level === "ended") return work;
   return { ...work, currentRun: { ...run, level, version: run.version + 1 } };
 }
 
@@ -246,8 +293,28 @@ export function controlled(work: Work, standing: Standing, now: string): Work {
   return levelled(restricted(read, "checking-integration", isChecking ? now : null));
 }
 
+/** Before Engineering is asked. */
+export const registering = (work: Work): Work => ({ ...work, registration: "asked" });
+
 /** Engineering answered that it has the unit. */
-export const registered = (work: Work): Work => ({ ...work, isRegistered: true });
+export const registered = (work: Work): Work => ({
+  ...work,
+  registration: "done",
+  failed: work.failed?.step === "register-unit" ? null : work.failed,
+});
+
+/** What was asked for, or given, for a run that nobody asked for yet goes back, also if nobody knows whether it was given. */
+function givenBack(work: Work): Work {
+  const { slot, start } = work;
+  const allocation = slot?.id ?? (start?.request === null ? start.allocation : undefined);
+  if (allocation === undefined) return work;
+  const without = { ...work, slot: null, start: null };
+  return owing(without, { to: "resources", kind: "end-allocation", allocation });
+}
+
+/** Whatever changes what it asks for a slot for ends here: a slot never serves another need. */
+export const seeking = (work: Work, seeks: Work["seeks"]): Work =>
+  seeks === work.seeks ? work : givenBack({ ...work, seeks });
 
 const nothingSpent: Spent = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
 
@@ -287,6 +354,12 @@ export const withRun = (work: Work, known: KnownRun): Work => ({
   runs: work.runs.map((each) => (each.run === known.run ? known : each)),
 });
 
+/** Execution has the run that was on its way: it said so, or it is already over. What failed before does not matter any more, unless it was refused. */
+export const begun = ({ start, failed }: Work): Pick<Work, "start" | "failed"> => ({
+  start: null,
+  failed: start === null || start.isRefused ? failed : null,
+});
+
 /**
  * Nothing of `run` acts any more, and it has no stops. `work` itself if that was known: the end of an older run, told again, does not reach the current
  * one. Only its last event says what became of its allocation.
@@ -298,11 +371,11 @@ export function runOver(work: Work, run: string, over: Over): Work {
   const rest = {
     ...next,
     currentRun: null,
-    seeks: null,
+    ...begun(work),
     isAttended: work.isAttended || over.outcome === "concluded",
     debts: withoutCurrentRun(work.debts),
   };
-  return owing(rest, { to: "ticket", kind: "run-over", run });
+  return owing(seeking(rest, null), { to: "ticket", kind: "run-over", run });
 }
 
 /** By the runs that are over. Each one counts once, however many times its end comes. */

@@ -22,6 +22,18 @@ export type Seen = {
   /** Only in `waits-quota`: when Execution tries again. */
   readonly until: string | null;
 };
+/** What Execution needs to begin a run. */
+export type RunRequest = {
+  readonly run: string;
+  readonly unit: string;
+  readonly definition: string;
+  readonly process: string;
+  readonly targets: readonly { readonly repository: string; readonly name: string }[];
+  readonly reserve: { readonly minutes: number; readonly costMicroUsd: number };
+  readonly allowedDestinations: readonly (readonly string[])[];
+  readonly allocation: string;
+  readonly files: readonly { readonly path: string; readonly text: string }[];
+};
 export type RunEnd = {
   readonly outcome: "complete" | "needsIntervention";
   /** What the process wants the team to see, as it came. */

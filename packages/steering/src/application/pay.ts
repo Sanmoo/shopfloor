@@ -5,6 +5,7 @@ import type { RunUnits } from "@factory/execution/api/run-units";
 import type { StopActs } from "@factory/execution/api/stop-acts";
 import type { Slots } from "@factory/resources/api/slots";
 import type { Receiver } from "../domain/work/debts.ts";
+import { environmentAnswered } from "../domain/work/contest.ts";
 import { type Due, dueTo, keyOf, paid, runOver } from "../domain/work/work.ts";
 import type { Ask } from "./ask.ts";
 import type { WorkRepository } from "./ports.ts";
@@ -45,6 +46,10 @@ export function createPay({
       }
       case "check-again":
         return stopActs.checkAgain({ run: due.run, stop: due.stop, act: due.act });
+      case "environment": {
+        const { run, need, allocation } = due;
+        return runControl.provideEnvironment({ run, need, allocation });
+      }
       case "end-allocation":
         return slots.end({ id: due.allocation, owner: { type: "work", unit } });
       case "unit-ended": {
@@ -62,6 +67,12 @@ export function createPay({
     next: (unit: string, receiver: Payable): string | undefined => {
       const due = next(unit, receiver);
       return due && keyOf(due);
+    },
+
+    /** Somebody waits for it: an agent that has to stop works, and spends, and a slot that goes back is for the next of the queue. */
+    isUrgent: (unit: string, receiver: Payable): boolean => {
+      const kind = next(unit, receiver)?.kind;
+      return kind === "level" || kind === "environment" || kind === "end-allocation";
     },
 
     pay: async (
@@ -101,6 +112,14 @@ export function createPay({
           // Only what is of a run gets this answer, and nothing of it is owed to Execution any more.
           const { run } = due as Extract<Told, { readonly run: string }>;
           works.update(unit, (work) => runOver(work, run, { outcome, spent }));
+          return undefined;
+        }
+        case "taken":
+        case "not-needed": {
+          const { kind } = answer;
+          // Only an environment that was offered gets this answer.
+          const offer = due as Extract<Told, { readonly kind: "environment" }>;
+          works.update(unit, (work) => environmentAnswered(work, offer, kind === "taken"));
           return undefined;
         }
         case "set":
