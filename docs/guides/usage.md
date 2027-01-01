@@ -475,7 +475,7 @@ factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
 factory ticket      Lista os Tickets; com a referência, mostra um; manda um comando a um Ticket. `check` tenta de novo o que parou
-factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; grava os commits do Trabalho num arquivo do Git
+factory work        Lista os Trabalhos ativos; os encerrados; mostra um Trabalho; o que os agentes fizeram; grava os commits do Trabalho num arquivo do Git
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -737,12 +737,21 @@ factory help work
 factory work                            Lista os Trabalhos ativos
 factory work --ended [--limit <n>]      Os encerrados
 factory work <trabalho>                 Mostra um Trabalho
+factory work <trabalho> --history       O que os agentes fizeram
 factory work <trabalho> export <pasta>  Grava os commits do Trabalho num arquivo do Git
 ```
 
 Um Trabalho se escreve de três jeitos: `'acme/app#41'`, que é o aberto ou, sem ele, o último; `'acme/app#41' w2`; ou o UUID, que vale também quando o banco de Condução não abre. Ponha o Ticket entre aspas: sem elas, alguns terminais leem o `#` de outro jeito.
 
 A tela de um Trabalho diz em que estado ele está, por que espera, o que você pode mandar, quanto já gastou e o que foi feito do código. Se ele espera uma pessoa, o Aviso sai inteiro. O que veio do GitHub sai com a hora da última leitura: «Ticket lido em» e, na linha do PR, «lido em». Exportar os commits está em [O código do Trabalho](#o-código-do-trabalho).
+
+Para saber por que um agente falhou, ponha `--history`. Para cada execução do Trabalho, a tela mostra as atividades, os agentes, os subagentes que eles chamaram e o que entregaram. Cada agente e cada subagente dizem como terminaram, quanto tempo levaram e a linha que exporta a conversa, pronta para copiar, ou por que não há uma. O custo sai por atividade. As tentativas de uma atividade costumam seguir a mesma conversa: a linha se repete, e o arquivo traz todas elas.
+
+```sh
+factory work 'acme/app#41' --history
+```
+
+A última execução sai no fim. Se a tela for longa, procure nela: `factory work 'acme/app#41' --history | grep -A1 falhou` mostra cada linha com a palavra, e embaixo a da conversa.
 
 **`resource`** só tem um comando, que lê de novo a situação de uma Sandbox na Lizard. Não digite a identidade: `factory problem` mostra a linha inteira, pronta para copiar. Com o Controlador parado, a leitura só acontece depois de `factory run`.
 
