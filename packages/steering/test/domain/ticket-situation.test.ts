@@ -92,6 +92,14 @@ test("a command that somebody still carries out is pending", () => {
   });
 });
 
+test("what a Work left at risk is a notice too", () => {
+  const cause = { code: "one", text: "one" };
+  const risk = { cause, atRisk: [], dataMissing: true };
+  const intention = { type: "left-at-risk", unit: "u1", cycle: 1, pullRequest: 7, risk } as const;
+  const effect = newEffect("one", intention, { now, readFrom: null });
+  expect(effectsShown({ ...ticket, effects: [effect] }, false)).toMatchObject([{ type: "notice" }]);
+});
+
 test("an effect that only has to end is not shown: nobody waits for it", () => {
   const intention = { type: "admission-label", label: "go" } as const;
   const effect = newEffect("one", intention, { now, readFrom: null });

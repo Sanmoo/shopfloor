@@ -194,6 +194,8 @@ const claim = {
   readAt: "2026-12-24T10:00:31.000Z",
   label: "go",
 } as const;
+const left = { type: "left-at-risk", unit: "u1", cycle: 1, pullRequest: 7 } as const;
+const cause = { code: "sandbox-silent", text: "o ambiente não responde" };
 const types = {
   claim: [
     [
@@ -219,6 +221,31 @@ A Factory assumiu este Ticket.
   ],
   "admission-label": [["any", { type: "admission-label", label: "go" }, null]],
   close: [["any", { type: "close" }, null]],
+  "left-at-risk": [
+    [
+      "a commit, and maybe more",
+      {
+        ...left,
+        risk: { cause, atRisk: [{ text: "`c3d4e5f` `ajusta o parser`" }], dataMissing: true },
+      },
+      `<!-- factory:notice:${id} -->
+**O PR #7 foi integrado, e parte do trabalho ficou por guardar**
+
+A Factory não conseguiu guardar o progresso: o ambiente não responde. Em risco: \`c3d4e5f\` \`ajusta o parser\`. Pode haver mais, que a Factory não conseguiu ver. O que está em risco não entrou no PR. Enquanto isso não se resolve, o Trabalho w1 continua a ocupar uma Vaga.
+
+**Quem resolve:** quem administra a Instalação da Factory
+
+- Corrija a causa. Depois, na CLI da Instalação, \`factory ticket acme/a#41 check\`: tenta guardar de novo.
+- Para aceitar a perda, na CLI da Instalação, \`factory ticket acme/a#41 w1 discard\`: mostra o que se perde e dá o código.`,
+    ],
+    [
+      "nobody knows what",
+      { ...left, risk: { cause, atRisk: [], dataMissing: true } },
+      expect.stringContaining(
+        "Em risco: não foi possível saber. O que está em risco não",
+      ) as string,
+    ],
+  ],
 } satisfies Record<Exclude<Intention["type"], "notice">, readonly [Example, ...Example[]]>;
 
 test.for(
@@ -226,7 +253,7 @@ test.for(
     examples.map(([situation, intention, body]) => [type, situation, intention, body] as const),
   ),
 )("the whole text of %s: %s", ([, , intention, body]) => {
-  expect(bodyOf(openTicket(), effectOf(intention))).toBe(body);
+  expect(bodyOf(openTicket(), effectOf(intention))).toEqual(body);
 });
 
 test("a name that comes from outside stays inside its code, in one line", () => {

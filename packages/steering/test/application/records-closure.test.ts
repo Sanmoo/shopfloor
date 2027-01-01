@@ -27,3 +27,34 @@ test("with the Controller stopped, the line of each thing is taken, until nothin
   for (let minutes = 0; minutes < 12 && place.isWaiting(); minutes += 1) await place.go(1);
   expect(await closing()).toBe("nothing-pending");
 });
+
+test("what a delivery left behind: the notice, and the loss that somebody already accepted", async () => {
+  const place = await linked();
+  place.label();
+  await place.go(2);
+  place.publish(false);
+  place.fail();
+  await place.go(1);
+  place.tracker.send = async () => ({ kind: "withheld" });
+  place.merge();
+  await place.go(3);
+  const { create } = place;
+  const command = { id: "1-c", author: "ana" };
+  await create({ mode: "cli" }).give({ command, ticket: "acme/a#41", text: "w1 discard 64b23e" });
+  const answer = await create({ mode: "cli" }).recordsClosure.check();
+  const wait = "Inicie o Controlador e espere.";
+  expect(answer.kind === "pending" && answer.items).toEqual(
+    expect.arrayContaining([
+      {
+        subject: "Comando `w1 discard 64b23e` em acme/a#41",
+        cause: "Ainda não terminou.",
+        action: wait,
+      },
+      {
+        subject: "Aviso do que w1 deixou por guardar em acme/a#41",
+        cause: "O GitHub ainda não confirmou.",
+        action: `${wait} Se parou: \`factory ticket acme/a#41 check\`.`,
+      },
+    ]),
+  );
+});

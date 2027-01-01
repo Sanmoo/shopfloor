@@ -30,7 +30,7 @@ const canceled: Heard = {
   cause: { code: "label-removed", text: "one" },
   pullRequest,
   code: "whole",
-  isAtRisk: false,
+  risk: null,
   nextLabel: "now",
 };
 const delivered: Heard = { ...canceled, kind: "delivered" };
@@ -98,6 +98,21 @@ test("delivered after it ended, the ticket does not say that it was canceled, if
   // Also one that may have left: nobody has to confirm it any more.
   const sent = withEffect(before, attempted(before.effects[1]!, now));
   expect(typesOf(hear(sent, delivered))).toEqual(["admission-label", "close"]);
+});
+
+test("something of a delivered one is only in a sandbox: the team reads it once", () => {
+  const cause = { code: "sandbox-silent", text: "o ambiente não responde" };
+  const risk = { cause, atRisk: [], dataMissing: true };
+  const said = { type: "left-at-risk", unit: "u1", cycle: 1, pullRequest: 7, risk };
+  const before = hear(first, canceled);
+  for (const kept of [first, before, holding("u2", 2, { ...before, effects: [] })]) {
+    const next = hear(kept, { ...delivered, risk });
+    expect(next.effects.map(({ intention }) => intention)).toContainEqual(said);
+    expect(hear(next, { ...delivered, risk }).effects).toEqual(next.effects);
+  }
+  // The comment of a cancellation says it already.
+  const [, comment] = hear(first, { ...canceled, risk }).effects;
+  expect(comment!.intention).toMatchObject({ type: "cancellation", isAtRisk: true });
 });
 
 test("the first one is delivered during the second: the issue is closed once, when the second ends", () => {

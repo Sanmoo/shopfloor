@@ -75,7 +75,9 @@ export function effectsShown(ticket: Ticket, isStopping: boolean): readonly Tick
   };
   return lastingEffects(ticket).map((effect) => {
     const { intention, since, nextAt } = effect;
-    return { type: intention.type, since, nextAt, ...stateOf(effect) };
+    // What a Work left at risk is a notice too.
+    const type = intention.type === "left-at-risk" ? "notice" : intention.type;
+    return { type, since, nextAt, ...stateOf(effect) };
   });
 }
 

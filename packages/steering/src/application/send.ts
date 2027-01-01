@@ -45,6 +45,8 @@ export function createSend(deps: {
   readonly operatingCondition: OperatingCondition;
   /** Whether the ticket heard all that is known of the unit that it has open. */
   readonly isHeard: (unit: string) => boolean;
+  /** Whether something of a Work that is over is still only in a sandbox. */
+  readonly isAtRisk: (unit: string, signal: AbortSignal) => Promise<boolean>;
   readonly now: () => string;
 }): (id: string, effectId: string, signal: AbortSignal) => Promise<Waited> {
   const { tickets, tracker, operatingCondition, isHeard, now } = deps;
@@ -55,6 +57,13 @@ export function createSend(deps: {
   /** What a notice says may have just changed, or its Work may be about to end. */
   const isKnown = ({ open }: Ticket, { intention }: Effect) =>
     intention.type !== "notice" || isHeard(open!.unit);
+
+  /** What was left at risk may have been saved, or given up, before the team could read it. */
+  const isDue = async (ticket: Ticket, effect: Effect, signal: AbortSignal) => {
+    const { intention } = effect;
+    if (!holds(ticket, effect)) return false;
+    return intention.type !== "left-at-risk" || (await deps.isAtRisk(intention.unit, signal));
+  };
 
   /** `newest`: when the newest comment that was read was written. */
   const save = (id: string, effect: Effect, newest: string | null = null) =>
@@ -138,7 +147,7 @@ export function createSend(deps: {
     const effect = effectOf(ticket, effectId);
     if (!effect) return undefined;
     if (isOutOfSource(ticket)) return endAll(id);
-    if (!holds(ticket, effect)) return end(id, effect);
+    if (!(await isDue(ticket, effect, signal))) return end(id, effect);
     // Without asking GitHub: it may take as long as a cancellation.
     if (!isKnown(ticket, effect)) return { waitSeconds: 10 };
 

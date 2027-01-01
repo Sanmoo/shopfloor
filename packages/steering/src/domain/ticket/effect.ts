@@ -1,6 +1,7 @@
 import { delay, effectCheck } from "@factory/shared/retry";
 import type { Cancellation } from "../texts/cancellation.ts";
 import type { Claim } from "../texts/claim.ts";
+import type { LeftAtRisk } from "../texts/left-at-risk.ts";
 import { later, secondsAfter } from "../trouble.ts";
 
 /** What the Factory has to write in a ticket, with the facts of its text. */
@@ -8,6 +9,8 @@ export type Intention =
   | ({ readonly type: "claim" } & Claim)
   /** What it says is in the notice with the same identity. */
   | { readonly type: "notice" }
+  /** A notice too, of a Work that is over: nothing else says it. */
+  | ({ readonly type: "left-at-risk" } & LeftAtRisk)
   | { readonly type: "admission-label"; readonly label: string }
   | ({ readonly type: "cancellation" } & Cancellation)
   | { readonly type: "close" };
@@ -67,7 +70,7 @@ export const newEffect = (
 });
 
 export const isComment = ({ intention: { type } }: Effect): boolean =>
-  type === "claim" || type === "notice" || type === "cancellation";
+  type !== "admission-label" && type !== "close";
 
 /** A step ended. `notBefore`: GitHub asked for this wait. */
 export function stepped(effect: Effect, now: string, notBefore: string | null = null): Effect {

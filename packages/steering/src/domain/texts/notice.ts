@@ -522,25 +522,27 @@ function recordsUnreadable(of: "request" | "definition", { commit, label }: Plac
       };
 }
 
+/** What could not be saved, and why. */
+export function riskText({
+  cause,
+  atRisk,
+  dataMissing,
+}: Pick<Risk, "cause" | "atRisk" | "dataMissing">): string {
+  const all = listed(atRisk.map(({ text }) => harmless(inOneLine(text))));
+  const more = dataMissing && all ? " Pode haver mais, que a Factory não conseguiu ver." : "";
+  return `A Factory não conseguiu guardar o progresso: ${clauseOf(cause)}. Em risco: ${all || "não foi possível saber"}.${more}`;
+}
+
 function progressAtRisk(
   { episode, risk }: Extract<NoticeFacts, { code: "progress-at-risk" }>,
   { ticket, cycle, label }: Place,
 ): Said {
-  const { cause, atRisk, dataMissing, safePoint } = risk;
-  const what = [
-    `A Factory não conseguiu guardar o progresso: ${clauseOf(cause)}.`,
-    atRisk.length > 0
-      ? `Em risco: ${listed(atRisk.map(({ text }) => harmless(inOneLine(text))))}.`
-      : "Em risco: não foi possível saber.",
-    ...(dataMissing && atRisk.length > 0
-      ? ["Pode haver mais, que a Factory não conseguiu ver."]
-      : []),
-    `Último ponto guardado: ${safePoint ? quoted(safePoint.slice(0, 7)) : "nenhum"}.`,
-  ];
+  const { safePoint } = risk;
+  const saved = safePoint ? quoted(safePoint.slice(0, 7)) : "nenhum";
   const give = commandLine(ticket, `w${cycle} discard`);
   return {
     title: "O trabalho feito pode se perder",
-    what: what.join(" "),
+    what: `${riskText(risk)} Último ponto guardado: ${saved}.`,
     who: "installation",
     exits: [
       { before: then("Corrija a causa."), form: "resume", does: "tenta guardar de novo." },
