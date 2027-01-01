@@ -163,10 +163,13 @@ export type Line = {
   readonly now: string;
 };
 
-const isPreviousEnding = ({ runs, debts, slot }: Work): boolean =>
-  runs.some(({ allocation }) => allocation !== null) ||
-  debts.queue.some(({ kind }) => kind === "end-allocation") ||
-  slot?.refusal === "owner-ending";
+/** The run is still to get the environment that goes with its new slot: nobody uses the one of before any more. */
+const isOffered = ({ debts }: Work): boolean =>
+  debts.queue.some(({ kind }) => kind === "environment");
+const isPreviousEnding = (work: Work): boolean =>
+  (!isOffered(work) && work.runs.some(({ allocation }) => allocation !== null)) ||
+  work.debts.queue.some(({ kind }) => kind === "end-allocation") ||
+  work.slot?.refusal === "owner-ending";
 
 function waitsFor(work: Work, line: Line): Fact | null {
   const { restrictions, slot } = work;
@@ -196,7 +199,8 @@ export function queueOf(work: Work, line: Line): Queue | null {
   const needsSlot = currentRun !== null && knownRun(work, currentRun.run).need !== null;
   if (!isRunDue(work) && !needsSlot) return null;
   const why = waitsFor(work, line);
-  return work.start !== null && why === null ? null : { position: line.position, waitsFor: why };
+  const hasSlot = work.start !== null || isOffered(work);
+  return hasSlot && why === null ? null : { position: line.position, waitsFor: why };
 }
 
 /** Since when it waits for somebody. null: it does not. */

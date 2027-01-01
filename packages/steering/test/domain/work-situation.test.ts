@@ -175,6 +175,17 @@ test("only a Work with a run to begin, or that needs an environment, is in the q
   expect(queueOf({ ...running, runs }, line)).toEqual({ position: 1, waitsFor: null });
 });
 
+test("what stops is the run of before, and not the one whose new environment is still to get there", () => {
+  const runs = running.runs.map((run) => ({ ...run, allocation: "a1", need: "n2" }));
+  const ending = { ...running, runs };
+  expect(queueOf(ending, line)?.waitsFor?.text).toBe("a execução anterior ainda está parando");
+  const offer = { run: "r1", need: "n2", allocation: "a1" };
+  const offered = owing(ending, { to: "execution", kind: "environment", ...offer });
+  expect(queueOf(offered, { ...line, position: null })).toBeNull();
+  const stopping = queueOf(offered, { ...line, position: null, isStopping: true });
+  expect(stopping?.waitsFor?.code).toBe("operating-condition");
+});
+
 test("one that has its slot is not in the queue any more, and it still says what holds it", () => {
   const start = { run: "r1", allocation: "a", request: null, isRefused: false };
   const ready = { ...work, start };
