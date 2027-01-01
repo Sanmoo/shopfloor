@@ -29,6 +29,11 @@
       "dependsOn": ["^cases"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
     },
+    // Only the assembly has it. The inside of a module does not choose it: a contract, its cases and a double do.
+    "test:main": {
+      "dependsOn": ["^api", "^cases", "^doubles"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+    },
     "test:go": { "inputs": ["src/adapters/sandbox-program/**"] },
 
     "duplication": { "inputs": ["src/**"] },
