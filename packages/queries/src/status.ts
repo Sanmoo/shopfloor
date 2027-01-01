@@ -6,6 +6,7 @@ import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import { facts, table } from "./blocks.ts";
 import { howMany, notAnswered, type Found } from "./problems.ts";
 import type { Common, Part } from "./screen.ts";
+import { refused, sorted, type Tickets } from "./tickets.ts";
 
 function stateOf(controller: ControllerState, show: Common["show"]): string {
   switch (controller.state) {
@@ -55,9 +56,22 @@ const tableOfStop = (waiting: readonly Waiting[]) =>
 
 const slotsOf = ({ total }: Slots) => ["Vagas", `${total.taken} de ${total.limit}`] as const;
 
+/** The oldest reading: one that never was is older than any other. */
+function readAtOf({ sources }: Tickets, show: Common["show"]) {
+  const instants = sources.map(({ readAt }) => readAt ?? "");
+  const [oldest] = instants.toSorted((one, other) => one.localeCompare(other));
+  return ["Fontes lidas em", oldest ? show(oldest) : "ainda não"] as const;
+}
+
 /** Of the Installation itself. */
-function startOf([, , slots]: Answers, { installation, show }: Common): readonly Part[] {
-  const capacity = slots ? [slotsOf(slots)] : [];
+function startOf(
+  [, , slots, , observed]: Answers,
+  { installation, show }: Common,
+): readonly Part[] {
+  const capacity = [
+    ...(slots ? [slotsOf(slots)] : []),
+    ...(observed && observed.sources.length > 0 ? [readAtOf(observed, show)] : []),
+  ];
   if (!installation) return capacity.length === 0 ? [] : [facts(null, capacity)];
   const { release, controller, closedAt } = installation;
   const canStart = controller.state === "stopped" && closedAt === null;
@@ -75,15 +89,26 @@ function startOf([, , slots]: Answers, { installation, show }: Common): readonly
 type Configuration = Awaited<ReturnType<ConfigurationView["view"]>>;
 type Definition = Awaited<ReturnType<DefinitionStatus["status"]>>;
 type Slots = Awaited<ReturnType<SlotOccupation["read"]>>;
-type Answers = readonly [Configuration | null, Definition | null, Slots | null, Found];
+type Answers = readonly [
+  Configuration | null,
+  Definition | null,
+  Slots | null,
+  Found,
+  Tickets | null,
+];
 
 const revisionOf = ({ revision }: Configuration) =>
   revision ? `revisão ${revision.number}` : "nenhuma";
 const versionOf = ({ applied }: Definition, { show }: Common) =>
   applied ? `${applied.version}, desde ${show(applied.appliedAt)}` : "nenhuma";
 
-/** `next`: the line that solves it, or that tells more. */
-type Row = { readonly what: string; readonly situation: string; readonly next: string };
+/** `next`: the line that solves it, or that tells more. null: there is none. `since`: absent when nobody knows. */
+type Row = {
+  readonly what: string;
+  readonly situation: string;
+  readonly since?: string;
+  readonly next: string | null;
+};
 
 function waitingOfConfiguration({ declared }: Configuration): readonly Row[] {
   // Without a revision, the file is never `applied`.
@@ -118,29 +143,51 @@ function waitingOfProblems(found: Found): readonly Row[] {
   return [{ what: "Problemas", situation, next: "factory problem" }];
 }
 
+/** The ones that did not enter, the oldest first. */
+const waitingOfTickets = (readable: ReturnType<typeof sorted>["readable"]): readonly Row[] =>
+  readable
+    .flatMap(({ ticket: { reference }, refusals }) =>
+      refusals.map((refusal) => ({
+        what: reference,
+        situation: refused(refusal),
+        since: refusal.since,
+        next: null,
+      })),
+    )
+    .toSorted((one, other) => one.since.localeCompare(other.since));
+
 function waitingIn(
-  [configuration, definition, , found]: Answers,
-  { installation }: Common,
+  [configuration, definition, , found, observed]: Answers,
+  { installation, show }: Common,
 ): readonly Part[] {
   const rows = [
     ...(configuration ? waitingOfConfiguration(configuration) : []),
     ...(definition ? waitingOfDefinition(definition) : []),
   ];
   // Closed records refuse the lines that would solve it.
-  const waiting = [...(installation?.closedAt ? [] : rows), ...waitingOfProblems(found)];
+  const { readable, warnings } = observed ? sorted(observed) : { readable: [], warnings: [] };
+  const waiting = [
+    ...(installation?.closedAt ? [] : rows),
+    ...waitingOfProblems(found),
+    ...waitingOfTickets(readable),
+  ];
   const missing: readonly Part[] = [
     ...(configuration ? [] : ["Administração" as const]),
     ...(definition ? [] : ["Definição" as const]),
     ...notAnswered(found),
+    ...warnings,
+    ...(observed ? [] : ["Condução" as const]),
   ];
+  // An open Work may wait for one too, and this view does not read it yet.
+  const unsure = [...missing, ...readable.filter(({ open }) => open)];
   return [
     table(
       "Espera uma pessoa",
       ["O quê", "Situação", "Desde"],
-      waiting.map(({ what, situation }) => [what, situation, null]),
+      waiting.map(({ what, situation, since }) => [what, situation, since ? show(since) : null]),
       {
         // Something may wait in what did not answer.
-        empty: missing.length === 0 ? "Nada espera uma pessoa." : null,
+        empty: unsure.length === 0 ? "Nada espera uma pessoa." : null,
         next: waiting.map(({ next }) => next),
       },
     ),

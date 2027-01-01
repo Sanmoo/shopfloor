@@ -17,20 +17,27 @@ export const lineToCopy = (text: string): Block => ({ kind: "text", heading: nul
 /** `next`: below the item. */
 export const facts = (
   heading: string | null,
-  items: readonly (readonly [label: string, value: string, next?: readonly string[]])[],
+  items: readonly (readonly [label: string, value: string | Cell, next?: readonly string[]])[],
 ): Block => ({
   kind: "facts",
   heading,
-  items: items.map(([label, value, next = []]) => ({ label, value: cell(value), next })),
+  items: items.map(([label, value, next = []]) => ({
+    label,
+    value: typeof value === "string" ? cell(value) : value,
+    next,
+  })),
 });
 
-/** A cell that is null is shown as absent. `empty`: null leaves out a table without rows. `next`: the line below each row, in the same
+/** A cell that is null is shown as absent. `empty`: null leaves out a table without rows. `next`: what is below each row, in the same
  *  order. null: that row has none. */
 export const table = (
   heading: string | null,
   columns: readonly string[],
   rows: readonly (readonly (string | null)[])[],
-  { empty = null, next = [] }: { empty?: string | null; next?: readonly (string | null)[] } = {},
+  {
+    empty = null,
+    next = [],
+  }: { empty?: string | null; next?: readonly (string | readonly string[] | null)[] } = {},
 ): Block => ({
   kind: "table",
   heading,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { viewsContractTests, viewsStandIn } from "../api-test/views.ts";
 import type { Block, Listed, View } from "../src/api/types.ts";
+import type { Views } from "../src/api/views.ts";
 import {
   c1,
   cause,
@@ -12,9 +13,6 @@ import {
   unavailable,
 } from "./queries.ts";
 
-/** The ones that this part already makes. */
-type Made = ReturnType<ReturnType<typeof installation>["views"]>;
-
 /** What each view reads, besides what all of them do, and whose it is. */
 const own = {
   status: [
@@ -25,6 +23,7 @@ const own = {
     ["resource-failures.list", "Recursos"],
     ["administration-failures.list", "Administração"],
     ["execution-failures.list", "Execução"],
+    ["ticket-situation.list", "Condução"],
   ],
   problems: [
     ["resource-attention.list", "Recursos"],
@@ -32,6 +31,8 @@ const own = {
     ["administration-failures.list", "Administração"],
     ["execution-failures.list", "Execução"],
   ],
+  tickets: [["ticket-situation.list", "Condução"]],
+  ticket: [["ticket-situation.read", "Condução"]],
   images: [
     ["image-list.list", "Recursos"],
     ["resource-failures.list", "Recursos"],
@@ -41,19 +42,24 @@ const own = {
   configuration: [["configuration-view.view", "Administração"]],
   configurationHistory: [["configuration-view.revisions", "Administração"]],
   quota: [["provider-usage.view", "Administração"]],
-} as const satisfies Record<keyof Made, readonly (readonly [keyof typeof failing, string])[]>;
-const names = Object.keys(own) as (keyof Made)[];
+} as const satisfies Record<keyof Views, readonly (readonly [keyof typeof failing, string])[]>;
+const names = Object.keys(own) as (keyof Views)[];
 const readings = names.flatMap((name) =>
   own[name].map(([reading, context]) => ({ name, reading, context })),
 );
-const ask = (views: Made, name: keyof Made): Promise<Listed> =>
-  name === "definitionHistory" ? views[name]({ limit: 50 }) : views[name]();
+async function ask(views: Views, name: keyof Views): Promise<Listed> {
+  if (name === "definitionHistory") return await views[name]({ limit: 50 });
+  if (name === "tickets") return await views[name]({ source: null });
+  if (name !== "ticket") return await views[name]();
+  const answer = await views[name]({ ticket: "acme/app#41" });
+  if (answer.kind !== "read") throw new Error(answer.text);
+  return answer;
+}
 
-/** What the stand-in answers in each setup. */
-function standIns() {
+viewsContractTests("stand-in", async () => {
   const showing = (view: View) => () => {
     const views = viewsStandIn();
-    for (const name of [...names, "tickets", "ticket"] as const) views.shown[name] = view;
+    for (const name of names) views.shown[name] = view;
     return views;
   };
   return {
@@ -61,18 +67,18 @@ function standIns() {
     broken: showing({ complete: false, blocks: [unavailable()] }),
     unknown: () => Object.assign(viewsStandIn(), { unknown: "nothing" }),
   };
-}
-viewsContractTests("stand-in", async () => standIns());
+});
 
 viewsContractTests("real", async () => {
   const { views } = installation();
   // Only one of the readings of each view does not answer.
   const broken = names.map((name) => [name, () => ask(views(failing[own[name][0][0]]), name)]);
-  const { whole, broken: lacking, unknown } = standIns();
+  const empty = installation();
+  empty.ticketSituation.tickets = [];
   return {
-    whole: () => Object.assign(whole(), views()),
-    broken: () => Object.assign(lacking(), Object.fromEntries(broken) as Made),
-    unknown,
+    whole: () => views(),
+    broken: () => Object.fromEntries(broken) as Views,
+    unknown: () => empty.views(),
   };
 });
 
@@ -80,9 +86,10 @@ describe("a reading that does not answer is told in its place, and never seems t
   const inLog = (name: string) => ({ code: "reading-failed", function: name, error: cause });
   const inUtc = (blocks: readonly Block[]) =>
     JSON.parse(
-      JSON.stringify(blocks)
-        .replaceAll("2026-12-25 22:12 -03:00", "2026-12-26 01:12 UTC")
-        .replaceAll("2026-12-26 07:00 -03:00", "2026-12-26 10:00 UTC"),
+      JSON.stringify(blocks).replaceAll(/(\S{10}) (\d\d:\d\d) -03:00/g, (_, day, time) => {
+        const instant = new Date(`${day}T${time}-03:00`).toISOString();
+        return `${instant.slice(0, 10)} ${instant.slice(11, 16)} UTC`;
+      }),
     ) as Block[];
   const start = {
     Release: "0.1.0",
@@ -151,7 +158,7 @@ describe("a reading that does not answer is told in its place, and never seems t
   test("without anything, it warns once of each context", async () => {
     const { logged, views } = installation();
     const { view } = await views(Object.assign({}, ...Object.values(failing))).status();
-    const contexts = ["Administração", "Definição", "Recursos", "Execução"];
+    const contexts = ["Administração", "Definição", "Recursos", "Execução", "Condução"];
     const blocks = contexts.map(unavailable);
     expect(view).toEqual({ complete: false, blocks });
     const ofStatus = own.status.map(([reading]) => reading);
