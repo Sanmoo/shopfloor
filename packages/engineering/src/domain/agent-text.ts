@@ -27,6 +27,11 @@ const direction = /[\u202A-\u202E\u2066-\u2069]/g;
 
 /** A line where each code begins and ends, and nothing else could change where: no HTML, table, formula or escape. */
 const plainLine = /^(?:[^`<|\\$]|(`+)(?!`)[^`|]+\1(?!`))*$/;
+/** Each code. Each address, with the backtick that it takes. And what comes after the text of a link, if it has a backtick or may have one: in both, it begins no code. */
+const codeOrLink =
+  /`+[^`]+`+|(?:(?:https?|ftp):\/\/|www\.)[^\s`]*(`?)|(\][([][^`()\]]*(?:[`(]|$))/gi;
+const mayTakeBacktick = (line: string): boolean =>
+  [...line.matchAll(codeOrLink)].some(([, inAddress, inLink]) => inAddress || inLink);
 /** What may begin HTML. An address between `<` and `>` does not. */
 const tag = /<(?!https?:)/;
 /** HTML that goes on after an empty line, and a fence that is not at the margin. */
@@ -60,7 +65,7 @@ function silenced(text: string, { everywhere, outsideCode }: typeof mentions): s
     if (isInBlock(line)) return line;
     if (/^[ \t]*$/.test(line)) isPlain = true;
     isClear &&= !unclear.test(line);
-    isPlain &&= isClear && plainLine.test(line);
+    isPlain &&= isClear && plainLine.test(line) && !mayTakeBacktick(line);
     return line.replaceAll(isPlain ? outsideCode : everywhere, (found) =>
       found.startsWith("`") ? found : found + invisible,
     );

@@ -37,6 +37,8 @@ import type {
 type Waited = { readonly waitSeconds: number } | undefined;
 /** While the Installation stops, or GitHub limits the calls: who asks again before that gets the same answer, and nothing leaves. */
 const aMinute = { waitSeconds: 60 };
+/** GitHub may still answer the look and limit the writing, for up to an hour: each try costs one look. */
+const tenMinutes = { waitSeconds: 600 };
 
 /** Keeps in the pull request of each unit one comment, with what there is to say. */
 export function createComment(deps: {
@@ -132,7 +134,7 @@ export function createComment(deps: {
         return keep(unit, stepped(unsent(current), now()));
       case "limited":
         comments.save(unit, unsent(current));
-        return aMinute;
+        return tenMinutes;
       case "withheld":
         return wait;
     }

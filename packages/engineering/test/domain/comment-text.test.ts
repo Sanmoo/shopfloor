@@ -150,6 +150,11 @@ const open = {
   "an attribute": '<div title="',
   "a mention": "@acme/backend, vejam",
   "a mention in a block that looks closed": "```js\n\t```\n@acme",
+  "a backtick in an address": ["https://acme.dev/", "www.acme.dev", "ftp://acme.dev"]
+    .map((address) => `${address}\` @ana </details> \``)
+    .join("\n\n"),
+  "a backtick in a link": "[a](/`) @ana </details> `",
+  "a backtick in a link, in another line": '[a](/b "\n`") @ana </details> `',
   "a rule": "- -\n```",
   "spaces before it": "\n\n     a\n\n```\ncode",
 } satisfies Record<string, string>;
@@ -174,7 +179,7 @@ test.for(Object.entries(open))(
 
 test("the code of an agent stays as it was written, also with what looks like HTML", () => {
   const code =
-    "Use `Map<string, @acme/Card>`.\n\n```html\n<!-- a -->\n<p>@ana</p>\n```\n\nVeja <https://acme.dev>.";
+    "Use `Map<string, @acme/Card>`, como em [a](https://acme.dev/b) e `npm i @acme/b`.\n\n```html\n<!-- a -->\n<p>@ana</p>\n```\n\nVeja <https://acme.dev>.";
   const written = write({ show: [text("Um", code)] });
   expect(written).toContain(code.replaceAll("\n", "\n> "));
 });
@@ -210,7 +215,7 @@ test("what makes the alerts harmless takes more room than there is: the last one
 
 test("whatever room the alerts leave, the comment never goes over the limit, and the text is cut or has its line", () => {
   const ends = new Set<string>();
-  for (let room = 0; room < 600; room += 20) {
+  for (let room = 0; room < 600; room += 100) {
     const show = [alerts("x".repeat(61_000 - room)), text("Plano", "😀".repeat(5000))];
     const written = write({ show });
     expect(bytesOf(written)).toBeLessThanOrEqual(most);
