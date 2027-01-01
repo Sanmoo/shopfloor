@@ -17,7 +17,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | **Substituto** (`<assunto>StandIn`) | Implementação pequena de um contrato, para os testes dos outros módulos. **Real:** a que vai para a Release                                                                                            |
 | **Dublê**                           | Implementação em memória de uma porta do próprio módulo, só para testes                                                                                                                                |
 | **E2E do módulo**                   | Teste do módulo inteiro, com os adaptadores reais dele. Os vizinhos são substitutos                                                                                                                    |
-| **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê em tudo o que sai do processo                                                                                                               |
+| **E2E da solução**                  | Teste dos módulos reais juntos, num processo só, com dublê do GitHub, do Provedor e do agente                                                                                                          |
 | **Cenário principal**               | Cenário do E2E da solução que fica em `packages/assembly/test/main/`: um por fluxo de ponta a ponta, no caminho que dá certo                                                                           |
 | **Validação por mudança**           | `npm run test:ci`. Verde é condição para o merge                                                                                                                                                       |
 | **Validação integral**              | `npm run test:full`: tudo, sem seleção e sem cache. Verde é condição para publicar                                                                                                                     |
@@ -32,7 +32,7 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 | Unidade, aplicação | Casos de uso                                                                      | Nada: dublês e substitutos                                                                    | `test/application/`       |
 | E2E do módulo      | Os testes de contrato no real, em TypeScript, e os cenários do módulo, em Gherkin | SQLite em memória, pasta temporária e `git` local                                             | `test/e2e/`               |
 | Adaptador          | Só os caminhos que o E2E do módulo não alcança                                    | Nada, salvo quando o que se prova é o comportamento da dependência; um comentário diz por quê | `test/adapters/`          |
-| E2E da solução     | A cooperação entre os módulos                                                     | Os módulos e o SQLite em memória                                                              | `packages/assembly/test/` |
+| E2E da solução     | A cooperação entre os módulos                                                     | Os módulos, o SQLite e o `git` local                                                          | `packages/assembly/test/` |
 
 1. **Ordem de escrita:** domínio, aplicação e E2E do módulo; medir a cobertura; só o que faltou nos adaptadores ganha teste próprio.
 2. **Todo teste confere o resultado ou o estado que ficou,** e não quais funções foram chamadas. A exceção é provar que algo não foi chamado, ou em que ordem, quando essa é a regra.
@@ -56,20 +56,22 @@ São termos da engenharia. Os do produto ficam no `GLOSSARY.md` do módulo dono.
 
 **E2E da solução**
 
-1. Dublê em tudo o que sai do processo: rede, programas, `git` inclusive, e disco. O SQLite fica em memória. A pasta que passa de um módulo a outro, e a que Execução e Condução guardam, são temporárias e reais.
+1. Dublê no GitHub, no Provedor e no processo de agente. O `git` é o da máquina, sobre os repositórios locais de `github-fake`, e cada Sandbox é uma pasta temporária em que ele roda. O SQLite fica em arquivo, numa pasta temporária. O motivo está na [ADR 0024](../adr/0024-the-scenarios-of-the-solution-run-in-one-process-with-doubles-of-what-is-external.md).
 2. Cada módulo que fala com o GitHub tem o próprio mundo, e o provedor falso responde com o de quem chamou. O que uma pessoa faz e dois módulos veem é uma função de `packages/assembly/test/` que age nos dois: integrar um PR com `Closes` fecha também a issue.
 3. Reiniciar é fechar os módulos e criá-los de novo sobre os mesmos bancos e dublês.
 4. Um cenário entra aqui só se o que ele prova depende de dois módulos reais.
 5. Os `.feature` usam os termos dos glossários. Os principais já vêm escritos na spec. O usuário revisa o texto no PR, junto do código; o ticket não para por isso.
 6. **Um agente chamado sem roteiro no cenário derruba o cenário.** Não há resposta padrão para o agente.
-7. Há um cenário principal por fluxo de ponta a ponta, em `packages/assembly/test/main/`. Só o ticket que o nomeia o põe ali ou o tira. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo.
+7. **O relógio só anda quando nada mais anda:** nem um programa, nem um arquivo, nem um pedido. Assim, o que acontece em cada instante não depende da velocidade da máquina. Um passo espera com `until`, e nunca com `advance`.
+8. Há um cenário principal por fluxo de ponta a ponta, em `packages/assembly/test/main/`. Só o ticket que o nomeia o põe ali ou o tira. Cada um tem o próprio `.feature`, porque a divisão entre processos é por arquivo.
 
 **Cenários em Gherkin.** Cada cenário numerado em «E2E do módulo», na spec, e cada cenário da solução é escrito em português, num `.feature`. Quem o lê é o parser do Cucumber, e quem o roda é o Vitest, como um teste comum, que conta para a cobertura da parte. O motivo está na [ADR 0015](../adr/0015-the-scenarios-are-in-gherkin-and-run-in-vitest.md).
 
 - **Dois arquivos com o mesmo nome:** `stop.feature`, com o texto, e `stop.test.ts`, com os passos, que chama `scenarios`, de `shared/scenarios/`. Um arquivo por funcionalidade.
 - **O texto diz o que uma pessoa do time vê ou faz.** Nome de função, tabela do banco e contagem de chamada ficam no passo.
 - **Toda linha é lida ou reprova.** Um texto livre, como a introdução da funcionalidade, é um comentário: cada linha dele começa com `#`. Sem isso, uma palavra-chave errada faria o passo, ou o cenário inteiro, sumir como descrição. Marca, como `@skip`, e bloco de texto também reprovam.
-- **Reprova ainda:** `.feature` cujo `.test.ts` falta ou não chama `scenarios`; arquivo ou `Regra` sem cenário; cenário sem passo ou sem «Então»; esquema com uma tabela de exemplos vazia ou sem nenhuma; coluna de exemplos que nenhum passo nem o título cita, e `<nome>` que não é uma coluna; `Contexto` sem passos; passo sem código, com dois códigos ou código que nenhum passo usa; código que não recebe todos os valores do passo; `*`, ou um «E» que não vem depois de nada, porque não dizem se o passo é uma conferência; «Então» que não confere nada; e cenário que roda junto de outro, num `describe.concurrent`.
+- **Reprova ainda:** `.feature` cujo `.test.ts` falta ou não chama `scenarios`; arquivo ou `Regra` sem cenário; cenário sem passo ou sem «Então»; esquema com uma tabela de exemplos vazia ou sem nenhuma; coluna de exemplos que nenhum passo nem o título cita, e `<nome>` que não é uma coluna; `Contexto` sem passos; passo sem código, com dois códigos ou código que nenhum passo usa, salvo o de um passo comum; código que não recebe todos os valores do passo; `*`, ou um «E» que não vem depois de nada, porque não dizem se o passo é uma conferência; «Então» que não confere nada; e cenário que roda junto de outro, num `describe.concurrent`.
+- **Passos comuns a vários `.feature`** vêm numa lista à parte, o quarto argumento de `scenarios`. Os da solução estão em `packages/assembly/test/steps.ts`. Só não reprovam por sobrar.
 - **Fica com a revisão do PR:** num passo, um `expect` dentro de `catch` ou de `if`, que pode não rodar. O linter só o acusa dentro de `test`.
 - **Ficam em TypeScript:** os casos de contrato; a abertura; os tetos de consulta; e a prova técnica, que é a de um adaptador sozinho, a queda em cada gravação, a tabela de entradas e a corrida.
 
@@ -85,18 +87,18 @@ Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`.
 
 **O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. Uma base que não existe é falha.
 
-| O que muda                                                                                                                                        | Tipos                                     | Testes                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------ |
-| Interno de uma parte                                                                                                                              | Ela e a montagem                          | Todos os dela                        |
-| `src/api/` de uma parte                                                                                                                           | Ela, quem depende dela e a montagem       | Todos os dela                        |
-| `api-test/` de uma parte                                                                                                                          | Ela, quem depende dela e a montagem       | Todos os dela e de quem depende dela |
-| `test/doubles/` de uma parte                                                                                                                      | Ela e a montagem                          | Todos os dela                        |
-| `packages/shared/src/`                                                                                                                            | Todas as que a declaram                   | Todos os delas                       |
-| `packages/assembly/`                                                                                                                              | A montagem                                | Todos os da montagem                 |
-| `model-definition/`                                                                                                                               | —                                         | Todos os da montagem                 |
-| `.github/`, `package.json` da raiz, `.gitignore`, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `vitest.config.ts`, `turbo.json` | Todas                                     | Tudo                                 |
-| Lockfile                                                                                                                                          | Quem usa o pacote que mudou, e a montagem | Todos os de quem usa o pacote        |
-| Só documentação                                                                                                                                   | —                                         | Nenhum, salvo o que lê aquele guia   |
+| O que muda                                                                                                                                        | Tipos                                     | Testes                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
+| Interno de uma parte                                                                                                                              | Ela e a montagem                          | Todos os dela                                                  |
+| `src/api/` de uma parte                                                                                                                           | Ela, quem depende dela e a montagem       | Todos os dela, e os cenários principais                        |
+| `api-test/` de uma parte                                                                                                                          | Ela, quem depende dela e a montagem       | Todos os dela e de quem depende dela, e os cenários principais |
+| `test/doubles/` de uma parte                                                                                                                      | Ela e a montagem                          | Todos os dela, e os cenários principais                        |
+| `packages/shared/src/`                                                                                                                            | Todas as que a declaram                   | Todos os delas                                                 |
+| `packages/assembly/`                                                                                                                              | A montagem                                | Todos os da montagem                                           |
+| `model-definition/`                                                                                                                               | —                                         | Todos os da montagem                                           |
+| `.github/`, `package.json` da raiz, `.gitignore`, `.npmrc`, `mise.toml`, `tsconfig.base.json`, `.oxlintrc.json`, `vitest.config.ts`, `turbo.json` | Todas                                     | Tudo                                                           |
+| Lockfile                                                                                                                                          | Quem usa o pacote que mudou, e a montagem | Todos os de quem usa o pacote                                  |
+| Só documentação                                                                                                                                   | —                                         | Nenhum, salvo o que lê aquele guia                             |
 
 - Várias linhas se somam.
 - **Lockfile:** o Turborepo o lê e acha quem usa cada pacote. Uma versão nova do Vitest ou do TypeScript, que todos usam, ainda roda tudo.
@@ -111,6 +113,8 @@ O `test:full` roda no job de Release ou quando alguém o chama: todos os tipos, 
 - **Duplicação:** o jscpd, no `src/` de cada parte, até 3% das linhas. Entre partes, pode repetir.
 - **Mensagem de commit:** o commitlint. Lê os commits do PR, menos os de merge.
 - **Formatação:** o oxfmt com a configuração padrão. `npm run format` formata, e o `format:check` confere.
+
+**Os cenários principais** são uma tarefa da montagem, `test:main`, que roda só `test/main/` e reprova se a pasta não tem nenhum. A tarefa `test` dela deixa essa pasta de fora. Por isso, `npm test -w @factory/assembly -- <nome>` roda tudo: para um arquivo só, entre em `packages/assembly/` e rode `npx --no-install vitest run --config ../../vitest.config.ts <nome>`.
 
 **Como o `turbo.json` diz isso.** Quatro tarefas não têm script, e só levam a mudança a quem depende do pacote: `api`, `cases`, `doubles` e `source`. As outras são as que rodam. Só duas partes têm um `turbo.json` próprio: `shared`, em que todo o `src/` é público, e `assembly`, que vê o interior de todas. O guia de instalação está ali, em `inputs`, porque um teste da montagem o lê. `model-definition/` também está, pelo mesmo motivo. O que está instalado também conta para o cache, por `node_modules/.package-lock.json`: o que passou com um `node_modules` velho não vale depois do `npm ci`.
 
