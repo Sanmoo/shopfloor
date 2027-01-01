@@ -13,7 +13,9 @@ import {
   steps,
 } from "../../src/adapters/records.ts";
 import type { Receipt } from "../../src/application/ports.ts";
+import type { Episode } from "../../src/domain/change.ts";
 import { type Comment, noComment } from "../../src/domain/comment.ts";
+import { nothing, settled } from "../../src/domain/episode.ts";
 import { newMerge } from "../../src/domain/merge.ts";
 import {
   attempted,
@@ -141,6 +143,41 @@ test("the answer of a preparation, of a delivery or of a preservation is kept wi
   changes.update(unit, (current) => current, { request: call, told });
   expect(answers.toldIn(call)).toEqual(told);
   expect(answers.toldIn({ ...call, call: "i1/2" })).toBeUndefined();
+});
+
+test("an episode that ends takes its failures with it, and no other ones", (t) => {
+  const database = databaseFor(t);
+  const changes = changesIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
+  const at = "2026-12-26T10:00:00.000Z";
+  const { commits: atRisk, ...others } = nothing;
+  const episode = (id: string): Episode => ({
+    ...others,
+    id,
+    sandbox: id,
+    isOpen: true,
+    openedAt: at,
+    lastTriedAt: at,
+    cause: { code: "x", text: "x" },
+    atRisk,
+    isActive: false,
+    discardedBy: null,
+    askedBy: "1-c1",
+  });
+  changes.create("w1", { ...change, episodes: [episode("e1"), episode("e2")] });
+  database.transaction((db) => {
+    for (const id of ["e1", "e2"])
+      db.run(
+        `INSERT INTO failures (object, operation, times, first_at, next_at, message)
+         VALUES (?, 'preserve-again', 1, ?, ?, 'x')`,
+        `episode/${id}`,
+        at,
+        at,
+      );
+  });
+  changes.update("w1", (current) => ({ ...current, loose: ["c1"] }));
+  expect(failures(database)).toHaveLength(2);
+  changes.update("w1", (current) => settled(current, "e1"));
+  expect(failures(database)).toMatchObject([{ object: "episode/e2" }]);
 });
 
 test("a publication is open until it has an end, and takes its failures with it", (t) => {

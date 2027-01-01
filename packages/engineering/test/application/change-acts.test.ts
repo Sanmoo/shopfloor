@@ -284,6 +284,26 @@ test("a comment that GitHub refuses again is never taken for written, and neithe
   expect(commentsIn(place)).toEqual([]);
 });
 
+test("who asks many times in a row, while GitHub still does not show the comment, does not bring a second one", async () => {
+  const place = await accepted();
+  await place.ask();
+  await place.create().send();
+  await place.create().send();
+  place.github.fates.push("lost");
+  place.github.areCommentsLate = true;
+  await place.create().comment();
+  for (const id of ["1-c1", "1-c2", "1-c3"]) {
+    await place.clock.advance(1000);
+    const asked = { command: { ...command, id }, unit: w1, effect: `${w1}/comment` };
+    expect(await place.create().checkAgain(asked)).toEqual(accept);
+    await place.create().comment();
+  }
+  place.github.areCommentsLate = false;
+  await finish(place);
+  expect(commentsIn(place)).toHaveLength(1);
+  expect(await effectsOf(place)).toEqual([]);
+});
+
 test("a comment that GitHub refused is written, and then there is nothing to ask for", async () => {
   const place = await refused();
   const asked = { ...ask, effect: `${w1}/comment` };

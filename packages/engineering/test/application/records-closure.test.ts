@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { noComment } from "../../src/domain/comment.ts";
 import { newMerge } from "../../src/domain/merge.ts";
 import { attempted, type Publication } from "../../src/domain/publication.ts";
-import { w1, w2 } from "./installation.ts";
+import { minute, w1, w2 } from "./installation.ts";
 import { accepted } from "./publishing.ts";
 import { point } from "./working.ts";
 
@@ -10,10 +10,7 @@ const subject = "Trabalho factory/42-9f3a1c2e";
 const wait = "Inicie o Controlador e espere.";
 const waitOrCheck = `${wait} Se demorar, mande conferir com \`check\`.`;
 const noAnswer = { cause: "Um envio ao GitHub ainda não tem resposta.", action: waitOrCheck };
-const integration = {
-  cause: "A integração do PR #1 ainda não foi confirmada.",
-  action: waitOrCheck,
-};
+const notConfirmed = "A integração do PR #1 ainda não foi confirmada.";
 
 /** W1 ended after its version was published, with its comment, and nothing is missing. W2 is gone. */
 async function over() {
@@ -111,15 +108,36 @@ test("a comment without answer holds the records, until the Factory no longer wr
   expect(await place.check()).toEqual(nothing);
 });
 
+test("a branch that nobody knows whether arrived holds the records, until the unit ends and the Factory no longer looks for it", async () => {
+  const place = await accepted();
+  place.github.fates.push("vanished");
+  await place.ask();
+  await place.create().send();
+  await place.preserve({ nothingRan: true });
+  place.changes.delete(w2);
+  const items = [{ subject, ...noAnswer }];
+  place.change({ endedAt: "2026-12-26T12:00:00.000Z" });
+  const check = () => place.create().closure.check();
+  expect(await check()).toEqual({ kind: "pending", items });
+  // The repository is gone for good.
+  place.github.isDown = true;
+  await place.clock.advance(13 * 60 * minute);
+  await place.create().send();
+  expect(await check()).toEqual({ kind: "nothing-pending", unpublished: [w1] });
+  place.change({ endedAt: null });
+  expect(await check()).toMatchObject({ kind: "pending", items: [{}, ...items] });
+});
+
 test("a merge holds the records until Steering knows where it went, and not when nobody may ever know", async () => {
   const place = await over();
-  const items = [{ subject, ...integration }];
   place.merge("integrated");
-  expect(await place.check()).toEqual({ kind: "pending", items });
+  const untold = [{ subject, cause: notConfirmed, action: wait }];
+  expect(await place.check()).toEqual({ kind: "pending", items: untold });
   place.merge(null);
   expect(await place.check()).toEqual(nothing);
   place.change({ endedAt: null });
-  expect(await place.check()).toMatchObject({ kind: "pending", items: [{}, ...items] });
+  const undetermined = { subject, cause: notConfirmed, action: waitOrCheck };
+  expect(await place.check()).toMatchObject({ kind: "pending", items: [{}, undetermined] });
 });
 
 test.each<[string, (place: Place) => unknown]>([

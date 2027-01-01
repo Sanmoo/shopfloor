@@ -11,7 +11,7 @@ import {
   toCheck as commentToCheck,
 } from "../domain/comment.ts";
 import { isRunOver } from "../domain/ending.ts";
-import { askedIn, triedFor, withEpisode } from "../domain/episode.ts";
+import { askedIn, objectOf as episodeObject, triedFor, withEpisode } from "../domain/episode.ts";
 import { checked, toCheck as mergeToCheck } from "../domain/merge.ts";
 import { effectOf as integrationIn, pendingMerge } from "../domain/own-pull-request.ts";
 import {
@@ -41,7 +41,7 @@ type Accepted = {
 type Found = Omit<Accepted, "kind"> & { readonly isPending: boolean };
 type Waited = { readonly waitSeconds: number } | undefined;
 
-const episodePrefix = "episode/";
+const episodePrefix = episodeObject("");
 const integrationPrefix = "integration/";
 
 /** What the team asks to try again. Who asks only records it, with the receipt of the command, and the work loop does it. */
@@ -92,7 +92,7 @@ export function createChangeActs(deps: {
     if (!isRunOver(change, sandbox)) return { kind: "run-still-open" } as const;
     return {
       kind: "accepted",
-      object: `${episodePrefix}${id}`,
+      object: episodeObject(id),
       record: (receipt: Receipt) =>
         changes.update(unit, (current) => withEpisode(current, sandbox, { askedBy: receipt.id }), {
           receipt,
@@ -176,7 +176,7 @@ export function createChangeActs(deps: {
     isOf: (object: string) =>
       object.startsWith(episodePrefix) || object.startsWith(integrationPrefix),
     objects: () => [
-      ...episodes().map(({ episode }) => `${episodePrefix}${episode.id}`),
+      ...episodes().map(({ episode }) => episodeObject(episode.id)),
       ...pullRequests
         .unsettled()
         .filter((unit) => mergeOf(unit).isToCheck)
@@ -190,7 +190,7 @@ export function createChangeActs(deps: {
         return { due: [{ name: "check", mark: String(mergeOf(unit).checkedAt), run }] };
       }
       const { unit, episode } = episodes().find(
-        ({ episode: { id } }) => object === `${episodePrefix}${id}`,
+        ({ episode: { id } }) => object === episodeObject(id),
       )!;
       const run = () => preserve(unit, episode);
       return { due: [{ name: "preserve-again", mark: episode.askedBy!, run }] };

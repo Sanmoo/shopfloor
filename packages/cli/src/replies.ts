@@ -258,7 +258,9 @@ export function replyToClose(
         ...(lines.length === 0
           ? []
           : [
-              note("Estes Trabalhos têm commits que nunca foram publicados. Para guardar cada um:"),
+              note(
+                "Estes Trabalhos têm commits que nunca foram publicados, ou a Factory não sabe se o envio chegou. Para guardar cada um:",
+              ),
               linesToCopy(...lines),
             ]),
       );
