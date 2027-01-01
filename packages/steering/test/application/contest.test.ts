@@ -104,6 +104,14 @@ test("the label goes away while Resources answers: the slot does not become a ru
   expect(asked("end")).toEqual([[41, "ended"]]);
 });
 
+test("the label went away, and the Work did not take it on yet: it asks for nothing, and the slot is of the next one", async () => {
+  const { process, issueOf, pass, asked } = await queueing(41, 42);
+  issueOf(41).labels = [];
+  await pass();
+  await process.contest();
+  expect(asked("request")).toEqual([[42, "granted"]]);
+});
+
 test("who got a slot without knowing it uses it, and does not hold who came back before it in the queue", async () => {
   const { process, rest, during, kept, unitOf, workOf, asked, open, create, pass } = await queueing(
     41,
@@ -169,6 +177,24 @@ describe("somebody who does not answer", () => {
       expect(workOf(41).slot).not.toBeNull();
     },
   );
+});
+
+test("the machine slept for longer than any cadence: nobody asks for a slot before the tickets are read again", async () => {
+  const { process, clock, issueOf, asked } = await queueing(41, 42);
+  issueOf(41).labels = [];
+  clock.set(at("18:00:00"));
+  expect(process.plan("contest").due).toEqual([]);
+  await process.look();
+  await process.contest();
+  expect(asked("request")).toEqual([[42, "granted"]]);
+});
+
+test("a reading that the stop cut does not count", async () => {
+  const { create, pass } = await queueing(41);
+  const next = create();
+  next.stopping.abort();
+  await pass(next);
+  expect(next.plan("contest").due).toEqual([]);
 });
 
 test("while the Installation stops, nobody asks for a slot", async () => {
