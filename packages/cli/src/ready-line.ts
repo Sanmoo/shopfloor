@@ -1,10 +1,14 @@
+/** An argument, as the shell reads it back. */
+export function quoted(value: string): string {
+  // The shell would read an empty argument, `=` at the beginning, and any other character, in its own way: with `extendedglob`, zsh
+  // takes the `#` of a ticket for a pattern.
+  const isPlain = /^(?!=)[A-Za-z0-9_./:@%+=,-]+$/;
+  return isPlain.test(value) ? value : `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
+
 /** The arguments of a line that the team copies and runs. */
 export function argumentsOf(values: readonly string[]): string {
-  // The shell would read an empty argument, `#` or `=` at the beginning, and any other character, in its own way.
-  const isPlain = /^(?![#=])[A-Za-z0-9_./:@%+=,#-]+$/;
-  const written = values.map((value) =>
-    isPlain.test(value) ? value : `'${value.replaceAll("'", String.raw`'\''`)}'`,
-  );
+  const written = values.map(quoted);
   const first = values.findIndex((value) => value.startsWith("-"));
   if (first >= 0) written.splice(first, 0, "--");
   return written.join(" ");
