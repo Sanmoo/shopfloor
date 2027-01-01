@@ -33,7 +33,7 @@ export function createQueries(deps: {
   readonly resourceAttention: ResourceAttention;
   readonly resourceFailures: ResourceFailures;
   readonly executionFailures: ExecutionFailures;
-}): { readonly views: Views } {
+}): { readonly views: Omit<Views, "tickets" | "ticket"> } {
   const { log, configurationView, definitionStatus, providerUsage, executionFailures } = deps;
   const { administrationFailures, slotOccupation, imageList, resourceAttention } = deps;
   const read = readingWith(log);

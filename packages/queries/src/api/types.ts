@@ -35,3 +35,5 @@ export type Block =
 /** `link`: a URL. */
 export type Cell = { readonly text: string; readonly link: string | null };
 export type Listed = { readonly kind: "read"; readonly view: View };
+/** Only a view that names an object may answer `unknown`. `text` says what does not exist, ready to be shown. */
+export type Shown = Listed | { readonly kind: "unknown"; readonly text: string };
