@@ -432,6 +432,9 @@ describe("one that ended", () => {
 describe("its run", () => {
   const columns = ["Atividade", "Situação", "Desde", "Motivo"];
   const empty = "Ainda não começou.";
+  const text = "a última leitura do GitHub falhou; nova tentativa em 2026-12-26 07:45 UTC";
+  const unread = { state: "inconclusive", fact: { code: "batch-failed", text } } as const;
+  const wait = `Espera o GitHub: ${text}.`;
 
   test("asked for, and it did not begin", async () => {
     const { runSituation, shown } = stoppedWork();
@@ -445,6 +448,44 @@ describe("its run", () => {
     const spent = { seconds: 0, costMicroUsd: 0, unknownMessages: 0 };
     workSituation.kept.set(sampleUnit, sampleWork({ spent }));
     expect((await shown()).blocks).toContainEqual(blocks.history);
+  });
+
+  test.for([
+    { name: "GitHub answers", native: "under-way", reading: {}, why: "—" },
+    {
+      name: "GitHub does not answer",
+      native: "under-way",
+      reading: { reading: unread },
+      why: wait,
+    },
+    { name: "an agent works", native: null, reading: { reading: unread }, why: "—" },
+    {
+      name: "another Work of the ticket publishes",
+      native: "under-way",
+      reading: { reading: unread, openUnit: "w3" },
+      why: "—",
+    },
+  ])("its last activity goes on, and $name", async ({ native, reading, why }) => {
+    const { run, runSituation, shown, ticketSituation } = stoppedWork();
+    const [activity] = run.occurrences;
+    runSituation.kept.set(sampleWork().currentRun!, {
+      ...run,
+      occurrences: [
+        { ...activity!, state: "done" },
+        { ...activity!, position: "1", step: "publish", state: "in-progress" },
+      ],
+      stops: [],
+      native: native ? [{ operation: "publish", answer: native }] : [],
+    });
+    ticketSituation.tickets = [{ ...sampleTicket(), ...reading }];
+    const since = "2026-12-26 03:10 -03:00";
+    const rows = [
+      ["implement", "aceita", since, "—"],
+      ["publish", "em curso", since, why],
+    ];
+    expect((await shown()).blocks).toContainEqual(
+      table("Execução em curso", columns, rows, { empty }),
+    );
   });
 
   test("the whole of it stopped; one activity waits also for the quota, and another is over, like the sandbox", async () => {
