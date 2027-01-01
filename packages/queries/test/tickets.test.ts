@@ -26,6 +26,8 @@ const unreadable = {
   unreadable: true,
 } as const;
 
+const limited = "o GitHub limitou as chamadas até 2026-12-26 07:30 UTC";
+
 describe("the tickets", () => {
   const sources = (...rows: string[][]) => table("Fontes", ["Fonte", "Lida em", "Problema"], rows);
   const columns = ["Ticket", "Aberto", "Recusas"];
@@ -35,7 +37,6 @@ describe("the tickets", () => {
     });
   const list = sampleTicketList();
   const [refused, , labeled] = list.tickets;
-  const limited = "o GitHub limitou as chamadas até 2026-12-26 07:30 UTC";
 
   /** The list of Steering, with what is different in it. */
   function listing(change: Partial<ReturnType<typeof installation>["ticketSituation"]> = {}) {
@@ -357,11 +358,34 @@ describe("in the status", () => {
 
   const [app, site] = sampleTicketList().sources;
   test.for([
-    { name: "the oldest of them", sources: [app!, site!], said: "2026-12-26 03:30 -03:00" },
     {
-      name: "one that nobody read",
-      sources: [app!, { ...site!, readAt: null }],
-      said: "ainda não",
+      name: "the oldest of them",
+      sources: [app!, { ...site!, problem: null }],
+      said: "2026-12-26 03:30 -03:00",
+    },
+    {
+      name: "the only one, and why it is old",
+      sources: [site!],
+      said: `2026-12-26 03:30 -03:00; ${limited}`,
+    },
+    {
+      name: "the oldest of them, and which one is not read",
+      sources: [app!, site!],
+      said: `2026-12-26 03:30 -03:00; site: ${limited}`,
+    },
+    {
+      name: "the first of two that are not read",
+      sources: [app!, site!, { ...site!, source: "docs" }],
+      said: `2026-12-26 03:30 -03:00; site: ${limited} (e mais 1 fonte com problema)`,
+    },
+    {
+      name: "one that nobody read, before two others with a problem",
+      sources: [
+        { ...app!, discoverySuspended: true },
+        { ...site!, source: "docs", readAt: null },
+        site!,
+      ],
+      said: `ainda não; docs: ${limited} (e mais 2 fontes com problema)`,
     },
   ])("when the sources were read: $name", async ({ sources, said }) => {
     const { ticketSituation, views } = installation();
