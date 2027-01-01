@@ -64,7 +64,8 @@ export type OpenUnit = {
   /** Smaller in the ones that were admitted before, in the whole Installation. */
   readonly sequence: number;
   readonly binding: Binding;
-  readonly request: Request;
+  /** `title`: as it was then. Whoever opened the ticket may change the one of now. */
+  readonly request: Request & { readonly title: string };
   /** Why the ticket no longer authorizes it. Once recorded, it stays until the unit ends, also if the label comes back. */
   readonly withdrawal: Fact | null;
 };
