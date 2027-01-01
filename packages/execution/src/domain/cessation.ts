@@ -158,12 +158,13 @@ export function spendTimeUntil(run: Run, id: string, at: string, isOver: boolean
   return spendTime(run, id, { seconds: secondsBetween(from, at), at, isOver });
 }
 
-/** The same, when nobody saw it end: it may have gone on for a while after its last mark. */
-export function spendUnseenTime(run: Run, id: string): Run {
+/** The same, when nobody saw it end: it may have gone on for a while after its last mark, and never beyond now. */
+export function spendUnseenTime(run: Run, id: string, now: string): Run {
   const from = openTurn(run, id)?.markedAt;
   if (from === undefined) return run;
-  const until = Temporal.Instant.from(from).add({ seconds: secondsUnmarked });
-  return spendTimeUntil(run, id, until.toString({ fractionalSecondDigits: 3 }), true);
+  const longest = Temporal.Instant.from(from).add({ seconds: secondsUnmarked });
+  const until = longest.toString({ fractionalSecondDigits: 3 });
+  return spendTimeUntil(run, id, until < now ? until : now, true);
 }
 
 /** The machine proved that nothing of it runs. Its open turn ended before, with its time spent. */
