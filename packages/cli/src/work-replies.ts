@@ -67,7 +67,8 @@ export function replyToExport(
         ),
         linesToCopy(
           "git fetch origin",
-          `git fetch ${argumentsOf([answer.file, "refs/*:refs/factory-export/*"])}`,
+          // `fetch.prune`, which many have, would delete what came from another Work.
+          `git fetch --no-prune ${argumentsOf([answer.file, "refs/*:refs/factory-export/*"])}`,
         ),
       );
     }

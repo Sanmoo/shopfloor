@@ -920,7 +920,7 @@ eae5ec76fb1c354ae5667b585d9d9562805fdf5b  progresso  não
 O arquivo parte do commit e723c29c5c6e042dc5ffb1a1c9407316b72b063a, que está no repositório. Para trazer os commits a um clone dele:
 
   git fetch origin
-  git fetch /home/ana/exportados/7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77.bundle 'refs/*:refs/factory-export/*'
+  git fetch --no-prune /home/ana/exportados/7c2e1b90-52d1-4a0e-9a35-0c4f6b1d2e77.bundle 'refs/*:refs/factory-export/*'
 ```
 
 - **`versão`** é o código que um agente entregou e que passou na conferência, também quando a Factory recusou o resto da entrega. **`progresso`** é o que foi guardado no meio do caminho. **`avulso`** é todo o resto: um commit que o agente refez, o que ficou fora da branch ou uma versão antiga.
