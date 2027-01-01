@@ -2,6 +2,7 @@ import { readdir, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { usedFunctions } from "@factory/cli/module";
+import { unitReferenceStandIn } from "@factory/queries/api-test/unit-reference";
 import { viewsStandIn } from "@factory/queries/api-test/views";
 import { beforeAll, expect, test } from "vitest";
 import { callController } from "../src/client.ts";
@@ -14,7 +15,8 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
   const { clock, socket, live } = await installationFor(t);
   const answered: string[] = [];
   const code = await live({}, async (...created) => {
-    const contracts = Object.assign({ views: viewsStandIn() }, ...created) as object;
+    const ofQueries = { views: viewsStandIn(), unitReference: unitReferenceStandIn() };
+    const contracts = Object.assign(ofQueries, ...created) as object;
     const all = Object.entries(contracts).flatMap(([subject, contract]) => {
       const words = subject.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       return Object.keys(contract).map((operation) => `${words}.${operation}`);
@@ -31,6 +33,7 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
   });
   expect(code).toBe(0);
   expect(answered.toSorted()).toEqual([
+    "change-export.exportCommits",
     "configuration-application.apply",
     "configuration-application.check",
     "definition-application.apply",
@@ -42,6 +45,7 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "resource-acts.verifyAgain",
     "run-sessions.copy",
     "ticket-commands.give",
+    "unit-reference.work",
     "views.configuration",
     "views.configurationHistory",
     "views.definition",
@@ -52,6 +56,8 @@ test("the server exposes what the CLI calls, and nothing else", async (t) => {
     "views.status",
     "views.ticket",
     "views.tickets",
+    "views.work",
+    "views.works",
   ]);
   expect(usedFunctions.toSorted()).toEqual(answered.toSorted());
 });

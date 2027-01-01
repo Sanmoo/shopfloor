@@ -46,6 +46,7 @@ export type Modules = {
         Pick<administration.Administration, "stopRequested">;
       readonly execution: administration.Lifecycle &
         Pick<execution.Execution, "appliedDefinitionChecks">;
+      readonly engineering: administration.Lifecycle;
     }
   >;
 };
@@ -330,8 +331,13 @@ export const modules = {
         resourceAttention,
         resourceFailures,
         executionFailures: ofExecution.executionFailures,
+        runSituation: ofExecution.runSituation,
+        ownerResources: ofResources.ownerResources,
+        changeSituation: ofEngineering.changeSituation,
+        readinessSituation: ofEngineering.readinessSituation,
         steeringFailures: ofSteering.steeringFailures,
         ticketSituation: ofSteering.ticketSituation,
+        workSituation: ofSteering.workSituation,
       }),
     };
     return {

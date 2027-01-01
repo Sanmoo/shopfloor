@@ -177,7 +177,13 @@ function noting(
       }
       note("mode", context.mode);
       const all = Object.fromEntries(created);
-      return { ...all, administration: created[0]![1], execution: created[3]![1] };
+      const [administration, , , execution, engineering] = created.map(([, module]) => module);
+      return {
+        ...all,
+        administration: administration!,
+        execution: execution!,
+        engineering: engineering!,
+      };
     },
   };
 }
