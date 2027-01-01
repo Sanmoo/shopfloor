@@ -58,6 +58,7 @@ import { createListening } from "./application/listen.ts";
 import { contestObject, ofWork } from "./application/objects.ts";
 import { createObserve } from "./application/observe.ts";
 import { createPay } from "./application/pay.ts";
+import { createPrevious } from "./application/previous.ts";
 import { createRecover } from "./application/recover.ts";
 import { createRunAuthorization } from "./application/run-authorization.ts";
 import { createSend } from "./application/send.ts";
@@ -180,7 +181,12 @@ export async function createSteering(
   });
   const shared = { tickets, records, works, control, operatingCondition, ...others, ask, now };
   const integration = createIntegration(shared);
-  const enter = createEnter({ ...shared, ...definition, tracker, contents });
+  const readPrevious = createPrevious({
+    ...shared,
+    integration,
+    onFailure: (ticket, error) => log({ code: "previous-not-read", ticket, error }),
+  });
+  const enter = createEnter({ ...shared, ...definition, readPrevious, tracker, contents });
   const evaluate = createEvaluate(shared);
   const contest = createContest({ ...shared, newId: randomUUID });
   const work = createWork({

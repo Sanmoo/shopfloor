@@ -1,7 +1,7 @@
 import type { Cycle } from "../cycle.ts";
 import { type Reason, refusals, waits } from "../texts/entry.ts";
 import { markerStart } from "../texts/publication.ts";
-import { isDue, type Refusal, type Trouble, troubled } from "../trouble.ts";
+import { isDue, type Refusal, secondsAfter, type Trouble, troubled } from "../trouble.ts";
 import { owing, readTo } from "./effects.ts";
 import type { Fact, ForeignPullRequest } from "./observation.ts";
 import { type Comment, recognize } from "./publication.ts";
@@ -54,13 +54,18 @@ export function obstacleIn(ticket: Ticket, hasDefinition: boolean): Outcome | nu
   };
 }
 
-export function unread(ticket: Ticket, why: Refusal, startedAt: string): Outcome {
+/** `cycle`: of the Work that left something there, when it is its record that is damaged, and not GitHub that failed. */
+export type Unread = Refusal & { readonly cycle?: number };
+
+export function unread(ticket: Ticket, why: Unread, startedAt: string): Outcome {
   // An evaluation waits for no cycle.
   const attempt = { startedAt, next: startedAt };
   const trouble = troubled(ticket.evaluation?.trouble ?? null, why, attempt);
+  const { cycle } = why;
+  const { retryAt } = trouble;
   return {
     refusals: null,
-    waits: waits.readingFailed(trouble.retryAt),
+    waits: cycle ? waits.previousUnread(cycle, retryAt) : waits.readingFailed(retryAt),
     trouble,
     isOfCycle: false,
   };
@@ -89,18 +94,82 @@ export function refusalIn(whole: {
   readonly hasOtherHistory: boolean;
   /** How many. */
   readonly comments: number;
-  readonly body: string;
 }): Outcome | null {
-  const { hasSubIssues, foreignPullRequest, hasOtherHistory, comments, body } = whole;
+  const { hasSubIssues, foreignPullRequest, hasOtherHistory, comments } = whole;
   const all: readonly Reason[] = [
     ...(hasOtherHistory ? [refusals.otherHistory] : []),
     ...(hasSubIssues ? [refusals.hasSubIssues] : []),
     ...(foreignPullRequest ? [refusals.claimedByPullRequest(foreignPullRequest)] : []),
     ...(comments > mostComments ? [refusals.tooManyComments] : []),
   ];
-  if (all.length > 0) return refused(all);
-  if (!body.startsWith(markerStart)) return null;
-  return refused([refusals.reservedMarker(body.split(/\r?\n/, 1)[0]!)]);
+  return all.length > 0 ? refused(all) : null;
+}
+
+/** What a canceled Work of the ticket left on GitHub, as it is now. */
+export type Previous = {
+  readonly cycle: number;
+  /** Nobody knows whether a branch, or a pull request, that it sent is there. */
+  readonly isUncertain: boolean;
+  /** null: nothing that matters to another Work. `since`: in `undetermined`, when somebody saw that it was merged. */
+  readonly pullRequest: {
+    readonly url: string;
+    readonly state: "open" | "integrated" | "undetermined";
+    readonly since: string;
+  } | null;
+};
+/** For so long, Engineering may still find out by itself where one was merged. */
+const mostSecondsUndetermined = 30 * 60;
+
+/** What one Work left that is in the way of another one. */
+function leftBy({ cycle, isUncertain, pullRequest }: Previous, now: string) {
+  const reasons = isUncertain ? [refusals.previousUncertain(cycle)] : [];
+  if (pullRequest === null) return { reasons, wait: null };
+  const { url, state, since } = pullRequest;
+  if (state === "open")
+    return { reasons: [...reasons, refusals.previousOpen({ cycle, url })], wait: null };
+  return secondsAfter(since, mostSecondsUndetermined) <= now
+    ? { reasons: [...reasons, refusals.previousUnknown({ cycle, url })], wait: null }
+    : { reasons, wait: waits.previousUndetermined(cycle) };
+}
+
+/** What is in the way of another Work, all of it together. null: nothing. `body`: of the ticket, or null when only what the others left is asked again. */
+export function obstacleLeft(
+  all: readonly Previous[],
+  body: string | null,
+  now: string,
+): Outcome | null {
+  const delivery = all.find(({ pullRequest }) => pullRequest?.state === "integrated");
+  // The others do not matter any more.
+  if (delivery) return refused([refusals.alreadyDelivered(delivery.pullRequest!.url)], true);
+  const left = all.map((previous) => leftBy(previous, now));
+  const reasons = left.flatMap((each) => each.reasons);
+  const wait = left.find((each) => each.wait)?.wait ?? null;
+  const marked = body?.startsWith(markerStart)
+    ? [refusals.reservedMarker(body.split(/\r?\n/, 1)[0]!)]
+    : [];
+  // The marker only changes together with the ticket.
+  const isOfCycle = reasons.length > 0 || wait !== null;
+  return isOfCycle || marked.length > 0
+    ? { ...refused([...marked, ...reasons], isOfCycle), waits: wait }
+    : null;
+}
+
+const ofPrevious: ReadonlySet<string> = new Set([
+  "already-delivered",
+  "previous-pr-open",
+  "previous-publish-uncertain",
+  "previous-integration-unknown",
+  "integration-undetermined",
+]);
+/** Whether, since the last evaluation, only what other Works left may have changed: the rest of the ticket does not have to be read again. */
+export function isHeldByPrevious(
+  { evaluation, observations }: Ticket,
+  definition: string | null,
+): boolean {
+  if (evaluation?.observation !== observations || evaluation.definition !== definition)
+    return false;
+  const found = [...evaluation.refusals, ...(evaluation.waits ? [evaluation.waits] : [])];
+  return found.every(({ code }) => ofPrevious.has(code));
 }
 
 /** The label is not of the text that is there. Only without the others: they ask not to touch it. `account`: who changed the text, or null when nobody knows since when the label is there. */

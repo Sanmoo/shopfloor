@@ -8,8 +8,10 @@ import {
   isOfOtherHistory,
   nothingToEvaluate,
   obstacleIn,
+  obstacleLeft,
   outdated,
   type Outcome,
+  type Previous,
   refusalIn,
   unread,
 } from "../../src/domain/ticket/entry.ts";
@@ -120,7 +122,6 @@ const good = {
   foreignPullRequest: null,
   hasOtherHistory: false,
   comments: 1000,
-  body: "Text\n<!-- factory:notice:x -->",
 };
 const foreignPullRequest = { url: "https://github.com/acme/a/pull/8", isMerged: false };
 const reserved = "<!-- factory:notice:x -->\r\nText";
@@ -129,16 +130,10 @@ test.for<[string, Partial<Parameters<typeof refusalIn>[0]>, readonly Code[]]>([
   ["sub-issues", { hasSubIssues: true }, ["has-sub-issues"]],
   ["a pull request of somebody else", { foreignPullRequest }, ["claimed-by-pr"]],
   ["one comment too many", { comments: 1001 }, ["too-many-comments"]],
-  ["a marker in the first line", { body: reserved }, ["reserved-marker"]],
   [
     "two reasons at once",
     { hasSubIssues: true, foreignPullRequest },
     ["has-sub-issues", "claimed-by-pr"],
-  ],
-  [
-    "a marker, which only counts without the others",
-    { hasSubIssues: true, body: reserved },
-    ["has-sub-issues"],
   ],
 ])("the whole ticket, with %s", ([, change, codes]) => {
   expect(refusalIn({ ...good, ...change })).toEqual({
@@ -147,6 +142,104 @@ test.for<[string, Partial<Parameters<typeof refusalIn>[0]>, readonly Code[]]>([
     trouble: null,
     isOfCycle: false,
   });
+});
+
+const url = (cycle: number) => `https://github.com/acme/a/pull/${cycle}`;
+const half = at("10:30:00");
+const left = (
+  cycle: number,
+  state: "open" | "integrated" | "undetermined" | null,
+  change: { readonly isUncertain?: boolean; readonly since?: string } = {},
+): Previous => ({
+  cycle,
+  isUncertain: change.isUncertain ?? false,
+  pullRequest: state && { url: url(cycle), state, since: change.since ?? half },
+});
+const text = "Text\n<!-- factory:notice:x -->";
+/** At 11:00. */
+test.for<
+  [string, readonly Previous[], body: string | null, readonly string[], waits: string | null]
+>([
+  ["nothing", [left(1, null)], text, [], null],
+  ["a marker in the first line", [left(1, null)], reserved, ["reserved-marker"], null],
+  ["an open pull request", [left(1, "open")], null, ["previous-pr-open"], null],
+  [
+    "a sending without an answer",
+    [left(1, null, { isUncertain: true })],
+    null,
+    ["previous-publish-uncertain"],
+    null,
+  ],
+  [
+    "one merged half an hour ago, nobody knows where",
+    [left(1, "undetermined"), left(2, null)],
+    null,
+    ["previous-integration-unknown"],
+    null,
+  ],
+  [
+    "the same, a second later",
+    [left(1, "undetermined", { since: at("10:30:01") })],
+    null,
+    [],
+    "a Factory confere se o PR de w1 foi integrado",
+  ],
+  [
+    "all of it together, and the marker",
+    [
+      left(1, "open", { isUncertain: true }),
+      left(2, "undetermined"),
+      left(3, "undetermined", { since: at("10:59:00") }),
+    ],
+    reserved,
+    [
+      "reserved-marker",
+      "previous-publish-uncertain",
+      "previous-pr-open",
+      "previous-integration-unknown",
+    ],
+    "a Factory confere se o PR de w3 foi integrado",
+  ],
+  [
+    "one that was delivered, which is all that matters",
+    [left(1, "open"), left(2, "integrated")],
+    reserved,
+    ["already-delivered"],
+    null,
+  ],
+])("what the other Works left: %s", ([, all, body, codes, wait]) => {
+  const found = obstacleLeft(all, body, at("11:00:00"));
+  expect(found === null).toBe(codes.length === 0 && wait === null);
+  expect(found ?? { trouble: null, isOfCycle: true }).toMatchObject({
+    trouble: null,
+    isOfCycle: codes.at(-1) !== "reserved-marker",
+  });
+  expect((found?.refusals ?? []).map(({ code }) => code)).toEqual(codes);
+  expect(found?.waits?.text ?? null).toBe(wait);
+});
+
+test("the whole text of what the other Works left", () => {
+  const reasonsOf = (previous: Previous) =>
+    obstacleLeft([previous], null, at("11:00:00"))!.refusals;
+  expect(reasonsOf(left(1, "open", { isUncertain: true }))).toEqual([
+    {
+      code: "previous-publish-uncertain",
+      text: "A Factory ainda não sabe se o Trabalho w1 chegou a publicar um PR. Quem administra a Instalação resolve pela CLI.",
+      howToRetry: alone,
+    },
+    {
+      code: "previous-pr-open",
+      text: "O PR https://github.com/acme/a/pull/1, do Trabalho w1 cancelado, continua aberto. Feche-o para a Factory começar de novo. Se ele for integrado, o Ticket conta como entregue.",
+      howToRetry: alone,
+    },
+  ]);
+  expect(reasonsOf(left(1, "undetermined"))).toEqual([
+    {
+      code: "previous-integration-unknown",
+      text: "O PR https://github.com/acme/a/pull/1, do Trabalho w1, foi integrado, e a Factory não conseguiu confirmar em que branch. Para uma demanda nova, abra outro Ticket.",
+      howToRetry: another,
+    },
+  ]);
 });
 
 test.for([
