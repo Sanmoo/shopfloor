@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlledClock } from "@factory/shared/controlled-clock";
 import { createGitHub } from "@factory/shared/github";
@@ -80,6 +80,7 @@ async function trackerFor(t: TestContext, answers: Answers) {
     logged,
     clock,
     identity,
+    privateKeyPath,
     tokens: () => tokens,
   };
 }
@@ -302,6 +303,16 @@ test("without the account of the Factory, no ticket is read: nobody knows whose 
   });
   expect(asked).toEqual([]);
   expect(logged).toEqual([{ code: "github-not-read", reason: "malformed" }]);
+});
+
+test("what keeps a request from leaving goes to the log with what to solve, and a stop does not", async (t) => {
+  const { tracker, logged, privateKeyPath } = await trackerFor(t, []);
+  await rm(privateKeyPath);
+  await tracker.readBatch({ sources: [source], nodes: [], ...how, signal: AbortSignal.abort() });
+  expect(logged).toEqual([]);
+  await tracker.readBatch({ sources: [source], nodes: [], ...how });
+  const reason = expect.stringContaining("app.pem") as string;
+  expect(logged).toEqual([{ code: "github-not-read", reason }]);
 });
 
 test.for<[string, Partial<Sample>, fact: object]>([
