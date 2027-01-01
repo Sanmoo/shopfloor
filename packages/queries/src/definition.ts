@@ -1,5 +1,5 @@
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
-import { facts, lineToCopy, note, table } from "./blocks.ts";
+import { facts, lineToCopy, note, onlyNewest, table } from "./blocks.ts";
 import type { Common, Part } from "./screen.ts";
 
 type Answer<Read extends keyof DefinitionStatus> = Awaited<
@@ -53,7 +53,6 @@ export function definitionHistory(
 ): readonly Part[] {
   if (!answer) return ["Definição"];
   const { entries } = answer;
-  const newest = limit === 1 ? "Só o mais recente." : `Só os ${limit} mais recentes.`;
   return [
     table(
       null,
@@ -70,6 +69,6 @@ export function definitionHistory(
         ]),
       { empty: "Nenhuma Definição foi aplicada." },
     ),
-    ...(entries.length > limit ? [note(`${newest} Para ver mais: \`--limit\`.`)] : []),
+    ...(entries.length > limit ? [onlyNewest(limit)] : []),
   ];
 }
