@@ -6,7 +6,7 @@ Fábrica local que transforma tickets autorizados em PRs revisáveis, com agente
 
 ## Situação
 
-Em construção: já há código, mas ainda nenhuma Release. A versão em uso é a anterior, em
+As Releases ficam [aqui](https://github.com/Sanmoo/shopfloor/releases). A versão anterior está em
 [software-factory-durable](https://github.com/Sanmoo/software-factory-durable).
 
 ## Onde está cada coisa
