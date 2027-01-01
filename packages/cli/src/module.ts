@@ -21,7 +21,7 @@ export { NoAnswer } from "./types.ts";
 
 /** `out`: what a context answered, and what the line only asked to read. `err`: everything else that is of the CLI. */
 function say(deps: CliDeps, where: "out" | "err", { code, blocks }: Reply): ExitCode {
-  deps[where](render(blocks));
+  deps[where](render(blocks, deps.widths[where]));
   return code;
 }
 

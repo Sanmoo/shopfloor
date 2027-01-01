@@ -22,6 +22,8 @@ export async function main(installed: { root: string; release: string }): Promis
     open: (request) => openForCli(deps, request),
     out: (text) => process.stdout.write(`${text}\n`),
     err: write,
+    // 0 is of a terminal that does not know its own.
+    widths: { out: process.stdout.columns || null, err: process.stderr.columns || null },
   });
   if (ended.kind === "done") {
     // Without `process.exit`, which would cut what a slow reader did not receive yet.
