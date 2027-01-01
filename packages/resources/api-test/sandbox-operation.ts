@@ -733,12 +733,14 @@ const settled = (answer: RunAnswer): Command => ({
 /**
  * The files are real, in a folder that ends with the test: `run` finds there what `putFile` puts, and `takeFile` brings
  * what it writes. There is no clock: `run` says when the time of a command ended, and that a program does not exist.
+ * `whenOver`: for a folder that more than one test shares.
  */
 export function sandboxOperationStandIn(
   run: (command: TestCommand) => Promise<TestResult>,
+  whenOver: (clean: () => void) => void = onTestFinished,
 ): SandboxOperation & SandboxOperationControls {
   const folder = mkdtempSync(join(tmpdir(), "sandbox-operation-"));
-  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  whenOver(() => rmSync(folder, { recursive: true, force: true }));
   type Sandbox = {
     readonly local: (path: string) => string;
     isUsable: boolean;

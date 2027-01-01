@@ -75,7 +75,9 @@ export async function engineeringFor(t: TestContext, image: Record<string, strin
   const workAuthorization = workAuthorizationStandIn();
   const nativeAnswers = nativeAnswersStandIn();
   const observedIntegration = observedIntegrationStandIn();
-  const sandboxOperation = sandboxOperationStandIn(runHere(image));
+  const sandboxOperation = sandboxOperationStandIn(runHere(image), (clean) =>
+    t.onTestFinished(clean),
+  );
   const sandboxSituation = sandboxSituationStandIn();
   const sandboxPreservation = sandboxPreservationStandIn();
   // As the real one: an identity that nobody knows is a defect.
