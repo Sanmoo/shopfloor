@@ -128,6 +128,8 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
   });
   expect((await said("factory ticket acme/shop#41")).out).toContain(" cancel em andamento");
   expect((await said("factory work acme/shop#41")).out).toContain("\nEstado cancelando\n");
+  const history = (await said("factory work acme/shop#41 --history")).out;
+  expect(history).toMatch(/\nEXECUÇÃO 1\n.+\nATIVIDADES · EXECUÇÃO 1\n.+\nbuild devida /s);
   expect(world.provider.problems).toEqual([]);
 });
 

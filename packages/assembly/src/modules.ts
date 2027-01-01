@@ -331,6 +331,7 @@ export const modules = {
         resourceAttention,
         resourceFailures,
         executionFailures: ofExecution.executionFailures,
+        runHistory: ofExecution.runHistory,
         runSituation: ofExecution.runSituation,
         ownerResources: ofResources.ownerResources,
         changeSituation: ofEngineering.changeSituation,
