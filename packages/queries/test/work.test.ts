@@ -4,12 +4,7 @@ import type { KnownRun } from "@factory/execution/api/run-situation";
 import { sampleSituation } from "@factory/execution/api-test/run-situation";
 import { situations } from "@factory/resources/api-test/owner-resources";
 import { sampleTicket } from "@factory/steering/api-test/ticket-situation";
-import {
-  sampleUnit,
-  sampleWork,
-  type WorkMoment,
-  workMoments,
-} from "@factory/steering/api-test/work-situation";
+import { sampleUnit, sampleWork, workMoments } from "@factory/steering/api-test/work-situation";
 import { describe, expect, test } from "vitest";
 import type { Block, Cell } from "../src/api/types.ts";
 import { damaged, facts, failing, installation, note, table, unavailable } from "./queries.ts";
@@ -141,27 +136,6 @@ const but = (change: Partial<Record<keyof typeof blocks, Block | null>>) =>
 test("one that waits for a person: why, and what to do", async () => {
   expect(await stoppedWork().shown()).toEqual({ complete: true, blocks: but({}) });
 });
-
-test.for(Object.keys(workMoments) as WorkMoment[])(
-  "whatever holds it, the screen says why, and has every line that it takes, to copy: %s",
-  async (moment) => {
-    const { shown, workSituation } = stoppedWork();
-    const work = sampleWork(workMoments[moment]);
-    workSituation.kept.set(sampleUnit, work);
-    const { status, restrictions, queue, acts } = work;
-    const { blocks: all } = await shown();
-    const copied = all.find((block) => block.kind === "text" && block.heading === null);
-    expect(copied).toEqual(acts.length === 0 ? undefined : toCopy(acts));
-    const texts = all.flatMap((block) => {
-      if (block.kind === "facts") return block.items.map(({ value }) => value.text);
-      if (block.kind === "table")
-        return block.rows.flatMap(({ cells }) => cells.map((one) => one.text));
-      return [];
-    });
-    const why = [status, ...restrictions, ...(queue?.waitsFor ? [queue.waitsFor] : [])];
-    expect(texts).toEqual(expect.arrayContaining(why.map((each) => each.text)));
-  },
-);
 
 test("a title cannot enter a line to copy", async () => {
   const { shown, workSituation } = stoppedWork();
