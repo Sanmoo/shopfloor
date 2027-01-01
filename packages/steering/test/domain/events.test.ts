@@ -104,8 +104,8 @@ const table: readonly (readonly ["current" | "over", Name, object, readonly obje
   [
     "current",
     "ended, with something that could not be saved",
-    { ...last, over, ending: { end: null, retained } },
-    [],
+    { ...last, allocation: null, over, ending: { end: null, retained } },
+    [toResources],
   ],
   // `setLevel` answered before that it was over: the events of before still come.
   ["over", "stopOpened", {}, []],
@@ -117,8 +117,8 @@ const table: readonly (readonly ["current" | "over", Name, object, readonly obje
   [
     "over",
     "ended, with something that could not be saved",
-    { ending: { end: null, retained } },
-    [],
+    { allocation: null, ending: { end: null, retained } },
+    [toResources],
   ],
 ];
 

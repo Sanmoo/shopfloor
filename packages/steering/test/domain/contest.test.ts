@@ -146,12 +146,10 @@ test("the same answer again changes nothing: sixty of them are not sixty records
   }
 });
 
-test("an allocation in use, or that keeps what could not be saved, is never ended to make room", () => {
-  const retained = { allocation: "allocation of r1", episode: null, cause };
-  const kept = look(runEnded(running, head(1), over, { retained }));
-  expect([kept.seeks, isContesting(kept)]).toEqual(["run", false]);
+test("an allocation in use is never ended to make room", () => {
   const active = { kind: "owner-active", id: "allocation of r1" } as const;
-  expect(allocationsToEnd(slotAnswered(askingSlot(kept, "s1"), "s1", active, moment))).toEqual([]);
+  const asking = askingSlot(running, "s1");
+  expect(allocationsToEnd(slotAnswered(asking, "s1", active, moment))).toEqual([]);
 });
 
 test("the slot of a run is kept for it, and nothing else is asked for", () => {

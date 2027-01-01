@@ -2,10 +2,7 @@ import type { Debt } from "./debts.ts";
 import { failing } from "./start.ts";
 import { knownRun, owing, paid, type Work, withRun } from "./work.ts";
 
-/**
- * Whether it waits for a slot, whatever the hour is: nothing of the last one is left. One that keeps work that could not be saved is not over, and neither is
- * one that Resources was not told to end yet.
- */
+/** Whether it waits for a slot, whatever the hour is: nobody uses the last one, and Resources was told to end it. */
 export const isContesting = ({ seeks, start, runs, debts, failed }: Work): boolean =>
   seeks !== null &&
   start === null &&

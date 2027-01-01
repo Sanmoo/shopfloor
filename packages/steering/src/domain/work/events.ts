@@ -60,13 +60,10 @@ export const runEnded = (
 ): Work =>
   hear(work, head, (next, { run, allocation }) => {
     const closed = runOver(next, run, over);
-    const kept = retained && retained.allocation;
-    const told = withRun(closed, {
-      ...knownRun(closed, run),
-      allocation: kept,
-      ending: { end, retained },
-    });
-    return kept === null && allocation !== null
-      ? owing(told, { to: "resources", kind: "end-allocation", allocation })
-      : told;
+    const ending = { end, retained };
+    const told = withRun(closed, { ...knownRun(closed, run), allocation: null, ending });
+    // Resources keeps a sandbox for as long as there is something in it that nobody saved or gave up, and its slot with it.
+    return allocation === null
+      ? told
+      : owing(told, { to: "resources", kind: "end-allocation", allocation });
   });

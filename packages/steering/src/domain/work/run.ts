@@ -122,7 +122,7 @@ export type KnownRun = {
   readonly run: string;
   /** The number of its last event. Each run has its own numbers. */
   readonly heard: number;
-  /** The one that it uses, or that keeps what could not be saved. */
+  /** The one that it uses. */
   readonly allocation: string | null;
   /** The environment that it asks for. */
   readonly need: string | null;
