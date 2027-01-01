@@ -81,7 +81,7 @@ const table: Readonly<Record<StatusCode, readonly [text: string, ...rows: readon
     ["it was delivered, and something still ends", { ...isEnding, outcome: delivered }],
   ],
   canceled: [
-    "cancelado: a Factory não cuida mais deste PR. Se ele for integrado, conta como entregue",
+    "cancelado: a Factory não cuida mais deste Trabalho",
     ["it ended without a delivery", isEnded],
   ],
   canceling: [
