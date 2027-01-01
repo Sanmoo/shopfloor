@@ -42,6 +42,8 @@ steeringFailuresContractTests("real", async (t) => {
       today("06:10"),
       today("07:04"),
     );
+  const damageReadings = (unit: string) =>
+    run("INSERT INTO tracker_readings VALUES (?, '{}')", unit);
   const reached: Readonly<Record<FailureMoment, () => void>> = {
     "nothing stopped": () => {},
     "something broke once": () => breakAt(1),
@@ -55,8 +57,9 @@ steeringFailuresContractTests("real", async (t) => {
     "GitHub refused an effect": facts["an effect that GitHub refused"],
     "the ticket is damaged": () => damage("tickets", id),
     "its first Work is damaged": () => damage("works", first),
-    "what the agents of its second Work read is damaged": () =>
-      run("INSERT INTO tracker_readings VALUES (?, '{}')", second),
+    "what the agents of its first Work, which is over, read is damaged": () =>
+      damageReadings(first),
+    "what the agents of its second Work read is damaged": () => damageReadings(second),
   };
   return {
     open: async () => (await restart()).steeringFailures,
