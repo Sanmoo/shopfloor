@@ -1,3 +1,4 @@
+import { setImmediate as turn } from "node:timers/promises";
 import { expect, test } from "vitest";
 import { systemClock } from "../../src/clock/index.ts";
 
@@ -26,4 +27,14 @@ test("an aborted sleep ends early, without an error", async () => {
 
   await expect(sleep).resolves.toBeUndefined();
   expect(systemClock.elapsed() - start).toBeLessThan(5_000);
+});
+
+test("what is already late does not wait, and Node does not complain", async (t) => {
+  const warned: Error[] = [];
+  const listen = (warning: Error) => void warned.push(warning);
+  process.on("warning", listen);
+  t.onTestFinished(() => void process.off("warning", listen));
+  await systemClock.sleep(-0.01);
+  await turn();
+  expect(warned).toEqual([]);
 });
