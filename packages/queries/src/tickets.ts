@@ -9,6 +9,7 @@ import type { WorkStep } from "@factory/steering/api/work-situation";
 import { damaged, facts, table } from "./blocks.ts";
 import { noticesOf } from "./notices.ts";
 import type { Common, Part } from "./screen.ts";
+import { outcomes } from "./works.ts";
 
 export type Tickets = Awaited<ReturnType<TicketSituation["list"]>>;
 
@@ -69,10 +70,6 @@ export function tickets(
   ];
 }
 
-const outcomes: Record<NonNullable<KnownTicket["cycles"][number]["outcome"]>, string> = {
-  delivered: "entregue",
-  canceled: "cancelado",
-};
 const commandStates: Record<KnownTicket["commands"][number]["state"], string> = {
   received: "recebido",
   pending: "em andamento",
