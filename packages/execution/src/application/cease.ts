@@ -108,7 +108,7 @@ export function createCease(deps: {
       const seconds = supervisor.unrecordedMs() / 1000;
       return isOver ? spendTime(current, id, { seconds, at, isOver }) : current;
     }
-    if (isOver && !wasSeen) return spendUnseenTime(current, id);
+    if (isOver && !wasSeen) return spendUnseenTime(current, id, at);
     return last === "unknown" ? current : spendTimeUntil(current, id, at, isOver);
   }
 

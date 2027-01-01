@@ -416,17 +416,21 @@ describe("the time of a turn", () => {
     // The turn is over: nothing more counts, whoever asks.
     expect(spendTime(over, "i1", { seconds: 60, at: now, isOver: true })).toBe(over);
     expect(spendTimeUntil(over, "i1", now, true)).toBe(over);
-    expect(spendUnseenTime(over, "i1")).toBe(over);
+    expect(spendUnseenTime(over, "i1", now)).toBe(over);
   });
-  test("cut by a fall: until 60 s after the last mark", () => {
-    const marked = spendTime(run, "i1", { seconds: 300, at, isOver: false });
-    expect(read(spendUnseenTime(marked, "i1"))).toEqual({
-      seconds: 360,
-      from: start,
-      to: now,
-      markedAt: now,
-    });
-  });
+  test.for([
+    ["2026-12-30T10:05:00.000Z", 0, "2026-12-30T10:05:00.000Z"],
+    ["2026-12-30T10:05:09.500Z", 9.5, "2026-12-30T10:05:09.500Z"],
+    ["2026-12-30T10:05:59.999Z", 59.999, "2026-12-30T10:05:59.999Z"],
+    ["2026-12-30T12:00:00.000Z", 60, "2026-12-30T10:06:00.000Z"],
+  ] as const)(
+    "cut by a fall, and found gone at %s: %d s after the last mark",
+    ([seen, more, to]) => {
+      const marked = spendTime(run, "i1", { seconds: 300, at, isOver: false });
+      const cut = spendUnseenTime(marked, "i1", seen);
+      expect(read(cut)).toEqual({ seconds: 300 + more, from: start, to, markedAt: to });
+    },
+  );
   test("found alive: until it was seen, and a clock that went back takes nothing", () => {
     expect(read(spendTimeUntil(run, "i1", at, false))).toMatchObject({ seconds: 300, to: null });
     const before = "2026-12-30T09:00:00.000Z";

@@ -266,15 +266,18 @@ describe("a Controller that finds an invocation of another one", () => {
     expectOver(place, "controller-gone");
   });
 
-  test("dead: spends until 60 s after the last mark, and a tool of then owes nothing", async () => {
+  test.for([
+    { name: "60 s after the last mark", found: 3600, spent: 60, to: "2026-12-30T10:01:00.000Z" },
+    { name: "now, if that is before", found: 20, spent: 20, to: "2026-12-30T10:00:20.000Z" },
+  ])("dead: spends until $name, and a tool of then owes nothing", async ({ found, spent, to }) => {
     const place = factory([reads]);
     (await place.controller().begin()).fall();
     place.machine.processes.get("i1")!.isAlive = false;
-    await place.clock.advance(3_600_000);
+    await place.clock.advance(found * 1000);
     expect(await place.controller().work()).toEqual({ again: undefined, took: 0 });
     expectOver(place, "controller-gone");
-    expect(place.occurrence().spent.seconds).toBe(60);
-    expect(place.invocation().turns[0]!.to).toBe("2026-12-30T10:01:00.000Z");
+    expect(place.occurrence().spent.seconds).toBe(spent);
+    expect(place.invocation().turns[0]!.to).toBe(to);
   });
 
   test("the machine does not say, and nobody knows until when it spent", async () => {
