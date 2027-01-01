@@ -7,7 +7,7 @@ import type { Effect } from "../domain/ticket/effect.ts";
 import { lastingEffects } from "../domain/ticket/effects.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
 import { owedReceivers, type Work } from "../domain/work/work.ts";
-import type { TicketRepository, WorkRepository } from "./ports.ts";
+import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 
 // The records are closed with the Controller stopped, and then nothing goes on by itself.
 const wait = "Inicie o Controlador e espere.";
@@ -30,23 +30,31 @@ function nameOf({ notices }: Ticket, { id, intention }: Effect): string {
   }
 }
 
+/** Without its authorization, a Work cancels itself as soon as it goes on. One whose ticket was closed first asks whether it was delivered. */
+const isLeaving = ({ open }: Ticket): boolean => {
+  const code = open?.withdrawal?.code;
+  return code !== undefined && code !== "ticket-closed";
+};
+
 /**
- * One for each Work, whatever it still owes: that goes away with its end. `work`: undefined when it is about to be born. `ticket`: its reference, or null
- * when its record is damaged, and it takes no command.
+ * One for each Work, whatever it still owes: that goes away with its end. `work`: undefined when it is about to be born. `ticket`: null when its record is
+ * damaged, and it takes no command.
  */
 function missingInWork(
   work: Work | undefined,
-  ticket: string | null,
+  ticket: Ticket | null,
 ): Omit<Item, "subject"> | null {
   const status = work?.status ?? "active";
   if (status === "ended" && owedReceivers(work!).length === 0) return null;
   const cause = status === "ended" ? "Falta avisar os outros módulos." : "Não terminou.";
   if (ticket === null) return { cause, action: howToRepair };
-  const isActive = status === "active";
-  return { cause, action: isActive ? `Cancele: \`${commandLine(ticket, "cancel")}\`.` : wait };
+  const isTaken = status === "active" && !isLeaving(ticket);
+  const line = commandLine(ticket.page.reference, "cancel");
+  return { cause, action: isTaken ? `Cancele: \`${line}\`.` : wait };
 }
 
-function missingInTicket(ticket: Ticket): readonly Item[] {
+/** `hasSource`: the Factory still reads its repository. */
+function missingInTicket(ticket: Ticket, hasSource: boolean): readonly Item[] {
   const { reference } = ticket.page;
   return [
     ...undecided(ticket).map(({ text }) => ({
@@ -54,9 +62,9 @@ function missingInTicket(ticket: Ticket): readonly Item[] {
       cause: "Ainda não foi decidido.",
       action: wait,
     })),
-    // What GitHub refused is over: to wait for it would keep the records open for good.
+    // What GitHub refused is over: to wait for it would keep the records open for good. So would what stopped in a repository that left the Definition.
     ...lastingEffects(ticket)
-      .filter(({ refusal, nextAt }) => refusal === null || nextAt !== null)
+      .filter(({ refusal, nextAt }) => nextAt !== null || (refusal === null && hasSource))
       .map((effect) => ({
         subject: `${nameOf(ticket, effect)} em ${reference}`,
         cause: "O GitHub ainda não confirmou.",
@@ -68,12 +76,15 @@ function missingInTicket(ticket: Ticket): readonly Item[] {
 /** What Administration asks before the records are closed. Reads only them. */
 export const createRecordsClosure = ({
   tickets,
+  records,
   works,
 }: {
   readonly tickets: Pick<TicketRepository, "all">;
+  readonly records: Pick<CycleRecords, "source">;
   readonly works: Pick<WorkRepository, "ofTicket">;
 }): RecordsClosure => {
-  function look({ id, reference: kept, ticket }: ReturnType<TicketRepository["all"]>[number]) {
+  function look(listed: ReturnType<TicketRepository["all"]>[number]) {
+    const { id, reference: kept, source, ticket } = listed;
     const known = ticket === "damaged" ? null : ticket;
     const reference = known?.page.reference ?? kept;
     const open = known?.open ?? null;
@@ -84,10 +95,10 @@ export const createRecordsClosure = ({
     return {
       items: [
         ...all.flatMap(({ cycle, work }) => {
-          const missing = work === "damaged" ? null : missingInWork(work, known && reference);
+          const missing = work === "damaged" ? null : missingInWork(work, known);
           return missing ? { subject: subjectOf(cycle), ...missing } : [];
         }),
-        ...(known ? missingInTicket(known) : []),
+        ...(known ? missingInTicket(known, records.source(source) !== undefined) : []),
       ],
       damaged: [
         ...(known ? [] : [{ subject: `Ticket ${reference}`, name: reference }]),

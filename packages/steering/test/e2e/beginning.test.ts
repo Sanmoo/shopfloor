@@ -88,20 +88,6 @@ scenarios(import.meta.filename, begin, {
     const unit = place.unitOf(reference);
     place.after.granted = (to) => void (place.operatingCondition.isStopping ||= to === unit);
   },
-  "que Execução aceita o começo de {code}, e a resposta se perde": (
-    { execution, unitOf },
-    reference,
-  ) => {
-    const { workRuns } = execution;
-    const implement = workRuns.implement.bind(workRuns);
-    const unit = unitOf(reference);
-    workRuns.implement = async (request) => {
-      const answer = await implement(request);
-      if (request.unit !== unit) return answer;
-      workRuns.implement = implement;
-      return await new Promise(() => {});
-    };
-  },
   "que alguém altera o Pedido guardado de {code}": async (
     { deps, ticketOf, issueOf },
     reference,
@@ -178,10 +164,6 @@ scenarios(import.meta.filename, begin, {
     issueOf(reference).labels = [];
   },
   "o Controlador parte de novo": ({ startAgain }) => startAgain(),
-  "o Controlador cai, e parte de novo": async ({ startAgain, execution }) => {
-    await seen(() => expect(execution.workRuns.runs.size).toBe(1));
-    await startAgain();
-  },
   "a execução de {code} nunca começou": ({ runsOf }, reference) => {
     expect(runsOf(reference)).toEqual([]);
   },

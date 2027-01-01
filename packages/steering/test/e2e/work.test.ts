@@ -87,11 +87,12 @@ scenarios(import.meta.filename, begin, {
     expect(answer).toBe(text);
   },
   "o agente volta a trabalhar, noutra Vaga": async (place) => {
-    const { module, head, resources, until, isAtWork, workOf } = place;
+    const { module, head, resources, execution, until, isAtWork, workOf } = place;
     await module().runEvents.environmentNeeded({ ...head(reference), need: "another" });
     await until(() => isAtWork(reference));
-    const { runs } = workOf(reference).work;
-    expect(await resources.slots.read({ id: runs[0]!.allocation! })).toEqual({ kind: "granted" });
+    const { run, allocation } = workOf(reference).work.runs[0]!;
+    expect(await resources.slots.read({ id: allocation! })).toEqual({ kind: "granted" });
+    expect(allocation).not.toBe(execution.workRuns.runs.get(run)!.request.allocation);
   },
   "o agente abre o PR #{int} e termina": async ({ show, module, head }, number) => {
     expect(sampleChange().pullRequest!.number).toBe(number);
