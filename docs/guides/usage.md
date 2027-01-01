@@ -6,8 +6,6 @@ Para quem usa a Factory no dia a dia, com ela já instalada pelo [guia de instal
 
 A **Definição** é um repositório Git em que o time diz como a Factory trabalha: com que agentes e modelos, em que passos, até que limites e em que repositórios. A Release traz uma pronta, a **Definição modelo.** Comece por ela.
 
-Esta Release confere e aplica a Definição, mas ainda não lê Tickets nem chama agentes. O que este capítulo diz dos dois vale a partir da Release que fizer isso.
-
 ### Começar pela Definição modelo
 
 O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e o alvo `ana/loja`. Troque os dois pelos seus.
@@ -35,8 +33,6 @@ O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e 
 
 3. Prepare o repositório do alvo: crie nele a label `ready-for-agent` e o [`.factory/Dockerfile`](installation.md#o-ambiente-de-cada-alvo), e instale nele o [GitHub App](installation.md#o-github-app).
 4. Prepare a Instalação: instale o Claude Code, no passo 5 de [Baixar e extrair](installation.md#baixar-e-extrair), e faça [o login da Anthropic](installation.md#o-login-da-anthropic). Sem o Claude Code, a Factory recusa a Definição modelo; sem o login, os agentes dela não começam.
-
-   O login e a label do passo 3 podem esperar a Release que chama agentes. O App e o `Dockerfile`, não: sem eles, a conferência não passa.
 
 5. Commite. **A Factory lê o commit,** e não os arquivos da pasta.
 
@@ -113,7 +109,7 @@ Ficam em `limits`, no começo de `processes/standard.yaml`. Servem para parar o 
 | `attempts`, em `activity` | 3 Tentativas              | Quantas vezes a Factory tenta a mesma atividade, se uma falha                |
 
 - **O custo é o que o uso custaria pela API,** mesmo com a assinatura. Serve de medida: não é uma cobrança.
-- **Quando um limite acaba,** o Trabalho para e espera uma pessoa. Mudar a Definição não o solta: isso é com um comando no Ticket, que ainda não está nesta Release.
+- **Quando um limite acaba,** o Trabalho para, e o Ticket recebe um Aviso com a linha que o continua, como `factory ticket 'ana/loja#41' a1 resume minutes <n>`. Mudar a Definição não o solta.
 - **Para mudar,** edite, commite, confira e aplique. O valor novo vale para os Trabalhos que começarem depois. Na tela da conferência, o custo aparece em milionésimos de dólar: US$ 25 é `25000000`.
 
 ### Os modelos
@@ -386,6 +382,9 @@ A tela não repete um valor recusado, porque ele pode ser uma credencial. Se um 
 | O GitHub App não pode alterar `.github/workflows/` em `…`: …                                                                                            | O alvo tem `changesWorkflows: true`, e o App não tem a permissão Workflows                                                                                                   |
 | Falta o `Dockerfile` na raiz da Declaração; A Declaração tem …, e o limite é …; `…` tem um nome que a Factory não aceita; `…` não é um arquivo comum: … | Os arquivos do ambiente não seguem [As regras do `Dockerfile`](installation.md#as-regras-do-dockerfile)                                                                      |
 | A Declaração de ambiente não existe em `…`                                                                                                              | Falta a pasta com o `Dockerfile`: `.factory/`, no alvo, ou `environments/<nome>/`, na Definição                                                                              |
+| Num Trabalho em andamento, `…` ainda chama …, e nesta Definição eles usam logins diferentes da assinatura: …                                            | Os perfis deles têm mais de um `credential`                                                                                                                                  |
+| O agente `…` saiu, e um Trabalho em andamento ainda o usa                                                                                               | O arquivo dele tem de ficar até o Trabalho acabar                                                                                                                            |
+| A fila de `…` oferece `…`, e um Trabalho em andamento não pode enviar dados a ele                                                                       | O modelo novo do agente vai a um destino que o Trabalho não permite                                                                                                          |
 
 **Os avisos:**
 
@@ -395,17 +394,9 @@ A tela não repete um valor recusado, porque ele pode ser uma credencial. Se um 
 | `…` pode alterar arquivos, e esta atividade não tem `modifiesChange`: … | O agente tem `edit` ou `write`, mas os commits dele não vão para o PR. Se ele mudar o código, o Trabalho para              |
 | O limite da atividade, …, passa do total do processo, …                 | O da atividade nunca seria alcançado: o total acaba antes                                                                  |
 | O modelo `…` não tem preço no catálogo                                  | O limite de custo não conta o que ele gasta. O de tempo continua valendo                                                   |
+| `…` deixa de permitir `mcp:…`, que um Trabalho em andamento usa         | O Trabalho pode parar no próximo passo                                                                                     |
 
 **Não foi possível conferir.** A Factory não conseguiu ler o repositório da Definição ou o de um alvo, e o código de saída é 3. O problema diz por quê: a branch da Definição não existe, a chave do GitHub App não está em `credentials/`, o GitHub não respondeu ou o que você passou é uma tag, e não um commit. Corrija e repita.
-
-**Estes ainda não saem nesta Release,** porque ela ainda não confere os Trabalhos em andamento:
-
-| O problema diz                                                                                               | O que houve                                                         |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| Num Trabalho em andamento, `…` ainda chama …, e nesta Definição eles usam logins diferentes da assinatura: … | Os perfis deles têm mais de um `credential`                         |
-| O agente `…` saiu, e um Trabalho em andamento ainda o usa                                                    | O arquivo dele tem de ficar até o Trabalho acabar                   |
-| A fila de `…` oferece `…`, e um Trabalho em andamento não pode enviar dados a ele                            | O modelo novo do agente vai a um destino que o Trabalho não permite |
-| Aviso: `…` deixa de permitir `mcp:…`, que um Trabalho em andamento usa                                       | O Trabalho pode parar no próximo passo                              |
 
 ## A linha de comando
 
@@ -432,6 +423,8 @@ Configuração  revisão 1
 Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b1769b, desde 2026-12-30 01:06 UTC
 ```
 
+**Nesta Release, `factory status` e `factory problem` ainda não falam de Tickets.** Com um Trabalho parado num Aviso, a tela também diz «Nada espera uma pessoa.»: quem chama você é o comentário da Factory no Ticket.
+
 Quando algo espera você, a linha que resolve ou explica vem logo abaixo, pronta para copiar. Aqui, alguém editou o `config.yaml` e ainda não o aplicou:
 
 ```sh
@@ -455,7 +448,7 @@ Definição     /home/ana/factory-definition@11d9e17a08e1c97e22915f6e6640787357b
 
 Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Com alguma ocupada, uma tabela diz por quem, desde quando e o que falta para soltá-la.
 
-Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3. Nesta Release, falta uma: se o que não abre é `records/engineering/records.db`, a tela não avisa, e quem diz é `factory run`.
+Se uma parte não pôde ser lida, a tela diz qual, mostra o resto e sai com 3. Nesta Release, faltam duas: se o que não abre é `records/engineering/records.db` ou `records/steering/records.db`, a tela não avisa, e quem diz é `factory run`.
 
 As horas saem no fuso de `timeZone`, do `config.yaml`.
 
@@ -477,6 +470,7 @@ factory config      Mostra a Configuração vigente; as revisões dela; confere 
 factory quota       Mostra a cota do GitHub e as janelas fechadas
 factory records     Encerra os registros, antes de trocar de Release; reabre os registros
 factory definition  Mostra a Definição aplicada; as aplicações; confere um commit, ou a ponta da branch; aplica um commit
+factory ticket      Manda um comando a um Ticket. `check` tenta de novo o que parou
 factory image       Lista as Imagens
 factory resource    Lê de novo, no provedor, a situação de uma Sandbox
 factory session     Grava a conversa de um agente
@@ -497,7 +491,7 @@ factory config check      Confere o `config.yaml`, sem aplicar
 factory config apply      Aplica o `config.yaml`
 ```
 
-**`quota`** mostra quanto resta da cota do GitHub e as janelas fechadas, que são as pausas que ele pediu. Nesta Release, a Factory só vai ao GitHub para ler a Definição e os alvos dela: antes disso, não há leitura nenhuma.
+**`quota`** mostra quanto resta da cota do GitHub e as janelas fechadas, que são as pausas que ele pediu.
 
 **`records`** encerra e reabre os registros. Só serve para [trocar de Release](installation.md#trocar-de-release).
 
@@ -607,7 +601,62 @@ Se a última tentativa falhou, «Problema» diz por quê, com a linha que tenta 
 
 A Factory guarda uma cópia do que aplicou. Se ela se estraga, «Cópia íntegra» diz `não` e traz a linha que a conserta. Essa linha procura o commit no repositório que a Configuração diz agora: se ele não está lá, volte `definition.repository` antes.
 
+Se o commit não existe mais no repositório, depois de um `push --force`, por exemplo, não há conserto: essa versão tem de sair de uso. Cancele o Trabalho que a usa, com `factory ticket 'ana/loja#41' cancel`, e espere o comentário de cancelamento no Ticket. Aplique outra versão da Definição e ponha a label de novo.
+
 `factory definition --history` lista as 50 últimas aplicações. `--limit` muda esse número, de 1 a 1.000.
+
+**`ticket`** manda um comando a um Ticket que a Factory assumiu. Quando um Trabalho precisa de você, o Aviso no Ticket já traz a linha.
+
+```sh
+factory help ticket
+```
+
+```text
+factory ticket <referência> <texto>  Manda um comando a um Ticket. `check` tenta de novo o que parou
+
+O `<texto>` é um destes:
+
+interrupt                           Interrompe o Trabalho e guarda o que já foi feito
+resume                              Continua o Trabalho que foi interrompido
+cancel                              Encerra o Trabalho sem entregar. Não dá para desfazer
+limit minutes <n>                   Fixa o limite de tempo do Trabalho inteiro, em minutos
+limit cost <n>                      Fixa o limite de custo do Trabalho inteiro, em dólares
+aN resume [minutes <n>] [cost <n>]  Continua depois do Aviso aN, como a1, e fixa o limite de que ele fala
+aN limit minutes <n>                Só fixa o limite de tempo de que o Aviso fala
+aN limit cost <n>                   Só fixa o limite de custo de que o Aviso fala
+aN discard [código]                 Mostra o que não foi guardado; com o código, aceita a perda
+wN discard [código]                 O mesmo, num Trabalho que já terminou, como w1
+check                               Tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket
+```
+
+**Ponha a referência entre aspas:** `'ana/loja#41'`. Sem elas, o zsh com a opção `extendedglob` lê o `#` como parte de um padrão e recusa a linha, com «no matches found». O endereço da issue também serve. `a1` é o número de um Aviso, e `w1`, o de um Trabalho: os dois estão nos comentários da Factory no Ticket.
+
+```sh
+factory ticket 'ana/loja#41' a1 resume minutes 300
+```
+
+```text
+Identidade do comando: 1-2c8018ac-c6f8-45cf-8386-3af2782cf95c
+a1 resolvido: limite de tempo de 240 para 300 minutos. Estado: na fila.
+```
+
+A resposta espera até 20 segundos pelo resultado. Se ele demora mais, ela diz o que falta: o comando está registrado, e continua sozinho.
+
+**Aceitar uma perda pede duas linhas.** A primeira não descarta nada: mostra o que se perde e a segunda, com um código, pronta para copiar. Se a lista muda até lá, o código também muda, e a segunda linha só mostra a lista nova.
+
+```sh
+factory ticket 'ana/loja#41' a1 discard
+```
+
+```text
+Identidade do comando: 1-5d0c9a7e-3b48-46a2-9094-d81b35fc6e29
+Isto se perde:
+- `9f3a1c2` `soma o frete uma vez só`
+O Trabalho continua do começo.
+Para aceitar, repita com o código 7f3a9c.
+
+  factory ticket 'ana/loja#41' a1 discard 7f3a9c
+```
 
 **`problem`** mostra o que parou e a Factory não resolveu sozinha, com o que fazer. É para onde `factory status` manda quando diz que há problemas.
 
@@ -652,10 +701,6 @@ factory session <identidade> export <arquivo>  Grava a conversa de um agente
 ```
 
 A pasta do arquivo tem de existir, e a Factory não substitui um que já está lá. Se o nome começa por `-`, ponha `--` antes dele. **A conversa tem o código e tudo o que o agente leu:** só o seu usuário abre o arquivo, e convém olhá-lo antes de o mandar a alguém.
-
-Nesta Release, a Factory ainda não cria Sandboxes nem Imagens, e não chama agentes. Por isso, as respostas de `problem` e `image` são, quase sempre, as daqui, e não há conversa para gravar.
-
-Os comandos para Tickets ainda não estão nesta Release.
 
 ### Quando a linha está errada
 
@@ -742,7 +787,7 @@ A mensagem começa por «O Controlador está com a Instalação» e diz que ele 
 
 ## O Ticket e o PR no dia a dia
 
-Ainda não está nesta Release.
+**Para começar,** ponha a label de admissão, que na Definição modelo é `ready-for-agent`, numa issue aberta do alvo. Em cerca de um minuto, a Factory comenta nela que a assumiu; no fim, abre o PR. Os comentários dela dizem o que fazer em cada caso. O resto deste capítulo ainda está por escrever.
 
 **Só entra no pedido o comentário de quem pode escrever no repositório.** O de outra pessoa, ou de um programa, fica de fora, sem aviso no Ticket. Se ele importa, alguém do time o repete num comentário antes de pôr a label.
 
