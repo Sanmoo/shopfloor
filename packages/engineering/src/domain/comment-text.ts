@@ -58,6 +58,8 @@ function situationOf({ base, merge }: Content): string {
     : `**Integrado fora do destino:** em ${quoted(landing!.branch)}, e não em ${target}. Não conta como entrega.`;
 }
 
+/** Only the Factory says it. */
+export const signature = "_A Factory escreveu isto em ";
 /** What nobody cuts, and comes before the text of the agents, which could leave something open, and take it. */
 function ownParts(marker: string, content: Content, at: string): string[] {
   const { editedAt, block } = content;
@@ -66,7 +68,7 @@ function ownParts(marker: string, content: Content, at: string): string[] {
     ...(editedAt
       ? [`Uma pessoa editou este comentário, e a Factory o refez em ${shown(editedAt)}.`]
       : []),
-    `_A Factory escreveu isto em ${shown(at)}. O que mudou depois ainda não está aqui._`,
+    `${signature}${shown(at)}. O que mudou depois ainda não está aqui._`,
     ...(block ? [block] : []),
   ];
 }

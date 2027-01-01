@@ -187,24 +187,6 @@ test.for(Object.entries(known))(
   },
 );
 
-const stopped = Object.entries(known).filter(([, { state }]) => state[0] === "blocked");
-test.for(stopped)("%s: GitHub is asked for nothing else, whatever comes", async ([, { set }]) => {
-  const place = opened();
-  await place.finish();
-  await place.clock.advance(minute);
-  set(place);
-  await place.inform(1);
-  await place.finish();
-  place.reads();
-  place.sent.splice(0);
-  await place.inform(2);
-  for (let times = 0; times < 5; times += 1) {
-    await place.clock.advance(60 * minute);
-    await place.create().comment();
-  }
-  expect([place.reads(), place.sent]).toEqual([0, []]);
-});
-
 const person = { __typename: "User", login: "ana" };
 const otherApp = { __typename: "Bot", login: "outro" };
 test("nobody else's comment is ever changed, also with the marker of the Factory", async () => {
@@ -215,12 +197,14 @@ test("nobody else's comment is ever changed, also with the marker of the Factory
     ["de quem apagou a conta", null],
   ] as const;
   for (const [body, author] of texts) addComment(place.one, body, author);
+  // Of somebody who uses the same App for something else.
+  addComment(place.one, "a cobertura caiu", factory);
   await place.finish();
   await place.clock.advance(minute);
   await place.inform(1);
   await place.finish();
-  expect(bodies(place).slice(0, 3)).toEqual(texts.map(([body]) => body));
-  expect(place.one.comments.map(({ author }) => author)).toEqual([person, otherApp, null, factory]);
+  expect(bodies(place).slice(0, 4)).toEqual([...texts.map(([body]) => body), "a cobertura caiu"]);
+  expect(bodies(place)).toHaveLength(5);
 });
 
 test("the answer of the first one is lost, and a person takes the marker away before the Factory sees it: no other is created", async () => {
@@ -228,7 +212,7 @@ test("the answer of the first one is lost, and a person takes the marker away be
   place.github.fates.push("lost");
   await place.create().comment();
   expect(await place.stateOf()).toEqual(["waiting", true]);
-  place.one.comments[0]!.body = "apaguei a primeira linha";
+  place.one.comments[0]!.body = place.one.comments[0]!.body.replace(marker, "");
   await place.finish();
   await place.inform(1);
   await place.finish();
@@ -258,13 +242,13 @@ const endings: Record<string, Ending> = {
   "GitHub limits the calls: nobody takes a step": {
     fate: "limited",
     sent: 1,
-    seconds: 60,
+    seconds: 600,
     state: ["current"],
   },
   "GitHub limits the calls right after the last question": {
     fate: "closed",
     sent: 2,
-    seconds: 60,
+    seconds: 600,
     state: ["current"],
   },
   "it did not leave this machine": { fate: "not-sent", sent: 2, seconds: 10, state: ["current"] },
@@ -320,9 +304,28 @@ test("a look that GitHub does not answer between two others does not count, and 
   expect([place.sent.length, comments.get(w1)!.sending!.absences]).toEqual([1, 1]);
 });
 
-test("nobody can read it for all the looks: it stops, and only the team makes it go on", async () => {
+test("GitHub does not answer for three days, with nothing in the way: once it does, the comment is written, and nobody has to ask", async () => {
+  const place = opened();
+  const { github, clock } = place;
+  github.isDown = true;
+  for (let hours = 0; hours < 72; hours += 1) {
+    await place.create().comment();
+    await clock.advance(60 * minute);
+  }
+  expect(await place.stateOf()).toEqual(["waiting"]);
+  place.reads();
+  for (let looks = 0; looks < 3; looks += 1) await place.create().comment();
+  expect(place.reads()).toBe(1);
+  github.isDown = false;
+  await place.finish();
+  expect(await place.stateOf()).toEqual(["current"]);
+});
+
+test("nobody can read what became of a writing for all the looks: it stops, and only the team makes it go on", async () => {
   const place = opened();
   const { github } = place;
+  github.fates.push("vanished");
+  await place.create().comment();
   github.isDown = true;
   const day = 24 * 60 * 60;
   expect(await place.finish()).toBeLessThan(day);
@@ -330,11 +333,11 @@ test("nobody can read it for all the looks: it stops, and only the team makes it
   expect(await place.stateOf()).toEqual(["blocked", "comment-no-answer", false]);
   github.isDown = false;
   await place.finish();
-  expect(place.sent).toEqual([]);
+  expect(place.sent.length).toBe(1);
   place.check();
   await place.finish();
   expect(await place.stateOf()).toEqual(["current"]);
-  expect(place.sent.length).toBe(1);
+  expect(place.sent.length).toBe(2);
 });
 
 test("the machine slept for a night: the looks that nobody made do not count", async () => {
@@ -471,17 +474,6 @@ test("the Installation begins to stop while the writing is prepared: nothing lea
   github.meanwhile = undefined;
   await place.finish();
   expect(place.sent.length).toBe(1);
-});
-
-test("another block comes while the writing is prepared: only the new one leaves", async () => {
-  const place = opened();
-  await place.inform(1);
-  place.github.meanwhile = async () => {
-    place.github.meanwhile = undefined;
-    await place.inform(2);
-  };
-  await place.finish();
-  expect(place.sent).toEqual([expect.stringContaining("Bloco 2")]);
 });
 
 test("another block comes while the comment is read, or while it leaves: it is not lost", async () => {

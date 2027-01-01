@@ -186,12 +186,12 @@ const blockedBy = (comment: Comment, code: keyof typeof commentFacts, at: string
   steppedAt: at,
   isToCheck: false,
 });
-/** One more look ended, and something is still missing. After the last one, it stops. */
+/** One more look ended, and something is still missing. After the last one, it stops, but only if something may be there: without that, the looks go on, as far apart as the last ones. */
 export function stepped(comment: Comment, now: string): Comment {
-  const { steps } = comment;
-  return delay(effectCheck, steps) === null
-    ? blockedBy(comment, "comment-no-answer", now)
-    : { ...comment, steps: steps + 1, steppedAt: now };
+  const { steps, sending } = comment;
+  const isLast = delay(effectCheck, steps) === null;
+  if (isLast && sending !== null) return blockedBy(comment, "comment-no-answer", now);
+  return { ...comment, steps: isLast ? steps : steps + 1, steppedAt: now };
 }
 
 /** The look showed nothing. The ones without what was sent have to come one after the other. */
