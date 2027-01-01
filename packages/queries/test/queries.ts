@@ -13,6 +13,7 @@ import {
   sampleReadiness,
 } from "@factory/engineering/api-test/readiness-situation";
 import { executionFailuresStandIn } from "@factory/execution/api-test/execution-failures";
+import { runHistoryStandIn, sampleHistory } from "@factory/execution/api-test/run-history";
 import { runSituationStandIn } from "@factory/execution/api-test/run-situation";
 import { imageListStandIn } from "@factory/resources/api-test/image-list";
 import { ownerResourcesStandIn } from "@factory/resources/api-test/owner-resources";
@@ -52,6 +53,7 @@ export function installation() {
     steeringFailures: steeringFailuresStandIn(),
     ticketSituation: ticketSituationStandIn(),
     runSituation: runSituationStandIn(),
+    runHistory: runHistoryStandIn(),
     ownerResources: ownerResourcesStandIn(),
     changeSituation: changeSituationStandIn(),
     readinessSituation: readinessSituationStandIn(),
@@ -59,6 +61,7 @@ export function installation() {
   };
   contracts.ticketSituation.tickets = [sampleTicket({ openUnit: null })];
   contracts.workSituation.kept.set(sampleUnit, sampleWork());
+  contracts.runHistory.kept.set(sampleUnit, [sampleHistory[0]!]);
   Object.assign(contracts.workSituation.lists, sampleWorks);
   contracts.changeSituation.kept.set(sampleUnit, sampleChange());
   contracts.readinessSituation.kept.set(sampleUnit, sampleReadiness());
@@ -123,6 +126,7 @@ export const failing = {
   "readiness-situation.read": { readinessSituation: { read: fail } },
   "owner-resources.read": { ownerResources: { read: fail } },
   "run-situation.read": { runSituation: { read: fail } },
+  "run-history.read": { runHistory: { read: fail } },
 } satisfies Record<string, Partial<Deps>>;
 
 const cell = (text: string): Cell => ({ text, link: null });

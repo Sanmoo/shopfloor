@@ -32,7 +32,7 @@ export type WorkAnswers = {
   readonly run: Awaited<ReturnType<RunSituation["read"]>> | null | undefined;
 };
 
-const occurrences: Record<OccurrenceState, string> = {
+export const occurrences: Record<OccurrenceState, string> = {
   due: "devida",
   "in-progress": "em curso",
   waiting: "em espera",

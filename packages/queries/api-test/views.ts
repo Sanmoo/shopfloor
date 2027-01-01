@@ -55,6 +55,9 @@ export const viewsContractTests = contractTests<Views, ViewsSetup>("views", "pro
   ticket: casesOfObject((views) => views.ticket({ ticket: "acme/app#41" })),
   works: casesOf((views) => views.works({ ended: false, limit: 50 })),
   work: casesOfObject((views) => views.work({ unit: "7c2e1b90-0000-4000-8000-000000000002" })),
+  workHistory: casesOfObject((views) =>
+    views.workHistory({ unit: "7c2e1b90-0000-4000-8000-000000000002" }),
+  ),
   images: casesOf((views) => views.images()),
   definition: casesOf((views) => views.definition()),
   definitionHistory: casesOf((views) => views.definitionHistory({ limit: 50 })),
@@ -90,6 +93,7 @@ export function viewsStandIn(): Views & ViewsControls {
     ticket: readObject("ticket"),
     works: read("works"),
     work: readObject("work"),
+    workHistory: readObject("workHistory"),
     images: read("images"),
     definition: read("definition"),
     definitionHistory: read("definitionHistory"),

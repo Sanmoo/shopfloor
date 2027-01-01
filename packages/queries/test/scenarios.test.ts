@@ -1,4 +1,6 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import type { RecordedInvocation, RecordedRun } from "@factory/execution/api/run-history";
+import { sampleHistory } from "@factory/execution/api-test/run-history";
 import { sampleUnit } from "@factory/steering/api-test/work-situation";
 import { expect, test } from "vitest";
 import { facts, installation, stopped } from "./queries.ts";
@@ -39,4 +41,25 @@ test("the Controller is stopped: the pull request goes with when it was read", a
   expect(first).toEqual(stopped);
   const read = "#7, aberto, lido em 2026-12-26 08:59 -03:00";
   expect(JSON.stringify(start)).toContain(`"PR","value":{"text":"${read}"`);
+});
+
+test("why the Builder failed: what it delivered was refused, and its conversation can be exported", async () => {
+  const { runHistory, views } = installation();
+  const [run] = sampleHistory as readonly [Extract<RecordedRun, { readonly unreadable: false }>];
+  const [build] = run.occurrences;
+  const [invocation] = build!.attempts.at(-1)!.invocations as readonly [RecordedInvocation];
+  const refused = { ...invocation, end: "output-rejected" } as const;
+  const attempts = [{ number: 1, invocations: [refused] }];
+  const occurrences = [{ ...build!, state: "stopped", result: null, attempts } as const];
+  runHistory.kept.set(sampleUnit, [{ ...run, occurrences }]);
+  const answer = await views().workHistory({ unit: sampleUnit });
+  if (answer.kind !== "read") throw new Error(answer.text);
+  expect(answer.view.blocks[2]).toMatchObject({
+    rows: [
+      {
+        cells: { 2: { text: "entregou fora da forma" } },
+        next: [`factory session ${invocation.session.session} export <arquivo>`],
+      },
+    ],
+  });
 });

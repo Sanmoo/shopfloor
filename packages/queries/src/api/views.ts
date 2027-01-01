@@ -13,6 +13,8 @@ export type Views = {
   works(request: { readonly ended: boolean; readonly limit: number }): Promise<Listed>;
   /** `unit`: the identity. `unknown`: only if Steering says so. Without Steering, the other parts are still there. */
   work(request: { readonly unit: string }): Promise<Shown>;
+  /** What the agents did in each run of its process, the last one at the end. `unknown`: none began, or there is no such Work. */
+  workHistory(request: { readonly unit: string }): Promise<Shown>;
   images(): Promise<Listed>;
   definition(): Promise<Listed>;
   /** `limit`: from 1 to 1000. */
