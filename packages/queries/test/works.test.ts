@@ -90,6 +90,8 @@ test.for([
     text: "2 h 5 min, 2 mensagens sem custo informado",
   },
   { seconds: 60, costMicroUsd: 12_500_000, unknownMessages: 0, text: "1 min, US$ 12,50" },
+  { seconds: 60.1, costMicroUsd: 12_500_001, unknownMessages: 0, text: "2 min, US$ 12,51" },
+  { seconds: 7140.1, costMicroUsd: 10_001, unknownMessages: 0, text: "2 h, US$ 0,02" },
 ])("what it spent: $text", async ({ text, ...one }) => {
   const { views, workSituation } = installation();
   workSituation.lists.active = [{ ...sampleWorks.active[1]!, spent: one }];
