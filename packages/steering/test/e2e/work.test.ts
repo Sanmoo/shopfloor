@@ -1,109 +1,119 @@
+import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
 import { scenarios } from "@factory/shared/scenarios";
-import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext } from "vitest";
-import { idOf, label } from "../application/installation.ts";
-import { runningFor } from "./running.ts";
+import type { KnownWork } from "../../src/api/work-situation.ts";
+import { drivingFor, spent } from "./driving.ts";
+
+const reference = "#41";
 
 async function begin(t: TestContext) {
-  const place = await runningFor(t, 41, 42);
-  const { issues, requestOf, database, module } = place;
-  const requests = new Map(issues.map((issue) => [`#${issue.number}`, requestOf(issue)]));
-  const requestFor = (reference: string) => requests.get(reference)!;
-  /** To both contracts, which say the same. */
-  async function ask(reference: string) {
-    const answer = await module().advanceAuthorization.check(requestFor(reference));
-    const other = await module().workAuthorization.forRunEffect(requestFor(reference));
-    const said = answer.kind === "no" ? answer.reason.text : undefined;
-    expect(other).toEqual(said === undefined ? answer : { kind: "no", reason: said });
-    return said ?? answer.kind;
-  }
+  const place = await drivingFor(t);
+  const { module, workOf, engineering } = place;
   return {
     ...place,
-    issueOf: (reference: string) => issues.find(({ number }) => `#${number}` === reference)!,
-    unitFor: (reference: string) => requestFor(reference).unit,
-    ask,
-    ticketRows: () => database.read.all("SELECT * FROM tickets ORDER BY id"),
-    ticketsBefore: [] as readonly unknown[],
-    documentBefore: "",
+    shown: async () => {
+      const answer = await module().workSituation.read({ unit: workOf(reference).unit });
+      return answer as KnownWork;
+    },
+    /** What GitHub has of the pull request. */
+    show: (integration: { readonly kind: "open" | "integrated" }) => {
+      const { unit } = workOf(reference);
+      const state = integration.kind;
+      engineering.changeSituation.kept.set(unit, sampleChange());
+      engineering.pullRequestIntegration.kept.set(unit, integration);
+      engineering.readinessSituation.kept.set(unit, sampleReadiness({ state, integration }));
+    },
+    answer: "",
   };
-}
-type World = Awaited<ReturnType<typeof begin>>;
-
-type Table = "tickets" | "works";
-const read = ({ database }: World, table: Table, id: string) =>
-  String(database.read.one(`SELECT document FROM ${table} WHERE id = ?`, id)!["document"]);
-const write = ({ database }: World, table: Table, id: string, document: string) =>
-  database.transaction((db) =>
-    db.run(`UPDATE ${table} SET document = ? WHERE id = ?`, document, id),
-  );
-
-/** Readable without what it had, and cut. */
-async function damage(place: World, table: Table, id: string, reference: string) {
-  place.documentBefore = read(place, table, id);
-  for (const damaged of ["{}", place.documentBefore.slice(1)]) {
-    write(place, table, id, damaged);
-    expect(await place.ask(reference)).toBe("inconclusive");
-  }
 }
 
 scenarios(import.meta.filename, begin, {
-  "que os Trabalhos dos Tickets {code} e {code} têm, cada um, uma execução corrente": async (
-    { ask },
-    one,
-    other,
+  "alguém põe a label no Ticket {code}": ({ putLabel }, ticket) => putLabel(ticket),
+  "o Ticket diz que a Factory o assumiu, como {code}, e o agente começa": async (
+    { until, saidIn, isAtWork },
+    name,
   ) => {
-    expect([await ask(one), await ask(other)]).toEqual(["yes", "yes"]);
-  },
-  "alguém tira a label de {code}": ({ issueOf }, reference) => {
-    issueOf(reference).labels = [];
-  },
-  "alguém põe a label de volta em {code}": ({ issueOf }, reference) => {
-    issueOf(reference).labels = [label];
-  },
-  "o Controlador lê o Ticket, e cai antes de mudar o Trabalho": async (place) => {
-    const { database, pass, restart } = place;
-    const fall = "BEFORE UPDATE ON works BEGIN SELECT RAISE(ABORT, 'fall'); END";
-    database.transaction((db) => db.run(`CREATE TRIGGER fall ${fall}`));
-    await pass(() =>
-      expect(failures(database).map(({ operation }) => operation)).toContain("control"),
+    await until(() => isAtWork(reference));
+    await until(() => expect(saidIn(reference)).toHaveLength(1));
+    expect(saidIn(reference)[0]).toContain(
+      `**Trabalho ${name}**\n\nA Factory assumiu este Ticket.`,
     );
-    database.transaction((db) => db.run("DROP TRIGGER fall"));
-    await restart();
   },
-  "o Controlador parte de novo": async ({ restart, pass }) => {
-    await restart();
-    await pass();
+  "a atividade dele gasta os {int} minutos que tinha": ({ spendTime }, minutes) => {
+    expect(spent.seconds).toBe(minutes * 60);
+    return spendTime(reference);
   },
-  "a execução de {code} não pode seguir: {code}": async ({ ask }, reference, reason) => {
-    expect(await ask(reference)).toBe(reason);
+  "o Ticket traz o Aviso {code}: a atividade chegou ao limite de tempo": async (
+    { until, saidIn, workOf },
+    name,
+  ) => {
+    await until(() => expect(saidIn(reference)).toHaveLength(2));
+    await until(() => expect(workOf(reference).work.shown.code).toBe("waits-person"));
+    expect(saidIn(reference)[1]).toMatch(
+      new RegExp(`^\\*\\*Aviso ${name}: A atividade \`\\w+\` chegou ao limite de tempo\\*\\*`),
+    );
   },
-  "a execução de {code} pode seguir": async ({ ask }, reference) => {
-    expect(await ask(reference)).toBe("yes");
+  "o Controlador para, e alguém consulta a Instalação": async ({ restart }) => {
+    await restart("cli");
   },
-  "ninguém sabe se a execução de {code} pode seguir": async ({ ask }, reference) => {
-    expect(await ask(reference)).toBe("inconclusive");
+  "o Trabalho está: {code}": async ({ until, shown }, text) => {
+    await until(async () => expect((await shown()).status.text).toBe(text));
   },
-  "o GitHub não responde a um ciclo": async (place) => {
-    place.ticketsBefore = place.ticketRows();
-    await place.doubt();
+  "a consulta mostra a linha que resolve: {code}, com o número a preencher": async (
+    { shown, module },
+    form,
+  ) => {
+    const line = `factory ticket acme/a${reference} ${form} <n>`;
+    expect((await shown()).acts[0]).toBe(line);
+    const ticket = await module().ticketSituation.read({ ticket: `acme/a${reference}` });
+    expect(ticket).toMatchObject({
+      kind: "known",
+      notices: [{ acts: [line, expect.any(String)] }],
+    });
   },
-  "o registro dos Tickets continua como estava": ({ ticketRows, ticketsBefore }) => {
-    expect(ticketRows()).toEqual(ticketsBefore);
+  "os registros não podem ser encerrados: {code} não terminou": async ({ module }, subject) => {
+    expect(await module().recordsClosure.check()).toMatchObject({
+      kind: "pending",
+      items: [{ subject, cause: "Não terminou." }],
+    });
   },
-  "o GitHub volta a responder": ({ pass }) => pass(),
-  "o registro do Trabalho de {code} se estraga": (place, reference) =>
-    damage(place, "works", place.unitFor(reference), reference),
-  "o registro do Ticket {code} se estraga": (place, reference) =>
-    damage(place, "tickets", idOf(place.issueOf(reference)), reference),
-  "só o Trabalho de {code} aparece com defeito": ({ database, unitFor }, reference) => {
-    const broken = failures(database).map(({ object, operation }) => [object, operation]);
-    expect(broken).toEqual([[`work/${unitFor(reference)}`, "plan"]]);
+  "o Controlador parte de novo, e alguém dá o comando {code}": async (place, text) => {
+    await place.startAgain();
+    const answer = await place.give(reference, text);
+    place.answer = "text" in answer ? answer.text : answer.kind;
   },
-  "o registro do Trabalho de {code} volta a ser o que era": (place, reference) => {
-    write(place, "works", place.unitFor(reference), place.documentBefore);
+  "a resposta é: {code}": ({ answer }, text) => {
+    expect(answer).toBe(text);
   },
-  "o registro do Ticket {code} volta a ser o que era": (place, reference) => {
-    write(place, "tickets", idOf(place.issueOf(reference)), place.documentBefore);
+  "o agente volta a trabalhar, noutra Vaga": async (place) => {
+    const { module, head, resources, until, isAtWork, workOf } = place;
+    await module().runEvents.environmentNeeded({ ...head(reference), need: "another" });
+    await until(() => isAtWork(reference));
+    const { runs } = workOf(reference).work;
+    expect(await resources.slots.read({ id: runs[0]!.allocation! })).toEqual({ kind: "granted" });
   },
-  "nenhum Trabalho aparece com defeito": ({ expectSound }) => expectSound(),
+  "o agente abre o PR #{int} e termina": async ({ show, module, head }, number) => {
+    expect(sampleChange().pullRequest!.number).toBe(number);
+    show({ kind: "open" });
+    const end = { outcome: "complete", show: [] } as const;
+    await module().runEndings.concluded({ ...head(reference), spent, end });
+  },
+  "alguém integra o PR": async ({ show, module, workOf }) => {
+    show({ kind: "integrated" });
+    const { unit } = workOf(reference);
+    await module().observedIntegration.integrated({ unit, pullRequest: 7 });
+  },
+  "a Factory tira a label e fecha o Ticket": async ({ until, issueOf }) => {
+    await until(() => expect(issueOf(reference)).toMatchObject({ labels: [], isOpen: false }));
+  },
+  "nada aparece quebrado, e os registros podem ser encerrados": async ({
+    until,
+    module,
+    expectWhole,
+  }) => {
+    const closed = { kind: "nothing-pending", unpublished: [] };
+    await until(async () => expect(await module().recordsClosure.check()).toEqual(closed));
+    await expectWhole();
+  },
 });

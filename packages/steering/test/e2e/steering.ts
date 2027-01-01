@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { epochStandIn } from "@factory/administration/api-test/epoch";
@@ -284,6 +284,12 @@ export async function steeringFor(
       ticketsIn(database, clock).update(idOf(issue), (ticket, draw) =>
         owing(ticket, intentions, { draw, now }),
       );
+    },
+    /** The folder has each file that the records mention, and no other. */
+    expectFiles: async () => {
+      const files = await readdir(join(place.deps.directory, "contents"));
+      const mentioned = ticketsIn(database, clock).mentioned()!;
+      expect(files.toSorted()).toEqual([...mentioned].toSorted());
     },
     /** What is true at the end of every case: nothing broke, and each column is the one of its document. */
     expectSound: () => {
