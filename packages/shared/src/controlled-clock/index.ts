@@ -19,8 +19,13 @@ export function controlledClock(
     sleep: (ms, signal) =>
       new Promise((resolve) => {
         if (ms <= 0 || signal?.aborted) return resolve();
-        sleepers.add({ at: elapsed + ms, wake: resolve });
-        signal?.addEventListener("abort", () => resolve());
+        const sleeper = { at: elapsed + ms, wake: resolve };
+        sleepers.add(sleeper);
+        signal?.addEventListener("abort", () => {
+          // `advance` would still stop where it was to wake up.
+          sleepers.delete(sleeper);
+          resolve();
+        });
       }),
     async advance(ms) {
       const end = elapsed + ms;
