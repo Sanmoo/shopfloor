@@ -308,16 +308,6 @@ describe("Resources", () => {
       said: null,
     },
     {
-      name: "a step that a defect holds, which is one of the defects",
-      given: ({ steeringFailures }) =>
-        (steeringFailures.kept = {
-          ...steeringFailures.kept,
-          ...failureMoments["something broke five times, and a Work waits for it"],
-          failures: [defect],
-        }),
-      said: "1 problema na Instalação",
-    },
-    {
       name: "all of them, also with the records closed",
       given(contracts) {
         const { administrationFailures, resourceAttention, resourceFailures } = contracts;

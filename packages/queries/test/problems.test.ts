@@ -242,6 +242,93 @@ test("a defect that the Factory still repeats asks for nobody", async () => {
   expect(view).toEqual({ complete: true, blocks: [defects(row)] });
 });
 
+const broken = failureMoments["something broke five times, and a Work waits for it"];
+const ticketOf41 = failureMoments["the ticket is damaged"].unreadable[0];
+test.for<{
+  name: string;
+  given: (contracts: ReturnType<typeof installation>) => void;
+  heading: string;
+  said: string;
+}>([
+  {
+    name: "a defect that holds a step of a Work, which `check` does not try again",
+    given: ({ steeringFailures }) => {
+      const { kept } = steeringFailures;
+      const failures = [{ ...defect, object: `work/${sampleUnit}`, operation: "evaluate" }];
+      steeringFailures.kept = { ...kept, failures, steps: broken.steps };
+    },
+    heading: "Defeitos da Factory",
+    said: `work/${sampleUnit} (acme/app#41 w2)`,
+  },
+  {
+    name: "a damaged ticket, without which nobody plans its Work",
+    given: ({ steeringFailures }) => {
+      const { kept } = steeringFailures;
+      const failures = [{ ...defect, object: `work/${ticketOf41.units[1]}`, operation: "plan" }];
+      steeringFailures.kept = { ...kept, failures, unreadable: [ticketOf41] };
+    },
+    heading: "Registros estragados",
+    said: ticketOf41.what,
+  },
+  {
+    name: "a damaged Sandbox, which nobody plans",
+    given: ({ resourceFailures }) => {
+      const failures = [{ ...defect, operation: "plan" }];
+      resourceFailures.kept = { failures, unreadable: [{ what: "a Sandbox", id }] };
+    },
+    heading: "Registros estragados",
+    said: "a Sandbox",
+  },
+  {
+    name: "a damaged Change, which its Work cannot read",
+    given: ({ engineeringFailures, steeringFailures }) => {
+      const { kept } = steeringFailures;
+      const fact = { code: "refused", text: "ler a Mudança foi recusado: unreadable" };
+      steeringFailures.kept = { ...kept, steps: [{ ...broken.steps[0]!, fact }] };
+      const unreadable = [{ what: "a Mudança", id: sampleUnit }];
+      engineeringFailures.kept = { failures: [], unreadable };
+    },
+    heading: "Registros estragados",
+    said: "a Mudança",
+  },
+  {
+    name: "a reading of the pull request that breaks, which only its Work knows",
+    given: ({ steeringFailures }) => {
+      const { kept } = steeringFailures;
+      steeringFailures.kept = { ...kept, steps: [{ ...broken.steps[0]!, step: "integration" }] };
+    },
+    heading: "Tickets e Trabalhos",
+    said: "factory ticket 'acme/app#41' check",
+  },
+  {
+    name: "a plan that breaks with a record that can be read",
+    given: ({ resourceFailures }) => {
+      resourceFailures.kept = { failures: [{ ...defect, operation: "plan" }], unreadable: [] };
+    },
+    heading: "Defeitos da Factory",
+    said: `resource/${id}`,
+  },
+  {
+    name: "a Change that can be read, and that Engineering refuses",
+    given: ({ steeringFailures }) => {
+      const { kept } = steeringFailures;
+      const fact = { code: "refused", text: "ler a Mudança foi recusado: unknown-unit" };
+      steeringFailures.kept = { ...kept, steps: [{ ...broken.steps[0]!, fact }] };
+    },
+    heading: "Tickets e Trabalhos",
+    said: "unknown-unit",
+  },
+])("told and counted once: $name", async ({ given, heading, said }) => {
+  const contracts = installation();
+  given(contracts);
+  const { blocks } = (await contracts.views().problems()).view;
+  const tables = blocks.filter(({ kind }) => kind === "table");
+  expect(tables).toMatchObject([{ heading, rows: [{}] }]);
+  expect(JSON.stringify(tables)).toContain(said);
+  const { view } = await contracts.views().status();
+  expect(JSON.stringify(view)).toContain("1 problema na Instalação");
+});
+
 test("only one thing stopped: it never says that nothing did", async () => {
   const issue = installation();
   issue.resourceAttention.kept = [silent];
