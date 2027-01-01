@@ -324,7 +324,8 @@ test.each([
   await place.go(1);
   const { unit } = place.works()[0]!;
   const object = of === "work" ? `work/${unit}` : of;
-  place.broken.push({ object, operation, times: 20, nextAt: at("10:21:00") });
+  const failing = { times: 20, firstAt: at("10:01:00"), nextAt: at("10:21:00") };
+  place.broken.push({ object, operation, ...failing, message: "Error: one", exhausted: true });
   const waitsFor = {
     code: "step-failed",
     text: `${step} falhou; nova tentativa em 2026-12-26 10:21 UTC`,
@@ -333,6 +334,10 @@ test.each([
   expect(work.queue).toEqual({ position: 1, waitsFor });
   expect(work.steps).toMatchObject([{ failures: 20, fact: { code: "internal-failure" } }]);
   expect(await list("active")).toMatchObject([{ queue: { waitsFor } }]);
+  // The one that stops the whole queue is said once, and not in each Work.
+  const { failures, steps } = await place.process().steeringFailures.list();
+  expect(failures).toEqual(place.broken);
+  expect(steps).toHaveLength(of === "work" ? 1 : 0);
 });
 
 test("what breaks in the work loop is a step of the Work, until something else takes its place", async () => {
@@ -344,7 +349,13 @@ test("what breaks in the work loop is a step of the Work, until something else t
     start: { run: "r9", allocation: "a", request: null, isRefused: false },
   }));
   const { last } = works()[0]!.work.debts;
-  const failing = { times: 2, nextAt: at("10:09:00") };
+  const failing = {
+    times: 2,
+    firstAt: at("10:02:00"),
+    nextAt: at("10:09:00"),
+    message: "Error: one",
+    exhausted: false,
+  };
   broken.push(
     { object: `work/${unit}`, operation: "evaluate", ...failing },
     // It has its slot already.

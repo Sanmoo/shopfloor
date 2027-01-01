@@ -63,7 +63,8 @@ test("a ticket that enters is protected from then on, also with a damaged record
   const write = (text: unknown) =>
     database.transaction((db) => db.run("UPDATE tickets SET document = ?", String(text)));
   // Cut, and readable without the unit that it had.
-  for (const damaged of [String(document).slice(1), "{}", '{"open":null}']) {
+  const lost = { ...(JSON.parse(String(document)) as object), open: null };
+  for (const damaged of [String(document).slice(1), "{}", JSON.stringify(lost)]) {
     write(damaged);
     await restart();
     expect(await live()).toEqual(bound);

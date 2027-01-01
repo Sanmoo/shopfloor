@@ -1,48 +1,30 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
-import type {
-  DamagedWork,
-  KnownWork,
-  WorkSituation,
-  WorkStep,
-  WorkSummary,
-} from "../api/work-situation.ts";
+import type { DamagedWork, WorkSituation, WorkSummary } from "../api/work-situation.ts";
 import { commandLine } from "../domain/texts/command.ts";
 import { noticesShown, type Takes, refOf } from "../domain/ticket/situation.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
-import { isContesting, mayAskSlot } from "../domain/work/contest.ts";
-import { receivers } from "../domain/work/debts.ts";
+import { mayAskSlot } from "../domain/work/contest.ts";
 import { totalSpent } from "../domain/work/due.ts";
 import { isRetaining } from "../domain/work/outcome.ts";
 import {
   balanceShown,
-  brokenStep,
   needsPersonSince,
   outcomeShown,
   queueOf,
   restrictionsShown,
-  stepOf,
-  stepOfStart,
-  stepsShown,
   unreadReview,
   workForms,
 } from "../domain/work/situation.ts";
-import { dueTo, isMerged, keyOf, type Merge, type Work } from "../domain/work/work.ts";
+import { dueTo, isMerged, type Merge, type Work } from "../domain/work/work.ts";
 import { later } from "../domain/trouble.ts";
 import type { Ask } from "./ask.ts";
 import type { createControl } from "./control.ts";
-import { contestObject, debtsTo, ofStart, ofWork } from "./objects.ts";
+import { type Broken, brokenOnTheWay, failingSteps } from "./failing-steps.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { standingOf } from "./standing.ts";
 import { takesOf } from "./takes.ts";
 
-/** What the work loop says of one operation that broke, and that it tries again. */
-type Broken = {
-  readonly object: string;
-  readonly operation: string;
-  readonly times: number;
-  readonly nextAt: string;
-};
 type Known = Extract<Awaited<ReturnType<ChangeSituation["read"]>>, { readonly kind: "known" }>;
 /** What was recorded at one moment. */
 type Found = { readonly unit: string; readonly work: Work; readonly ticket: Ticket };
@@ -141,38 +123,10 @@ export function createWorkSituation(deps: {
       ticket: ticket.page.reference,
       isStopping,
       isBlind: deps.startedAt() !== null && !deps.hasRead(),
-      broken: brokenOnTheWay(unit, work)[0],
+      broken: brokenOnTheWay(unit, work, deps.failures())[0],
       now: now(),
     });
   }
-
-  /** The ones of these operations that break in the work loop. */
-  function brokenAmong(
-    named: readonly (readonly [object: string, operation: string, step: WorkStep])[],
-  ): KnownWork["steps"] {
-    const all = deps.failures();
-    return named.flatMap(([object, operation, step]) => {
-      const broken = all.find((each) => each.object === object && each.operation === operation);
-      return broken ? brokenStep(step, broken) : [];
-    });
-  }
-  const brokenDebts = (unit: string, work: Work) =>
-    brokenAmong(
-      receivers.flatMap((receiver) => {
-        const due = dueTo(work, receiver);
-        const step = due && stepOf(due);
-        return step ? [[debtsTo(unit, receiver), `pay ${keyOf(due)}`, step] as const] : [];
-      }),
-    );
-  /** What keeps a run from beginning. One that asks for a slot stops all of them: nobody else is asked about until it is known who got it. */
-  const brokenOnTheWay = (unit: string, work: Work) =>
-    brokenAmong([
-      [`${ofWork}${unit}`, "evaluate", "read-change"],
-      ...(isContesting(work) ? [[contestObject, "choose", "slot"] as const] : []),
-      ...(work.start
-        ? [[`${ofStart}${work.start.run}`, "advance", stepOfStart(work)] as const]
-        : []),
-    ]);
 
   async function summaryOf(
     unit: string,
@@ -223,11 +177,9 @@ export function createWorkSituation(deps: {
         limits,
         spent: totalSpent(found.work),
         balance: balanceShown(found.work),
-        steps: [
-          ...stepsShown(found.work, now()),
-          ...brokenDebts(unit, found.work),
-          ...brokenOnTheWay(unit, found.work),
-        ],
+        steps: failingSteps(unit, found.work, deps.failures(), now()).map(
+          ({ step, failures, nextAt, fact }) => ({ step, failures, nextAt, fact }),
+        ),
         strayIntegration: branch === null ? null : { pullRequest, branch },
         discards: [],
         acts: [

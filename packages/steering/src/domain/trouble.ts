@@ -19,6 +19,9 @@ export type Trouble = {
 export const secondsAfter = (instant: string, seconds: number): string =>
   Temporal.Instant.from(instant).add({ seconds }).toString({ fractionalSecondDigits: 3 });
 
+export const minutesUntil = (instant: string, other: string): number =>
+  Temporal.Instant.from(instant).until(other).total("minutes");
+
 /** The order of the text of an instant is the order of time. */
 export const later = (one: string, other: string): string => (one > other ? one : other);
 

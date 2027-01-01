@@ -78,6 +78,10 @@ export function holds(ticket: Ticket, effect: Effect): boolean {
   return intention.type !== "claim" || ticket.open?.unit === intention.unit;
 }
 
+/** The ones that GitHub still has to have. The next step of the others only ends them. */
+export const lastingEffects = (ticket: Ticket): readonly Effect[] =>
+  isOutOfSource(ticket) ? [] : ticket.effects.filter((effect) => holds(ticket, effect));
+
 /** What the comment says now. Only of an effect that holds. null: it is not a comment. */
 export function bodyOf(ticket: Ticket, effect: Effect): string | null {
   const { id, intention } = effect;
