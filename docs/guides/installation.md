@@ -433,6 +433,8 @@ A Factory age no GitHub como um App seu, e não como uma pessoa. O App tem de se
 
 8. Instale o App: no menu da esquerda, **Install App** › **Install**, ao lado da conta. Marque **Only select repositories** e escolha os alvos. Se a Definição está no GitHub, escolha também o repositório dela. Só vale depois de clicar em **Install**, no fim da página.
 
+Para acrescentar um repositório depois: nas configurações da conta, **Applications** › **Installed GitHub Apps** ou, numa organização, **GitHub Apps**. Clique em **Configure**, ao lado do App, escolha o repositório em «Repository access» e clique em **Save**.
+
 ### A push protection, em cada alvo
 
 Ligue-a em todos os que a têm. **É ela que impede uma credencial escrita num commit de chegar ao GitHub:** a Factory não procura credenciais nos commits, nem confere se a proteção está ligada.
