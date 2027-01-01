@@ -204,7 +204,7 @@ A Factory assumiu este Ticket.
 
 - O pedido foi lido em 2026-12-24 10:00 UTC. O que for escrito ou editado depois disso não entra.
 - Para mudar o pedido: retire a label \`go\`, espere o comentário de cancelamento, corrija o Ticket e ponha a label de novo.
-- Para cancelar: retire a label \`go\` ou feche o Ticket.`,
+- Para cancelar: retire a label \`go\` ou feche o Ticket. O comentário de cancelamento sai depois que o agente para; se o GitHub não disser o que houve com o PR, pode levar meia hora.`,
     ],
   ],
   cancellation: [
@@ -233,8 +233,8 @@ test("a name that comes from outside stays inside its code, in one line", () => 
   expect(quoted("👩".repeat(201))).toBe(`\`${"👩".repeat(200)}\``);
   const label = "go`\n\n@maria";
   const body = bodyOf(effectOf({ ...claim, label }))!;
-  expect(body.split("\n").at(-1)).toBe(
-    "- Para cancelar: retire a label `go @maria` ou feche o Ticket.",
+  expect(body.split("\n").at(-1)).toMatch(
+    /^- Para cancelar: retire a label `go @maria` ou feche o Ticket\. /,
   );
 });
 
