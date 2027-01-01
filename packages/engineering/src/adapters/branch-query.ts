@@ -31,7 +31,7 @@ const queryOf = (folders: readonly string[]) => `
     } }
   }`;
 
-const stateOf = { OPEN: "open", CLOSED: "closed", MERGED: "merged" } as const;
+export const stateOf = { OPEN: "open", CLOSED: "closed", MERGED: "merged" } as const;
 const pullRequest = z.object({
   number: z.int().positive(),
   id: z.string().min(1),

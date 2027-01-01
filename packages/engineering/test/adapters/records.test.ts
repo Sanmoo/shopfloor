@@ -5,6 +5,7 @@ import { failures } from "@factory/shared/work-loop";
 import {
   answersIn,
   changesIn,
+  cycleIn,
   publicationsIn,
   pullRequestsIn,
   steps,
@@ -187,7 +188,13 @@ test("a publication is open until it has an end, and takes its failures with it"
 test("no two units have the same pull request", (t) => {
   const database = databaseFor(t);
   const pullRequests = pullRequestsIn(database, controlledClock("2026-12-26T10:00:00.000Z"));
-  const linked = { number: 7, node: "PR_7", url: "https://x", state: "open" } as const;
+  const linked = {
+    number: 7,
+    node: "PR_7",
+    url: "https://x",
+    state: "open",
+    readAt: null,
+  } as const;
   expect(pullRequests.read("w1")).toBeUndefined();
   for (const unit of ["w1", "w2"]) pullRequests.save(unit, { tip: "c1", linked: null });
   pullRequests.save("w1", { tip: "c1", linked });
@@ -200,4 +207,65 @@ test("no two units have the same pull request", (t) => {
   expect(pullRequests.damaged()).toEqual(["w1"]);
   expect(() => pullRequests.find("w1")).toThrow("the document of w1 cannot be read");
   expect(pullRequests.find("w2")).toEqual({ tip: "c1", linked: null });
+});
+
+test("the ones that a cycle reads are of a unit that goes on, or were merged, and have a record that can be read", (t) => {
+  const database = databaseFor(t);
+  const clock = controlledClock("2026-12-26T10:00:00.000Z");
+  const changes = changesIn(database, clock);
+  const pullRequests = pullRequestsIn(database, clock);
+  const endedAt = "2026-12-26T09:00:00.000Z";
+  const units = {
+    "goes on": { repository: "acme/Shop" },
+    merged: { state: "merged" },
+    closed: { state: "closed", repository: "acme/a" },
+    "ended, and open": { endedAt },
+    "ended, and merged": { endedAt, state: "merged" },
+    "only the branch": { node: null },
+    damaged: {},
+  } as const;
+  for (const [unit, other] of Object.entries(units)) {
+    const { node, state, ...rest } = { node: `PR of ${unit}`, state: "open" as const, ...other };
+    changes.create(unit, { ...change, branch: unit, ...rest });
+    const linked = node === null ? null : { number: 1, node, url: "x", state, readAt: null };
+    pullRequests.save(unit, { tip: "c1", linked });
+  }
+  database.transaction((db) =>
+    db.run("UPDATE pull_requests SET document = 'x' WHERE id = 'damaged'"),
+  );
+  const followed = (unit: string, repository = "acme/app") => ({
+    unit,
+    node: `PR of ${unit}`,
+    repository,
+  });
+  // The ones of a repository together.
+  expect(pullRequests.followed()).toEqual([
+    followed("closed", "acme/a"),
+    followed("ended, and merged"),
+    followed("merged"),
+    followed("goes on", "acme/shop"),
+  ]);
+});
+
+test("the last cycle, with what failed in it", (t) => {
+  const cycles = cycleIn(databaseFor(t));
+  expect(cycles.find()).toEqual({
+    startedAt: null,
+    trouble: null,
+    apart: {},
+    division: null,
+  });
+  const trouble = { failures: 2, retryAt: "2026-12-26T10:02:00.000Z" };
+  for (const cycle of [
+    {
+      startedAt: "2026-12-26T10:00:00.000Z",
+      trouble,
+      apart: { "acme/app": trouble },
+      division: null,
+    },
+    { startedAt: "2026-12-26T10:01:00.000Z", trouble: null, apart: {}, division: trouble },
+  ]) {
+    cycles.save(cycle);
+    expect(cycles.find()).toEqual(cycle);
+  }
 });

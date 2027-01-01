@@ -2,6 +2,7 @@ import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/t
 import type {
   AnswerRecords,
   ChangeRepository,
+  CycleRecords,
   Inspected,
   InspectionRequest,
   OwnPullRequestRepository,
@@ -10,6 +11,7 @@ import type {
   Ready,
   RepositoryRecords,
 } from "../../src/application/ports.ts";
+import type { Cycle } from "../../src/domain/cycle.ts";
 import type { Change, Outcome } from "../../src/domain/change.ts";
 import { isOwing } from "../../src/domain/episode.ts";
 import type { OwnPullRequest } from "../../src/domain/own-pull-request.ts";
@@ -119,9 +121,10 @@ export function publicationsInMemory(
   };
 }
 
-/** `kept`: by the unit. */
+/** `kept` and `changes`: by the unit. */
 export function pullRequestsInMemory(
   kept: Map<string, OwnPullRequest>,
+  changes: ReadonlyMap<string, Change>,
   writes: Writes,
 ): Omit<OwnPullRequestRepository, "damaged"> {
   function find(unit: string) {
@@ -134,6 +137,29 @@ export function pullRequestsInMemory(
     save(unit, own) {
       reach(writes);
       kept.set(unit, own);
+      writes.done += 1;
+    },
+    followed() {
+      reach(writes);
+      const all = [...kept].flatMap(([unit, { linked }]) => {
+        const { repository, endedAt } = changes.get(unit)!;
+        const isRead = linked && (endedAt === null || linked.state === "merged");
+        return isRead ? [{ unit, node: linked.node, repository: repository.toLowerCase() }] : [];
+      });
+      return all.toSorted((one, other) => one.repository.localeCompare(other.repository));
+    },
+  };
+}
+
+export function cycleInMemory(kept: { cycle: Cycle }, writes: Writes): CycleRecords {
+  return {
+    find() {
+      reach(writes);
+      return kept.cycle;
+    },
+    save(cycle) {
+      reach(writes);
+      kept.cycle = cycle;
       writes.done += 1;
     },
   };

@@ -36,7 +36,7 @@ readinessSituationContractTests("real", async (t) => {
     // From the records, and `publish-activity.test.ts` proves how they come to be so.
     async publish() {
       const url = "https://github.com/acme/shop/pull/7";
-      const linked = { number: 7, node: "PR_7", url, state: "open" } as const;
+      const linked = { number: 7, node: "PR_7", url, state: "open", readAt: null } as const;
       pullRequestsIn(database, clock).save(w1, { tip: "c1", linked });
     },
   };

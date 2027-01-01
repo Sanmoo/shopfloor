@@ -2,8 +2,9 @@ import type { Around, ChangeAroundActivity } from "@factory/execution/api/change
 import type { ActivityRef, ToolAnswer, ToolCall } from "@factory/execution/api/types";
 import type { DeclarationFile } from "@factory/resources/api/types";
 import type { Change, Outcome } from "../domain/change.ts";
+import type { Cycle, Followed, Reading } from "../domain/cycle.ts";
 import type { CheckoutState, Faults, TipsRead } from "../domain/inspection.ts";
-import type { OwnPullRequest } from "../domain/own-pull-request.ts";
+import type { OwnPullRequest, Sighting } from "../domain/own-pull-request.ts";
 import type { Publication } from "../domain/publication.ts";
 import type { PullRequest } from "../domain/pull-request.ts";
 import type { Repository, RepositoryIdentity } from "../domain/repository.ts";
@@ -52,8 +53,16 @@ export type OwnPullRequestRepository = {
   read(unit: string): OwnPullRequest | "damaged" | undefined;
   /** Creates it, or takes the place of what was there. Throws if another unit has the same pull request. */
   save(unit: string, own: OwnPullRequest): void;
+  /** The ones that a cycle reads: of a unit that goes on, or already merged. By the repository. Without the ones whose record cannot be read. */
+  followed(): readonly Followed[];
   /** The units whose record cannot be read. */
   damaged(): readonly string[];
+};
+
+/** Of the last cycle. */
+export type CycleRecords = {
+  find(): Cycle;
+  save(cycle: Cycle): void;
 };
 
 /** One request for the Declaration of an attempt. */
@@ -190,6 +199,27 @@ export type CodeHost = {
     /** Nobody knows whether it was created. */
     | { readonly kind: "uncertain" }
   >;
+};
+
+/** What became of the pull requests of the Factory on GitHub. */
+export type PullRequestReadings = {
+  /**
+   * One request, for up to 25. `found`: by the node, the ones that came whole. Nobody knows anything new of one that is not there: it did
+   * not go away, and it did not change.
+   */
+  read(
+    nodes: readonly string[],
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "read"; readonly found: ReadonlyMap<string, Sighting> }
+    | Exclude<Reading, { readonly kind: "read" }>
+  >;
+  /** `hourlyCeiling`: in points. null: nobody measured one so large. */
+  cycleEnded(cycle: {
+    readonly startedAt: string;
+    readonly endedAt: string;
+    readonly hourlyCeiling: number | null;
+  }): void;
 };
 
 /** The branch of a repository of GitHub. An abort is a failure. */
