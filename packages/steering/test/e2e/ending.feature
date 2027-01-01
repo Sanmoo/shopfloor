@@ -18,6 +18,12 @@ Funcionalidade: Cancelar, entregar e encerrar
     Então o Ticket diz que o Trabalho foi cancelado, com o PR que ficou aberto
     E Engenharia e Execução sabem do fim da Unidade
     E o Trabalho está: `cancelado: a Factory não cuida mais deste Trabalho`
+    Quando alguém põe a label de volta, e Engenharia falha na primeira pergunta
+    Então o Ticket não entra: `previous-pr-open`
+    Quando o registro do Trabalho se estraga em Engenharia
+    Então o Ticket espera: `a Factory não conseguiu ler o que o Trabalho w1 deixou`
+    Quando o registro volta a ser o que era, e alguém fecha o PR
+    Então o Ticket entra de novo, em outro Trabalho
 
   Cenário: Alguém tira a label, e fecha o Ticket antes de o agente parar
     Quando alguém tira a label do Ticket

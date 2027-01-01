@@ -6,7 +6,7 @@ import { textOf } from "@factory/shared/clock";
 import { scenarios } from "@factory/shared/scenarios";
 import { expect, type TestContext, vi } from "vitest";
 import type { Work } from "../../src/domain/work/work.ts";
-import { idOf } from "../application/installation.ts";
+import { idOf, label } from "../application/installation.ts";
 import { spent } from "../runs.ts";
 import { runningFor } from "./running.ts";
 
@@ -86,6 +86,21 @@ scenarios(import.meta.filename, begin, {
     issue.isOpen = false;
     await pass();
   },
+  "alguém põe a label de volta, e Engenharia falha na primeira pergunta": async (place) => {
+    const { world, issue, clock, engineering, logged, until } = place;
+    const read = vi.spyOn(engineering.pullRequestIntegration, "read");
+    read.mockRejectedValueOnce(new Error("it broke"));
+    world.label(issue, label, textOf(clock.now()));
+    await until(() => expect(logged).toMatchObject([{ code: "previous-not-read" }]));
+  },
+  "o registro do Trabalho se estraga em Engenharia": ({ engineering, unit, show }) => {
+    show({ kind: "inconclusive" });
+    engineering.changeSituation.kept.set(unit, "unreadable");
+  },
+  "o registro volta a ser o que era, e alguém fecha o PR": ({ engineering, unit, show }) => {
+    engineering.changeSituation.kept.set(unit, sampleChange());
+    show({ kind: "closed" });
+  },
   "alguém integra o PR, e o merge fecha o Ticket, e ninguém consegue ler o PR": async ({
     issue,
     show,
@@ -137,6 +152,16 @@ A label \`ready-for-agent\` foi retirada.
     await seen(() => expect(execution.runUnits.ended.has(unit)).toBe(true));
     expect(engineering.workUnits.endOf(unit)).toBe(execution.runUnits.ended.get(unit));
   },
+  "o Ticket não entra: {code}": ({ ticketOf, issue, until }, code) =>
+    until(() => expect(ticketOf(issue)!.evaluation?.refusals).toMatchObject([{ code }])),
+  "o Ticket espera: {code}": ({ ticketOf, issue, until }, text) =>
+    until(() =>
+      expect(ticketOf(issue)!.evaluation?.waits).toMatchObject({
+        text: expect.stringContaining(`${text}; nova tentativa em 2026-12-26 `),
+      }),
+    ),
+  "o Ticket entra de novo, em outro Trabalho": ({ ticketOf, issue, until }) =>
+    until(() => expect(ticketOf(issue)!.open).toMatchObject({ cycle: 2 })),
   "a label sai do Ticket, e ele não diz que foi cancelado": async ({ issue, said, until }) => {
     await until(() => expect(issue.labels).toEqual([]));
     expect(said()).toEqual([]);

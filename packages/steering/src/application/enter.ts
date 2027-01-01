@@ -8,6 +8,7 @@ import {
   admitted,
   asksNow,
   evaluated,
+  isHeldByPrevious,
   isOfOtherHistory,
   mayStillEnter,
   mostComments,
@@ -16,16 +17,19 @@ import {
   type Outcome,
   refusalIn,
   unknownSource,
+  type Unread,
   unread,
 } from "../domain/ticket/entry.ts";
 import { hasLabel } from "../domain/ticket/observation.ts";
 import { capture, type Captured, type WrittenComment } from "../domain/ticket/request.ts";
 import { type Binding, isRecorded, type Ticket } from "../domain/ticket/ticket.ts";
 import { later, type Refusal } from "../domain/trouble.ts";
+import { isDelivered } from "../domain/work/outcome.ts";
 import { outsiderIn } from "./authorship.ts";
 import { readAllComments } from "./comments.ts";
 import { type Found, sightingOf } from "./observe.ts";
-import type { Contents, CycleRecords, TicketRepository, Tracker } from "./ports.ts";
+import type { Contents, CycleRecords, TicketRepository, Tracker, WorkRepository } from "./ports.ts";
+import type { createPrevious } from "./previous.ts";
 import { judge, teamOf } from "./team.ts";
 import { readTicket } from "./ticket.ts";
 
@@ -68,6 +72,8 @@ const mayBeAfter = ({ updatedAt }: WrittenComment, readAt: string): boolean =>
 /** Evaluates whether a ticket may enter and, if it may, captures the request and opens the unit. One at a time in the Installation. */
 export function createEnter(deps: {
   readonly tickets: TicketRepository;
+  readonly works: WorkRepository;
+  readonly readPrevious: ReturnType<typeof createPrevious>;
   readonly records: CycleRecords;
   readonly tracker: Tracker;
   readonly contents: Contents;
@@ -76,7 +82,8 @@ export function createEnter(deps: {
   readonly definitionBinding: DefinitionBinding;
   readonly now: () => string;
 }): (id: string, signal: AbortSignal) => Promise<{ readonly waitSeconds: number } | undefined> {
-  const { tickets, records, tracker, contents, definitionContent, definitionBinding, now } = deps;
+  const { tickets, works, records, tracker, contents, definitionContent, definitionBinding, now } =
+    deps;
 
   const isWithheld = async () =>
     (await deps.operatingCondition.check({ act: "accept" })).kind === "withheld";
@@ -97,32 +104,46 @@ export function createEnter(deps: {
     return isKnown && cycle.definition === definition.version ? source!.name : null;
   }
 
+  /** What is in the way, in the ticket or left by other Works of it. null: nothing. */
+  async function findObstacle(
+    id: string,
+    ticket: Ticket,
+    { item, body, comments }: Whole,
+    written: readonly WrittenComment[],
+    signal: AbortSignal,
+  ): Promise<Outcome | Unread | null> {
+    const knowsUnit = (unit: string) => tickets.knowsUnit(unit);
+    const refusal = refusalIn({
+      hasSubIssues: item.hasSubIssues,
+      foreignPullRequest: item.page.foreignPullRequest,
+      hasOtherHistory: written.some((comment) => isOfOtherHistory(comment, ticket, knowsUnit)),
+      comments,
+    });
+    const found = refusal ?? (await deps.readPrevious(id, body, signal));
+    if (found === null || "kind" in found) return found;
+    // What only this reading saw may be corrected before the next cycle, which would show nothing new.
+    const isSeen = isRecorded(ticket, sightingOf(item, ticket.source));
+    return { ...found, isOfCycle: found.isOfCycle || !isSeen };
+  }
+
   /** What the whole ticket says, and the request, when nothing in it prevents the entry. */
   async function read(
+    id: string,
     ticket: Ticket,
     whole: Whole,
     binding: Candidate["binding"],
     signal: AbortSignal,
-  ): Promise<Outcome | Candidate | Refusal> {
+  ): Promise<Outcome | Candidate | Unread> {
     const { item, body, comments, lastComment } = whole;
-    const { reference, title, url, foreignPullRequest } = item.page;
+    const { reference, title, url } = item.page;
     const name = reference.slice(0, reference.lastIndexOf("#"));
     const place = { name, number: item.number, purpose: "on-demand", signal } as const;
     const isToRead = comments > 0 && comments <= mostComments;
     const written = isToRead ? await readAllComments(tracker, place, whole) : [];
     if ("kind" in written) return written;
 
-    const knowsUnit = (unit: string) => tickets.knowsUnit(unit);
-    const refusal = refusalIn({
-      hasSubIssues: item.hasSubIssues,
-      foreignPullRequest,
-      hasOtherHistory: written.some((comment) => isOfOtherHistory(comment, ticket, knowsUnit)),
-      comments,
-      body,
-    });
-    // What only this reading saw may be corrected before the next cycle, which would show nothing new.
-    const isSeen = isRecorded(ticket, sightingOf(item, ticket.source));
-    if (refusal) return { ...refusal, isOfCycle: !isSeen };
+    const obstacle = await findObstacle(id, ticket, whole, written, signal);
+    if (obstacle) return obstacle;
     const isOfTeam = teamOf(tracker, place);
     const opened = await outsiderIn(whole.authorship, binding.label, isOfTeam);
     if (!("outsider" in opened)) return opened;
@@ -162,6 +183,12 @@ export function createEnter(deps: {
     if (obstacle) return obstacle;
     const source = sourceIn(definition!, id, ticket);
     if (source === null) return unknownSource;
+    const left = isHeldByPrevious(ticket, definition!.version)
+      ? await deps.readPrevious(id, null, signal)
+      : null;
+    const settle = <Found extends object>(found: Found | Unread) =>
+      "kind" in found ? unread(ticket, found, startedAt) : found;
+    if (left) return settle(left);
 
     const whole = await tracker.readIssue({ node: ticket.node, signal });
     if (whole.kind !== "read") return unread(ticket, whole, startedAt);
@@ -170,9 +197,13 @@ export function createEnter(deps: {
     const isAsked =
       item.isOpen && item.repository === ticket.source && hasLabel(item.labels, binding.label);
     if (!isAsked) return nothingToEvaluate;
-    const found = await read(ticket, whole, binding, signal);
-    return "kind" in found ? unread(ticket, found, startedAt) : found;
+    const found = await read(id, ticket, whole, binding, signal);
+    return settle(found);
   }
+
+  /** Engineering may have told it while the rest was read, and the ticket did not hear it yet. */
+  const isAnyDelivered = (id: string): boolean =>
+    works.ofTicket(id).some(({ work }) => work !== "damaged" && isDelivered(work));
 
   /** null: it entered. */
   async function admit(
@@ -187,7 +218,7 @@ export function createEnter(deps: {
     const bound = await definitionBinding.whileApplied(async ({ version, commit }) => {
       if (version !== binding.definition) return false;
       // Nothing waits from here on.
-      if (!mayStillEnter(readTicket(tickets, id), ticket)) return false;
+      if (!mayStillEnter(readTicket(tickets, id), ticket) || isAnyDelivered(id)) return false;
       const admission = {
         ...sightingOf(item, ticket.source),
         binding: { ...binding, commit },

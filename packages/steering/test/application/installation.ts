@@ -19,6 +19,7 @@ import { createIntegration } from "../../src/application/integration.ts";
 import { createListening } from "../../src/application/listen.ts";
 import { createObserve } from "../../src/application/observe.ts";
 import { createPay } from "../../src/application/pay.ts";
+import { createPrevious } from "../../src/application/previous.ts";
 import { createRecover } from "../../src/application/recover.ts";
 import { createRunAuthorization } from "../../src/application/run-authorization.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
@@ -81,6 +82,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
   const files = new Map<string, string>();
   const others = neighbors();
   let ids = 0;
+  /** Each time that what the other Works of a ticket left could not be read, and why. */
+  const notRead: [ticket: string, why: string][] = [];
   const apply = (digit: string, wanted: Readonly<Record<string, string>>) => {
     const definition = definitionOf(digit, wanted);
     definitionContent.keep(definition);
@@ -123,8 +126,14 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const contest = createContest({ ...shared, newId });
     const start = createStart({ ...shared, contents, evaluate });
     const integration = createIntegration(shared);
+    const readPrevious = createPrevious({
+      ...shared,
+      integration,
+      onFailure: (ticket, error) => void notRead.push([ticket, String(error)]),
+    });
     const enter = createEnter({
       ...shared,
+      readPrevious,
       tracker,
       contents,
       definitionContent,
@@ -265,6 +274,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     definitionContent,
     definitionBinding,
     files,
+    notRead,
     ...others,
     apply,
     create,

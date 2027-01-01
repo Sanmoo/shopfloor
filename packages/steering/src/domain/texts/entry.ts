@@ -5,6 +5,9 @@ import { quoted } from "./parts.ts";
 /** Why a ticket may not enter, with what the team does about it. */
 export type Reason = Fact & { readonly howToRetry: string };
 
+/** Of a canceled Work of the same ticket. */
+type PreviousPullRequest = { readonly cycle: number; readonly url: string };
+
 const alone = "A Factory confere de novo sozinha. Não mexa na label.";
 const another = "Abra outro Ticket.";
 
@@ -12,6 +15,21 @@ export const refusals = {
   alreadyDelivered: (pullRequestUrl: string): Reason => ({
     code: "already-delivered",
     text: `Este Ticket já foi entregue pelo PR ${pullRequestUrl}. Para uma demanda nova, abra outro Ticket.`,
+    howToRetry: another,
+  }),
+  previousOpen: ({ cycle, url }: PreviousPullRequest): Reason => ({
+    code: "previous-pr-open",
+    text: `O PR ${url}, do Trabalho w${cycle} cancelado, continua aberto. Feche-o para a Factory começar de novo. Se ele for integrado, o Ticket conta como entregue.`,
+    howToRetry: alone,
+  }),
+  previousUncertain: (cycle: number): Reason => ({
+    code: "previous-publish-uncertain",
+    text: `A Factory ainda não sabe se o Trabalho w${cycle} chegou a publicar um PR. Quem administra a Instalação resolve pela CLI.`,
+    howToRetry: alone,
+  }),
+  previousUnknown: ({ cycle, url }: PreviousPullRequest): Reason => ({
+    code: "previous-integration-unknown",
+    text: `O PR ${url}, do Trabalho w${cycle}, foi integrado, e a Factory não conseguiu confirmar em que branch. Para uma demanda nova, abra outro Ticket.`,
     howToRetry: another,
   }),
   hasSubIssues: {
@@ -67,6 +85,14 @@ export const waits = {
     code: "label-being-removed",
     text: "a Factory ainda está retirando a label do ciclo anterior",
   },
+  previousUndetermined: (cycle: number): Fact => ({
+    code: "integration-undetermined",
+    text: `a Factory confere se o PR de w${cycle} foi integrado`,
+  }),
+  previousUnread: (cycle: number, retryAt: string): Fact => ({
+    code: "reading-failed",
+    text: `a Factory não conseguiu ler o que o Trabalho w${cycle} deixou; nova tentativa em ${showInstant(retryAt, "UTC")}`,
+  }),
   readingFailed: (retryAt: string): Fact => ({
     code: "reading-failed",
     text: `a leitura do Ticket falhou; nova tentativa em ${showInstant(retryAt, "UTC")}`,
