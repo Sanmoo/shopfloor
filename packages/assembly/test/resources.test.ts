@@ -89,22 +89,22 @@ test("without the database of Resources, nothing starts nor acts, and no view se
   expect(await line("factory status")).toMatchObject({
     code: 3,
     out: `\
-${stopped}
-
 Release      0.1.0
 Controlador  nunca partiu
   factory run
+
+INSTALAÇÃO
+Configuração  revisão 1
+Definição     nenhuma
 
 ESPERA UMA PESSOA
 O quê      Situação                   Desde
 Definição  não há Definição aplicada  —
   factory definition check
 
-${unavailable}
+${stopped}
 
-INSTALAÇÃO
-Configuração  revisão 1
-Definição     nenhuma
+${unavailable}
 `,
   });
 });

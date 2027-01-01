@@ -5,16 +5,7 @@ import {
   type TicketMoment,
 } from "@factory/steering/api-test/ticket-situation";
 import { describe, expect, test } from "vitest";
-import {
-  damaged,
-  facts,
-  failing,
-  installation,
-  stopped,
-  table,
-  unavailable,
-  waiting,
-} from "./queries.ts";
+import { damaged, facts, failing, installation, stopped, table, waiting } from "./queries.ts";
 
 const damagedTicket = damaged(
   "O registro do Ticket acme/app#41 está estragado. Siga «Registro estragado», no guia de instalação.",
@@ -335,7 +326,7 @@ describe("in the status", () => {
           ["acme/app#42", "2026-12-26 04:00 -03:00", "Veio depois. Abra outro Ticket."],
         ],
       );
-    const shown = async () => (await views().status()).view.blocks.slice(1, -1);
+    const shown = async () => (await views().status()).view.blocks.slice(2);
     expect(await shown()).toEqual([refused("Espera uma pessoa")]);
     resourceFailures.kept = { failures: [], unreadable: [{ what: "a Imagem", id: "I1" }] };
     expect(await shown()).toEqual([
@@ -394,6 +385,6 @@ describe("in the status", () => {
     const seen = { Vagas: "0 de 1", "Fontes lidas em": said };
     expect((await views().status()).view.blocks[0]).toEqual(facts(null, { ...begin, ...seen }));
     const { view } = await views(failing["installation-view.view"]).status();
-    expect(view.blocks.slice(0, 2)).toEqual([unavailable(), facts(null, seen)]);
+    expect(view.blocks[0]).toEqual(facts(null, seen));
   });
 });

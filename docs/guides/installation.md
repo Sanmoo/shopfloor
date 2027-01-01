@@ -342,10 +342,11 @@ Daí em diante:
    ```
 
    ```text
-   O Controlador está parado. Isto é o que estava gravado.
-
-   Release      0.1.0
+   Release          0.1.0
+   Controlador      parado desde 2026-12-30 09:12 UTC
    …
+
+   O Controlador está parado. Isto é o que estava gravado.
    ```
 
 2. Encerre os registros, ainda com a Release antiga. Se algo falta, a resposta diz o quê, e nada muda: inicie de novo, resolva e repita desde o passo 1. Se falta confirmar algo num repositório que não existe mais, ou de onde o App saiu, tire a fonte dele da Definição, e aplique-a.
