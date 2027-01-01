@@ -4,7 +4,7 @@ Para quem instala a Factory e cuida dela numa máquina. Os comandos do dia a dia
 
 A **Factory** transforma Tickets, que são issues do GitHub, em PRs. Ela roda na sua máquina, os agentes escrevem o código, e uma pessoa revisa e faz o merge.
 
-**O que esta Release já faz:** instala, confere e aplica a configuração e a Definição, inicia, mostra a situação e para. Ela ainda não lê Tickets, não chama agentes e não acessa a Lizard. No GitHub, só lê a Definição. Os capítulos do que falta dizem «Ainda não está nesta Release.»
+**O que esta Release já faz:** instala, confere e aplica a configuração e a Definição, inicia, mostra a situação e para. Ela ainda não lê Tickets, não chama agentes e não acessa a Lizard. No GitHub, só lê a Definição e os alvos dela. Os capítulos do que falta dizem «Ainda não está nesta Release.»
 
 | Palavra         | O que é                                                                             |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -146,7 +146,7 @@ Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de se
 
 ## O `config.yaml`
 
-`factory setup` deixa em branco o que só você sabe. Antes de preencher, siga [O GitHub App](#o-github-app) e [A conta da Lizard](#a-conta-da-lizard): é de lá que vem quase tudo. **Para só experimentar esta Release,** os valores do exemplo abaixo bastam: nada confere a Lizard, e o App só é usado para ler uma Definição que está no GitHub.
+`factory setup` deixa em branco o que só você sabe. Antes de preencher, siga [O GitHub App](#o-github-app) e [A conta da Lizard](#a-conta-da-lizard): é de lá que vem quase tudo. **Para só experimentar esta Release,** os valores do exemplo abaixo bastam para iniciar e parar: nada confere a Lizard. Para conferir e aplicar uma Definição, o App tem de ser de verdade, porque a Factory lê os alvos no GitHub.
 
 `version`, `definition.apply` e, em `sandboxProviders`, `name`, `type` e `capacity` já vêm preenchidos. Não os mude, menos o `name`, se quiser. Faltam estes:
 
@@ -552,7 +552,7 @@ Não é preciso reiniciar nada. Corrigida a chave ou a cota, a Factory percebe e
 | O Provedor … recusou a chave.                            | O mesmo                                                      |
 | A chave do Provedor … é de outra conta.                  | O mesmo                                                      |
 
-`factory records close` mostra as mesmas linhas, e mais «Um Trabalho ainda a ocupa.», de uma Vaga que não foi devolvida. Ali, o Controlador está parado: inicie-o de novo para que ele termine o que falta.
+`factory records close` mostra as mesmas linhas, e mais «Um Trabalho ainda a ocupa.», de uma Vaga que não foi devolvida, e «O Trabalho não terminou.», com o que fazer. Ali, o Controlador está parado: inicie-o de novo para que ele termine o que falta.
 
 **Antes de desligar a máquina, rode `factory stop` e espere `factory status` dizer «parado».** Quem encerra as Sandboxes é só a Factory: se ela é morta à força, uma que esteja ligada segue assim, e cobrada, até a partida seguinte.
 
@@ -574,7 +574,7 @@ A Factory encerra cada Sandbox que cria. Duas coisas podem ficar, e só você as
 
 Os comandos dos agentes rodam numa Sandbox, e quem diz o que há dentro dela é um `Dockerfile` seu, um para cada alvo: o sistema, o `git`, a linguagem e as ferramentas do projeto. Com ele, a Factory constrói na Lizard uma **Imagem**, que é de onde nasce cada Sandbox do alvo.
 
-Esta Release ainda não cria Sandboxes. Mas você já pode escrever o `Dockerfile` e conferi-lo na sua máquina. Para isso, ela precisa do Docker.
+Esta Release ainda não cria Sandboxes, mas `factory definition check` já recusa um alvo sem o `Dockerfile`. Você pode conferi-lo antes, na sua máquina. Para isso, ela precisa do Docker.
 
 ### Escrever e conferir o `Dockerfile`
 
