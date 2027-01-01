@@ -5,6 +5,7 @@ import type { ProviderUsage } from "@factory/administration/api/provider-usage";
 import type { TimeZone } from "@factory/administration/api/time-zone";
 import type { DefinitionStatus } from "@factory/definition/api/definition-status";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
+import type { EngineeringFailures } from "@factory/engineering/api/engineering-failures";
 import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { ExecutionFailures } from "@factory/execution/api/execution-failures";
 import type { RunHistory } from "@factory/execution/api/run-history";
@@ -23,7 +24,7 @@ import type { Views } from "./api/views.ts";
 import { configuration, configurationHistory } from "./configuration.ts";
 import { definition, definitionHistory } from "./definition.ts";
 import { images } from "./images.ts";
-import { problems } from "./problems.ts";
+import { problems, unitsIn } from "./problems.ts";
 import { quota } from "./quota.ts";
 import { readingWith, screensOver } from "./screen.ts";
 import { status } from "./status.ts";
@@ -48,6 +49,7 @@ export function createQueries(deps: {
   readonly resourceFailures: ResourceFailures;
   readonly executionFailures: ExecutionFailures;
   readonly steeringFailures: SteeringFailures;
+  readonly engineeringFailures: EngineeringFailures;
   readonly ticketSituation: TicketSituation;
   readonly runSituation: RunSituation;
   readonly runHistory: RunHistory;
@@ -74,6 +76,7 @@ export function createQueries(deps: {
       read("administration-failures.list", () => administrationFailures.list()),
       read("execution-failures.list", () => executionFailures.list()),
       read("steering-failures.list", () => deps.steeringFailures.list()),
+      read("engineering-failures.list", () => deps.engineeringFailures.list()),
     ]);
   const listed = (source: string | null) =>
     read("ticket-situation.list", () => ticketSituation.list({ source }));
@@ -81,6 +84,14 @@ export function createQueries(deps: {
     read("ticket-situation.read", () => ticketSituation.read({ ticket: written }));
   const worksIn = (state: "active" | "ended" | "needs-person", limit: number | null) =>
     read("work-situation.list", () => deps.workSituation.list({ state, limit }));
+  const workOf = (unit: string) =>
+    read("work-situation.read", () => deps.workSituation.read({ unit }));
+  async function foundAndCited() {
+    const all = await found();
+    const units = [...new Set(unitsIn(all))];
+    const cited = await Promise.all(units.map(async (unit) => [unit, await workOf(unit)] as const));
+    return { found: all, cited: new Map(cited) };
+  }
   /** Only the lists, which cost the same with one Work and with a hundred. */
   async function worksNow() {
     const [needsPerson, active, ended] = await Promise.all([
@@ -92,7 +103,7 @@ export function createQueries(deps: {
   }
   async function partsOfWork(unit: string) {
     const [situation, change, readiness, resources] = await Promise.all([
-      read("work-situation.read", () => deps.workSituation.read({ unit })),
+      workOf(unit),
       read("change-situation.read", () => deps.changeSituation.read({ unit })),
       read("readiness-situation.read", () => deps.readinessSituation.read({ unit })),
       read("owner-resources.read", () =>
@@ -124,7 +135,7 @@ export function createQueries(deps: {
           ]),
         status,
       ),
-      problems: screen(found, problems),
+      problems: screen(foundAndCited, problems),
       tickets: ({ source }) =>
         screen(
           () => listed(source),

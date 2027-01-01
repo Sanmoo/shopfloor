@@ -1,7 +1,8 @@
 import type { Issue } from "@factory/resources/api/resource-attention";
 import { failureMoments } from "@factory/steering/api-test/steering-failures";
+import { sampleUnit, sampleWork } from "@factory/steering/api-test/work-situation";
 import { expect, test } from "vitest";
-import { damaged, installation, note, stopped, table } from "./queries.ts";
+import { damaged, failing, installation, note, stopped, table, unavailable } from "./queries.ts";
 
 const id = "5c1e7f0a-3b52-4a7e-9d0c-6f1b2e8a4d10";
 const defect = {
@@ -61,6 +62,7 @@ test("everything that may stop, each with what solves it, without a Controller",
     ],
   };
   const notice = { object: "changes/resources", operation: "announce", times: 1, exhausted: false };
+  contracts.workSituation.kept.set("W1", sampleWork({ cycle: 1 }));
   administrationFailures.kept = [{ ...defect, ...notice }];
   const text = "Um processo de agente não comprovou a parada. Encerre o processo na máquina.";
   contracts.executionFailures.kept = {
@@ -77,6 +79,12 @@ test("everything that may stop, each with what solves it, without a Controller",
     ],
     unreadable: failureMoments["the ticket is damaged"].unreadable,
   };
+  contracts.engineeringFailures.kept = {
+    failures: [{ ...defect, object: "repository/777", operation: "copy" }],
+    unreadable: [{ what: "a Mudança", id: "W4" }],
+  };
+
+  const [unreadable] = failureMoments["the ticket is damaged"].unreadable;
 
   const { view } = await contracts.views().problems();
   expect(view).toEqual({
@@ -96,7 +104,7 @@ test("everything that may stop, each with what solves it, without a Controller",
           ],
           [
             "Uma Sandbox pode continuar ligada.",
-            "W1",
+            "acme/app#41 w1",
             "2026-12-26 05:40 -03:00",
             "Encerre a Sandbox.",
           ],
@@ -113,7 +121,7 @@ test("everything that may stop, each with what solves it, without a Controller",
         ["O quê", "O que parou", "Desde", "Motivo"],
         [
           [
-            "acme/app#41",
+            "acme/app#41 w2",
             "pedir a Vaga",
             "2026-12-26 03:10 -03:00",
             "pedir a Vaga parou: a identidade já foi usada com outro conteúdo",
@@ -135,8 +143,18 @@ test("everything that may stop, each with what solves it, without a Controller",
           ["a Sandbox", "S2"],
           ["a Imagem", "I1"],
           ["a Execução do processo", "r2"],
+          ["a Mudança", "W4"],
           ["o Ticket `acme/app#41`", "github:1:41"],
         ],
+        {
+          next: [
+            null,
+            null,
+            "factory work W3",
+            "factory work W4",
+            unreadable.units.map((unit) => `factory work ${unit}`),
+          ],
+        },
       ),
       damaged("Siga «Registro estragado», no guia de instalação."),
       defects(
@@ -157,11 +175,55 @@ test("everything that may stop, each with what solves it, without a Controller",
           "2026-12-26 07:15 -03:00",
           "Error: broken",
         ],
+        ["Engenharia", "repository/777", "copy", "6", "2026-12-26 07:15 -03:00", "Error: broken"],
         ["Condução", "contest", "choose", "6", "2026-12-26 07:15 -03:00", "Error: broken"],
       ),
       note("Consulte o registro do Controlador. Depois da correção, a Factory tenta sozinha."),
     ],
   });
+});
+
+test("without Steering, a Work goes by its unit, and the view is not whole", async () => {
+  const { executionFailures, logged, views } = installation();
+  const one = { unit: sampleUnit, since: "2026-12-26T08:50:00.000Z", text: "Encerre." };
+  executionFailures.kept = {
+    failures: [],
+    unconfirmed: [
+      { ...one, invocation: "i1" },
+      { ...one, invocation: "i2" },
+    ],
+    unreadable: [],
+  };
+  const { view } = await views(failing["work-situation.read"]).problems();
+  const rest = [sampleUnit, "Encerre.", "2026-12-26 05:50 -03:00"];
+  expect(view).toEqual({
+    complete: false,
+    blocks: [
+      table(
+        "Agentes sem fim confirmado",
+        ["Invocação", "De quem", "O que fazer", "Desde"],
+        [
+          ["i1", ...rest],
+          ["i2", ...rest],
+        ],
+      ),
+      unavailable("Condução"),
+    ],
+  });
+  // Each Work is read once.
+  expect(logged).toHaveLength(1);
+});
+
+test("with the records closed, no line that they refuse", async () => {
+  const { installationView, steeringFailures, views } = installation();
+  installationView.closedAt = "2026-12-26T18:00:00.000Z";
+  steeringFailures.kept = {
+    ...steeringFailures.kept,
+    ...failureMoments["GitHub refused an effect"],
+  };
+  const { view } = await views().problems();
+  expect(JSON.stringify(view)).toContain("Resource not accessible by integration");
+  expect(JSON.stringify(view)).not.toContain("check");
 });
 
 test("a defect that the Factory still repeats asks for nobody", async () => {

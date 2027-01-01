@@ -12,6 +12,7 @@ import {
   readinessSituationStandIn,
   sampleReadiness,
 } from "@factory/engineering/api-test/readiness-situation";
+import { engineeringFailuresStandIn } from "@factory/engineering/api-test/engineering-failures";
 import { executionFailuresStandIn } from "@factory/execution/api-test/execution-failures";
 import { runHistoryStandIn, sampleHistory } from "@factory/execution/api-test/run-history";
 import { runSituationStandIn } from "@factory/execution/api-test/run-situation";
@@ -51,6 +52,7 @@ export function installation() {
     resourceFailures: resourceFailuresStandIn(),
     executionFailures: executionFailuresStandIn(),
     steeringFailures: steeringFailuresStandIn(),
+    engineeringFailures: engineeringFailuresStandIn(),
     ticketSituation: ticketSituationStandIn(),
     runSituation: runSituationStandIn(),
     runHistory: runHistoryStandIn(),
@@ -123,6 +125,7 @@ export const failing = {
   "resource-attention.list": { resourceAttention: { list: fail } },
   "resource-failures.list": { resourceFailures: { list: fail } },
   "execution-failures.list": { executionFailures: { list: fail } },
+  "engineering-failures.list": { engineeringFailures: { list: fail } },
   "steering-failures.list": { steeringFailures: { list: fail } },
   "ticket-situation.list": { ticketSituation: { read: fail, list: fail } },
   "ticket-situation.read": { ticketSituation: { read: fail, list: fail } },
