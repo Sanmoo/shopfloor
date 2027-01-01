@@ -2,8 +2,8 @@ export type WorkUnits = {
   /**
    * Registers a Work before its first run and fixes the name of its branch for good. Reads the target from the bound version, never from the
    * provider. The same content again gives the same answer; other content, `conflict`. `ticketSlug` and `unit` have only `[A-Za-z0-9-]`, and
-   * `unit`, at least 8 characters. `footer`: the reference to the ticket, the last line of the description of the pull request.
-   * `name-taken`: another unit of the repository has that branch name. `definition-unreadable`: nothing was recorded; ask again when the kept copy is repaired.
+   * `unit`, at least 8 characters. `footer`: the reference to the ticket, which comes before the text of the agent in the description of the
+   * pull request. `name-taken`: another unit of the repository has that branch name. `definition-unreadable`: nothing was recorded; ask again when the kept copy is repaired.
    */
   register(request: {
     readonly unit: string;
