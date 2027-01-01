@@ -668,7 +668,7 @@ factory problem
 Nada parou.
 ```
 
-Há quatro tabelas possíveis: «Recursos», com o que depende da Lizard; «Agentes sem fim confirmado», com os que a Factory mandou parar há mais de 10 minutos, sem a prova de que pararam; «Registros estragados»; e «Defeitos da Factory». O que fazer com cada mensagem da Lizard está em [Se a Factory pede ajuda com a Lizard](installation.md#se-a-factory-pede-ajuda-com-a-lizard).
+Há cinco tabelas possíveis: «Recursos», com o que depende da Lizard; «Agentes sem fim confirmado», com os que a Factory mandou parar há mais de 10 minutos, sem a prova de que pararam; «Tickets e Trabalhos», com o que a Factory não conseguiu fazer por um Ticket, e a linha que a manda tentar de novo; «Registros estragados»; e «Defeitos da Factory». O que fazer com cada mensagem da Lizard está em [Se a Factory pede ajuda com a Lizard](installation.md#se-a-factory-pede-ajuda-com-a-lizard).
 
 **`resource`** só tem um comando, que lê de novo a situação de uma Sandbox na Lizard. Não digite a identidade: `factory problem` mostra a linha inteira, pronta para copiar. Com o Controlador parado, a leitura só acontece depois de `factory run`.
 

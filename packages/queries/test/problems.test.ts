@@ -1,4 +1,5 @@
 import type { Issue } from "@factory/resources/api/resource-attention";
+import { failureMoments } from "@factory/steering/api-test/steering-failures";
 import { expect, test } from "vitest";
 import { damaged, installation, note, stopped, table } from "./queries.ts";
 
@@ -67,6 +68,15 @@ test("everything that may stop, each with what solves it, without a Controller",
     unconfirmed: [{ invocation: "i1", unit: "W2", since: "2026-12-26T08:50:00.000Z", text }],
     unreadable: [{ run: "r2", unit: "W3" }],
   };
+  contracts.steeringFailures.kept = {
+    failures: [{ ...defect, object: "contest", operation: "choose" }],
+    steps: failureMoments["a step stopped"].steps,
+    effects: [
+      ...failureMoments["GitHub refused an effect"].effects,
+      { ...failureMoments["an effect stopped without an answer"].effects[0]!, fact: null },
+    ],
+    unreadable: failureMoments["the ticket is damaged"].unreadable,
+  };
 
   const { view } = await contracts.views().problems();
   expect(view).toEqual({
@@ -99,12 +109,33 @@ test("everything that may stop, each with what solves it, without a Controller",
         [["i1", "W2", text, "2026-12-26 05:50 -03:00"]],
       ),
       table(
+        "Tickets e Trabalhos",
+        ["O quê", "O que parou", "Desde", "Motivo"],
+        [
+          [
+            "acme/app#41",
+            "pedir a Vaga",
+            "2026-12-26 03:10 -03:00",
+            "pedir a Vaga parou: a identidade já foi usada com outro conteúdo",
+          ],
+          [
+            "acme/app#41",
+            "Aviso",
+            "2026-12-26 03:10 -03:00",
+            "o GitHub recusou: Resource not accessible by integration",
+          ],
+          ["acme/app#41", "Aviso", "2026-12-26 03:10 -03:00", "—"],
+        ],
+        { next: Array.from({ length: 3 }, () => "factory ticket 'acme/app#41' check") },
+      ),
+      table(
         "Registros estragados",
         ["O quê", "Identidade"],
         [
           ["a Sandbox", "S2"],
           ["a Imagem", "I1"],
           ["a Execução do processo", "r2"],
+          ["o Ticket `acme/app#41`", "github:1:41"],
         ],
       ),
       damaged("Siga «Registro estragado», no guia de instalação."),
@@ -126,6 +157,7 @@ test("everything that may stop, each with what solves it, without a Controller",
           "2026-12-26 07:15 -03:00",
           "Error: broken",
         ],
+        ["Condução", "contest", "choose", "6", "2026-12-26 07:15 -03:00", "Error: broken"],
       ),
       note("Consulte o registro do Controlador. Depois da correção, a Factory tenta sozinha."),
     ],
@@ -160,7 +192,12 @@ test("only one thing stopped: it never says that nothing did", async () => {
     unconfirmed: [{ invocation: "i1", unit: "W2", since, text: "Encerre o processo." }],
     unreadable: [],
   };
-  for (const { views } of [issue, record, agent]) {
+  const step = installation();
+  step.steeringFailures.kept = {
+    ...step.steeringFailures.kept,
+    ...failureMoments["a step stopped"],
+  };
+  for (const { views } of [issue, record, agent, step]) {
     expect((await views().problems()).view.blocks).not.toContainEqual(note("Nada parou."));
   }
 });

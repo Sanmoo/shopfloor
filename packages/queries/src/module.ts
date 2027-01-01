@@ -10,6 +10,7 @@ import type { ResourceAttention } from "@factory/resources/api/resource-attentio
 import type { ResourceFailures } from "@factory/resources/api/resource-failures";
 import type { SlotOccupation } from "@factory/resources/api/slot-occupation";
 import type { Log } from "@factory/shared/log";
+import type { SteeringFailures } from "@factory/steering/api/steering-failures";
 import type { TicketSituation } from "@factory/steering/api/ticket-situation";
 import type { UnitReference } from "./api/unit-reference.ts";
 import type { Views } from "./api/views.ts";
@@ -37,6 +38,7 @@ export function createQueries(deps: {
   readonly resourceAttention: ResourceAttention;
   readonly resourceFailures: ResourceFailures;
   readonly executionFailures: ExecutionFailures;
+  readonly steeringFailures: SteeringFailures;
   readonly ticketSituation: TicketSituation;
 }): { readonly views: Views; readonly unitReference: UnitReference } {
   const { log, configurationView, definitionStatus, providerUsage, executionFailures } = deps;
@@ -56,6 +58,7 @@ export function createQueries(deps: {
       ofResources(),
       read("administration-failures.list", () => administrationFailures.list()),
       read("execution-failures.list", () => executionFailures.list()),
+      read("steering-failures.list", () => deps.steeringFailures.list()),
     ]);
   const listed = (source: string | null) =>
     read("ticket-situation.list", () => ticketSituation.list({ source }));

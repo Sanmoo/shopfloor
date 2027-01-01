@@ -5,6 +5,7 @@ import type {
   TicketEffect,
   TicketSituation,
 } from "@factory/steering/api/ticket-situation";
+import type { WorkStep } from "@factory/steering/api/work-situation";
 import { damaged, facts, table } from "./blocks.ts";
 import { noticesOf } from "./notices.ts";
 import type { Common, Part } from "./screen.ts";
@@ -78,12 +79,29 @@ const commandStates: Record<KnownTicket["commands"][number]["state"], string> = 
   accepted: "aceito",
   refused: "recusado",
 };
-const effectTypes: Record<TicketEffect["type"], string> = {
+export const effectTypes: Record<TicketEffect["type"], string> = {
   claim: "Reivindicação",
   notice: "Aviso",
   cancellation: "comentário de cancelamento",
   "admission-label": "retirar a label de admissão",
   close: "fechar o Ticket",
+};
+export const steps: Record<WorkStep, string> = {
+  slot: "pedir a Vaga",
+  "register-unit": "registrar o Trabalho",
+  "start-run": "iniciar a execução",
+  level: "mudar o controle da execução",
+  reserve: "mudar o limite",
+  environment: "entregar o ambiente",
+  "check-again": "verificar a Parada de novo",
+  "continue-from-safe-point": "continuar do último ponto guardado",
+  block: "atualizar o comentário do PR",
+  "end-unit": "informar o fim a Engenharia",
+  "end-run-unit": "informar o fim a Execução",
+  "release-slot": "devolver a Vaga",
+  discard: "registrar o descarte",
+  integration: "ler o PR",
+  "read-change": "ler a Mudança",
 };
 const effectStates: Record<TicketEffect["state"], string> = {
   due: "a enviar",

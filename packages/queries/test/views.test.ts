@@ -23,6 +23,7 @@ const own = {
     ["resource-failures.list", "Recursos"],
     ["administration-failures.list", "Administração"],
     ["execution-failures.list", "Execução"],
+    ["steering-failures.list", "Condução"],
     ["ticket-situation.list", "Condução"],
   ],
   problems: [
@@ -30,6 +31,7 @@ const own = {
     ["resource-failures.list", "Recursos"],
     ["administration-failures.list", "Administração"],
     ["execution-failures.list", "Execução"],
+    ["steering-failures.list", "Condução"],
   ],
   tickets: [["ticket-situation.list", "Condução"]],
   ticket: [["ticket-situation.read", "Condução"]],
