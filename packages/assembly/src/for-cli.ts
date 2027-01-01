@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import type { Situation } from "@factory/administration/module";
-import type { Contracts, Need, Opened } from "@factory/cli/module";
+import { type Contracts, type Need, type Opened, usedFunctions } from "@factory/cli/module";
 import { createLog } from "@factory/shared/log";
 import { callController, isAttending } from "./client.ts";
 import type { ControllerDeps } from "./controller.ts";
 import { contractsOf, exposedIn } from "./exposed.ts";
 import { lockProblems, machineProblems } from "./machine.ts";
-import { modules as ofTheRelease, type Modules } from "./modules.ts";
+import type { Modules } from "./modules.ts";
 import {
   isMissing,
   isStorageFailure,
@@ -21,10 +21,12 @@ import { createRecords } from "./records.ts";
 export async function openForCli(
   deps: Omit<ControllerDeps, "onStop" | "onCrash">,
   { needs, seconds }: { readonly needs: Need; readonly seconds: number },
-  modules: Modules = ofTheRelease,
+  given?: Modules,
 ): Promise<Opened> {
   const { root, release, clock, installation, write } = deps;
-  const { exposed } = modules;
+  const exposed = given?.exposed ?? usedFunctions;
+  // Most of the time of a line would be to read the code of every module, and who asks the Controller uses none.
+  const ofTheRelease = async () => given ?? (await import("./modules.ts")).modules;
   let hasCreated = false;
 
   async function throughSocket(pid: number): Promise<Opened> {
@@ -42,6 +44,7 @@ export async function openForCli(
 
   /** As the start of a Controller would. undefined: they are there. */
   async function refusalToCreate(): Promise<Opened | undefined> {
+    const modules = await ofTheRelease();
     const reasons = await machineProblems(installation.socket(), modules);
     if (reasons.length > 0) return { kind: "machine-refused", reasons };
     const checked = await declared(false);
@@ -87,7 +90,7 @@ export async function openForCli(
     } as const;
     const lose = (database: Unopened) => void lost.push(database);
     const created = await openModules(
-      modules,
+      await ofTheRelease(),
       context,
       ending,
       needs === "read" ? lose : undefined,

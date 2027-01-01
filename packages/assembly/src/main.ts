@@ -2,7 +2,6 @@ import { userInfo } from "node:os";
 import { openInstallation } from "@factory/administration/module";
 import { runCli } from "@factory/cli/module";
 import { systemClock } from "@factory/shared/clock";
-import { runController } from "./controller.ts";
 import { openForCli } from "./for-cli.ts";
 
 /** What `factory.mjs` calls, on a Node that serves. */
@@ -30,6 +29,7 @@ export async function main(installed: { root: string; release: string }): Promis
     return;
   }
 
+  const { runController } = await import("./controller.ts");
   const code = await runController({
     ...deps,
     onStop: (listener) => {
