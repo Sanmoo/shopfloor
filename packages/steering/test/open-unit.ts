@@ -22,6 +22,7 @@ export const openUnit = (unit: string, change: Partial<Binding> = {}): OpenUnit 
   },
   request: {
     digest: "0".repeat(64),
+    title: "Preço errado",
     length: 1,
     cuts: { body: null, newestComment: null, comments: 0 },
     readAt: "2026-12-26T10:00:00.000Z",

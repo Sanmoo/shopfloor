@@ -183,7 +183,7 @@ export function createEnter(deps: {
     const { text, length, cuts } = captured;
     // Before the record that mentions it. Without the record, the next start removes it.
     const digest = await contents.add(text);
-    const request = { digest, length, cuts, readAt: item.sentAt };
+    const request = { digest, title: item.page.title, length, cuts, readAt: item.sentAt };
     const bound = await definitionBinding.whileApplied(async ({ version, commit }) => {
       if (version !== binding.definition) return false;
       // Nothing waits from here on.

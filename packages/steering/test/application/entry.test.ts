@@ -76,6 +76,7 @@ test("a ticket enters with all that the Work needs, and the claim is due", async
     },
     request: {
       digest: [...files.keys()][0],
+      title: issue.title,
       length: [...files.values()][0]!.length,
       cuts: { body: null, newestComment: null, comments: 0 },
       readAt: at("10:00:00"),

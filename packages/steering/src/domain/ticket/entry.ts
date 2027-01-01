@@ -5,7 +5,7 @@ import { isDue, type Refusal, type Trouble, troubled } from "../trouble.ts";
 import { owing, readTo } from "./effects.ts";
 import type { Fact, ForeignPullRequest } from "./observation.ts";
 import { type Comment, recognize } from "./publication.ts";
-import type { Binding, Request, Ticket } from "./ticket.ts";
+import type { Binding, OpenUnit, Ticket } from "./ticket.ts";
 
 /** What one evaluation of the entry found. */
 export type Outcome = {
@@ -160,7 +160,7 @@ export const mayStillEnter = (ticket: Ticket, was: Ticket): boolean =>
 /** `observation` and `page` are of the reading that was evaluated. `readTo`: when the newest comment was written, or null without any. */
 export type Admission = Pick<Ticket, "observation" | "page"> & {
   readonly binding: Binding;
-  readonly request: Request;
+  readonly request: OpenUnit["request"];
   readonly readTo: string | null;
 };
 /** What the Installation gives to nobody else. */
