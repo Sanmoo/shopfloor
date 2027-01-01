@@ -82,5 +82,5 @@ export async function repositoryIn(root: string, content: Record<string, string>
   const commit = await git("rev-parse", "HEAD");
   const config = example.replace("acme/factory-definition", repository);
   await writeFile(join(root, "config.yaml"), config);
-  return { commit, version: `${repository}@${commit}` };
+  return { commit, version: `${repository}@${commit}`, git };
 }

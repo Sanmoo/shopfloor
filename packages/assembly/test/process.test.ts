@@ -120,6 +120,7 @@ test("one process attends the CLI, and another is refused", async (t) => {
     "execution",
     "resources",
     "state.json",
+    "steering",
   ]);
 });
 

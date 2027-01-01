@@ -80,6 +80,7 @@ const newRecords = [
   "execution/records.db",
   "resources/records.db",
   "state.json",
+  "steering/records.db",
 ];
 
 test("new records, with a fall at every step, and the start that comes after it", async (t) => {
@@ -209,6 +210,8 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "sync records.new/execution",
     "create records.new/engineering",
     "sync records.new/engineering",
+    "create records.new/steering",
+    "sync records.new/steering",
     "write records.new/a copy",
     "move records.new/a copy records.new/state.json",
     "sync records.new",
@@ -218,6 +221,8 @@ test("a folder only moves with what is inside already on disk, and the move too"
     "sync records/definition",
     "create records/execution/contents",
     "sync records/execution",
+    "create records/steering/contents",
+    "sync records/steering",
     "remove records/definition/incoming",
     "remove records/resources/transfers",
     "create records/resources/transfers",
