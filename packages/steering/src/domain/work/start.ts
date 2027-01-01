@@ -12,7 +12,9 @@ export type Refusal = { readonly kind?: string; readonly reason?: string } | und
  */
 export function failing(work: Work, step: FailedStep["step"], why: Refusal, now: string): Work {
   const first = { failures: 0, since: now };
-  const { failures, since } = work.failed?.step === step ? work.failed : first;
+  const { failures, since: began } = work.failed?.step === step ? work.failed : first;
+  // One from the future was kept before the clock went back: until then, every try would be due at once.
+  const since = began > now ? now : began;
   const { kind: code = null, reason = null } = why ?? {};
   const wait = delay(observation, step === "integration" ? failures + 1 : failures) as number;
   const retryAt = code === "conflict" ? null : secondsAfter(now, wait);

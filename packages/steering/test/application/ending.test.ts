@@ -3,6 +3,7 @@ import { sampleReadiness } from "@factory/engineering/api-test/readiness-situati
 import { describe, expect, test } from "vitest";
 import { runEnded } from "../../src/domain/work/events.ts";
 import { over } from "../runs.ts";
+import { at } from "./installation.ts";
 import {
   elsewhere,
   inconclusive,
@@ -136,6 +137,21 @@ test.for<[string, (place: Place) => void]>([
     await place.go(2);
     expect(place.w(1).outcome!.kind).toBe("delivered");
     expect(place.issue.isOpen).toBe(false);
+  },
+);
+
+test.for(["closed the ticket", "canceled the Work"])(
+  "the clock goes back an hour while GitHub does not answer, and somebody %s: the readings still wait for one another",
+  async (how) => {
+    const place = await published();
+    place.show(1, inconclusive);
+    if (how === "closed the ticket") place.issue.isOpen = false;
+    else place.cancel();
+    await place.go(1);
+    place.clock.set(at("09:00:00"));
+    const { ofPullRequests } = await place.readingsIn(12);
+    expect(ofPullRequests).toHaveLength(2);
+    expect(place.w(1).status).not.toBe("ended");
   },
 );
 
