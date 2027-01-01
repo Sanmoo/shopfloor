@@ -1,9 +1,10 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import { answerTo } from "../domain/work/authorization.ts";
 import { checkingAgain, passedStops } from "../domain/work/passing.ts";
+import { shownAs } from "../domain/work/status.ts";
 import { controlled, type Work } from "../domain/work/work.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
-import { standingOf } from "./standing.ts";
+import { openNotices, standingOf } from "./standing.ts";
 
 /** What makes a Work stop, with nothing but what is recorded here: a defect in another module does not keep an agent going. And what lets a stop go on without the team. */
 export function createControl(deps: {
@@ -17,13 +18,19 @@ export function createControl(deps: {
   const { works } = deps;
 
   /** Throws if the ticket cannot be read: the work loop tells, and only this Work waits. */
-  function decide(unit: string, work: Work): Work {
+  function follow(unit: string, work: Work, now: string): Work {
     // From here on the ticket has no say, and may even have another unit.
     if (work.status !== "active") return work;
     const standing = standingOf(deps, unit, work);
     if (standing === null)
       throw new Error(`the ticket ${work.ticket} of the Work ${unit} cannot be read`);
-    return controlled(work, standing, deps.now());
+    return controlled(work, standing, now);
+  }
+
+  /** What the team reads goes along: who makes a Work stop does not wait for another module to say so. */
+  function decide(unit: string, work: Work): Work {
+    const now = deps.now();
+    return shownAs(follow(unit, work, now), openNotices, now);
   }
 
   function isAuthorized(unit: string, work: Work): boolean {
@@ -33,17 +40,16 @@ export function createControl(deps: {
   }
 
   return {
+    follow,
     /** What is still to be done, or null. The same answer means that nothing advanced. */
     pending(
       unit: string,
+      work: Work,
     ): { readonly name: "control" | "check-again"; readonly mark: string } | null {
-      const work = works.find(unit);
-      if (work === undefined || work === "damaged")
-        throw new Error(`the Work ${unit} cannot be read`);
       const next = decide(unit, work);
       if (next !== work) {
-        const { status, restrictions } = next;
-        const mark = [status, ...restrictions.map(({ code }) => code)].join();
+        const { status, restrictions, shown } = next;
+        const mark = [status, ...restrictions.map(({ code }) => code), shown.code].join();
         return { name: "control", mark };
       }
       // Almost no Work has a stop that waits for this, and each look asks all of them: the ticket is read again only for the ones that do.

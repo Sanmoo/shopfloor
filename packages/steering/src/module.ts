@@ -8,7 +8,9 @@ import type { CandidateValidation } from "@factory/definition/api/candidate-vali
 import type { DefinitionBinding } from "@factory/definition/api/definition-binding";
 import type { DefinitionContent } from "@factory/definition/api/definition-content";
 import type { LiveBindings } from "@factory/definition/api/live-bindings";
+import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { ObservedIntegration } from "@factory/engineering/api/observed-integration";
+import type { ReadinessSituation } from "@factory/engineering/api/readiness-situation";
 import type { WorkAuthorization } from "@factory/engineering/api/work-authorization";
 import type { WorkUnits } from "@factory/engineering/api/work-units";
 import type { AdvanceAuthorization } from "@factory/execution/api/advance-authorization";
@@ -16,6 +18,7 @@ import type { RunControl } from "@factory/execution/api/run-control";
 import type { RunEndings } from "@factory/execution/api/run-endings";
 import type { RunEvents } from "@factory/execution/api/run-events";
 import type { RunReserve } from "@factory/execution/api/run-reserve";
+import type { RunSituation } from "@factory/execution/api/run-situation";
 import type { RunUnits } from "@factory/execution/api/run-units";
 import type { StopActs } from "@factory/execution/api/stop-acts";
 import type { TicketReading } from "@factory/execution/api/ticket-reading";
@@ -44,6 +47,7 @@ import { createBirth } from "./application/birth.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
 import { createControl } from "./application/control.ts";
 import { createEnter } from "./application/enter.ts";
+import { createEvaluate } from "./application/evaluate.ts";
 import { createLiveBindings } from "./application/live-bindings.ts";
 import { createListening } from "./application/listen.ts";
 import { ofWork } from "./application/objects.ts";
@@ -96,8 +100,13 @@ export type Deps = {
     runReserve: RunReserve;
     stopActs: StopActs;
     runUnits: RunUnits;
+    runSituation: RunSituation;
   };
-  engineering: { workUnits: WorkUnits };
+  engineering: {
+    workUnits: WorkUnits;
+    changeSituation: ChangeSituation;
+    readinessSituation: ReadinessSituation;
+  };
 };
 
 export type Adapters = {
@@ -159,6 +168,24 @@ export async function createSteering(
     operatingCondition,
     within,
   });
+  const ask = createAsk(within);
+  const control = createControl({
+    tickets,
+    records,
+    works,
+    operatingCondition,
+    newId: randomUUID,
+    now,
+  });
+  const evaluate = createEvaluate({
+    works,
+    records,
+    control,
+    operatingCondition,
+    ...others,
+    ask,
+    now,
+  });
   const work = createWork({
     tickets,
     records,
@@ -166,9 +193,10 @@ export async function createSteering(
     observe,
     enter,
     send,
-    giveBirth: createBirth({ tickets, works }),
-    control: createControl({ tickets, records, works, operatingCondition, newId: randomUUID, now }),
-    debts: createPay({ works, ask: createAsk(within), ...others }),
+    giveBirth: createBirth({ tickets, works, now }),
+    control,
+    evaluate,
+    debts: createPay({ works, ask, ...others }),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
@@ -183,7 +211,14 @@ export async function createSteering(
     liveBindings: createLiveBindings(tickets),
     ticketReading,
     ...createRunAuthorization({ tickets, records, works }),
-    ...createListening({ works, wake: (unit) => loop?.wake(`${ofWork}${unit}`), now }),
+    ...createListening({
+      works,
+      wake: (unit) => {
+        evaluate.tell(unit);
+        loop?.wake(`${ofWork}${unit}`);
+      },
+      now,
+    }),
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {

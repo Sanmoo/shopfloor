@@ -37,14 +37,20 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
         {
           ticket: id,
           cycle: 1,
+          limits: { minutes: 180, costMicroUsd: 20_000_000 },
           status: "active",
           restrictions: [],
           currentRun: null,
           runs: [],
           integration: null,
+          isAttended: false,
           isRegistered: false,
           debts: { last: 0, queue: [] },
           outcome: null,
+          seeks: null,
+          silentSince: null,
+          unreadSince: null,
+          shown: { code: "queued", text: "na fila", since: "2026-12-26T10:00:00.000Z" },
         },
       ],
     ]);
@@ -79,14 +85,14 @@ test("a batch that fails suspends the Work, without a write in the ticket, and t
   await clock.advance(minute);
   await process.look();
   expect(await process.control()).toEqual([
-    [`work/${unit}`, "control", "active,authorization-inconclusive"],
+    [`work/${unit}`, "control", "active,authorization-inconclusive,running"],
   ]);
   expect(work().currentRun).toMatchObject({ level: "suspended", version: 1 });
 
   tracker.refuse = () => null;
   await clock.advance(2 * minute);
   await process.look();
-  expect(await process.control()).toEqual([[`work/${unit}`, "control", "active"]]);
+  expect(await process.control()).toEqual([[`work/${unit}`, "control", "active,running"]]);
   expect(work()).toMatchObject({ restrictions: [], currentRun: { level: "free", version: 2 } });
   expect([...kept.tickets.values()]).toEqual(before);
 });
@@ -102,8 +108,12 @@ test("the Work of a delivered ticket waits for its pull request to be read", asy
   });
   // A person who tells it to stop is not forgotten by what the ticket says.
   kept.works.set(unit, interrupted(work(), "2026-12-26T10:00:00.000Z"));
+  await process.control();
   expect(await process.control()).toEqual([]);
-  expect(work().currentRun).toMatchObject({ level: "interrupted" });
+  expect(work()).toMatchObject({
+    currentRun: { level: "interrupted" },
+    shown: { code: "interrupted" },
+  });
 });
 
 test("a Work goes nowhere while its record or the one of its ticket is damaged, unless it is ending", async () => {

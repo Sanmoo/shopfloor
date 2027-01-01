@@ -1,9 +1,8 @@
 import { expect, test } from "vitest";
 import { answerTo } from "../../src/domain/work/authorization.ts";
+import { ended } from "../../src/domain/work/status.ts";
 import {
-  born,
   canceled,
-  ended,
   interrupted,
   mergeSeen,
   runAsked,
@@ -11,14 +10,14 @@ import {
   type Standing,
   type Work,
 } from "../../src/domain/work/work.ts";
-import { asked, over } from "../runs.ts";
+import { asked, newWork, over } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";
 const cause = { code: "label-removed", text: "a label `go` foi retirada" };
 const authorized: Standing = { withdrawal: null, isDeliveredElsewhere: false, isKnown: true };
 const everything: Standing = { withdrawal: cause, isDeliveredElsewhere: true, isKnown: false };
 
-const free = runAsked(born("github:1:7", 1), asked("r1"));
+const free = runAsked(newWork("github:1:7"), asked("r1"));
 const checking = mergeSeen(free, "undetermined", now);
 const interruptedToo = interrupted(checking, now);
 const ending = canceled(interruptedToo, cause);

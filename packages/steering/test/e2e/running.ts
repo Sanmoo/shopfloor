@@ -3,6 +3,7 @@ import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
 import { cycleIn, ticketsIn } from "../../src/adapters/records.ts";
 import { createControl } from "../../src/application/control.ts";
+import { shownAs } from "../../src/domain/work/status.ts";
 import { dueTo, runAsked, type Work } from "../../src/domain/work/work.ts";
 import { idOf, label } from "../application/installation.ts";
 import type { Issue } from "../doubles/github.ts";
@@ -24,6 +25,7 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   };
   const workOf = (issue: Issue) => works.find(unitOf(issue)) as Work;
 
+  const now = () => textOf(clock.now());
   entry.isOpen = true;
   module().start();
   await cycle();
@@ -40,9 +42,10 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
   await cycle();
   await module().stop();
   for (const [index, issue] of issues.entries())
-    works.update(unitOf(issue), (work) => runAsked(work, asked(`r${index + 1}`)));
+    works.update(unitOf(issue), (work) =>
+      shownAs(runAsked(work, asked(`r${index + 1}`)), [], now()),
+    );
 
-  const now = () => textOf(clock.now());
   const tickets = ticketsIn(database, clock);
   const control = createControl({
     tickets,
@@ -57,7 +60,7 @@ export async function runningFor(t: TestContext, ...numbers: readonly number[]) 
     const broken = failures(database).map(({ object }) => object);
     for (const unit of issues.map(unitOf)) {
       if (broken.includes(`work/${unit}`)) continue;
-      expect(control.pending(unit)).toBeNull();
+      expect(control.pending(unit, works.find(unit) as Work)).toBeNull();
       const isBroken = broken.includes(`work-debts/${unit}/execution`);
       if (!isBroken) expect(dueTo(works.find(unit) as Work, "execution")).toBeUndefined();
     }

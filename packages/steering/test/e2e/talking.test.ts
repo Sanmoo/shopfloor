@@ -4,9 +4,9 @@ import { scenarios } from "@factory/shared/scenarios";
 import { textOf } from "@factory/shared/clock";
 import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
+import { ended } from "../../src/domain/work/status.ts";
 import {
   canceled,
-  ended,
   knownRun,
   registered,
   runOver,

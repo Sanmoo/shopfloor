@@ -2,9 +2,9 @@ import { sampleDefinition } from "@factory/definition/api-test/definition-conten
 import { sampleStop } from "@factory/execution/api-test/run-events";
 import { urgent } from "@factory/shared/retry";
 import { expect, test } from "vitest";
+import { ended } from "../../src/domain/work/status.ts";
 import {
   canceled,
-  ended,
   interrupted,
   knownRun,
   registered,
