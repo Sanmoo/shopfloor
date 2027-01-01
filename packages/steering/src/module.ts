@@ -245,6 +245,7 @@ export async function createSteering(
     ...shared,
     contents,
     evaluate,
+    integration,
     epoch: administration.epoch,
     wake,
     newId: randomUUID,

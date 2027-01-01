@@ -10,8 +10,10 @@ export type WorkAct =
   | { readonly type: "interrupt" | "resume" | "cancel" }
   | Extract<Act, { readonly type: "limit" }>
   | NoticeAct;
-/** What a person gives up of a Work that is over. */
-export type WorkDiscardAct = Extract<Act, { readonly type: "discard-work" }>;
+/** What a person asks about Works that may be over: none of them decides it. */
+export type TicketAct =
+  | Extract<Act, { readonly type: "discard-work" }>
+  | { readonly type: "check" };
 
 /** What may be lost, or was, as the team sees it. `commits`: ready to be shown. `dataMissing`: there may be more. */
 export type Loss = {
@@ -107,8 +109,39 @@ export type WorkDiscard = {
   readonly code: string | null;
 };
 
+/** One thing that stopped. Without a `line`, nobody knows yet what came of one more try. */
+export type Checked =
+  | { readonly line: string }
+  /** What the ticket has to get. */
+  | { readonly kind: "effect"; readonly effect: string; readonly name: string }
+  | AskedAgain;
+/** What Engineering tries again. `id`: of the request. `of`: an episode, or an effect. */
+export type AskedAgain = {
+  readonly kind: "save-after-run" | "look-again";
+  readonly id: string;
+  readonly unit: string;
+  readonly cycle: number;
+  readonly of: string;
+  /** What was published, and nobody knows whether it got there. null: it is an episode. */
+  readonly type: "branch" | "pull-request" | "comment" | "integration" | null;
+  /** What Engineering said before it was asked. */
+  readonly triedAt: string | null;
+  readonly losses: number;
+  readonly isAsked: boolean;
+};
+/** To try again, once, all that stopped. `items`: null until somebody looks for them. */
+export type Check = {
+  readonly kind: "check";
+  readonly items: readonly Checked[] | null;
+  /** The Installation was stopping: only what saves the work of an agent is tried. */
+  readonly isInStop: boolean;
+  /** Nothing more is tried, and somebody looks again at what it changed. */
+  readonly isTold: boolean;
+};
+/** What others still have to carry out. */
+export type Carried = Errand | WorkDiscard | Check;
 /** `pending`: the Work took it, and only its end says what came of it. */
-export type Answer = Reply | "pending" | Errand | WorkDiscard;
+export type Answer = Reply | "pending" | Carried;
 
 /** What the team gave to a ticket. */
 export type Given = {
@@ -119,7 +152,7 @@ export type Given = {
   /** As it was written. */
   readonly text: string;
   readonly asks:
-    | { readonly kind: "read"; readonly act: WorkAct | WorkDiscardAct }
+    | { readonly kind: "read"; readonly act: WorkAct | TicketAct }
     | Extract<Reading, { readonly kind: "out-of-range" }>;
   /** null: nobody decided it yet. */
   readonly answer: Answer | null;

@@ -2,11 +2,12 @@ import type { Epoch } from "@factory/administration/api/epoch";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { TicketCommands } from "../api/ticket-commands.ts";
 import { type Reading, readCommand } from "../domain/commands/command.ts";
-import type { Answer, Errand, Given, NoticeAct, WorkDiscardAct } from "../domain/commands/given.ts";
+import type { Answer, Carried, Given, TicketAct } from "../domain/commands/given.ts";
+import { nothingStopped } from "../domain/texts/check.ts";
 import { formLines } from "../domain/texts/command.ts";
 import { notOver, unknownWork } from "../domain/texts/discard.ts";
 import { noWork, outOfRange, pendingText, type Wait } from "../domain/texts/reply.ts";
-import { answered, errandIn, given, undecided } from "../domain/ticket/commands.ts";
+import { answered, carriedIn, given, undecided } from "../domain/ticket/commands.ts";
 import { isCancellationShown } from "../domain/ticket/effects.ts";
 import { shownIn } from "../domain/ticket/notices.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
@@ -31,6 +32,7 @@ function asksOf(reading: Exclude<Reading, { readonly kind: "malformed" }>): Asks
     case "interrupt":
     case "resume":
     case "cancel":
+    case "check":
       return { kind: "read", act: { type: act.type } };
     case "limit":
     case "resume-notice":
@@ -38,25 +40,43 @@ function asksOf(reading: Exclude<Reading, { readonly kind: "malformed" }>): Asks
     case "discard-notice":
     case "discard-work":
       return { kind: "read", act };
-    case "check":
-      throw new Error(`this Release does not do ${act.type} yet`);
   }
 }
 
-/** It saves the work of an agent: that goes on while the Installation stops, and nothing else does. */
-export const isTakenInStop = ({ notices }: Ticket, asks: Asks): boolean =>
-  asks.kind === "read" &&
-  asks.act.type === "resume-notice" &&
-  notices.open.some(
-    ({ number, about }) =>
-      number === (asks.act as NoticeAct).notice && about.facts.code === "progress-at-risk",
+/** It saves the work of an agent, or gives it up: without that, the stop would not end. Nothing else goes on. */
+export function isTakenInStop({ notices }: Ticket, asks: Asks): boolean {
+  if (asks.kind !== "read") return false;
+  const { act } = asks;
+  if (act.type === "check" || act.type === "discard-work") return true;
+  return (
+    (act.type === "resume-notice" || act.type === "discard-notice") &&
+    notices.open.some(
+      ({ number, about }) => number === act.notice && about.facts.code === "progress-at-risk",
+    )
   );
+}
 
-function waitOfErrand({ tasks }: Errand, isStopping: boolean): Wait {
-  const kind = tasks[0]?.kind;
-  if (kind === "save-in-run" || kind === "save-after-run") return "saving";
+/** What is still to be done for a command, by who carries it out. undefined: only to say what came of it. */
+function leftOf(carried: Carried): string | undefined {
+  if (carried.kind === "errand") return carried.tasks[0]?.kind;
+  if (carried.kind === "discard-work") return "discard";
+  const left = (carried.items ?? []).flatMap((item) => ("line" in item ? [] : item.kind));
+  return left.find((kind) => kind === "save-after-run") ?? left[0] ?? "find";
+}
+/** These go on while the Installation stops. */
+const goingOn: Readonly<Record<string, Wait>> = {
+  "save-in-run": "saving",
+  "save-after-run": "saving",
+  discard: "others",
+  continueFromSafePoint: "others",
+  find: "others",
+};
+const ofGitHub = new Set(["look-again", "effect"]);
+function waitFor(left: string = "others", isStopping: boolean): Wait {
+  const wait = goingOn[left];
+  if (wait) return wait;
   if (isStopping) return "controller";
-  return kind === "look-again" ? "github" : "others";
+  return ofGitHub.has(left) ? "github" : "others";
 }
 
 /** What the team gives to a ticket: read, kept in order, decided one by one, and answered. */
@@ -115,13 +135,20 @@ export function createCommands(deps: {
 
   /** The one of each cycle, in order. undefined: there was none, or it is still to be born. */
   const workOf = (id: string, cycle: number) => works.ofTicket(id)[cycle - 1];
-  const isOfDamaged = (id: string, asks: Asks): boolean =>
-    asks.kind === "read" &&
-    asks.act.type === "discard-work" &&
-    workOf(id, asks.act.cycle)?.work === "damaged";
+  function isOfDamaged(id: string, asks: Asks): boolean {
+    if (asks.kind !== "read") return false;
+    const { act } = asks;
+    if (act.type === "check") return works.ofTicket(id).some(({ work }) => work === "damaged");
+    return act.type === "discard-work" && workOf(id, act.cycle)?.work === "damaged";
+  }
 
-  function discardIn(id: string, ticket: Ticket, { cycle, code }: WorkDiscardAct): Answer {
+  function askedOfTicket(id: string, ticket: Ticket, act: TicketAct): Answer {
     const { cycles } = ticket;
+    if (act.type === "check")
+      return cycles === 0
+        ? nothingStopped
+        : { kind: "check", items: null, isInStop: false, isTold: false };
+    const { cycle, code } = act;
     if (cycles === 0) return noWork;
     if (cycle > cycles) return unknownWork(cycle, cycles);
     const unit = workOf(id, cycle)?.unit;
@@ -139,13 +166,14 @@ export function createCommands(deps: {
   function answerTo(id: string, ticket: Ticket, { id: command, asks }: Given): Answer {
     const { page, open } = ticket;
     if (asks.kind === "out-of-range") return outOfRange(page.reference, asks.limit, asks.form);
-    if (asks.act.type === "discard-work") return discardIn(id, ticket, asks.act);
+    const { act } = asks;
+    if (act.type === "discard-work" || act.type === "check") return askedOfTicket(id, ticket, act);
     const unit = unitOf(id, ticket);
     if (unit === undefined) return noWork;
     // The last one is over: it takes nothing more, and there is nothing to record in it.
     if (open === null) return alreadyOver(readWork(works, unit), isCancellationShown(ticket, unit));
     if (works.find(unit) === undefined) deps.giveBirth(id, unit);
-    return control.obey(unit, { id: command, act: asks.act }, ticket);
+    return control.obey(unit, { id: command, act }, ticket);
   }
 
   /** With what holds at this moment. Nothing, if somebody did it meanwhile. */
@@ -173,12 +201,13 @@ export function createCommands(deps: {
   function waitOf(id: string, command: string, isStopping: boolean): Wait {
     if (mode === "cli") return "controller";
     const ticket = readTicket(tickets, id);
-    const { answer } = ticket.commands.find((each) => each.id === command)!;
-    if (answer === null) return isStopping ? "controller" : "defect";
-    if (answer !== "pending" && answer.kind === "discard-work") return "others";
+    if (undecided(ticket).some((each) => each.id === command))
+      return isStopping ? "controller" : "defect";
+    const carried = carriedIn(ticket, command);
+    const isOfTicket = carried !== undefined && carried.kind !== "errand";
+    if (isOfTicket) return waitFor(leftOf(carried), isStopping);
     const work = readWork(works, ticket.open!.unit);
-    const errand = errandIn(ticket, command);
-    if (errand && work.status === "active") return waitOfErrand(errand, isStopping);
+    if (carried && work.status === "active") return waitFor(leftOf(carried), isStopping);
     if (!isStill(work)) return "activity";
     return isStopping ? "controller" : "github";
   }

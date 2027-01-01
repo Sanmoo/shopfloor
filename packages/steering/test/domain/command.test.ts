@@ -199,7 +199,7 @@ test("who wrote no command gets each form, with what it does", () => {
 factory ticket acme/app#41 interrupt — interrompe o Trabalho da Factory neste Ticket e guarda o que já foi feito
 factory ticket acme/app#41 resume — continua o Trabalho que foi interrompido
 factory ticket acme/app#41 cancel — encerra o Trabalho sem entregar. Não dá para desfazer
-factory ticket acme/app#41 check — tenta de novo, uma vez, tudo o que parou neste Ticket
+factory ticket acme/app#41 check — tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket. Não faz o que um Aviso pede
 factory ticket acme/app#41 limit minutes <n> — fixa o limite de tempo do Trabalho inteiro, em minutos: só o número, inteiro e sem ponto, como 1500. O que parou continua parado
 factory ticket acme/app#41 limit cost <n> — fixa o limite de custo do Trabalho inteiro, em dólares: só o número, sem separador de milhar, como 1500 ou 12,50. O que parou continua parado
 factory ticket acme/app#41 aN resume — continua depois de um Aviso, com o que ele pede já feito. No lugar de aN, ponha o número do Aviso, como a1

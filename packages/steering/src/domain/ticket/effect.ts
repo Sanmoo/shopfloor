@@ -136,6 +136,16 @@ export function afterAbsence(effect: Effect, startedAt: string): "send" | "read-
   return isAccepted ? "end" : "send";
 }
 
+/** The calendar is over, or GitHub refused: only a person asks for another step, and may have just done it. */
+export const isStopped = ({ nextAt, steps }: Effect): boolean =>
+  nextAt === null || steps >= calendar;
+/** A comment that may have left so lately that nobody may send it again yet. */
+export const mayAppear = (effect: Effect, now: string): boolean =>
+  isComment(effect) &&
+  effect.sending !== null &&
+  !effect.sending.isAccepted &&
+  secondsAfter(effect.sending.sentAt, secondsToShow) > now;
+
 /** One more step for what stopped. It does not renew the calendar. */
 export const askedAgain = (effect: Effect, now: string): Effect =>
   effect.nextAt === null ? { ...effect, nextAt: now } : effect;

@@ -10,7 +10,8 @@ const meanings: Record<Form, string> = {
   interrupt: "interrompe o Trabalho da Factory neste Ticket e guarda o que já foi feito",
   resume: "continua o Trabalho que foi interrompido",
   cancel: "encerra o Trabalho sem entregar. Não dá para desfazer",
-  check: "tenta de novo, uma vez, tudo o que parou neste Ticket",
+  check:
+    "tenta de novo, uma vez, o que a Factory deixou de tentar sozinha neste Ticket. Não faz o que um Aviso pede",
   "limit minutes <n>":
     "fixa o limite de tempo do Trabalho inteiro, em minutos: só o número, inteiro e sem ponto, como 1500. O que parou continua parado",
   "limit cost <n>":

@@ -88,7 +88,7 @@ const unreadStep = (since: string, now: string): FailedStep => ({
   reason: null,
 });
 /** One that is being canceled does not try again what was to take it to a run. */
-const isGivenUp = ({ status, start, failed }: Work): boolean =>
+export const isGivenUp = ({ status, start, failed }: Work): boolean =>
   status !== "active" && start === null && failed?.step !== "integration";
 const failedSteps = (work: Work, now: string): readonly FailedStep[] => [
   ...(work.failed && !isGivenUp(work) ? [work.failed] : []),

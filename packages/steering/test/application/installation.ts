@@ -26,7 +26,7 @@ import { createPrevious } from "../../src/application/previous.ts";
 import { createRecordsClosure } from "../../src/application/records-closure.ts";
 import { createRecover } from "../../src/application/recover.ts";
 import { createRunAuthorization } from "../../src/application/run-authorization.ts";
-import { createSend, createTryAgain } from "../../src/application/send.ts";
+import { createSend } from "../../src/application/send.ts";
 import { createStart } from "../../src/application/start.ts";
 import { createSteeringFailures } from "../../src/application/steering-failures.ts";
 import { createTellOutcome } from "../../src/application/tell-outcome.ts";
@@ -37,7 +37,7 @@ import { sha256 } from "../../src/adapters/contents.ts";
 import { deadlineOf } from "../../src/adapters/deadline.ts";
 import { createWork } from "../../src/application/work.ts";
 import type { Intention } from "../../src/domain/ticket/effect.ts";
-import { owing } from "../../src/domain/ticket/effects.ts";
+import { owing, tryingAgain } from "../../src/domain/ticket/effects.ts";
 import { type Issue, newWorld, trackerIn } from "../doubles/github.ts";
 import { contentsInMemory } from "../doubles/contents.ts";
 import {
@@ -176,6 +176,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       ...shared,
       contents,
       evaluate,
+      integration,
       epoch,
       wake: evaluate.tell,
       newId,
@@ -293,7 +294,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       contest: () => doAll("contest"),
       /** What the loop does in one look at the runs on their way to Execution. */
       start: () => doAll("start/"),
-      tryAgain: createTryAgain({ tickets, now }),
+      tryAgain: (id: string) =>
+        tickets.update(id, (ticket) => tryingAgain(ticket, textOf(clock.now()))),
       /** What a decision of the Factory owes to the ticket. */
       owe: (id: string, ...intentions: readonly Intention[]) =>
         tickets.update(id, (ticket, draw) => owing(ticket, intentions, { draw, now: now() })),

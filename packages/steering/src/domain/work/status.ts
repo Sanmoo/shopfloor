@@ -73,6 +73,11 @@ function stateAfter(work: Work, now: string): string {
   const isQueued = shown.code === "running" && !doingOf(next).isAtWork;
   return isQueued ? statusText("queued", null) : shown.text;
 }
+/** What keeps it from going on, and another command solves. null: nothing. `ticket`: its reference. */
+export const holdsIn = (work: Work, notices: Block["notices"], ticket: string): string | null =>
+  work.status === "active" && work.restrictions.length + notices.length > 0
+    ? goingOnText(work.restrictions, notices, { ticket, state: "" })
+    : null;
 /** What still holds it or, without anything, what it is at. `notices`: the ones that are still open. `ticket`: its reference. */
 export const goingOn = (
   work: Work,

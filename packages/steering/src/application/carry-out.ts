@@ -1,13 +1,18 @@
 import type { Epoch } from "@factory/administration/api/epoch";
+import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { ChangeActs } from "@factory/engineering/api/change-acts";
 import type { ChangeSituation } from "@factory/engineering/api/change-situation";
 import type { PreservationRisk } from "@factory/engineering/api/preservation-risk";
+import type { RunControl } from "@factory/execution/api/run-control";
 import type { StopActs } from "@factory/execution/api/stop-acts";
 import { stillUnreadable, tasksDone } from "../domain/texts/notice-reply.ts";
-import { errandIn } from "../domain/ticket/commands.ts";
+import { carriedIn, errandIn } from "../domain/ticket/commands.ts";
 import type { Sha256 } from "../domain/work/discard.ts";
 import { carriedOut, holds } from "../domain/work/errand.ts";
+import { createAskAgain } from "./ask-again.ts";
 import type { Ask } from "./ask.ts";
+import { createCheck } from "./check.ts";
+import type { createIntegration } from "./integration.ts";
 import { createAskStop } from "./ask-stop.ts";
 import { createDiscard } from "./discard.ts";
 import { createSteps, type Place, type Waited } from "./errand-steps.ts";
@@ -23,7 +28,9 @@ export function createCarryOut(deps: {
   readonly works: WorkRepository;
   readonly contents: Contents;
   readonly evaluate: Pick<ReturnType<typeof createEvaluate>, "isHeard">;
-  readonly execution: { readonly stopActs: StopActs };
+  readonly integration: Pick<ReturnType<typeof createIntegration>, "read">;
+  readonly operatingCondition: OperatingCondition;
+  readonly execution: { readonly stopActs: StopActs; readonly runControl: RunControl };
   readonly engineering: {
     readonly changeActs: ChangeActs;
     readonly changeSituation: ChangeSituation;
@@ -40,8 +47,10 @@ export function createCarryOut(deps: {
   const { tickets, works, wake, now } = deps;
   const steps = createSteps(deps);
   const askStop = createAskStop({ ...deps, steps });
+  const askAgain = createAskAgain(deps);
+  const check = createCheck({ ...deps, askAgain });
   const discard = createDiscard({ ...deps, steps });
-  const tryOnceMore = createTryOnceMore({ ...deps, steps, askStop });
+  const tryOnceMore = createTryOnceMore({ ...deps, steps, askStop, askAgain });
 
   async function readRequest(place: Place): Promise<Waited> {
     const { request } = readWork(works, place.unit);
@@ -77,23 +86,31 @@ export function createCarryOut(deps: {
     return { id, unit, errand, command: ticket.commands.find((each) => each.id === command)! };
   }
 
-  /** Of a Work that is over, and not of the unit that is open. */
-  function findDiscard(id: string, command: string) {
-    const given = readTicket(tickets, id).commands.find((each) => each.id === command)!;
-    const { answer } = given;
-    return typeof answer === "object" && answer?.kind === "discard-work" ? { given, answer } : null;
+  /** What is not of the unit that is open, and goes on without it. null: it is not one of these. */
+  function findOfTicket(id: string, command: string) {
+    const ticket = readTicket(tickets, id);
+    const given = ticket.commands.find((each) => each.id === command)!;
+    const carried = carriedIn(ticket, command);
+    if (carried?.kind === "check") {
+      const run = (signal: AbortSignal) => check.run(id, given, carried, signal);
+      return { mark: check.markOf(carried), run };
+    }
+    if (carried?.kind !== "discard-work") return null;
+    const run = (signal: AbortSignal) => discard.ofWork(id, given, carried, signal);
+    return { mark: "discard", run };
   }
 
   return {
     /** What names the next thing to do. null: nothing. */
     pending(id: string, command: string): string | null {
-      if (findDiscard(id, command)) return "discard";
+      const ofTicket = findOfTicket(id, command);
+      if (ofTicket) return ofTicket.mark;
       const errand = find(id, command)?.errand;
       return errand ? [errand.tasks.length, errand.before?.askedAt].join() : null;
     },
     async run(id: string, command: string, signal: AbortSignal): Promise<Waited> {
-      const ofWork = findDiscard(id, command);
-      if (ofWork) return discard.ofWork(id, ofWork.given, ofWork.answer, signal);
+      const ofTicket = findOfTicket(id, command);
+      if (ofTicket) return ofTicket.run(signal);
       const place = find(id, command);
       if (place === null) return undefined;
       const [task] = place.errand.tasks;
