@@ -1,19 +1,11 @@
-import { sampleDefinition } from "@factory/definition/api-test/definition-content";
 import { sampleStop } from "@factory/execution/api-test/run-events";
 import { scenarios } from "@factory/shared/scenarios";
 import { textOf } from "@factory/shared/clock";
 import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
 import { ended } from "../../src/domain/work/status.ts";
-import {
-  canceled,
-  knownRun,
-  registered,
-  runOver,
-  spentOf,
-  type Work,
-} from "../../src/domain/work/work.ts";
-import { asked, over, spent } from "../runs.ts";
+import { canceled, knownRun, runOver, spentOf, type Work } from "../../src/domain/work/work.ts";
+import { over, spent } from "../runs.ts";
 import { runningFor } from "./running.ts";
 
 const until = { interval: 1, timeout: 5_000 };
@@ -27,6 +19,9 @@ async function begin(t: TestContext) {
   const { slots } = resources;
   const requests = new Map(issues.map((issue) => [`#${issue.number}`, requestOf(issue)]));
   const requestFor = (reference: string) => requests.get(reference)!;
+  const workFor = (reference: string) => works.find(requestFor(reference).unit) as Work;
+  const allocationOf = (reference: string) =>
+    knownRun(workFor(reference), requestFor(reference).run).allocation;
   const spies = {
     setLevel: vi.spyOn(runControl, "setLevel"),
     checkAgain: vi.spyOn(stopActs, "checkAgain"),
@@ -38,7 +33,10 @@ async function begin(t: TestContext) {
     spies,
     requestFor,
     issueOf: (reference: string) => issues.find(({ number }) => `#${number}` === reference)!,
-    workFor: (reference: string) => works.find(requestFor(reference).unit) as Work,
+    workFor,
+    allocationOf,
+    /** The ones that they began with. */
+    allocations: new Map([...requests.keys()].map((key) => [key, allocationOf(key)])),
     /** With the loop, until what it does passes the check. The time goes on only by `ms`. */
     during: async (check: () => void, ms: number) => {
       module().start();
@@ -69,19 +67,14 @@ scenarios(import.meta.filename, begin, {
   ) => {
     for (const each of [one, other]) expect(workFor(each).currentRun).not.toBeNull();
   },
-  "que o Trabalho de {code} terminou, e que Engenharia falha a cada chamada": async (
-    { works, requestFor, engineering, spies, clock },
+  "que o Trabalho de {code} terminou, e que Engenharia falha a cada chamada": (
+    { works, requestFor, spies, clock },
     reference,
   ) => {
     const { unit, run } = requestFor(reference);
-    const { targets } = sampleDefinition();
-    engineering.workUnits.define("d", targets);
-    const target = Object.keys(targets)[0]!;
-    const request = { unit, definition: "d", target, ticketSlug: "a", footer: "" };
-    await engineering.workUnits.register(request);
     const cause = { code: "one", text: "one" };
     works.update(unit, (work) =>
-      ended(canceled(runOver(registered(work), run, over), cause), textOf(clock.now())),
+      ended(canceled(runOver(work, run, over), cause), textOf(clock.now())),
     );
     spies.endUnit.mockImplementation(broken);
   },
@@ -212,8 +205,8 @@ scenarios(import.meta.filename, begin, {
   "o Trabalho de {code} não tem mais execução corrente": ({ workFor }, reference) => {
     expect(workFor(reference).currentRun).toBeNull();
   },
-  "a Vaga de {code} ainda não foi solta": ({ spies, workFor }, reference) => {
-    expect(knownRun(workFor(reference), "r1").allocation).not.toBeNull();
+  "a Vaga de {code} ainda não foi solta": ({ spies, allocationOf }, reference) => {
+    expect(allocationOf(reference)).not.toBeNull();
     expect(spies.endAllocation).not.toHaveBeenCalled();
   },
   "o aviso do fim da execução de {code} chega": async (
@@ -249,9 +242,9 @@ scenarios(import.meta.filename, begin, {
   "a Factory mandou verificar de novo a Parada de {code} uma vez só": checked,
 });
 
-function freed({ spies, requestFor, workFor, expectSound }: World, reference: string) {
-  const { unit, run } = requestFor(reference);
-  const request = { id: asked(run).allocation, owner: { type: "work", unit } };
+function freed({ spies, requestFor, workFor, allocations, expectSound }: World, reference: string) {
+  const { unit } = requestFor(reference);
+  const request = { id: allocations.get(reference), owner: { type: "work", unit } };
   expect(spies.endAllocation.mock.calls).toEqual([[request]]);
   expect(spentOf(workFor(reference))).toEqual(spent);
   expectSound();

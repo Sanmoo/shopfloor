@@ -37,6 +37,7 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
         {
           ticket: id,
           cycle: 1,
+          sequence: 1,
           limits: { minutes: 180, costMicroUsd: 20_000_000 },
           status: "active",
           restrictions: [],
@@ -44,10 +45,14 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
           runs: [],
           integration: null,
           isAttended: false,
-          isRegistered: false,
+          registration: "none",
           debts: { last: 0, queue: [] },
           outcome: null,
           seeks: null,
+          slot: null,
+          start: null,
+          failed: null,
+          requestLostSince: null,
           silentSince: null,
           unreadSince: null,
           shown: { code: "queued", text: "na fila", since: "2026-12-26T10:00:00.000Z" },
@@ -85,14 +90,14 @@ test("a batch that fails suspends the Work, without a write in the ticket, and t
   await clock.advance(minute);
   await process.look();
   expect(await process.control()).toEqual([
-    [`work/${unit}`, "control", "active,authorization-inconclusive,running"],
+    [`work/${unit}`, "control", "active,authorization-inconclusive,,running"],
   ]);
   expect(work().currentRun).toMatchObject({ level: "suspended", version: 1 });
 
   tracker.refuse = () => null;
   await clock.advance(2 * minute);
   await process.look();
-  expect(await process.control()).toEqual([[`work/${unit}`, "control", "active,running"]]);
+  expect(await process.control()).toEqual([[`work/${unit}`, "control", "active,,running"]]);
   expect(work()).toMatchObject({ restrictions: [], currentRun: { level: "free", version: 2 } });
   expect([...kept.tickets.values()]).toEqual(before);
 });

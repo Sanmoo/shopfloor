@@ -1,4 +1,5 @@
 import type { WorkRepository } from "../../src/application/ports.ts";
+import { isContesting } from "../../src/domain/work/contest.ts";
 import { owedReceivers, type Work } from "../../src/domain/work/work.ts";
 import type { Kept } from "./records.ts";
 import { reach, type Writes } from "./writes.ts";
@@ -39,6 +40,17 @@ export function worksInMemory(kept: Kept, writes: Writes): WorkRepository {
         const receivers = owedReceivers(work);
         return receivers.length > 0 ? { unit, receivers } : [];
       });
+    },
+    contesting() {
+      reach(writes);
+      return [...works]
+        .filter(([, work]) => isContesting(work))
+        .toSorted(([, one], [, other]) => one.sequence - other.sequence)
+        .map(([unit]) => unit);
+    },
+    starting() {
+      reach(writes);
+      return [...works].flatMap(([unit, { start }]) => (start ? { unit, run: start.run } : []));
     },
     toBeBorn() {
       reach(writes);

@@ -4,8 +4,8 @@ import { born } from "../src/domain/work/work.ts";
 
 const limits = { minutes: 240, costMicroUsd: 30_000_000 };
 /** A Work that was just born, for who does not care of what. */
-export const newWork = (ticket: string, cycle = 1) =>
-  born(ticket, cycle, limits, "2026-12-26T10:00:00.000Z");
+export const newWork = (ticket: string, cycle = 1, sequence = 1) =>
+  born(ticket, { cycle, sequence, limits }, "2026-12-26T10:00:00.000Z");
 
 /** What a run is asked for with. The allocation is its own. */
 export const asked = (run: string) => ({

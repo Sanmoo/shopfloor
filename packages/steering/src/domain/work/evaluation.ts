@@ -1,7 +1,7 @@
 import { type Notice, slotFor } from "./due.ts";
 import type { Seen } from "./run.ts";
 import { shownAs } from "./status.ts";
-import { mergeSeen, type Work } from "./work.ts";
+import { mergeSeen, seeking, type Work } from "./work.ts";
 
 /** What Execution says of a run. Only what is read here. */
 export type RunReading = {
@@ -109,15 +109,12 @@ export function evaluated(
     ...next,
     unreadSince: null,
     silentSince: silentSince(next, change, now),
-    // It may have been merged, and nobody knows.
-    seeks: integration === "inconclusive" ? null : slotFor(next, notices),
   };
-  return shownAs(known, notices, now);
+  // It may have been merged, and nobody knows.
+  const seeks = integration === "inconclusive" ? null : slotFor(next, notices);
+  return shownAs(seeking(known, seeks), notices, now);
 }
 
 /** Somebody has a damaged record of it: nothing is decided, and nothing begins with what was decided before. */
-export const unread = (work: Work, now: string): Work => ({
-  ...work,
-  unreadSince: work.unreadSince ?? now,
-  seeks: null,
-});
+export const unread = (work: Work, now: string): Work =>
+  seeking({ ...work, unreadSince: work.unreadSince ?? now }, null);

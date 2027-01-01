@@ -2,9 +2,10 @@ import type { Clock } from "@factory/shared/clock";
 import { documentRepository } from "@factory/shared/document-repository";
 import type { Database } from "@factory/shared/sqlite";
 import { forget } from "@factory/shared/work-loop";
-import { debtsTo, ofWork } from "../application/objects.ts";
+import { debtsTo, ofStart, ofWork } from "../application/objects.ts";
 import type { WorkRepository } from "../application/ports.ts";
 import { type Receiver, receivers } from "../domain/work/debts.ts";
+import { isContesting } from "../domain/work/contest.ts";
 import { dueTo, keyOf, owedReceivers, type Work } from "../domain/work/work.ts";
 
 const answer = { kind: "kept" };
@@ -17,6 +18,9 @@ export const workColumnsOf = (work: Work) => ({
   cycle: work.cycle,
   status: work.status,
   owes: owedReceivers(work).join(),
+  sequence: work.sequence,
+  is_contesting: Number(isContesting(work)),
+  starting: work.start && work.start.run,
 });
 
 /** What failed before with what is not the next thing to go out any more: it is over, and the next one does not wait for it. */
@@ -25,9 +29,12 @@ function forgotten(unit: string, before: Work, after: Work) {
     const due = dueTo(work, receiver);
     return due && keyOf(due);
   };
-  return receivers
+  const objects = receivers
     .filter((receiver) => nextOf(before, receiver) !== nextOf(after, receiver))
-    .map((receiver) => ({ kind: "forget", object: debtsTo(unit, receiver) }) as const);
+    .map((receiver) => debtsTo(unit, receiver));
+  const { start } = before;
+  if (start !== null && after.start === null) objects.push(`${ofStart}${start.run}`);
+  return objects.map((object) => ({ kind: "forget", object }) as const);
 }
 
 export function worksIn(database: Database, clock: Clock): WorkRepository {
@@ -67,6 +74,14 @@ export function worksIn(database: Database, clock: Clock): WorkRepository {
           unit: String(id),
           receivers: String(owes).split(",") as Receiver[],
         })),
+    contesting: () =>
+      database.read
+        .all("SELECT id FROM works WHERE is_contesting = 1 ORDER BY sequence, id")
+        .map(({ id }) => String(id)),
+    starting: () =>
+      database.read
+        .all("SELECT id, starting FROM works WHERE starting IS NOT NULL ORDER BY id")
+        .map(({ id, starting }) => ({ unit: String(id), run: String(starting) })),
     toBeBorn: () =>
       database.read
         .all(

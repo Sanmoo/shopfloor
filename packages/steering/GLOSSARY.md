@@ -43,6 +43,8 @@ _Avoid_: bloqueado, Impedimento
 
 **Interrompido** (`interrupted`): Que o time mandou parar. Cessa o agente, preserva e só segue por ato de retomar. Não é a Interrupção global.
 
+**Disputa** (`contest`): A escolha de quem recebe uma Vaga livre.
+
 **Efeito no Ticket** (`effect`): Escrita da Factory no tracker sobre um Ticket, com intenção registrada antes e confirmação por leitura.
 
 **Publicação**: Comentário da Factory no Ticket, reconhecido pela conta e pelo marcador.

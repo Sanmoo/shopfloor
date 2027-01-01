@@ -22,6 +22,8 @@ import type { RunSituation } from "@factory/execution/api/run-situation";
 import type { RunUnits } from "@factory/execution/api/run-units";
 import type { StopActs } from "@factory/execution/api/stop-acts";
 import type { TicketReading } from "@factory/execution/api/ticket-reading";
+import type { WorkRuns } from "@factory/execution/api/work-runs";
+import type { SlotChanges } from "@factory/resources/api/slot-changes";
 import type { Slots } from "@factory/resources/api/slots";
 import { textOf, type Clock } from "@factory/shared/clock";
 import type { GitHub } from "@factory/shared/github";
@@ -45,17 +47,19 @@ import { createAsk } from "./application/ask.ts";
 import { createAuthorization } from "./application/authorization.ts";
 import { createBirth } from "./application/birth.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createContest } from "./application/contest.ts";
 import { createControl } from "./application/control.ts";
 import { createEnter } from "./application/enter.ts";
 import { createEvaluate } from "./application/evaluate.ts";
 import { createLiveBindings } from "./application/live-bindings.ts";
 import { createListening } from "./application/listen.ts";
-import { ofWork } from "./application/objects.ts";
+import { contestObject, ofWork } from "./application/objects.ts";
 import { createObserve } from "./application/observe.ts";
 import { createPay } from "./application/pay.ts";
 import { createRecover } from "./application/recover.ts";
 import { createRunAuthorization } from "./application/run-authorization.ts";
 import { createSend } from "./application/send.ts";
+import { createStart } from "./application/start.ts";
 import { createTicketReading } from "./application/ticket-reading.ts";
 import { createWork } from "./application/work.ts";
 
@@ -96,6 +100,7 @@ export type Deps = {
   definition: { definitionContent: DefinitionContent; definitionBinding: DefinitionBinding };
   resources: { slots: Slots };
   execution: {
+    workRuns: WorkRuns;
     runControl: RunControl;
     runReserve: RunReserve;
     stopActs: StopActs;
@@ -115,6 +120,7 @@ export type Adapters = {
 
 export type Module = {
   installationChanges: InstallationChanges;
+  slotChanges: SlotChanges;
   candidateValidation: CandidateValidation;
   liveBindings: LiveBindings;
   ticketReading: TicketReading;
@@ -186,6 +192,8 @@ export async function createSteering(
     ask,
     now,
   });
+  const beginning = { tickets, records, works, control, operatingCondition, ...others, ask, now };
+  const contest = createContest({ ...beginning, newId: randomUUID });
   const work = createWork({
     tickets,
     records,
@@ -197,6 +205,8 @@ export async function createSteering(
     control,
     evaluate,
     debts: createPay({ works, ask, ...others }),
+    contest,
+    start: createStart({ ...beginning, contents, evaluate }),
   });
   let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
@@ -204,6 +214,14 @@ export async function createSteering(
       // Every operation reads what it needs when it runs.
       async changed() {
         loop?.wake();
+        return { kind: "noted" };
+      },
+    },
+    slotChanges: {
+      // Who tells waits for the answer with the end of an allocation in its hand: to choose is for the work loop.
+      async changed() {
+        contest.tell();
+        loop?.wake(contestObject);
         return { kind: "noted" };
       },
     },

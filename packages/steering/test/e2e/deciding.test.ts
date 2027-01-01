@@ -5,7 +5,7 @@ import { textOf } from "@factory/shared/clock";
 import { scenarios } from "@factory/shared/scenarios";
 import { failures } from "@factory/shared/work-loop";
 import { expect, type TestContext, vi } from "vitest";
-import type { Work } from "../../src/domain/work/work.ts";
+import { knownRun, type Work } from "../../src/domain/work/work.ts";
 import { spent } from "../runs.ts";
 import { runningFor } from "./running.ts";
 
@@ -23,6 +23,7 @@ async function begin(t: TestContext) {
   const changing = vi.spyOn(changeSituation, "read");
   /** Every Work was evaluated by a Controller that just started. */
   const begun = async () => {
+    await restart();
     reading.mockClear();
     module().start();
     await seen(() => expect(reading.mock.calls.length).toBeGreaterThanOrEqual(issues.length));
@@ -42,7 +43,6 @@ async function begin(t: TestContext) {
     issueOf: (reference: string) => issues.find(({ number }) => `#${number}` === reference)!,
     pass,
     startAgain: async () => {
-      await restart();
       await begun();
       await pass();
     },
@@ -91,7 +91,7 @@ scenarios(import.meta.filename, begin, {
   "a execução de {code} conclui, sem PR": ({ conclude }, reference) => conclude(reference),
   "o PR de {code} aparece": ({ publish }, reference) => publish(reference),
   "a execução de {code} devolve a Vaga, e espera a cota até as 15:00": async (
-    { execution, requestFor, module },
+    { execution, requestFor, workFor, module },
     reference,
   ) => {
     const { unit, run } = requestFor(reference);
@@ -105,7 +105,7 @@ scenarios(import.meta.filename, begin, {
       native: [],
     });
     // It does not hold a slot while it waits.
-    const allocation = `allocation of ${run}`;
+    const allocation = knownRun(workFor(reference), run).allocation!;
     const head = { unit, run, number: 1, at: delay.until };
     await module().runEvents.environmentReleased({ ...head, allocation });
   },

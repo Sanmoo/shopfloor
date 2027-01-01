@@ -11,6 +11,7 @@ import type { Plan } from "@factory/shared/work-loop";
 import { createAsk } from "../../src/application/ask.ts";
 import { createAuthorization } from "../../src/application/authorization.ts";
 import { createBirth } from "../../src/application/birth.ts";
+import { createContest } from "../../src/application/contest.ts";
 import { createControl } from "../../src/application/control.ts";
 import { createEnter } from "../../src/application/enter.ts";
 import { createEvaluate } from "../../src/application/evaluate.ts";
@@ -20,6 +21,7 @@ import { createPay } from "../../src/application/pay.ts";
 import { createRecover } from "../../src/application/recover.ts";
 import { createRunAuthorization } from "../../src/application/run-authorization.ts";
 import { createSend, createTryAgain } from "../../src/application/send.ts";
+import { createStart } from "../../src/application/start.ts";
 import { createTicketReading } from "../../src/application/ticket-reading.ts";
 import { deadlineOf } from "../../src/adapters/deadline.ts";
 import { createWork } from "../../src/application/work.ts";
@@ -35,7 +37,7 @@ import {
 } from "../doubles/records.ts";
 import { worksInMemory } from "../doubles/works.ts";
 import { endless } from "../doubles/writes.ts";
-import { neighbors } from "../neighbors.ts";
+import { keepIn, neighbors } from "../neighbors.ts";
 import { openUnit } from "../open-unit.ts";
 
 export const label = "ready-for-agent";
@@ -81,6 +83,7 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
     const definition = definitionOf(digit, wanted);
     definitionContent.keep(definition);
     definitionContent.apply(definition.version);
+    keepIn(others, definition);
     // It waits for who holds the applied version, and never fails.
     definitionBinding
       .apply({ version: definition.version, commit: digit.repeat(40) })
@@ -132,6 +135,9 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       ask,
       now,
     });
+    const beginning = { tickets, records, works, control, operatingCondition, ...others, ask, now };
+    const contest = createContest({ ...beginning, newId });
+    const start = createStart({ ...beginning, contents, evaluate });
     const work = createWork({
       tickets,
       records,
@@ -143,6 +149,8 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       control,
       evaluate,
       debts,
+      contest,
+      start,
     });
     const planOf = (object: string): Plan => work.plan(object, clock.now());
     /** One look at the objects that begin so. */
@@ -219,6 +227,11 @@ export function installation(labels: Readonly<Record<string, string>>, start = "
       /** What the loop does in one look to evaluate the Works. Answers with the units of the ones that were. */
       evaluate: async () =>
         (await doAll("work/", (name) => name === "evaluate")).map(([object]) => object),
+      slotMayBeFree: contest.tell,
+      /** What the loop does in one look at the queue: nothing, if nobody has to choose. */
+      contest: () => doAll("contest"),
+      /** What the loop does in one look at the runs on their way to Execution. */
+      start: () => doAll("start/"),
       tryAgain: createTryAgain({ tickets, now }),
       /** What a decision of the Factory owes to the ticket. */
       owe: (id: string, ...intentions: readonly Intention[]) =>

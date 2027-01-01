@@ -1,10 +1,12 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import { answerTo } from "../domain/work/authorization.ts";
 import { checkingAgain, passedStops } from "../domain/work/passing.ts";
+import { settled } from "../domain/work/due.ts";
 import { shownAs } from "../domain/work/status.ts";
 import { controlled, type Work } from "../domain/work/work.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { openNotices, standingOf } from "./standing.ts";
+import { changeWork, readWork } from "./work-record.ts";
 
 /** What makes a Work stop, with nothing but what is recorded here: a defect in another module does not keep an agent going. And what lets a stop go on without the team. */
 export function createControl(deps: {
@@ -30,7 +32,7 @@ export function createControl(deps: {
   /** What the team reads goes along: who makes a Work stop does not wait for another module to say so. */
   function decide(unit: string, work: Work): Work {
     const now = deps.now();
-    return shownAs(follow(unit, work, now), openNotices, now);
+    return shownAs(settled(follow(unit, work, now), openNotices), openNotices, now);
   }
 
   function isAuthorized(unit: string, work: Work): boolean {
@@ -41,6 +43,12 @@ export function createControl(deps: {
 
   return {
     follow,
+    decide,
+    /** With all of it taken on, and recorded. Who begins something asks for this, and then waits for nothing. */
+    settle(unit: string): Work {
+      changeWork(works, unit, (work) => decide(unit, work));
+      return readWork(works, unit);
+    },
     /** What is still to be done, or null. The same answer means that nothing advanced. */
     pending(
       unit: string,
@@ -48,8 +56,8 @@ export function createControl(deps: {
     ): { readonly name: "control" | "check-again"; readonly mark: string } | null {
       const next = decide(unit, work);
       if (next !== work) {
-        const { status, restrictions, shown } = next;
-        const mark = [status, ...restrictions.map(({ code }) => code), shown.code].join();
+        const { status, restrictions, seeks, shown } = next;
+        const mark = [status, ...restrictions.map(({ code }) => code), seeks, shown.code].join();
         return { name: "control", mark };
       }
       // Almost no Work has a stop that waits for this, and each look asks all of them: the ticket is read again only for the ones that do.

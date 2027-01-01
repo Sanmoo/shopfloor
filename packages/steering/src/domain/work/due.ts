@@ -1,5 +1,5 @@
 import type { Spent } from "./run.ts";
-import { type Balance, knownRun, reserved, spentOf, type Work } from "./work.ts";
+import { type Balance, knownRun, reserved, seeking, spentOf, type Work } from "./work.ts";
 
 /** Of what the ticket has open: what decides about a Work. `notice` (`a1`): null when no command mentions it. */
 export type Notice = {
@@ -61,10 +61,15 @@ export function limited(work: Work, limits: Balance): Work {
 
 /** What the Work asks for a slot for, with what is recorded. null: it does not compete for one. */
 export function slotFor(work: Work, notices: readonly Notice[]): Work["seeks"] {
-  const { status, restrictions, integration, currentRun } = work;
+  const { status, restrictions, integration, currentRun, requestLostSince } = work;
   const isHeld = restrictions.length > 0 || notices.some(({ notice }) => notice !== null);
   if (status !== "active" || integration !== null || isHeld) return null;
   if (currentRun !== null)
     return knownRun(work, currentRun.run).need === null ? null : "environment";
-  return isRunDue(work) && isEnough(balanceOf(work)) ? "run" : null;
+  const mayBegin = isRunDue(work) && requestLostSince === null;
+  return mayBegin && isEnough(balanceOf(work)) ? "run" : null;
 }
+
+/** What it asked a slot for may not hold any more: then it gives back what it got, and asks for nothing until it is evaluated. */
+export const settled = (work: Work, notices: readonly Notice[]): Work =>
+  work.seeks === slotFor(work, notices) ? work : seeking(work, null);

@@ -37,5 +37,8 @@ export const worst = (all: readonly Refusal[]): Refusal =>
   all.find(({ kind }) => kind === "failed") ?? all[0]!;
 
 /** `last`: when the cycle before this one started. If it is still to come, the clock went back, and no recorded instant counts. */
-export const isDue = ({ retryAt }: Trouble, now: string, last: string | null): boolean =>
-  retryAt <= now || (last !== null && last > now);
+export const isDue = (
+  { retryAt }: Pick<Trouble, "retryAt">,
+  now: string,
+  last: string | null,
+): boolean => retryAt <= now || (last !== null && last > now);

@@ -79,6 +79,10 @@ export type WorkRepository = {
   going(): readonly string[];
   /** The ones that owe something to somebody, also after they ended. Also the damaged ones. */
   owing(): readonly { readonly unit: string; readonly receivers: readonly Receiver[] }[];
+  /** The ones that wait for a slot, in the order in which they get one. Also the damaged ones. */
+  contesting(): readonly string[];
+  /** The ones with a run on its way to Execution. Also the damaged ones. */
+  starting(): readonly { readonly unit: string; readonly run: string }[];
   /** The open units that have no Work yet. That one is missing is all that the ticket owes to it: nothing else has to be recorded. */
   toBeBorn(): readonly { readonly ticket: string; readonly unit: string }[];
 };
