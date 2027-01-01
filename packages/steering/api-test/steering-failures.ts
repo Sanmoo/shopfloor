@@ -76,6 +76,7 @@ export const failureMoments = {
   "its first Work is damaged": {
     unreadable: [{ what: "o Trabalho w1 de `acme/app#41`", id: first, units: [first] }],
   },
+  "what the agents of its first Work, which is over, read is damaged": {},
   "what the agents of its second Work read is damaged": {
     unreadable: [
       { what: "as leituras do Trabalho w2 de `acme/app#41`", id: second, units: [second] },

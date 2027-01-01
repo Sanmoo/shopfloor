@@ -52,7 +52,9 @@ export const createSteeringFailures = ({
             const { step, since, fact } = failing;
             steps.push({ ticket: refOf(id, ticket), unit, step, since, fact });
           }
-        if (readings.find(unit) === "damaged")
+        // Nobody uses the ones of a Work that is over.
+        const isOver = work !== "damaged" && work.status === "ended";
+        if (!isOver && readings.find(unit) === "damaged")
           unreadable.push({ what: `as leituras do ${name}`, id: unit, units: [unit] });
       }
     }

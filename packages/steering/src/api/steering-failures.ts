@@ -27,8 +27,8 @@ export type SteeringFailures = {
     /** Effects without an answer after every check, or refused for good. */
     readonly effects: readonly (TicketEffect & { readonly ticket: TicketRef })[];
     /**
-     * Damaged records. `what`: «o Ticket `acme/app#41`», «o Trabalho w1 de `acme/app#41`» or «as leituras do Trabalho w1 de `acme/app#41`». `units`: in a
-     * ticket, all its Works, because without the ticket nobody would find them; in the others, the one it is of.
+     * Damaged records. `what`: «o Ticket `acme/app#41`», «o Trabalho w1 de `acme/app#41`» or, until that Work is over, «as leituras do Trabalho w1 de
+     * `acme/app#41`». `units`: in a ticket, all its Works, because without the ticket nobody would find them; in the others, the one it is of.
      */
     readonly unreadable: readonly {
       readonly what: string;
