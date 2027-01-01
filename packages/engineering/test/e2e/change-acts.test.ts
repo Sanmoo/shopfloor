@@ -84,7 +84,7 @@ async function atRiskOnce() {
   const t = { onTestFinished: (clean: () => unknown) => void cleanings.unshift(clean) };
   const world = await working(t as unknown as TestContext);
   const { sandboxOperation, database, clock, directory, folderOf } = world;
-  const take = sandboxOperation.takeFile.bind(sandboxOperation);
+  const inSandbox = sandboxOperation.run.bind(sandboxOperation);
   await world.commit("c1");
   await world.module().runEndings.ended({
     unit: w1,
@@ -101,7 +101,7 @@ async function atRiskOnce() {
   const change = changesIn(database, clock).find(w1)!;
   const kept = join(directory, "kept.git");
   await cp(folderOf(777), kept, { recursive: true });
-  return { ...world, take, change, kept, episode: change.episodes[0]!.id };
+  return { ...world, inSandbox, change, kept, episode: change.episodes[0]!.id };
 }
 afterAll(async () => {
   for (const clean of cleanings) await clean();
@@ -110,7 +110,6 @@ afterAll(async () => {
 const activity = { unit: w1, run: "r1", position: "1" };
 const url = "https://github.com/acme/shop/pull/1";
 changeActsContractTests("real", async () => {
-  // Inside a case: the sandbox of the agent goes away with it. Only the first one needs it, and for the others it does not answer.
   const place = (shared ??= await atRiskOnce());
   const { database, clock, provider, state, sandboxOperation, answered, change, episode } = place;
   const [shop] = state.repositories;
@@ -124,7 +123,7 @@ changeActsContractTests("real", async () => {
   const changes = changesIn(database, clock);
   changes.update(w1, () => change);
   shop!.pullRequests.length = 0;
-  sandboxOperation.takeFile = async () => ({ kind: "missing" });
+  sandboxOperation.run = async () => ({ kind: "unreachable", detail: "x" });
   // No cycle reads what only the team asks for.
   place.pollingCadence.values = null;
 
@@ -178,7 +177,7 @@ changeActsContractTests("real", async () => {
     episode,
     goOn: async () => changes.update(w1, () => ({ ...change, overRuns: [] })),
     close: async () => changes.update(w1, () => settled(change, "S1")),
-    repair: async () => void (sandboxOperation.takeFile = place.take),
+    repair: async () => void (sandboxOperation.run = place.inSandbox),
     lastTriedAt: async () => (await situation()).episodes[0]?.lastTriedAt ?? null,
     async lose() {
       const now = clock.now();

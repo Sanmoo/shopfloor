@@ -32,7 +32,6 @@ afterAll(async () => {
 });
 
 publishActivityContractTests("real", async (): Promise<PublishActivitySetup> => {
-  // Inside a case: the sandbox of the agent goes away with it, and nobody needs it any more.
   const place = (shared ??= await acceptedOnce());
   const { state, shop, path, database, clock, provider, run, version, logged } = place;
   await place.restart();
