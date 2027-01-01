@@ -105,6 +105,13 @@ export function createControl(deps: {
       });
       return answerIn(readWork(works, unit), command.id)!;
     },
+    /** What a person who asked for it now would hear. Nothing is recorded, and nobody is asked for anything. */
+    foresee(unit: string, work: Work, act: WorkAct, ticket: Ticket): Answer {
+      const now = deps.now();
+      const settle = (next: Work) => decide(unit, next);
+      const around = { ticket, now, settle, newId: () => "" };
+      return answerIn(obeyed(follow(unit, work, now), { id: "", act }, around), "")!;
+    },
     /** Answers for how long to wait while the Installation is stopping. */
     checkAgain: async (unit: string): Promise<{ readonly waitSeconds: number } | undefined> => {
       const { kind } = await deps.operatingCondition.check({ act: "effect" });

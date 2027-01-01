@@ -1,6 +1,6 @@
 import type { WorkRepository } from "../../src/application/ports.ts";
 import { isContesting } from "../../src/domain/work/contest.ts";
-import { awaitsReading } from "../../src/domain/work/outcome.ts";
+import { awaitsReading, isRetaining } from "../../src/domain/work/outcome.ts";
 import { owedReceivers, type Work } from "../../src/domain/work/work.ts";
 import type { Kept } from "./records.ts";
 import { reach, type Writes } from "./writes.ts";
@@ -40,6 +40,26 @@ export function worksInMemory(kept: Kept, writes: Writes): WorkRepository {
       return [...works]
         .filter(([, work]) => work.ticket === ticket)
         .toSorted(([, one], [, other]) => one.cycle - other.cycle)
+        .map(([unit, work]) => ({
+          unit,
+          cycle: work.cycle,
+          work: damaged.has(`work/${unit}`) ? "damaged" : work,
+        }));
+    },
+    listed(which, limit) {
+      reach(writes);
+      const isMeant = (work: Work) =>
+        (work.status === "ended") === (which === "ended") ||
+        (which === "may-need-person" && isRetaining(work));
+      const endOf = ({ endedAt }: Work) => endedAt ?? "";
+      return [...works]
+        .filter(([, work]) => isMeant(work))
+        .toSorted(([, one], [, other]) =>
+          which === "ended"
+            ? endOf(other).localeCompare(endOf(one))
+            : one.sequence - other.sequence,
+        )
+        .slice(0, limit ?? undefined)
         .map(([unit, work]) => ({ unit, work: damaged.has(`work/${unit}`) ? "damaged" : work }));
     },
     awaitingReading() {

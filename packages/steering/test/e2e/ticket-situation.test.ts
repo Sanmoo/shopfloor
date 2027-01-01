@@ -5,6 +5,7 @@ import {
   ticketSituationContractTests,
   ticketSituationStandIn,
 } from "../../api-test/ticket-situation.ts";
+import { ticketsFor } from "./ticket-moments.ts";
 
 ticketSituationContractTests("stand-in", async () => {
   const situation = ticketSituationStandIn();
@@ -38,5 +39,23 @@ ticketSituationContractTests("stand-in", async () => {
       const damaged = { id, reference, source: "app", unreadable: true } as const;
       situation.tickets = situation.tickets.with(1, damaged);
     },
+  };
+});
+
+ticketSituationContractTests("real", async (t) => {
+  const { restart, facts, change, damage, id } = await ticketsFor(t);
+  return {
+    open: async () => (await restart()).ticketSituation,
+    reach: async (moment) => facts[moment](),
+    rename: async () =>
+      change((ticket) => ({
+        ...ticket,
+        page: {
+          ...ticket.page,
+          reference: "acme/shop#41",
+          url: "https://github.com/acme/shop/issues/41",
+        },
+      })),
+    damage: async () => damage("tickets", id),
   };
 });

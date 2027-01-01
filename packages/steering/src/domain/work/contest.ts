@@ -1,3 +1,4 @@
+import { isDue } from "../trouble.ts";
 import type { Debt } from "./debts.ts";
 import { failing } from "./start.ts";
 import { knownRun, owing, paid, type Work, withRun } from "./work.ts";
@@ -9,6 +10,15 @@ export const isContesting = ({ seeks, start, runs, debts, failed }: Work): boole
   runs.every(({ allocation }) => allocation === null) &&
   debts.queue.every(({ kind }) => kind !== "end-allocation") &&
   failed?.retryAt !== null;
+
+/** Also that no step that failed makes it wait now. */
+export const mayAskSlot = (work: Work, now: string): boolean => {
+  const { failed } = work;
+  return (
+    isContesting(work) &&
+    (!failed?.retryAt || isDue({ retryAt: failed.retryAt }, now, failed.since))
+  );
+};
 
 /** Recorded before it is asked for. `id`: never used before. */
 export const askingSlot = (work: Work, id: string): Work => ({

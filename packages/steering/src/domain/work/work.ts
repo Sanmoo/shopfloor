@@ -68,6 +68,7 @@ export type FailedStep = {
   readonly reason: string | null;
 };
 
+export type PullRequest = { readonly number: number; readonly url: string };
 /** `branch`: where its own pull request went, or null when it is where the binding says. */
 export type Merge = { readonly pullRequest: number; readonly branch: string | null };
 
@@ -95,6 +96,10 @@ export type Work = {
   readonly currentRun: CurrentRun | null;
   /** Every one that was asked for, in order. */
   readonly runs: readonly KnownRun[];
+  /** Its own, as Engineering said the last time that somebody asked. null: there was none. */
+  readonly pullRequest: PullRequest | null;
+  /** Somebody closed it without a merge, as Engineering last read it. */
+  readonly isPullRequestClosed: boolean;
   /** What is known of the merge of its own pull request. `undetermined`: nobody knows where it went. */
   readonly integration: "undetermined" | Merge | null;
   /** The request had its implementation: a run concluded, or published. It stays so. */
@@ -152,6 +157,8 @@ export const born = (
   closing: null,
   currentRun: null,
   runs: [],
+  pullRequest: null,
+  isPullRequestClosed: false,
   integration: null,
   isAttended: false,
   registration: "none",
@@ -309,6 +316,10 @@ export function controlled(work: Work, standing: Standing, now: string): Work {
   const read = restricted(next, "authorization-inconclusive", isKnown ? null : now);
   return levelled(restricted(read, "checking-integration", isChecking ? now : null));
 }
+
+/** One that it had does not go away. */
+export const withPullRequest = (work: Work, found: PullRequest | null): Work =>
+  found === null ? work : { ...work, pullRequest: { number: found.number, url: found.url } };
 
 /** Before Engineering is asked. */
 export const registering = (work: Work): Work => ({ ...work, registration: "asked" });

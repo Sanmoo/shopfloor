@@ -52,6 +52,12 @@ export function hasLabel(labels: readonly string[], label: string): boolean {
   return labels.some((found) => found.toLowerCase() === wanted);
 }
 
+/** Also of a ticket whose source is not in the Definition any more. */
+export const outOfSource: Fact = {
+  code: "out-of-source",
+  text: "o Ticket saiu da fonte ou foi apagado",
+};
+
 /** Why the item no longer authorizes. The order says which cause counts when there are more than one. */
 function withdrawalOf(item: Item, label: string): Fact | null {
   // A merge closes the ticket: who cancels has to look at the pull request first, whatever else changed.
@@ -59,7 +65,7 @@ function withdrawalOf(item: Item, label: string): Fact | null {
     return { code: "ticket-closed", text: "o Ticket foi fechado" };
   }
   if (item.kind === "gone" || !item.isInSource) {
-    return { code: "out-of-source", text: "o Ticket saiu da fonte ou foi apagado" };
+    return outOfSource;
   }
   // Before the label: to put it back would not be enough.
   if (item.hasSubIssues) return { code: "has-sub-issues", text: "o Ticket ganhou sub-issues" };
@@ -67,7 +73,8 @@ function withdrawalOf(item: Item, label: string): Fact | null {
   return { code: "label-removed", text: `a label ${quoted(label)} foi retirada` };
 }
 
-function inconclusive(reading: Exclude<Reading, Observation>): Fact {
+/** Why nobody knows what the item, or its source, is now. */
+export function inconclusive(reading: Exclude<Reading, Observation>): Fact {
   const code = reading.kind;
   switch (reading.kind) {
     case "item-unread":

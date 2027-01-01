@@ -1,6 +1,6 @@
 import type { Block } from "../texts/block.ts";
 import { goingOnText } from "../texts/reply.ts";
-import { type StatusCode, statusText } from "../texts/status.ts";
+import { closedReviewText, type StatusCode, statusText } from "../texts/status.ts";
 import { isLimitReached, isRunDue, type Notice } from "./due.ts";
 import type { Seen } from "./run.ts";
 import { isRestricted, knownRun, type Work } from "./work.ts";
@@ -22,12 +22,16 @@ function doingOf(work: Work) {
 function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
   const { status, outcome, restrictions, currentRun } = work;
   const { doing, isAtWork, needsSlot } = doingOf(work);
+  // A slot outlives the work in it: until what is there is saved, and for as long as it cannot be.
+  const isOnlyKept =
+    notices.some(({ code }) => code === "progress-at-risk") ||
+    (doing === "stopped" && notices.length > 0);
   const rows: readonly (readonly [holds: boolean, code: StatusCode])[] = [
     [outcome?.kind === "delivered", "delivered"],
     [status === "ended", "canceled"],
     [status === "ending", "canceling"],
     [isRestricted(work, "interrupted"), "interrupted"],
-    [isAtWork && notices.every(({ code }) => code !== "progress-at-risk"), "running"],
+    [isAtWork && !isOnlyKept, "running"],
     [notices.length > 0, "waits-person"],
     [restrictions.length > 0, "waits-reading"],
     [doing === "waits-quota", "waits-quota"],
@@ -43,10 +47,16 @@ function codeOf(work: Work, notices: readonly Notice[]): StatusCode {
 /** With what the team reads of it now. `work` itself when that does not change. */
 export function shownAs(work: Work, notices: readonly Notice[], now: string): Work {
   const code = codeOf(work, notices);
-  const text = statusText(code, work.currentRun?.seen.until ?? null);
+  const isReview = code === "waits-review";
+  const text =
+    isReview && work.isPullRequestClosed
+      ? closedReviewText
+      : statusText(code, work.currentRun?.seen.until ?? null);
   const { shown } = work;
   if (shown.code === code && shown.text === text) return work;
-  return { ...work, shown: { code, text, since: shown.code === code ? shown.since : now } };
+  // It waits for something else since somebody closed the pull request, or reopened it.
+  const isSame = shown.code === code && !isReview;
+  return { ...work, shown: { code, text, since: isSame ? shown.since : now } };
 }
 
 /** What one is at that somebody told to go on. The evaluation, which is who looks for it, may still be to come. */

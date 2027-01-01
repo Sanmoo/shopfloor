@@ -8,7 +8,15 @@ import type { Slots } from "@factory/resources/api/slots";
 import type { Receiver } from "../domain/work/debts.ts";
 import { environmentAnswered } from "../domain/work/contest.ts";
 import { notRegistered } from "../domain/work/outcome.ts";
-import { type Due, dueTo, keyOf, paid, registered, runOver } from "../domain/work/work.ts";
+import {
+  type Due,
+  dueTo,
+  keyOf,
+  paid,
+  registered,
+  runOver,
+  withPullRequest,
+} from "../domain/work/work.ts";
 import type { Ask } from "./ask.ts";
 import type { TicketRepository, WorkRepository } from "./ports.ts";
 import type { createTellOutcome } from "./tell-outcome.ts";
@@ -130,10 +138,12 @@ export function createPay({
         case "has-no-unit":
           works.update(unit, notRegistered);
           return undefined;
-        case "found":
-          if (!tellOutcome.record(unit, answer.found)) return { waitSeconds: 60 };
-          works.update(unit, (work) => paid(work, due));
+        case "found": {
+          const { found } = answer;
+          if (!tellOutcome.record(unit, found)) return { waitSeconds: 60 };
+          works.update(unit, (work) => paid(withPullRequest(work, found.pullRequest), due));
           return undefined;
+        }
         case "withheld":
           return isStillDue() ? { waitSeconds: 60 } : undefined;
         case "conflict":

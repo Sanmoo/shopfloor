@@ -40,9 +40,13 @@ const pem = key.export({ type: "pkcs8", format: "pem" });
 /** What the token of `github-fake` has, and nothing else. */
 const token = "x".repeat(36);
 
-/** What the module needs, with the real mechanisms over `github-fake`. At 10:00, with a cadence of 60 s. */
-export async function surroundings(folder: string, labels: Readonly<Record<string, string>>) {
-  const clock = controlledClock(at("10:00:00"));
+/** What the module needs, with the real mechanisms over `github-fake`, and a cadence of 60 s. */
+export async function surroundings(
+  folder: string,
+  labels: Readonly<Record<string, string>>,
+  start = "10:00:00",
+) {
+  const clock = controlledClock(at(start));
   const logged: Record<string, unknown>[] = [];
   const log = (entry: Record<string, unknown>) => void logged.push(entry);
   const world = newWorld();
@@ -126,14 +130,17 @@ const keptIn = <Aggregate>({ id, document, ...columns }: Row) => ({
 export async function steeringFor(
   t: TestContext,
   labels: Readonly<Record<string, string>> = { "acme/a": label },
+  start?: string,
 ) {
-  const place = await surroundings(await temporaryFolder(t), labels);
+  const place = await surroundings(await temporaryFolder(t), labels, start);
   const { clock, provider, logged } = place;
   const memory = memoryDatabase(steps);
   /** Sees and changes the records from outside the module. */
   const database = memory.open();
   /** Who waits for a record looks for it after each one. */
   const looks = new Set<() => void>();
+  /** Of whom the module read the document. */
+  const documents: string[] = [];
   const openDatabase = () => {
     const opened = memory.open();
     const transaction: typeof opened.transaction = (work) => {
@@ -141,7 +148,12 @@ export async function steeringFor(
       for (const look of looks) look();
       return result;
     };
-    return { ...opened, transaction };
+    const all: typeof opened.read.all = (...asked) => {
+      const rows = opened.read.all(...asked);
+      for (const { id, document } of rows) if (document !== undefined) documents.push(String(id));
+      return rows;
+    };
+    return { ...opened, transaction, read: { ...opened.read, all } };
   };
   const create = (mode: Deps["mode"] = "controller") =>
     createSteering({ ...place.deps, mode }, { openDatabase });
@@ -189,6 +201,7 @@ export async function steeringFor(
   return {
     ...place,
     database,
+    documents,
     module: () => module,
     /** Over the same records, as a new Controller. */
     restart: async (mode?: Deps["mode"]) => {

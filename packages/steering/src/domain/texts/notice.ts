@@ -572,10 +572,8 @@ function needsIntervention(
   { why, show }: Extract<NoticeFacts, { code: "needs-intervention" }>,
   { label }: Place,
 ): Said {
-  const { title, what } = silences[why];
   return {
-    title,
-    what: show.length > 0 ? `${what} O que o agente disse está no fim deste comentário.` : what,
+    ...silences[why],
     who: "ticket",
     exits: [
       `Para mudar o pedido: retire a label ${quoted(label)}, espere o comentário de cancelamento, corrija o Ticket e ponha a label de novo.`,
@@ -636,21 +634,24 @@ function saidOf(facts: NoticeFacts, place: Place): Said {
 /** These say by themselves how to give up. */
 const withOwnEnd = new Set<NoticeCode>(["integration-undetermined", "integration-unread"]);
 
-/** What a notice says, in parts. `acts`: the whole lines that it accepts. */
+/** What a notice says, in parts. `acts`: the whole lines that it accepts. `forms`: the same ones, without the ticket. */
 export function noticeSaid(facts: NoticeFacts, place: Place) {
   const { exits, who, outside = null, agent = [], ...said } = saidOf(facts, place);
-  const lineOf = ({ form }: Act) => commandLine(place.ticket, `a${place.number} ${form}`);
+  const formOf = ({ form }: Act) => `a${place.number} ${form}` as const;
+  const lineOf = (act: Act) => commandLine(place.ticket, formOf(act));
   const written = exits.map((exit) =>
     typeof exit === "string"
       ? exit
       : `${exit.before ? `${exit.before}na` : "Na"} CLI da Instalação, \`${lineOf(exit)}\`: ${exit.does}`,
   );
+  const commands = exits.filter((exit) => typeof exit !== "string");
   const giveUp = `Para desistir: retire a label ${quoted(place.label)}.`;
   return {
     ...said,
     who,
     exits: withOwnEnd.has(facts.code) ? written : [...written, giveUp],
-    acts: exits.flatMap((exit) => (typeof exit === "string" ? [] : lineOf(exit))),
+    acts: commands.map(lineOf),
+    forms: commands.map(formOf),
     outside,
     agent,
   };
@@ -665,10 +666,11 @@ export function noticeText(
   const { number } = place;
   const said = noticeSaid(facts, { ...place, number: number ?? 0 });
   const name = number === null ? "" : `Aviso a${number}: `;
+  const where = said.agent.length > 0 ? " O que o agente disse está no fim deste comentário." : "";
   const parts = [
     ...(replaces ? [`Este aviso substitui o ${replaces}.`] : []),
     `**${name}${said.title}**`,
-    said.what,
+    `${said.what}${where}`,
     `**Quem resolve:** ${people[said.who]}`,
     said.exits.map((exit) => `- ${exit}`).join("\n"),
     ...(said.outside ? [`${said.outside.from}:`, thirdParty(said.outside.text)] : []),
