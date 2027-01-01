@@ -165,9 +165,15 @@ function waitingOfNotice(notices: WorkSummary["notices"], line: string): Omit<Ro
 }
 
 /** Of one that somebody interrupted, or whose pull request waits for the review. */
-function waitingOfState({ status, pullRequest }: WorkSummary, line: string): Omit<Row, "what"> {
+function waitingOfState(
+  { status, pullRequest }: WorkSummary,
+  line: string,
+  isStopping: boolean,
+): Omit<Row, "what"> {
   const { code, text, since } = status;
-  if (code === "interrupted") return { situation: text, since, next: `${line} resume` };
+  // A Controller that is stopping refuses it.
+  if (code === "interrupted")
+    return { situation: text, since, next: isStopping ? line : `${line} resume` };
   if (!pullRequest) return { situation: text, since, next: line };
   // It waits for the review, or something is wrong with the pull request or with its reading.
   const situation = text.replace("PR", `PR #${pullRequest.number}`);
@@ -175,7 +181,7 @@ function waitingOfState({ status, pullRequest }: WorkSummary, line: string): Omi
 }
 
 /** The first reason that fits is the one that holds it. */
-function waitingOfWork(work: WorkSummary): Row {
+function waitingOfWork(work: WorkSummary, isStopping: boolean): Row {
   const { ticket, cycle, retainedSince } = work;
   const line = `factory ticket '${ticket.reference}'`;
   const retained = retainedSince !== null && {
@@ -183,7 +189,8 @@ function waitingOfWork(work: WorkSummary): Row {
     since: retainedSince,
     next: [`${line} check`, `${line} w${cycle} discard`],
   };
-  const why = retained || waitingOfNotice(work.notices, line) || waitingOfState(work, line);
+  const why =
+    retained || waitingOfNotice(work.notices, line) || waitingOfState(work, line, isStopping);
   return { what: nameOf(work), ...why };
 }
 
@@ -216,11 +223,12 @@ function waitingIn(answers: Answers, { installation, isKnown, show }: Common): r
     ...(configuration ? waitingOfConfiguration(configuration) : []),
     ...(definition ? waitingOfDefinition(definition) : []),
   ];
+  const isStopping = installation?.controller.state === "stopping";
   const waiting = [
     // Closed records refuse the lines that would solve it.
     ...(installation?.closedAt ? [] : rows),
     ...waitingOfProblems(found),
-    ...listed(works.needsPerson).map(waitingOfWork),
+    ...listed(works.needsPerson).map((work) => waitingOfWork(work, isStopping)),
   ];
   const refusals = refusalsIn(observed);
   const unknown = unknownIn(answers);
