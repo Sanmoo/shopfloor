@@ -91,7 +91,18 @@ test.for<[string, (issue: Issue) => void, page: object, item: object]>([
 
 test("what is about one ticket, one source or a failure of GitHub withdraws nobody else", async (t) => {
   const place = await steeringFor(t, { "acme/a": label, "acme/b": label });
-  const { world, provider, module, cycle, cycles, admit, database, recorded, expectSound } = place;
+  const {
+    world,
+    provider,
+    module,
+    cycle,
+    cycles,
+    admit,
+    causeOf,
+    database,
+    recorded,
+    expectSound,
+  } = place;
   const a = world.create("acme/a", 1);
   const b = world.create("acme/b", 2);
   const issues = [1, 2, 3, 4, 5].map((number) => world.open(a, number, label));
@@ -100,7 +111,9 @@ test("what is about one ticket, one source or a failure of GitHub withdraws nobo
   module().start();
   await cycle();
   const ids = [...issues, other].map(admit);
-  const states = () => ids.map((id) => module().authorization(id).fact?.code ?? "authorized");
+  // With nothing going on, the Work of a ticket that does not authorize it ends at once.
+  const states = () =>
+    ids.map((id) => causeOf(id) ?? module().authorization(id).fact?.code ?? "authorized");
 
   Object.assign(transferred!, { fate: "transferred" });
   Object.assign(deleted!, { fate: "deleted" });
@@ -212,8 +225,19 @@ test("a shorter cadence holds as soon as it is applied, and the sleep of the mac
 });
 
 test("a limit of GitHub closes nothing: the next reading comes when it ends", async (t) => {
-  const { world, provider, module, cycle, clock, cycles, admit, asked, ticketOf, expectSound } =
-    await steeringFor(t);
+  const {
+    world,
+    provider,
+    module,
+    cycle,
+    clock,
+    cycles,
+    admit,
+    causeOf,
+    asked,
+    ticketOf,
+    expectSound,
+  } = await steeringFor(t);
   const issue = world.open(world.create("acme/a", 1), 41, label);
   module().start();
   await cycle();
@@ -231,7 +255,7 @@ test("a limit of GitHub closes nothing: the next reading comes when it ends", as
   expect(asked()).toEqual([]);
   await cycles(1);
   expect(asked()).toHaveLength(1);
-  expect(module().authorization(id).fact?.code).toBe("label-removed");
+  expect(causeOf(id)).toBe("label-removed");
   expectSound();
 });
 
@@ -284,7 +308,7 @@ test("a damaged ticket stops neither the reading nor the others, and a change of
 
 test("the ticket of a source that left goes on being read after its record was damaged for a while", async (t) => {
   const place = await steeringFor(t);
-  const { world, module, cycle, cycles, admit, apply, database, expectSound } = place;
+  const { world, module, cycle, cycles, admit, causeOf, apply, database, expectSound } = place;
   const issue = world.open(world.create("acme/a", 1), 41, label);
   world.create("acme/b", 2);
   module().start();
@@ -302,13 +326,14 @@ test("the ticket of a source that left goes on being read after its record was d
   expect(module().authorization(id)).toEqual({ state: "authorized", fact: null });
   issue.labels = [];
   await cycles(1);
-  expect(module().authorization(id).fact?.code).toBe("label-removed");
+  expect(causeOf(id)).toBe("label-removed");
   expectSound();
 });
 
 test("what is known of the sources survives a restart, also of one that nobody found and of one that left", async (t) => {
   const place = await steeringFor(t, { "acme/a": label, "acme/typo": label });
-  const { world, module, cycle, cycles, admit, apply, restart, database, expectSound } = place;
+  const { world, module, cycle, cycles, admit, causeOf, apply, restart, database, expectSound } =
+    place;
   const issue = world.open(world.create("Acme/A", 1), 41, label);
   world.create("acme/b", 2);
   module().start();
@@ -320,17 +345,17 @@ test("what is known of the sources survives a restart, also of one that nobody f
   // The label of the source counts no more, and the one of the binding does.
   issue.labels = [];
   await cycles(1);
-  expect(module().authorization(id).fact?.code).toBe("label-removed");
+  expect(causeOf(id)).toBe("label-removed");
   const { document, ...columns } = database.read.one("SELECT * FROM tickets")!;
   expect(JSON.parse(String(document))).toMatchObject({ page: { reference: "Acme/A#41" } });
   expect(columns).toEqual({
     id,
     source: 1,
     reference: "acme/a#41",
-    open_unit: `unit of ${id}`,
-    cycle: 1,
-    definition: `acme/factory-definition@${"1".repeat(40)}`,
-    is_observed: 1,
+    open_unit: null,
+    cycle: null,
+    definition: null,
+    is_observed: 0,
     observation: 3,
     owes: 0,
     next_effect: null,

@@ -273,6 +273,7 @@ describe("what was found before the slot came is asked again right before the ru
     changeSituation.read = async (request) => {
       changeSituation.read = read;
       const unit = unitOf(41);
+      changeSituation.kept.set(unit, sampleChange());
       await process.observedIntegration.integrated({ unit, pullRequest: 7 });
       return await read(request);
     };

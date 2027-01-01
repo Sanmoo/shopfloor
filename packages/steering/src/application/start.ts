@@ -16,7 +16,7 @@ import type { Ask } from "./ask.ts";
 import type { createControl } from "./control.ts";
 import type { createEvaluate } from "./evaluate.ts";
 import type { Contents, CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
-import { readTicket } from "./ticket.ts";
+import { readTicket, registrationOf } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
 
 type Waited = Promise<{ readonly waitSeconds: number } | undefined>;
@@ -87,13 +87,13 @@ export function createStart(deps: {
     // The ticket may have changed meanwhile.
     if (control.settle(unit).start?.run !== run) return false;
     if (registration === "none") works.update(unit, registering);
-    const { definition, target, ticketSlug, footer } = binding;
     const answer = await ask(signal, `the registration of the Work ${unit}`, () =>
-      workUnits.register({ unit, definition, target, ticketSlug, footer }),
+      workUnits.register(registrationOf(unit, binding)),
     );
     if (answer === undefined) return false;
     if (answer.kind === "registered") {
-      works.update(unit, registered);
+      const { branch } = answer;
+      works.update(unit, (work) => registered(work, branch));
       return true;
     }
     works.update(unit, (work) => notPrepared(work, run, "register-unit", answer, now()));

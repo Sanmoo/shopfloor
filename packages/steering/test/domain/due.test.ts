@@ -14,11 +14,11 @@ import {
   canceled,
   dueTo,
   interrupted,
-  mergeSeen,
   runAsked,
   runOver,
   type Work,
 } from "../../src/domain/work/work.ts";
+import { mergeSeen } from "../../src/domain/work/outcome.ts";
 import { asked, newWork, nothingFound } from "../runs.ts";
 
 const now = "2026-12-26T10:00:00.000Z";

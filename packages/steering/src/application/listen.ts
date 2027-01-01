@@ -8,7 +8,8 @@ import {
   stopOpened,
   stopResolved,
 } from "../domain/work/events.ts";
-import { mergeSeen, type Work } from "../domain/work/work.ts";
+import { mergeSeen } from "../domain/work/outcome.ts";
+import type { Work } from "../domain/work/work.ts";
 import type { WorkRepository } from "./ports.ts";
 
 /**

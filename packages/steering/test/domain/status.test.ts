@@ -2,13 +2,13 @@ import { expect, test } from "vitest";
 import type { Notice } from "../../src/domain/work/due.ts";
 import { evaluated, type RunReading } from "../../src/domain/work/evaluation.ts";
 import { environmentNeeded, environmentReleased, runEnded } from "../../src/domain/work/events.ts";
-import { ended, shownAs } from "../../src/domain/work/status.ts";
+import { ended, mergeSeen } from "../../src/domain/work/outcome.ts";
+import { shownAs } from "../../src/domain/work/status.ts";
 import type { StatusCode } from "../../src/domain/texts/status.ts";
 import {
   canceled,
   controlled,
   interrupted,
-  mergeSeen,
   runAsked,
   runOver,
   type Work,
@@ -59,7 +59,7 @@ const inSlot = reading(starting);
 const outside = reading(withoutSlot);
 const hold = (work: Work) => interrupted(work, now);
 const unread = (work: Work) =>
-  controlled(work, { withdrawal: null, isDeliveredElsewhere: false, isKnown: false }, now);
+  controlled(work, { withdrawal: null, deliveredElsewhere: null, isKnown: false }, now);
 const need = (work: Work) => environmentNeeded(work, { run: "r1", number: 2 }, "need-1");
 const end = { outcome: "complete", show: [] } as const;
 const concluded = runEnded(

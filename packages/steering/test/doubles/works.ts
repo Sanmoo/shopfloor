@@ -1,5 +1,6 @@
 import type { WorkRepository } from "../../src/application/ports.ts";
 import { isContesting } from "../../src/domain/work/contest.ts";
+import { awaitsReading } from "../../src/domain/work/outcome.ts";
 import { owedReceivers, type Work } from "../../src/domain/work/work.ts";
 import type { Kept } from "./records.ts";
 import { reach, type Writes } from "./writes.ts";
@@ -33,6 +34,19 @@ export function worksInMemory(kept: Kept, writes: Writes): WorkRepository {
     going() {
       reach(writes);
       return [...works].filter(([, { status }]) => status !== "ended").map(([unit]) => unit);
+    },
+    ofTicket(ticket) {
+      reach(writes);
+      return [...works]
+        .filter(([, work]) => work.ticket === ticket)
+        .toSorted(([, one], [, other]) => one.cycle - other.cycle)
+        .map(([unit, work]) => ({ unit, work: damaged.has(`work/${unit}`) ? "damaged" : work }));
+    },
+    awaitingReading() {
+      reach(writes);
+      return [...works]
+        .filter(([, work]) => awaitsReading(work))
+        .map(([unit, { ticket }]) => ({ unit, ticket }));
     },
     owing() {
       reach(writes);

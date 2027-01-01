@@ -8,7 +8,6 @@ import {
   stopOpened,
   stopResolved,
 } from "../../src/domain/work/events.ts";
-import { ended } from "../../src/domain/work/status.ts";
 import {
   canceled,
   interrupted,
@@ -39,7 +38,6 @@ const stopped = environmentNeeded(
 );
 const quiet = (work: Work): Work => ({ ...work, debts: { ...work.debts, queue: [] } });
 const isOver = quiet(runOver(stopped, "r1", over));
-const endOf = (work: Work) => ended(canceled(work, cause), now);
 
 const situations: Readonly<Record<"current" | "over", readonly (readonly [string, Work])[]>> = {
   current: [
@@ -51,7 +49,6 @@ const situations: Readonly<Record<"current" | "over", readonly (readonly [string
     ["active, without another run", isOver],
     ["active, with another run", runAsked(isOver, asked("r2"))],
     ["ending", canceled(isOver, cause)],
-    ["ended", endOf(isOver)],
   ],
 };
 

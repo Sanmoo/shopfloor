@@ -1,0 +1,135 @@
+import { expect, test } from "vitest";
+import { withEffect } from "../../src/domain/ticket/effects.ts";
+import { attempted } from "../../src/domain/ticket/effect.ts";
+import { evaluated, nothingToEvaluate } from "../../src/domain/ticket/entry.ts";
+import { type Heard, outcomeHeard } from "../../src/domain/ticket/outcome.ts";
+import { newTicket, type Ticket } from "../../src/domain/ticket/ticket.ts";
+import { openUnit } from "../open-unit.ts";
+
+const now = "2026-12-26T10:00:00.000Z";
+const item = {
+  kind: "found",
+  isOpen: true,
+  isInSource: true,
+  hasSubIssues: false,
+  labels: ["go"],
+} as const;
+const page = {
+  reference: "acme/a#41",
+  title: "",
+  url: "",
+  editedAt: null,
+  foreignPullRequest: null,
+};
+const ticket = newTicket(
+  { source: 1, node: "I_1", number: 41, createdAt: now },
+  { observation: { kind: "observed", sentAt: now, item }, page },
+  "go",
+);
+const holding = (unit: string, cycle: number, kept: Ticket = ticket): Ticket => ({
+  ...kept,
+  cycles: cycle,
+  open: { ...openUnit(unit, { label: "go" }), cycle },
+});
+const first = holding("u1", 1);
+const urlOf = (number: number) => `https://github.com/acme/a/pull/${number}`;
+const pullRequest = {
+  number: 7,
+  url: urlOf(7),
+  branch: "factory/41-u1",
+  isOpen: true,
+  merge: null,
+};
+const canceled: Heard = {
+  unit: "u1",
+  cycle: 1,
+  kind: "canceled",
+  cause: { code: "label-removed", text: "one" },
+  pullRequest,
+  code: "whole",
+  isAtRisk: false,
+  nextLabel: "now",
+};
+const delivered: Heard = { ...canceled, kind: "delivered" };
+const second = { unit: "u2", cycle: 2, pullRequest: { ...pullRequest, number: 8, url: urlOf(8) } };
+
+let drawn = 0;
+const hear = (kept: Ticket, heard: Heard) =>
+  outcomeHeard(kept, heard, { draw: () => `marker${(drawn += 1)}`, now });
+const typesOf = ({ effects }: Ticket) => effects.map(({ intention }) => intention.type);
+
+test("the end of the unit and what removes its label are one thing, and the same again changes nothing", () => {
+  const next = hear(first, canceled);
+  expect(next).toMatchObject({ open: null, delivered: null });
+  expect(typesOf(next)).toEqual(["admission-label", "cancellation"]);
+  expect(next.effects.map(({ intention }) => intention)).toMatchObject([
+    { label: "go" },
+    {
+      unit: "u1",
+      cycle: 1,
+      cause: { code: "label-removed" },
+      label: "go",
+      nextLabel: "now",
+      pullRequest: { number: 7, isOpen: true },
+      code: "whole",
+    },
+  ]);
+  expect(hear(next, canceled)).toEqual(next);
+  // Another one entered in the meantime.
+  const later = holding("u2", 2, next);
+  expect(hear(later, canceled)).toEqual(later);
+});
+
+test("a ticket that left the source does not read anything", () => {
+  const cause = { code: "out-of-source", text: "one" };
+  expect(typesOf(hear(first, { ...canceled, cause }))).toEqual(["admission-label"]);
+});
+
+test("whatever canceled it, the comment knows whether the ticket is closed: then, the label alone admits nobody", () => {
+  const observation = { ...ticket.observation, item: { ...item, isOpen: false } };
+  for (const [kept, isTicketClosed] of [
+    [first, false],
+    [{ ...first, observation }, true],
+  ] as const)
+    expect(hear(kept, canceled).effects[1]!.intention).toMatchObject({ isTicketClosed });
+});
+
+test("a delivery closes the issue, and refuses whatever asks to enter", () => {
+  const basis = { observation: 1, definition: "d", cycle: null, at: now };
+  const refused = evaluated(first, nothingToEvaluate, basis);
+  const next = hear(refused, delivered);
+  expect(next).toMatchObject({
+    open: null,
+    delivered: { cycle: 1, url: urlOf(7) },
+    evaluation: null,
+  });
+  expect(typesOf(next)).toEqual(["admission-label", "close"]);
+  expect(hear(next, delivered)).toEqual(next);
+});
+
+test("delivered after it ended, the ticket does not say that it was canceled, if that did not go out", () => {
+  const before = hear(first, canceled);
+  const next = hear(before, delivered);
+  expect(typesOf(next)).toEqual(["admission-label", "close"]);
+  // Also one that may have left: nobody has to confirm it any more.
+  const sent = withEffect(before, attempted(before.effects[1]!, now));
+  expect(typesOf(hear(sent, delivered))).toEqual(["admission-label", "close"]);
+});
+
+test("the first one is delivered during the second: the issue is closed once, when the second ends", () => {
+  const between = { ...hear(first, canceled), effects: [] };
+  const during = hear(holding("u2", 2, between), delivered);
+  expect(during).toMatchObject({ open: { unit: "u2" }, delivered: { cycle: 1 }, effects: [] });
+  // Whatever canceled it, this is what the team has to know.
+  const last = hear(during, { ...canceled, ...second });
+  expect(last.open).toBeNull();
+  expect(typesOf(last)).toEqual(["admission-label", "cancellation", "close"]);
+  expect(last.effects[1]!.intention).toMatchObject({
+    cycle: 2,
+    cause: { code: "delivered-elsewhere", cycle: 1, pullRequestUrl: urlOf(7) },
+    pullRequest: { number: 8 },
+  });
+  // The second one is merged too.
+  const both = hear({ ...last, effects: [] }, { ...delivered, ...second });
+  expect(both).toMatchObject({ delivered: { cycle: 1 }, effects: [] });
+});

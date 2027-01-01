@@ -19,6 +19,8 @@ export type Owed =
       readonly need: string;
       readonly allocation: string;
     }
+  /** Of a Work that has to end: it asked for it before, and nobody knows whether Engineering has the unit. */
+  | { readonly to: "engineering"; readonly kind: "registration" }
   /** Engineering hears it first, and only then Execution is owed it. */
   | {
       readonly to: "engineering" | "execution";
@@ -35,7 +37,9 @@ export type Owed =
       readonly is: "open" | "resolved";
     }
   /** Whatever the ticket still says of a stop of the run does not hold any more. How it ended is in the run. */
-  | { readonly to: "ticket"; readonly kind: "run-over"; readonly run: string };
+  | { readonly to: "ticket"; readonly kind: "run-over"; readonly run: string }
+  /** It ended, or it was delivered after that. Which one is in the Work, as it is now. */
+  | { readonly to: "ticket"; readonly kind: "outcome" };
 
 /** `number`: never used again in the same Work. */
 export type Debt = Owed & { readonly number: number };
@@ -44,8 +48,9 @@ export type Debts = { readonly last: number; readonly queue: readonly Debt[] };
 
 export const noDebts: Debts = { last: 0, queue: [] };
 
-/** The ticket hears only the last thing about a stop, or about a run: what did not go out yet gives place to it. */
+/** The ticket hears only the last thing about a stop, or about a run: what did not go out yet gives place to it. With the outcome, nothing else matters. */
 const isReplaced = (debt: Debt, by: Owed): boolean =>
+  (debt.to === "ticket" && by.kind === "outcome") ||
   (debt.kind === "stop" && by.kind === "stop" && debt.stop === by.stop) ||
   (debt.kind === "run-over" && by.kind === "run-over" && debt.run === by.run);
 
@@ -64,4 +69,10 @@ export const withoutCurrentRun = ({ last, queue }: Debts): Debts => ({
       debt.kind !== "environment" &&
       !(debt.kind === "stop" && debt.is === "open"),
   ),
+});
+
+/** Engineering has the unit: there is nothing else to find out. */
+export const withoutRegistration = ({ last, queue }: Debts): Debts => ({
+  last,
+  queue: queue.filter(({ kind }) => kind !== "registration"),
 });

@@ -3,9 +3,9 @@ import { runEndingsContractTests } from "@factory/execution/api-test/run-endings
 import { runEventsContractTests } from "@factory/execution/api-test/run-events";
 import type { Stop } from "@factory/execution/api/types";
 import type { TestContext } from "vitest";
-import { ended } from "../../src/domain/work/status.ts";
+import { ended } from "../../src/domain/work/outcome.ts";
 import { canceled, knownRun, runAsked, runOver } from "../../src/domain/work/work.ts";
-import { asked, newWork, over } from "../runs.ts";
+import { asked, finished, newWork, over } from "../runs.ts";
 import { steeringFor } from "./steering.ts";
 
 const unit = "00000001-0000-4000-8000-000000000000";
@@ -104,7 +104,7 @@ observedIntegrationContractTests("real", async (t) => {
     cancel: async () => {
       const cause = { code: "one", text: "one" };
       works.update(unit, (current) =>
-        ended(canceled(runOver(current, "r1", over), cause), "2026-12-26T10:00:00.000Z"),
+        ended(canceled(finished(current), cause), "2026-12-26T10:00:00.000Z"),
       );
     },
     // As it is recorded now, once for each time that anything in the Work changed: also a second debt would be seen.

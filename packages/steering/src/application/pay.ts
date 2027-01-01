@@ -6,24 +6,30 @@ import type { StopActs } from "@factory/execution/api/stop-acts";
 import type { Slots } from "@factory/resources/api/slots";
 import type { Receiver } from "../domain/work/debts.ts";
 import { environmentAnswered } from "../domain/work/contest.ts";
-import { type Due, dueTo, keyOf, paid, runOver } from "../domain/work/work.ts";
+import { notRegistered } from "../domain/work/outcome.ts";
+import { type Due, dueTo, keyOf, paid, registered, runOver } from "../domain/work/work.ts";
 import type { Ask } from "./ask.ts";
-import type { WorkRepository } from "./ports.ts";
+import type { TicketRepository, WorkRepository } from "./ports.ts";
+import type { createTellOutcome } from "./tell-outcome.ts";
+import { readTicket, registrationOf } from "./ticket.ts";
 import { readWork } from "./work-record.ts";
 
-/** The ones that somebody pays. What is owed to the ticket stays recorded: nobody writes it there yet. */
-export type Payable = Exclude<Receiver, "ticket">;
-export const isPayable = (receiver: Receiver): receiver is Payable => receiver !== "ticket";
+/** Nobody writes in the ticket yet what a run says: it stays recorded until the end of the Work, and then does not matter any more. */
+type Told = Exclude<Due, { readonly kind: "stop" | "run-over" }>;
 
 /** Tells each receiver what a Work owes to it, one thing at a time, until it answers. */
 export function createPay({
+  tickets,
   works,
+  tellOutcome,
   execution: { runControl, runReserve, stopActs, runUnits },
   engineering: { workUnits },
   resources: { slots },
   ask,
 }: {
+  readonly tickets: TicketRepository;
   readonly works: WorkRepository;
+  readonly tellOutcome: ReturnType<typeof createTellOutcome>;
   readonly execution: {
     readonly runControl: RunControl;
     readonly runReserve: RunReserve;
@@ -34,8 +40,6 @@ export function createPay({
   readonly resources: { readonly slots: Slots };
   readonly ask: Ask;
 }) {
-  type Told = Extract<Due, { readonly to: Payable }>;
-
   async function tell(unit: string, due: Told) {
     switch (due.kind) {
       case "level":
@@ -52,6 +56,20 @@ export function createPay({
       }
       case "end-allocation":
         return slots.end({ id: due.allocation, owner: { type: "work", unit } });
+      case "registration": {
+        const { ticket } = readWork(works, unit);
+        // The ticket keeps it open until the Work ends, and that waits for this answer.
+        const { binding } = readTicket(tickets, ticket).open!;
+        const answer = await workUnits.register(registrationOf(unit, binding));
+        if (answer.kind === "registered")
+          return { kind: "has-unit", branch: answer.branch } as const;
+        // Also with another content, it is there, and has to hear of the end.
+        return answer.kind === "conflict"
+          ? ({ kind: "has-unit", branch: null } as const)
+          : ({ kind: "has-no-unit" } as const);
+      }
+      case "outcome":
+        return { kind: "found", found: await tellOutcome.find(unit) } as const;
       case "unit-ended": {
         const { to, endedAt } = due;
         return (to === "engineering" ? workUnits : runUnits).end({ unit, endedAt });
@@ -59,25 +77,27 @@ export function createPay({
     }
   }
 
-  const next = (unit: string, receiver: Payable): Told | undefined =>
-    dueTo(readWork(works, unit), receiver);
+  function next(unit: string, receiver: Receiver): Told | undefined {
+    const due = dueTo(readWork(works, unit), receiver);
+    return due?.kind === "stop" || due?.kind === "run-over" ? undefined : due;
+  }
 
   return {
     /** What names the next thing to go out to a receiver. undefined: nothing is owed to it. */
-    next: (unit: string, receiver: Payable): string | undefined => {
+    next: (unit: string, receiver: Receiver): string | undefined => {
       const due = next(unit, receiver);
       return due && keyOf(due);
     },
 
     /** Somebody waits for it: an agent that has to stop works, and spends, and a slot that goes back is for the next of the queue. */
-    isUrgent: (unit: string, receiver: Payable): boolean => {
+    isUrgent: (unit: string, receiver: Receiver): boolean => {
       const kind = next(unit, receiver)?.kind;
       return kind === "level" || kind === "environment" || kind === "end-allocation";
     },
 
     pay: async (
       unit: string,
-      receiver: Payable,
+      receiver: Receiver,
       signal: AbortSignal,
     ): Promise<{ readonly waitSeconds: number } | undefined> => {
       const due = next(unit, receiver);
@@ -98,6 +118,18 @@ export function createPay({
       }
       switch (answer?.kind) {
         case undefined:
+          return undefined;
+        case "has-unit": {
+          const { branch } = answer;
+          works.update(unit, (work) => registered(work, branch));
+          return undefined;
+        }
+        case "has-no-unit":
+          works.update(unit, notRegistered);
+          return undefined;
+        case "found":
+          if (!tellOutcome.record(unit, answer.found)) return { waitSeconds: 60 };
+          works.update(unit, (work) => paid(work, due));
           return undefined;
         case "withheld":
           return isStillDue() ? { waitSeconds: 60 } : undefined;

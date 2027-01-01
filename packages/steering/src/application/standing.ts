@@ -26,9 +26,13 @@ export function standingOf(
   const ticket = tickets.find(id);
   if (ticket === undefined || ticket === "damaged" || ticket.open?.unit !== unit) return null;
   const { state, fact } = authorizationIn(records, id, ticket, ticket.open);
+  const { delivered } = ticket;
   return {
     withdrawal: state === "withdrawn" ? fact : null,
-    isDeliveredElsewhere: ticket.delivered !== null,
+    deliveredElsewhere: delivered && {
+      code: "delivered-elsewhere",
+      text: `o PR de w${delivered.cycle} foi integrado, e o Ticket conta como entregue`,
+    },
     isKnown: state !== "inconclusive",
   };
 }

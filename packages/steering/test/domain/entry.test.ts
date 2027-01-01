@@ -38,7 +38,10 @@ const ticket = newTicket(
 );
 const owes = (type: "admission-label" | "close"): Ticket =>
   owing(ticket, [{ type, label: "go" } as Intention], { draw: () => "one", now: at("10:00:00") });
-const delivered: Ticket = { ...ticket, delivered: "https://github.com/acme/a/pull/7" };
+const delivered: Ticket = {
+  ...ticket,
+  delivered: { cycle: 1, url: "https://github.com/acme/a/pull/7" },
+};
 
 const alone = "A Factory confere de novo sozinha. Não mexa na label.";
 const another = "Abra outro Ticket.";

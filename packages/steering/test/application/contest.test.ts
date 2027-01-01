@@ -99,7 +99,7 @@ test("the label goes away while Resources answers: the slot does not become a ru
   };
   await process.contest();
   during.after = async () => {};
-  expect(workOf(41)).toMatchObject({ status: "ending", slot: null, start: null });
+  expect(workOf(41)).toMatchObject({ status: "ended", slot: null, start: null });
   await rest(process);
   expect(asked("end")).toEqual([[41, "ended"]]);
 });

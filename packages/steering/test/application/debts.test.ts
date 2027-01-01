@@ -2,7 +2,7 @@ import { sampleDefinition } from "@factory/definition/api-test/definition-conten
 import { sampleStop } from "@factory/execution/api-test/run-events";
 import { urgent } from "@factory/shared/retry";
 import { expect, test } from "vitest";
-import { ended } from "../../src/domain/work/status.ts";
+import { ended } from "../../src/domain/work/outcome.ts";
 import {
   canceled,
   interrupted,
@@ -95,7 +95,7 @@ const story = ({
     (process) => process.settle(),
     async (process, change) => {
       change((work) =>
-        work.status === "ended" ? work : ended(canceled(registered(work), cause), now),
+        work.status === "ended" ? work : ended(canceled(registered(work, "b"), cause), now),
       );
       await process.settle();
     },
@@ -123,8 +123,9 @@ async function tell(place: Place) {
     }
   expect(process.owed()).toEqual([]);
   const { debts, currentRun, status } = place.work();
-  // Nobody writes in the ticket yet: what it is owed stays.
-  expect(debts.queue).toMatchObject([{ to: "ticket", kind: "run-over", run: "r1" }]);
+  expect(debts.queue).toEqual([]);
+  // What removes the label, and the comment: once each.
+  expect(place.ticket()).toMatchObject({ open: null, effects: [{}, {}, {}] });
   expect([currentRun, status]).toEqual([null, "ended"]);
   expect(spentOf(place.work())).toEqual(spent);
   return falls;
@@ -146,7 +147,7 @@ const orders = (unit: string) => [
   `Execution: end {"unit":"${unit}","endedAt":"${now}"}`,
 ];
 /** The records that the story makes: one for each event, order and answer. */
-const writesOfStory = 9;
+const writesOfStory = 11;
 const callsOfStory = 6;
 
 test("every debt goes out once, in order", async () => {

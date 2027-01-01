@@ -7,10 +7,13 @@ import { followed } from "../domain/ticket/ticket.ts";
 import type { createContest } from "./contest.ts";
 import type { createControl } from "./control.ts";
 import type { Known } from "./groups.ts";
+import type { createIntegration } from "./integration.ts";
+import type { Receiver } from "../domain/work/debts.ts";
 import type { createEvaluate } from "./evaluate.ts";
 import {
   contestObject,
   debtsTo,
+  ofIntegration,
   ofEffects,
   ofStart,
   ofTicket,
@@ -18,7 +21,7 @@ import {
   ofWork,
   ofWorkDebts,
 } from "./objects.ts";
-import { type createPay, isPayable, type Payable } from "./pay.ts";
+import type { createPay } from "./pay.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import type { createStart } from "./start.ts";
 import { readTicket } from "./ticket.ts";
@@ -47,11 +50,12 @@ export function createWork(deps: {
   readonly control: ReturnType<typeof createControl>;
   readonly evaluate: ReturnType<typeof createEvaluate>;
   readonly debts: ReturnType<typeof createPay>;
+  readonly integration: ReturnType<typeof createIntegration>;
   readonly contest: ReturnType<typeof createContest>;
   readonly start: ReturnType<typeof createStart>;
 }) {
   const { tickets, records, works, observe, enter, send, control, evaluate, debts } = deps;
-  const { contest, start } = deps;
+  const { contest, start, integration } = deps;
   /** While the Controller was off, a label may have gone away: no run begins before this one reads the tickets. */
   let hasRead = false;
   /** The last ticket was not even evaluated: the Installation is stopping, and the others would hear the same. */
@@ -142,8 +146,9 @@ export function createWork(deps: {
 
   /** Each one by its name: one that waits, or that failed, does not hold the one that takes its place. */
   function planDebts(place: string) {
-    const [unit, receiver] = place.split("/") as [string, Payable];
-    const next = debts.next(unit, receiver)!;
+    const [unit, receiver] = place.split("/") as [string, Receiver];
+    const next = debts.next(unit, receiver);
+    if (next === undefined) return { due: [] };
     // Something else of the same look may have put another one first: that one goes out by its own name, or the failures of this one would grow.
     const run = async (signal: AbortSignal) =>
       debts.next(unit, receiver) === next ? await debts.pay(unit, receiver, signal) : undefined;
@@ -167,6 +172,15 @@ export function createWork(deps: {
     return { due: [{ name: "advance", mark, series: urgent, run: advance }] };
   }
 
+  function planIntegration(id: string) {
+    const pending = integration.pending(id);
+    if (pending === null) return { due: [] };
+    const { mark, next } = pending;
+    if (next !== null) return { due: [], next: Temporal.Instant.from(next) };
+    const run = (signal: AbortSignal) => integration.run(id, signal);
+    return { due: [{ name: "read", mark, run }] };
+  }
+
   function planFollow(id: string) {
     const { observations } = tickets.owing().find((ticket) => ticket.id === id)!;
     const run = async () => tickets.update(id, followed);
@@ -185,9 +199,8 @@ export function createWork(deps: {
       ...works.going().map((unit) => `${ofWork}${unit}`),
       ...works
         .owing()
-        .flatMap(({ unit, receivers }) =>
-          receivers.filter(isPayable).map((receiver) => debtsTo(unit, receiver)),
-        ),
+        .flatMap(({ unit, receivers }) => receivers.map((receiver) => debtsTo(unit, receiver))),
+      ...works.awaitingReading().map(({ ticket }) => `${ofIntegration}${ticket}`),
     ],
 
     plan(object: string, now: Temporal.Instant) {
@@ -198,6 +211,8 @@ export function createWork(deps: {
       if (object.startsWith(ofEffects)) return planEffects(object.slice(ofEffects.length), now);
       if (object.startsWith(ofTicketDebts)) return planBirth(object.slice(ofTicketDebts.length));
       if (object.startsWith(ofWorkDebts)) return planDebts(object.slice(ofWorkDebts.length));
+      if (object.startsWith(ofIntegration))
+        return planIntegration(object.slice(ofIntegration.length));
       if (object.startsWith(ofWork)) return planWork(object.slice(ofWork.length));
       return planFollow(object.slice(ofTicket.length));
     },

@@ -203,7 +203,10 @@ test.for([
 });
 
 test("a delivery, or a unit, that is recorded during the reading lets no other open", async () => {
-  for (const change of [{ delivered: "https://github.com/x" }, { open: openUnit("another") }]) {
+  for (const change of [
+    { delivered: { cycle: 1, url: "https://github.com/x" } },
+    { open: openUnit("another") },
+  ]) {
     const place = await asking();
     const { kept, id, ticket, tracker } = place;
     tracker.wait = async () => void kept.tickets.set(id, { ...ticket(), ...change });
@@ -607,7 +610,10 @@ test("nothing is evaluated when the content of the version cannot be read", asyn
 
 test("a delivered ticket is refused without asking GitHub", async () => {
   const place = await asking();
-  place.kept.tickets.set(place.id, { ...place.ticket(), delivered: "https://github.com/x" });
+  place.kept.tickets.set(place.id, {
+    ...place.ticket(),
+    delivered: { cycle: 1, url: "https://github.com/x" },
+  });
   await place.enter();
   expect(codesOf(place)).toEqual(["already-delivered"]);
   expect(place.readings()).toEqual([]);

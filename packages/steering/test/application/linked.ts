@@ -1,0 +1,361 @@
+import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
+import { sampleSituation } from "@factory/execution/api-test/run-situation";
+import { textOf } from "@factory/shared/clock";
+import { expect } from "vitest";
+import type { Work } from "../../src/domain/work/work.ts";
+import { factory } from "../doubles/github.ts";
+import { over, spent } from "../runs.ts";
+import { at, idOf, installation, label, minute } from "./installation.ts";
+
+type Integration = ReturnType<typeof sampleReadiness>["integration"];
+type Process = ReturnType<ReturnType<typeof installation>["create"]>;
+type Call = { readonly name: string; readonly request: Readonly<Record<string, unknown>> };
+/** What another module tells, again and again until it hears that it was recorded. */
+type Event = (process: Process) => Promise<unknown>;
+
+/** The ones that leave nothing behind: a fall after one of them is a fall before it. */
+const isReading = ({ name }: Call): boolean => name.startsWith("read") || name === "check";
+
+/**
+ * The ticket 41, and the stand-ins of the other modules, which do not know one another: what happens here in one of them is seen in the others, as the
+ * contracts promise. The process may fall at any write, or after any call, and another one goes on.
+ */
+export async function linked() {
+  const place = installation({ "acme/a": label });
+  const { world, kept, clock, writes, tracker, resources, execution, engineering } = place;
+  const { slots } = resources;
+  const { workRuns, runControl, runSituation } = execution;
+  const { workUnits, changeSituation, readinessSituation, pullRequestIntegration } = engineering;
+  const issue = world.open(world.create("acme/a", 1), 41);
+  const id = idOf(issue);
+  let process = place.create();
+
+  /** In order, for each one who tells. The first one goes out before the others. */
+  const events = new Map<string, Event[]>();
+  const tell = (from: string, ...added: readonly Event[]) =>
+    void events.set(from, [...(events.get(from) ?? []), ...added]);
+  /** What was asked of the others, in order. */
+  const calls: Call[] = [];
+  const during = { after: async (_call: Call): Promise<void> => {} };
+  /** The units whose pull request was merged, and whether somebody heard it. */
+  const merged = new Map<string, { isTold: boolean }>();
+  const judged = { mergedBeforeEnd: new Set<string>() };
+
+  const works = () => [...kept.works].map(([unit, work]) => ({ unit, work }));
+  const openRun = () => [...workRuns.runs].find(([run]) => !workRuns.final.has(run))?.[0];
+  const allocationOf = (run: string) => workRuns.runs.get(run)!.request.allocation!;
+
+  /** The run is over: its sandbox goes away, and then it says so. */
+  function endRun(run: string, outcome: "concluded" | "ended") {
+    const { unit } = workRuns.runs.get(run)!.request;
+    const allocation = allocationOf(run);
+    const head = { unit, run, at: at("10:00:00") };
+    workRuns.final.add(run);
+    runControl.finals.set(run, { kind: "final", ...over, outcome });
+    slots.held.delete(allocation);
+    const end = { outcome: "complete", show: [] } as const;
+    tell(
+      run,
+      ({ runEvents }) => runEvents.environmentReleased({ ...head, number: 1, allocation }),
+      ({ runEndings }) =>
+        outcome === "concluded"
+          ? runEndings.concluded({ ...head, number: 2, end, spent })
+          : runEndings.ended({ ...head, number: 2, retained: null, spent }),
+    );
+  }
+
+  function tellMerge(unit: string) {
+    const fact = { unit, pullRequest: 7 };
+    const into = pullRequestIntegration.kept.get(unit)!;
+    merged.get(unit)!.isTold = true;
+    tell("engineering", ({ observedIntegration }) =>
+      into.kind === "integrated-elsewhere"
+        ? observedIntegration.integratedElsewhere({ ...fact, branch: into.branch })
+        : observedIntegration.integrated(fact),
+    );
+  }
+
+  /** What follows from a call in the other modules, by its name and answer. */
+  const following: Readonly<Record<string, (request: Call["request"]) => void>> = {
+    "slots.end ended": () => process.slotMayBeFree(),
+    "runControl.setLevel set": ({ run, level }) => {
+      if (level === "ended" && openRun() === run) endRun(run as string, "ended");
+    },
+    "workRuns.implement accepted": (request) => {
+      const run = request["run"] as string;
+      if (openRun() !== run) return;
+      slots.held.add(allocationOf(run));
+      runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops: [], native: [] });
+    },
+    "pullRequestIntegration.read read": ({ units }) => {
+      for (const unit of units as string[]) if (merged.get(unit)?.isTold === false) tellMerge(unit);
+    },
+  };
+  const subjects = {
+    ...resources,
+    ...execution,
+    ...engineering,
+    tracker,
+    operatingCondition: place.operatingCondition,
+  };
+  for (const [subject, functions] of Object.entries(subjects))
+    for (const [name, member] of Object.entries(functions)) {
+      const isCall =
+        /^(read\w*|(request|end|register|implement|set(Level)?|check|provide\w+|send)$)/.test(name);
+      if (typeof member !== "function" || !isCall) continue;
+      const real = member as (request: object) => Promise<{ kind: string }>;
+      const called = async (request: Call["request"]) => {
+        const answer = await real.call(functions, request);
+        const isOfSubject = name === "read" && subject.endsWith("Situation");
+        const call = { name: isOfSubject ? `read ${subject}` : `${subject}.${name}`, request };
+        calls.push(call);
+        following[`${call.name} ${answer.kind}`]?.(request);
+        await during.after(call);
+        return answer;
+      };
+      Object.assign(functions, { [name]: called });
+    }
+
+  /** The objects with an operation going on, and the operations that asked to wait. */
+  const busy = new Set<string>();
+  const waiting = new Set<string>();
+  /** With `place` busy until it ends. */
+  async function alone<T>(place: string, work: () => Promise<T>): Promise<T> {
+    busy.add(place);
+    return await work().finally(() => busy.delete(place));
+  }
+  /** Who has something to tell does, until it was heard. */
+  async function hear(mine: Process): Promise<boolean> {
+    let isOver = true;
+    for (const [from, told] of events)
+      while (told.length > 0 && !busy.has(from)) {
+        isOver = false;
+        await alone(from, () => told[0]!(mine));
+        told.shift();
+      }
+    return isOver;
+  }
+  /** The first operation of an object that did not ask to wait. false: none. */
+  async function advance(mine: Process, object: string): Promise<boolean> {
+    const operation = mine.plan(object).due.find(({ name }) => !waiting.has(`${object} ${name}`));
+    if (operation === undefined) return false;
+    const wait = await alone(object, async () => operation.run(mine.stopping.signal));
+    if (wait) waiting.add(`${object} ${operation.name}`);
+    return true;
+  }
+  /** What the loop does until nothing is due, in what is not busy. */
+  async function rest(): Promise<void> {
+    const mine = process;
+    for (let round = 0; round < 50; round += 1) {
+      let isOver = await hear(mine);
+      const isFree = (object: string) => object !== "github-cycle" && !busy.has(object);
+      for (const object of mine.objects().filter(isFree))
+        // One before it may have ended this one.
+        if ((isOver || mine.objects().includes(object)) && (await advance(mine, object)))
+          isOver = false;
+      if (isOver) return;
+    }
+    throw new Error("something is always due");
+  }
+  /** Nobody sleeps between two operations: there is nobody to wake up. */
+  const later = (ms: number) => clock.set(textOf(clock.now().add({ milliseconds: ms })));
+  /** The cycle that is almost due. */
+  async function look() {
+    later(1);
+    waiting.clear();
+    await process.look();
+  }
+  async function pass() {
+    await look();
+    // All that the loop does is right before the next cycle: whoever acts in the middle of it may have it at once, and no answer is late.
+    later(minute - 1);
+    await rest();
+  }
+
+  const unitOpen = () => place.ticketOf(issue)?.open?.unit;
+  const world41 = {
+    ...place,
+    issue,
+    id,
+    calls,
+    during,
+    isReading,
+    merged,
+    rest,
+    look,
+    works,
+    openRun,
+    ticket: () => place.ticketOf(issue)!,
+    /** The loop of a new Controller, over the same records. */
+    restart: () => void (process = place.create()),
+    process: () => process,
+    endRun,
+    /** By the CLI. Without a Work, it is refused. */
+    cancel: () => {
+      const going = works().find(({ work }) => work.status !== "ended");
+      if (going) process.cancel(going.unit);
+      return going?.unit;
+    },
+    /** What the loop does in the next minutes, with the Controllers that fall in the meantime. `hasFallen`: what somebody does before the next one. */
+    async go(minutes: number, hasFallen: () => void = () => {}) {
+      for (let passed = 0; passed < minutes;)
+        try {
+          await pass();
+          passed += 1;
+        } catch (error) {
+          if (!String(error).includes("the process fell")) throw error;
+          writes.last = Number.POSITIVE_INFINITY;
+          during.after = async () => {};
+          busy.clear();
+          world41.restart();
+          hasFallen();
+        }
+    },
+    label: () => world.label(issue, label, textOf(clock.now())),
+    /** The agent of the run that is open publishes, and the run concludes. Without one, nothing happens. */
+    publish(isConcluded = true) {
+      const run = openRun();
+      if (run === undefined || runControl.levels.get(run)?.level === "ended") return;
+      const { unit } = workRuns.runs.get(run)!.request;
+      const native = [{ operation: "publish", answer: "done" }] as const;
+      runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops: [], native });
+      changeSituation.kept.set(unit, sampleChange());
+      readinessSituation.kept.set(unit, sampleReadiness());
+      pullRequestIntegration.kept.set(unit, { kind: "open" });
+      if (isConcluded) endRun(run, "concluded");
+    },
+    /** What becomes of the pull request of the Work `w1`, in GitHub. Engineering reads it by itself only while the unit goes on, or nobody knows where it went. */
+    show(cycle: number, integration: Integration) {
+      const { unit } = works().find(({ work }) => work.cycle === cycle)!;
+      const before = pullRequestIntegration.kept.get(unit)!;
+      const isMerged = !["open", "closed", "inconclusive"].includes(integration.kind);
+      pullRequestIntegration.kept.set(unit, integration);
+      if (integration.kind !== "inconclusive") {
+        const state = isMerged ? "integrated" : (integration.kind as "open" | "closed");
+        readinessSituation.kept.set(unit, sampleReadiness({ state, integration }));
+      }
+      const pending = { effect: "one", type: "integration", nextAt: null, lastCheckedAt: null };
+      const since = textOf(clock.now());
+      const effects = integration.kind === "undetermined" ? [{ ...pending, since } as const] : [];
+      const change = changeSituation.kept.get(unit) as ReturnType<typeof sampleChange>;
+      changeSituation.kept.set(unit, { ...change, effects } as typeof change);
+      if (!integration.kind.startsWith("integrated")) return;
+      merged.set(unit, { isTold: false });
+      const isGoing = workUnits.endOf(unit) === null;
+      if (isGoing && integration.kind === "integrated") judged.mergedBeforeEnd.add(unit);
+      if (isGoing || before.kind === "undetermined") tellMerge(unit);
+    },
+    /** A person merges the pull request of the last Work, if it has one. */
+    merge() {
+      const last = works().at(-1);
+      const isOpen = last && pullRequestIntegration.kept.get(last.unit)?.kind === "open";
+      if (isOpen) world41.show(last.work.cycle, { kind: "integrated" });
+    },
+
+    /** What is true at any moment, by what the others saw, and not by what the module says. */
+    expectSound() {
+      const units = [...workRuns.runs].map(([run, { request }]) => ({ run, unit: request.unit }));
+      const open = units.filter(({ run }) => !workRuns.final.has(run));
+      expect(new Set(open.map(({ unit }) => unit)).size).toBe(open.length);
+      for (const { unit, work } of works())
+        if (work.status === "ended") expect(open.map((each) => each.unit)).not.toContain(unit);
+      const ids = issue.comments.map(({ body }) => body.split("\n", 1)[0]);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const { author } of issue.comments) expect(author).toEqual(factory);
+    },
+
+    /** Something is still to be done, or to be confirmed. */
+    isWaiting: () =>
+      (place.ticketOf(issue)?.effects ?? []).length > 0 ||
+      works().some(({ work }) => work.status !== "ended" || work.debts.queue.length > 0),
+
+    /** The whole end: nobody waits for anybody any more. */
+    async expectOver() {
+      world41.expectSound();
+      expect(unitOpen()).toBeUndefined();
+      expect(openRun()).toBeUndefined();
+      expect([...events.values()].flat()).toEqual([]);
+      expect(place.ticketOf(issue)?.effects ?? []).toEqual([]);
+      for (const { unit, work } of works()) {
+        expect(work).toMatchObject({ status: "ended", debts: { queue: [] }, slot: null });
+        const isRegistered = calls.some(
+          ({ name, request }) => name === "workUnits.register" && request["unit"] === unit,
+        );
+        const ends = calls
+          .filter(({ name, request }) => name.endsWith("Units.end") && request["unit"] === unit)
+          .map(({ name }) => name);
+        // Told again after a fall, but never the other way around.
+        expect([...new Set(ends)]).toEqual(isRegistered ? ["workUnits.end", "runUnits.end"] : []);
+        expect(ends.toSorted().toReversed()).toEqual(ends);
+        expectOutcome(unit, work);
+      }
+      const asked = calls.filter(({ name }) => name === "slots.request");
+      for (const { request } of asked) {
+        const { kind } = await slots.read({ id: String(request["id"]) });
+        expect(["ended", "unknown"]).toContain(kind);
+      }
+    },
+  };
+
+  /** What the team reads of a Work that ended is what happened. */
+  function expectOutcome(unit: string, { cycle, outcome }: Work) {
+    const isDelivered = outcome!.kind === "delivered";
+    if (judged.mergedBeforeEnd.has(unit)) expect(isDelivered).toBe(true);
+    if (isDelivered) {
+      expect(merged.has(unit)).toBe(true);
+      expect(world41.ticket().delivered).toMatchObject({ cycle });
+      expect(issue.isOpen).toBe(false);
+    }
+    const said = issue.comments.filter(({ body }) =>
+      body.includes(`**Trabalho w${cycle} cancelado**`),
+    );
+    // Of one that was delivered after it ended, the comment may have been there.
+    if (judged.mergedBeforeEnd.has(unit)) expect(said).toEqual([]);
+    if (!isDelivered) expect(said).toHaveLength(1);
+  }
+  return world41;
+}
+export type Linked = Awaited<ReturnType<typeof linked>>;
+
+/** The Work `w1` has its pull request open. Its run concluded, or still goes on. */
+export async function published(isConcluded = true) {
+  const place = await linked();
+  place.label();
+  await place.go(2);
+  place.publish(isConcluded);
+  await place.go(2);
+  const { issue, works, calls, tracker } = place;
+  return {
+    ...place,
+    w: (cycle: number) => works().find(({ work }) => work.cycle === cycle)!.work,
+    /** What the team reads in the ticket, without the claims and the markers. */
+    said: () =>
+      issue.comments
+        .map(({ body }) => body.split("\n").slice(1).join("\n"))
+        .filter((body) => body.includes("cancelado**")),
+    /** Somebody takes the label away, and the Factory does all that it can. */
+    async unlabel(minutes = 2) {
+      issue.labels = [];
+      await place.go(minutes);
+    },
+    /** How many readings of the pull requests, and of the whole ticket, go out in `minutes`. */
+    async readingsIn(minutes: number) {
+      const from = calls.length;
+      tracker.asked.length = 0;
+      await place.go(minutes);
+      const reads = calls.slice(from).filter(({ name }) => name === "pullRequestIntegration.read");
+      return {
+        ofPullRequests: reads.map(({ request }) => (request["units"] as string[]).length),
+        ofTicket: tracker.asked.filter(({ what }) => what.startsWith("whole")).length,
+      };
+    },
+  };
+}
+export type Place = Awaited<ReturnType<typeof published>>;
+
+/** What GitHub says of a pull request. */
+export const merged = { kind: "integrated" } as const;
+export const undetermined = { kind: "undetermined" } as const;
+export const inconclusive = { kind: "inconclusive" } as const;
+export const elsewhere = { kind: "integrated-elsewhere", branch: "release/2.x" } as const;
