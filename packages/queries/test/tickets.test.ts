@@ -5,7 +5,16 @@ import {
   type TicketMoment,
 } from "@factory/steering/api-test/ticket-situation";
 import { describe, expect, test } from "vitest";
-import { damaged, facts, failing, installation, stopped, table, waiting } from "./queries.ts";
+import {
+  damaged,
+  facts,
+  failing,
+  installation,
+  stopped,
+  table,
+  waiting,
+  nothingWaits,
+} from "./queries.ts";
 
 const damagedTicket = damaged(
   "O registro do Ticket acme/app#41 está estragado. Siga «Registro estragado», no guia de instalação.",
@@ -352,22 +361,21 @@ describe("in the status", () => {
     {
       name: "the oldest of them",
       sources: [app!, { ...site!, problem: null }],
-      said: "2026-12-26 03:30 -03:00",
     },
     {
       name: "the only one, and why it is old",
       sources: [site!],
-      said: `2026-12-26 03:30 -03:00; ${limited}`,
+      warning: `Fontes: ${limited}.`,
     },
     {
       name: "the oldest of them, and which one is not read",
       sources: [app!, site!],
-      said: `2026-12-26 03:30 -03:00; site: ${limited}`,
+      warning: `Fontes: site: ${limited}.`,
     },
     {
       name: "the first of two that are not read",
       sources: [app!, site!, { ...site!, source: "docs" }],
-      said: `2026-12-26 03:30 -03:00; site: ${limited} (e mais 1 fonte com problema)`,
+      warning: `Fontes: site: ${limited} (e mais 1 fonte com problema).`,
     },
     {
       name: "one that nobody read, before two others with a problem",
@@ -376,15 +384,24 @@ describe("in the status", () => {
         { ...site!, source: "docs", readAt: null },
         site!,
       ],
-      said: `ainda não; docs: ${limited} (e mais 2 fontes com problema)`,
+      said: "ainda não",
+      warning: `Fontes: docs: ${limited} (e mais 2 fontes com problema).`,
     },
-  ])("when the sources were read: $name", async ({ sources, said }) => {
-    const { ticketSituation, views } = installation();
-    ticketSituation.sources = sources;
-    const begin = { Release: "0.1.0", Controlador: "rodando desde 2026-12-25 22:12 -03:00" };
-    const seen = { Vagas: "0 de 1", "Fontes lidas em": said };
-    expect((await views().status()).view.blocks[0]).toEqual(facts(null, { ...begin, ...seen }));
-    const { view } = await views(failing["installation-view.view"]).status();
-    expect(view.blocks[0]).toEqual(facts(null, seen));
-  });
+  ])(
+    "when the sources were read: $name",
+    async ({ sources, said = "2026-12-26 03:30 -03:00", warning }) => {
+      const { ticketSituation, views } = installation();
+      ticketSituation.sources = sources;
+      const begin = { Release: "0.1.0", Controlador: "rodando desde 2026-12-25 22:12 -03:00" };
+      const seen = { Vagas: "0 de 1", "Fontes lidas em": said };
+      const { complete, blocks } = (await views().status()).view;
+      expect(complete).toBe(true);
+      expect(blocks[0]).toEqual(facts(null, { ...begin, ...seen }));
+      // After the list, where a long one does not hide it.
+      const told = warning ? [{ kind: "note", tone: "warn", text: warning }] : [];
+      expect(blocks.slice(2)).toEqual([nothingWaits, ...told]);
+      const { view } = await views(failing["installation-view.view"]).status();
+      expect(view.blocks[0]).toEqual(facts(null, seen));
+    },
+  );
 });

@@ -487,8 +487,8 @@ ana/loja#41 w1  a2: A atividade `implement` chegou ao limite de tempo  2026-12-3
 - **`ana/loja#41 w1`** é o primeiro Trabalho daquele Ticket. Para ver tudo sobre ele: `factory work 'ana/loja#41' w1`.
 - **Um Ticket que a Factory recusou** sai também em «Espera uma pessoa», com o motivo e como tentar de novo.
 - **Da fila, saem só os 10 primeiros; dos encerrados, os 3 últimos.** `factory work` e `factory work --ended` listam os outros.
-- **Se a Factory não consegue ler uma fonte,** a linha «Fontes lidas em» diz qual, o motivo e quando ela tenta de novo. Enquanto isso, nenhum Ticket novo dela entra. Passou disso e continua: confira se o App ainda tem acesso ao repositório. `factory ticket` mostra a situação de cada fonte.
-- **«Nada espera uma pessoa.» só aparece quando a Factory conseguiu ler tudo.** O que ela não leu sai depois da lista, na última linha, que começa com «Atenção»: ali também pode haver algo que espera você.
+- **Se a Factory não consegue ler uma fonte,** uma linha depois da lista, que começa com «Atenção: Fontes», diz o motivo e quando ela tenta de novo; com mais de uma, também qual. Enquanto isso, nenhum Ticket novo dela entra. Passou disso e continua: confira se o App ainda tem acesso ao repositório. `factory ticket` mostra a situação de cada fonte.
+- **«Nada espera uma pessoa.» só aparece quando a tela conseguiu ler todos os registros da Factory.** O que ela não leu sai no fim, em linhas que começam com «Atenção»: ali também pode haver algo que espera você.
 
 Uma **Vaga** é o lugar de uma Sandbox. O limite é a soma das `capacity` dos Provedores, no `config.yaml`. Se um Trabalho que não está em andamento ocupa uma, uma tabela diz qual, desde quando e o que falta para soltá-la.
 
