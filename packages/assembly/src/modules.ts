@@ -330,6 +330,8 @@ export const modules = {
         resourceAttention,
         resourceFailures,
         executionFailures: ofExecution.executionFailures,
+        steeringFailures: ofSteering.steeringFailures,
+        ticketSituation: ofSteering.ticketSituation,
       }),
     };
     return {
