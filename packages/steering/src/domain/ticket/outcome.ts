@@ -1,4 +1,6 @@
 import type { Cancellation } from "../texts/cancellation.ts";
+import { wasCanceled, wasDelivered } from "../texts/reply.ts";
+import { concluded } from "./commands.ts";
 import type { Intention } from "./effect.ts";
 import { owing } from "./effects.ts";
 import type { Fact } from "./observation.ts";
@@ -56,7 +58,7 @@ function cancellationOf(
 
 /**
  * The Work ended, or was delivered after that. The same again changes nothing. What removes the label is recorded together with the end of the unit:
- * otherwise the old label would admit the ticket again.
+ * otherwise the old label would admit the ticket again. So is the reply to who canceled it: before this, a merge could still change it.
  */
 export function outcomeHeard(
   ticket: Ticket,
@@ -71,5 +73,8 @@ export function outcomeHeard(
   const { label } = open.binding;
   const comment = isDelivered ? [] : cancellationOf(ticket, heard, label);
   const intentions = [{ type: "admission-label", label } as const, ...comment, ...close];
-  return owing(unitEnded(known), intentions, tools);
+  const reply = isDelivered
+    ? wasDelivered(heard.cycle, heard.pullRequest!.number)
+    : wasCanceled(heard.cycle);
+  return owing(concluded(unitEnded(known), reply), intentions, tools);
 }

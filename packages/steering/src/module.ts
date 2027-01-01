@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Epoch } from "@factory/administration/api/epoch";
 import type { InstallationChanges } from "@factory/administration/api/installation-changes";
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import type { PollingCadence } from "@factory/administration/api/polling-cadence";
@@ -38,6 +39,7 @@ import {
   type Step,
 } from "@factory/shared/sqlite";
 import { startWorkLoop } from "@factory/shared/work-loop";
+import type { TicketCommands } from "./api/ticket-commands.ts";
 import { openContents } from "./adapters/contents.ts";
 import { deadlineOf } from "./adapters/deadline.ts";
 import { readingRepository } from "./adapters/readings.ts";
@@ -48,6 +50,7 @@ import { createAsk } from "./application/ask.ts";
 import { createAuthorization } from "./application/authorization.ts";
 import { createBirth } from "./application/birth.ts";
 import { createCandidateValidation } from "./application/candidate-validation.ts";
+import { createCommands } from "./application/commands.ts";
 import { createContest } from "./application/contest.ts";
 import { createControl } from "./application/control.ts";
 import { createEnter } from "./application/enter.ts";
@@ -89,18 +92,27 @@ export type Lifecycle = {
   close(): void;
 };
 
+/** While who gave a command waits for what came of it. */
+const msBetweenLooks = 200;
+
 /** What is built and still off. */
 export type Off = never;
 
 export type Deps = {
   /** `records/steering`. */
   directory: string;
+  /** `cli`: without the work loop, for who acts while no Controller runs. */
+  mode: "controller" | "cli";
   off: readonly Off[];
   clock: Clock;
   log: Log;
   /** `of("steering")`. */
   github: GitHub;
-  administration: { operatingCondition: OperatingCondition; pollingCadence: PollingCadence };
+  administration: {
+    operatingCondition: OperatingCondition;
+    pollingCadence: PollingCadence;
+    epoch: Epoch;
+  };
   definition: { definitionContent: DefinitionContent; definitionBinding: DefinitionBinding };
   resources: { slots: Slots };
   execution: {
@@ -124,6 +136,7 @@ export type Adapters = {
 };
 
 export type Module = {
+  ticketCommands: TicketCommands;
   installationChanges: InstallationChanges;
   slotChanges: SlotChanges;
   candidateValidation: CandidateValidation;
@@ -139,7 +152,7 @@ export type Module = {
 };
 
 export async function createSteering(
-  { directory, clock, log, github, administration, definition, ...others }: Deps,
+  { directory, mode, clock, log, github, administration, definition, ...others }: Deps,
   { openDatabase: open = openDatabase }: Partial<Adapters> = {},
 ): Promise<Module & Lifecycle> {
   const contents = await openContents(join(directory, "contents"), log);
@@ -189,6 +202,23 @@ export async function createSteering(
   const enter = createEnter({ ...shared, ...definition, readPrevious, tracker, contents });
   const evaluate = createEvaluate(shared);
   const contest = createContest({ ...shared, newId: randomUUID });
+  const giveBirth = createBirth({ tickets, works, now });
+  let loop: ReturnType<typeof startWorkLoop> | undefined;
+  const wake = (unit: string) => {
+    evaluate.tell(unit);
+    loop?.wake(`${ofWork}${unit}`);
+  };
+  const commands = createCommands({
+    ...shared,
+    mode,
+    giveBirth,
+    wake,
+    epoch: administration.epoch,
+    within,
+    pause: (signal) => clock.sleep(msBetweenLooks, signal),
+    onFailure: (ticket, command, error) =>
+      log({ code: "command-not-decided", ticket, command, error }),
+  });
   const work = createWork({
     tickets,
     records,
@@ -196,7 +226,8 @@ export async function createSteering(
     observe,
     enter,
     send,
-    giveBirth: createBirth({ tickets, works, now }),
+    giveBirth,
+    commands,
     control,
     evaluate,
     debts: createPay({ ...shared, tellOutcome: createTellOutcome(shared) }),
@@ -204,8 +235,8 @@ export async function createSteering(
     contest,
     start: createStart({ ...shared, contents, evaluate }),
   });
-  let loop: ReturnType<typeof startWorkLoop> | undefined;
   return {
+    ticketCommands: commands.ticketCommands,
     installationChanges: {
       // Every operation reads what it needs when it runs.
       async changed() {
@@ -225,14 +256,7 @@ export async function createSteering(
     liveBindings: createLiveBindings(tickets),
     ticketReading,
     ...createRunAuthorization({ tickets, records, works }),
-    ...createListening({
-      works,
-      wake: (unit) => {
-        evaluate.tell(unit);
-        loop?.wake(`${ofWork}${unit}`);
-      },
-      now,
-    }),
+    ...createListening({ works, wake, now }),
     authorization: createAuthorization({ tickets, records }),
     recover: createRecover({ tickets, contents }),
     start() {

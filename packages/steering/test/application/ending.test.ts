@@ -107,8 +107,8 @@ test("merged into another branch is not a delivery: the Work goes on until someb
   expect(place.w(2).status).toBe("active");
 });
 
-test.for<[string, (place: Place) => void]>([
-  ["by the CLI, with the ticket closed by the merge", ({ cancel }) => void cancel()],
+test.for<[string, (place: Place) => unknown]>([
+  ["by the CLI, with the ticket closed by the merge", ({ cancel }) => cancel()],
   ["by the label", ({ issue }) => void (issue.labels = [])],
 ])(
   "canceled %s, and nobody can say where the pull request was merged: the Work ends in half an hour",
@@ -118,7 +118,7 @@ test.for<[string, (place: Place) => void]>([
     place.show(1, undetermined);
     await place.go(60);
     expect(place.w(1).status).toBe("active");
-    give(place);
+    await give(place);
     const from = place.calls.length;
     await place.go(28);
     expect(place.w(1)).toMatchObject({ status: "ending", failed: { failures: 4 } });
@@ -146,7 +146,7 @@ test.for(["closed the ticket", "canceled the Work"])(
     const place = await published();
     place.show(1, inconclusive);
     if (how === "closed the ticket") place.issue.isOpen = false;
-    else place.cancel();
+    else await place.cancel();
     await place.go(1);
     place.clock.set(at("09:00:00"));
     const { ofPullRequests } = await place.readingsIn(12);
@@ -217,7 +217,7 @@ test("nobody knows yet where the first one was merged: the second waits, and doe
 test("Engineering tells of the merge right before the reading: there is nothing left to read", async () => {
   const place = await published();
   const { unit } = place.works()[0]!;
-  place.cancel();
+  await place.cancel();
   const reading = place.process().plan(`integration/${place.id}`).due[0]!;
   place.during.after = async () => {
     place.during.after = async () => {};
@@ -239,7 +239,7 @@ test("the Work ends while it is evaluated, and who was asked breaks: it is nobod
   place.during.after = async ({ name }) => {
     if (name !== "read changeSituation") return;
     place.during.after = async () => {};
-    place.cancel();
+    await place.cancel();
     await place.rest();
     throw new Error("it broke");
   };
@@ -251,7 +251,7 @@ test("the Work ends while it is evaluated, and who was asked breaks: it is nobod
 test("the label that a person puts back while the Factory still removes it opens nothing, until the removal is confirmed", async () => {
   const place = await published();
   place.tracker.fates.push("not-sent", "not-sent");
-  place.cancel();
+  await place.cancel();
   await place.rest();
   expect(place.ticket()).toMatchObject({ open: null });
   place.show(1, { kind: "closed" });
@@ -287,7 +287,7 @@ describe("a Work that Engineering was asked for, and did not answer", () => {
     };
     place.label();
     await expect(place.go(1)).rejects.toThrow("it broke");
-    place.cancel();
+    await place.cancel();
     await place.go(2);
     expect(asked).toEqual([asked[0], asked[0]]);
     const [{ unit, work }] = place.works() as [ReturnType<typeof place.works>[0]];
@@ -399,7 +399,7 @@ describe("the ticket is told how the Work ended", () => {
 
 test("while the Installation stops nobody reads a pull request, and a Work that was canceled waits for the next start", async () => {
   const place = await published();
-  place.cancel();
+  await place.cancel();
   place.operatingCondition.isStopping = true;
   expect((await place.readingsIn(3)).ofPullRequests).toEqual([]);
   expect(place.w(1).status).toBe("ending");
@@ -412,7 +412,7 @@ test("Engineering says that it was merged, and cannot say which pull request it 
   const place = await published();
   const { kept } = place.engineering.changeSituation;
   const { unit } = place.works()[0]!;
-  place.cancel();
+  await place.cancel();
   place.engineering.pullRequestIntegration.kept.set(unit, merged);
   const change = kept.get(unit)!;
   for (const other of ["unreadable", sampleChange({ pullRequest: null })] as const) {
@@ -427,7 +427,7 @@ test("Engineering says that it was merged, and cannot say which pull request it 
 
 test("the last reading is the first to say that it went to another branch: the team reads which one", async () => {
   const place = await published();
-  place.cancel();
+  await place.cancel();
   const { unit } = place.works()[0]!;
   place.engineering.pullRequestIntegration.kept.set(unit, elsewhere);
   const { kept } = place.engineering.readinessSituation;
@@ -449,7 +449,7 @@ test("with a damaged record of another Work of the ticket, its end waits as for 
   place.kept.damaged.add(`work/${place.works()[0]!.unit}`);
   place.publish();
   await place.go(1);
-  place.cancel();
+  await place.cancel();
   await place.go(3);
   const reason = expect.stringContaining(`the Work ${place.works()[0]!.unit} cannot be read`);
   expect(place.w(2)).toMatchObject({ status: "ending", failed: { step: "integration", reason } });

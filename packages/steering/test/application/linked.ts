@@ -38,30 +38,59 @@ export async function linked() {
   /** What was asked of the others, in order. */
   const calls: Call[] = [];
   const during = { after: async (_call: Call): Promise<void> => {} };
+  /** What Engineering finds out of the pull request of a unit that ended, when somebody asks for it. */
+  const unseen = new Map<string, () => void>();
   /** The units whose pull request was merged, and whether somebody heard it. */
   const merged = new Map<string, { isTold: boolean }>();
   const judged = { mergedBeforeEnd: new Set<string>() };
 
   const works = () => [...kept.works].map(([unit, work]) => ({ unit, work }));
   const openRun = () => [...workRuns.runs].find(([run]) => !workRuns.final.has(run))?.[0];
-  const allocationOf = (run: string) => workRuns.runs.get(run)!.request.allocation!;
+  const isStopped = (run: string) => runControl.levels.get(run)?.level === "interrupted";
+  /** The allocation that each run uses. Without one, its agent does nothing. */
+  const inUse = new Map<string, string>();
+  /** How many events each run had. */
+  const told = new Map<string, number>();
+  function headOf(run: string) {
+    const number = (told.get(run) ?? 0) + 1;
+    told.set(run, number);
+    return { unit: workRuns.runs.get(run)!.request.unit, run, at: at("10:00:00"), number };
+  }
+
+  /** The agent stopped, and what it did is kept: the sandbox goes away. */
+  function release(run: string) {
+    const allocation = inUse.get(run);
+    if (allocation === undefined) return;
+    inUse.delete(run);
+    slots.held.delete(allocation);
+    const head = headOf(run);
+    tell(run, ({ runEvents }) => runEvents.environmentReleased({ ...head, allocation }));
+  }
+  /** What a run does with an environment: nothing, while somebody stopped it. */
+  function use(run: string, allocation: string) {
+    slots.held.add(allocation);
+    inUse.set(run, allocation);
+    if (isStopped(run)) release(run);
+  }
+  function askForEnvironment(run: string) {
+    if (inUse.has(run) || runControl.needs.get(run) !== null) return;
+    const head = headOf(run);
+    const need = `need ${head.number} of ${run}`;
+    runControl.needs.set(run, need);
+    tell(run, ({ runEvents }) => runEvents.environmentNeeded({ ...head, need }));
+  }
 
   /** The run is over: its sandbox goes away, and then it says so. */
   function endRun(run: string, outcome: "concluded" | "ended") {
-    const { unit } = workRuns.runs.get(run)!.request;
-    const allocation = allocationOf(run);
-    const head = { unit, run, at: at("10:00:00") };
     workRuns.final.add(run);
     runControl.finals.set(run, { kind: "final", ...over, outcome });
-    slots.held.delete(allocation);
+    release(run);
+    const head = headOf(run);
     const end = { outcome: "complete", show: [] } as const;
-    tell(
-      run,
-      ({ runEvents }) => runEvents.environmentReleased({ ...head, number: 1, allocation }),
-      ({ runEndings }) =>
-        outcome === "concluded"
-          ? runEndings.concluded({ ...head, number: 2, end, spent })
-          : runEndings.ended({ ...head, number: 2, retained: null, spent }),
+    tell(run, ({ runEndings }) =>
+      outcome === "concluded"
+        ? runEndings.concluded({ ...head, end, spent })
+        : runEndings.ended({ ...head, retained: null, spent }),
     );
   }
 
@@ -76,20 +105,36 @@ export async function linked() {
     );
   }
 
+  const provided = new Set<string>();
   /** What follows from a call in the other modules, by its name and answer. */
   const following: Readonly<Record<string, (request: Call["request"]) => void>> = {
     "slots.end ended": () => process.slotMayBeFree(),
     "runControl.setLevel set": ({ run, level }) => {
-      if (level === "ended" && openRun() === run) endRun(run as string, "ended");
+      if (openRun() !== run) return;
+      if (level === "ended") endRun(run as string, "ended");
+      if (level === "interrupted") release(run as string);
+      if (level === "free") askForEnvironment(run as string);
+    },
+    "runControl.provideEnvironment taken": ({ run, allocation }) => {
+      // The same answer again, after it gave the environment back.
+      if (openRun() === run && !provided.has(allocation as string)) {
+        provided.add(allocation as string);
+        use(run as string, allocation as string);
+      }
     },
     "workRuns.implement accepted": (request) => {
       const run = request["run"] as string;
-      if (openRun() !== run) return;
-      slots.held.add(allocationOf(run));
+      if (openRun() !== run || runControl.needs.has(run)) return;
+      runControl.needs.set(run, null);
+      use(run, workRuns.runs.get(run)!.request.allocation!);
       runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops: [], native: [] });
     },
     "pullRequestIntegration.read read": ({ units }) => {
-      for (const unit of units as string[]) if (merged.get(unit)?.isTold === false) tellMerge(unit);
+      for (const unit of units as string[]) {
+        unseen.get(unit)?.();
+        unseen.delete(unit);
+        if (merged.get(unit)?.isTold === false) tellMerge(unit);
+      }
     },
   };
   const subjects = {
@@ -173,6 +218,17 @@ export async function linked() {
     await rest();
   }
 
+  /** The commands of the team. */
+  const asked: { command: { id: string; author: string }; ticket: string; text: string }[] = [];
+  /** Another Controller, after the one that fell. */
+  function revive(error: unknown) {
+    if (!String(error).includes("the process fell")) throw error;
+    writes.last = Number.POSITIVE_INFINITY;
+    during.after = async () => {};
+    busy.clear();
+    world41.restart();
+  }
+
   const unitOpen = () => place.ticketOf(issue)?.open?.unit;
   const world41 = {
     ...place,
@@ -180,6 +236,8 @@ export async function linked() {
     id,
     calls,
     during,
+    inUse,
+    asked,
     isReading,
     merged,
     rest,
@@ -191,32 +249,35 @@ export async function linked() {
     restart: () => void (process = place.create()),
     process: () => process,
     endRun,
-    /** By the CLI. Without a Work, it is refused. */
-    cancel: () => {
-      const going = works().find(({ work }) => work.status !== "ended");
-      if (going) process.cancel(going.unit);
-      return going?.unit;
+    /** `again`: the place of the one that is given once more. By the CLI, which never heard an answer if the process fell, and then asks the same again. */
+    give: async (text: string, again?: number) => {
+      const command = { id: `1-c${asked.length + 1}`, author: "ana" };
+      const request = asked[again ?? asked.length] ?? { command, ticket: "acme/a#41", text };
+      if (again === undefined) asked.push(request);
+      try {
+        return await process.give(request);
+      } catch (error) {
+        revive(error);
+        return await process.give(request);
+      }
     },
+    cancel: () => world41.give("cancel"),
     /** What the loop does in the next minutes, with the Controllers that fall in the meantime. `hasFallen`: what somebody does before the next one. */
-    async go(minutes: number, hasFallen: () => void = () => {}) {
+    async go(minutes: number, hasFallen: () => unknown = () => {}) {
       for (let passed = 0; passed < minutes;)
         try {
           await pass();
           passed += 1;
         } catch (error) {
-          if (!String(error).includes("the process fell")) throw error;
-          writes.last = Number.POSITIVE_INFINITY;
-          during.after = async () => {};
-          busy.clear();
-          world41.restart();
-          hasFallen();
+          revive(error);
+          await hasFallen();
         }
     },
     label: () => world.label(issue, label, textOf(clock.now())),
     /** The agent of the run that is open publishes, and the run concludes. Without one, nothing happens. */
     publish(isConcluded = true) {
       const run = openRun();
-      if (run === undefined || runControl.levels.get(run)?.level === "ended") return;
+      if (run === undefined || !inUse.has(run)) return;
       const { unit } = workRuns.runs.get(run)!.request;
       const native = [{ operation: "publish", answer: "done" }] as const;
       runSituation.kept.set(run, { ...sampleSituation, occurrences: [], stops: [], native });
@@ -230,10 +291,15 @@ export async function linked() {
       const { unit } = works().find(({ work }) => work.cycle === cycle)!;
       const before = pullRequestIntegration.kept.get(unit)!;
       const isMerged = !["open", "closed", "inconclusive"].includes(integration.kind);
+      const isGoing = workUnits.endOf(unit) === null;
+      const isWatched = isGoing || before.kind === "undetermined";
       pullRequestIntegration.kept.set(unit, integration);
       if (integration.kind !== "inconclusive") {
         const state = isMerged ? "integrated" : (integration.kind as "open" | "closed");
-        readinessSituation.kept.set(unit, sampleReadiness({ state, integration }));
+        const see = () =>
+          void readinessSituation.kept.set(unit, sampleReadiness({ state, integration }));
+        if (isWatched) see();
+        else unseen.set(unit, see);
       }
       const pending = { effect: "one", type: "integration", nextAt: null, lastCheckedAt: null };
       const since = textOf(clock.now());
@@ -242,9 +308,8 @@ export async function linked() {
       changeSituation.kept.set(unit, { ...change, effects } as typeof change);
       if (!integration.kind.startsWith("integrated")) return;
       merged.set(unit, { isTold: false });
-      const isGoing = workUnits.endOf(unit) === null;
       if (isGoing && integration.kind === "integrated") judged.mergedBeforeEnd.add(unit);
-      if (isGoing || before.kind === "undetermined") tellMerge(unit);
+      if (isWatched) tellMerge(unit);
     },
     /** A person merges the pull request of the last Work, if it has one. */
     merge() {

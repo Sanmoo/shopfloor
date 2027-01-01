@@ -60,6 +60,7 @@ test.for(Array.from({ length: writesToBirth + 1 }, (_, last) => last))(
           requestLostSince: null,
           silentSince: null,
           unreadSince: null,
+          commands: [],
           shown: { code: "queued", text: "na fila", since: "2026-12-26T10:00:00.000Z" },
         },
       ],

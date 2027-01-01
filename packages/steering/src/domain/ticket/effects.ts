@@ -48,6 +48,13 @@ export const withoutEffects = (ticket: Ticket): Ticket => ({ ...ticket, effects:
 export const isOutOfSource = ({ observation: { item } }: Ticket): boolean =>
   item.kind === "gone" || !item.isInSource;
 
+/** The comment about how the unit ended went out. false also when it never will. */
+export const isCancellationShown = (ticket: Ticket, unit: string): boolean =>
+  !isOutOfSource(ticket) &&
+  !ticket.effects.some(
+    ({ intention }) => intention.type === "cancellation" && intention.unit === unit,
+  );
+
 /** Nobody announces a Work that already ended. */
 export const holds = ({ open }: Ticket, { intention }: Effect): boolean =>
   intention.type !== "claim" || open?.unit === intention.unit;

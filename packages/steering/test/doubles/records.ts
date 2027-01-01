@@ -3,11 +3,14 @@ import type {
   CycleRecords,
   ReadingCall,
   ReadingRepository,
+  Receipt,
   TicketRepository,
 } from "../../src/application/ports.ts";
+import type { Reply } from "../../src/domain/commands/given.ts";
 import { type Cycle, noCycle } from "../../src/domain/cycle.ts";
 import { noReadings, type Outcome, type Readings } from "../../src/domain/readings.ts";
 import { type Source, sourceOf } from "../../src/domain/source.ts";
+import { undecided, withoutOver } from "../../src/domain/ticket/commands.ts";
 import { nextEffectAt } from "../../src/domain/ticket/effects.ts";
 import { isObserved, owesFollow, type Ticket } from "../../src/domain/ticket/ticket.ts";
 import type { Work } from "../../src/domain/work/work.ts";
@@ -21,6 +24,10 @@ export type Kept = {
   drawn: number;
   /** The units that were opened. */
   readonly units: string[];
+  /** What `obey` answered to each command, and the command itself. */
+  readonly receipts: Map<string, { readonly what: string; readonly answer: { kind: string } }>;
+  /** What came of each command that is over. */
+  readonly replies: Map<string, Reply>;
   /** By the unit. */
   readonly works: Map<string, Work>;
   cycle: Cycle;
@@ -36,6 +43,8 @@ export const nothingKept = (): Kept => ({
   damaged: new Set(),
   drawn: 0,
   units: [],
+  receipts: new Map(),
+  replies: new Map(),
   works: new Map(),
   cycle: noCycle,
   sources: [],
@@ -55,7 +64,12 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
     reach(writes);
     const ticket = tickets.get(id);
     if (ticket === undefined || damaged.has(id)) throw new Error(`${id} cannot be read`);
-    save(id, decide(ticket));
+    const { ticket: next, over } = withoutOver(decide(ticket));
+    for (const command of over) {
+      if (kept.replies.has(command.id)) throw new Error(`${command.id} was over already`);
+      kept.replies.set(command.id, command.answer);
+    }
+    save(id, next);
   }
   return {
     find(id) {
@@ -67,7 +81,35 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
       if (tickets.has(id)) throw new Error(`${id} already exists`);
       save(id, ticket);
     },
+    named(reference) {
+      reach(writes);
+      return [...tickets].find(
+        ([, { page }]) => page.reference.toLowerCase() === reference.toLowerCase(),
+      )?.[0];
+    },
     update: (id, decide) => change(id, (ticket) => decide(ticket, draw)),
+    obey<A extends { kind: string }>(
+      id: string,
+      { id: command, act, input }: Receipt,
+      decide: (current: Ticket) => { aggregate: Ticket; answer: A },
+    ) {
+      reach(writes);
+      const what = JSON.stringify([act, input]);
+      const known = kept.receipts.get(command);
+      if (known) return known.what === what ? (known.answer as A) : ({ kind: "conflict" } as const);
+      const { aggregate, answer } = decide(tickets.get(id)!);
+      change(id, () => aggregate);
+      kept.receipts.set(command, { what, answer });
+      return answer;
+    },
+    hasObeyed(command) {
+      reach(writes);
+      return kept.receipts.has(command);
+    },
+    replyTo(command) {
+      reach(writes);
+      return kept.replies.get(command);
+    },
     admit(id, decide) {
       change(id, (ticket) => {
         const sequence = kept.units.length + 1;
@@ -122,8 +164,8 @@ export function ticketsInMemory(kept: Kept, writes: Writes): TicketRepository {
     owing() {
       reach(writes);
       return [...tickets]
-        .filter(([, ticket]) => owesFollow(ticket))
-        .map(([id, { observations }]) => ({ id, observations }));
+        .filter(([, ticket]) => owesFollow(ticket) || undecided(ticket).length > 0)
+        .map(([id]) => id);
     },
     withEffects() {
       reach(writes);

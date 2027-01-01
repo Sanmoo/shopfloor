@@ -3,7 +3,9 @@ import { nextCycle, shortestCadence } from "../domain/cycle.ts";
 import { secondsAfter } from "../domain/trouble.ts";
 import { agendaOf } from "../domain/ticket/effects.ts";
 import { asksNow, evaluationAt } from "../domain/ticket/entry.ts";
-import { followed } from "../domain/ticket/ticket.ts";
+import { undecided } from "../domain/ticket/commands.ts";
+import { followed, owesFollow } from "../domain/ticket/ticket.ts";
+import type { createCommands } from "./commands.ts";
 import type { createContest } from "./contest.ts";
 import type { createControl } from "./control.ts";
 import type { Known } from "./groups.ts";
@@ -47,6 +49,7 @@ export function createWork(deps: {
   readonly enter: (id: string, signal: AbortSignal) => Waited;
   readonly send: (id: string, effect: string, signal: AbortSignal) => Waited;
   readonly giveBirth: (id: string, unit: string) => void;
+  readonly commands: Pick<ReturnType<typeof createCommands>, "run">;
   readonly control: ReturnType<typeof createControl>;
   readonly evaluate: ReturnType<typeof createEvaluate>;
   readonly debts: ReturnType<typeof createPay>;
@@ -181,10 +184,17 @@ export function createWork(deps: {
     return { due: [{ name: "read", mark, run }] };
   }
 
-  function planFollow(id: string) {
-    const { observations } = tickets.owing().find((ticket) => ticket.id === id)!;
-    const run = async () => tickets.update(id, followed);
-    return { due: [{ name: "follow", mark: String(observations), run }] };
+  /** Each command by its name, the oldest first: one that fails does not hold the ones that came after it. */
+  function planTicket(id: string) {
+    const ticket = readTicket(tickets, id);
+    const follow = async () => tickets.update(id, followed);
+    const following = { name: "follow", mark: String(ticket.observations), run: follow };
+    const deciding = undecided(ticket).map(({ id: command }) => ({
+      name: `decide ${command}`,
+      mark: "decide",
+      run: () => deps.commands.run(id, command),
+    }));
+    return { due: owesFollow(ticket) ? [following, ...deciding] : deciding };
   }
 
   return {
@@ -193,7 +203,7 @@ export function createWork(deps: {
       entryObject,
       contestObject,
       ...works.starting().map(({ run }) => `${ofStart}${run}`),
-      ...tickets.owing().map(({ id }) => `${ofTicket}${id}`),
+      ...tickets.owing().map((id) => `${ofTicket}${id}`),
       ...works.toBeBorn().map(({ ticket }) => `${ofTicketDebts}${ticket}`),
       ...tickets.withEffects().map((id) => `${ofEffects}${id}`),
       ...works.going().map((unit) => `${ofWork}${unit}`),
@@ -214,7 +224,7 @@ export function createWork(deps: {
       if (object.startsWith(ofIntegration))
         return planIntegration(object.slice(ofIntegration.length));
       if (object.startsWith(ofWork)) return planWork(object.slice(ofWork.length));
-      return planFollow(object.slice(ofTicket.length));
+      return planTicket(object.slice(ofTicket.length));
     },
   };
 }

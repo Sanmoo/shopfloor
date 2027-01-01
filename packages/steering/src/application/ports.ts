@@ -1,4 +1,5 @@
 import type { DefinitionVersion } from "@factory/definition/api/types";
+import type { Reply } from "../domain/commands/given.ts";
 import type { Cycle } from "../domain/cycle.ts";
 import type { Repository, Source } from "../domain/source.ts";
 import type { Authorship } from "../domain/ticket/authorship.ts";
@@ -9,6 +10,16 @@ import type { Binding, Page, Ticket } from "../domain/ticket/ticket.ts";
 import type { Refusal } from "../domain/trouble.ts";
 import type { Receiver } from "../domain/work/debts.ts";
 import type { Work } from "../domain/work/work.ts";
+
+/** A command of the team. The same identity has no second effect. `input`: what makes another command of it. */
+export type Receipt = {
+  readonly id: string;
+  readonly at: string;
+  readonly author: string;
+  readonly act: string;
+  readonly input: object;
+};
+type Conflict = { readonly kind: "conflict" };
 
 /** A unit that did not end. `use`: how the team knows it, as `acme/app#41 (w1)`. Only `binding` needs the document. */
 export type LiveUnit = {
@@ -21,11 +32,23 @@ export type LiveUnit = {
 /** By the identity. */
 export type TicketRepository = {
   find(id: string): Ticket | "damaged" | undefined;
+  /** The identity of the one that the team knows by this reference, in any case. Also of a damaged one. */
+  named(reference: string): string | undefined;
   /** Throws if the ticket exists. */
   create(id: string, ticket: Ticket): void;
   /** Throws if the ticket does not exist, or if its record is damaged. */
   /** `draw`: 12 characters that the Installation never drew, recorded in the same transaction. */
   update(id: string, decide: (current: Ticket, draw: () => string) => Ticket): void;
+  /** As `update`, and only once for each identity: after that, it changes nothing, and answers as the first time. */
+  obey<A extends { readonly kind: string }>(
+    id: string,
+    receipt: Receipt,
+    decide: (current: Ticket) => { readonly aggregate: Ticket; readonly answer: A },
+  ): A | Conflict;
+  /** Whether `obey` already had this identity. */
+  hasObeyed(command: string): boolean;
+  /** What came of a command that is over. */
+  replyTo(command: string): Reply | undefined;
   /** As `update`, for who opens a unit: nobody else gets what is given here, and the bindings get another revision. */
   admit(id: string, decide: (current: Ticket, drawn: Drawn) => Ticket): void;
   /** A number that rises with every unit that opens, and with nothing else. */
@@ -42,8 +65,8 @@ export type TicketRepository = {
   observed(): readonly { readonly id: string; readonly ticket: Ticket }[];
   /** The numbers of the repositories of the observed ones. Also of the damaged ones. */
   observedSources(): ReadonlySet<number>;
-  /** The ones whose last observation is still to be followed, with its number. Also the damaged ones. */
-  owing(): readonly { readonly id: string; readonly observations: number }[];
+  /** The ones whose last observation is still to be followed, or with a command that nobody decided. Also the damaged ones. */
+  owing(): readonly string[];
   /** The ones with an effect that has another step to come. Also the damaged ones. */
   withEffects(): readonly string[];
 };

@@ -1,3 +1,4 @@
+import type { Given } from "../commands/given.ts";
 import type { Effect } from "./effect.ts";
 import type { Reason } from "../texts/entry.ts";
 import type { Trouble } from "../trouble.ts";
@@ -113,6 +114,8 @@ export type Ticket = {
   readonly hadToClose: boolean;
   /** When the newest comment that the Factory read was written, by the clock of GitHub. null: it read none. */
   readonly commentsReadTo: string | null;
+  /** The ones of the team that are not over, in the order in which they came. */
+  readonly commands: readonly Given[];
 };
 
 /** Neither part ever changes. `issue`: digits, which may not fit in 32 bits. */
@@ -171,6 +174,7 @@ export const newTicket = (
   publications: [],
   hadToClose: false,
   commentsReadTo: null,
+  commands: [],
 });
 
 /** What the reading shows is what is recorded. */

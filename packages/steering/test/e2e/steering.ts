@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { inspect } from "node:util";
+import { epochStandIn } from "@factory/administration/api-test/epoch";
 import { operatingConditionStandIn } from "@factory/administration/api-test/operating-condition";
 import { pollingCadenceStandIn } from "@factory/administration/api-test/polling-cadence";
 import { definitionBindingStandIn } from "@factory/definition/api-test/definition-binding";
@@ -55,6 +56,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
   const operatingCondition = operatingConditionStandIn();
   const pollingCadence = pollingCadenceStandIn();
   pollingCadence.values = { seconds: 60 };
+  const epoch = epochStandIn();
   const definitionContent = definitionContentStandIn();
   const definitionBinding = definitionBindingStandIn();
   const others = neighbors();
@@ -75,6 +77,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
   const { resources, execution, engineering } = others;
   const deps: Deps = {
     directory: join(folder, "steering"),
+    mode: "controller",
     off: [],
     clock,
     log,
@@ -87,6 +90,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
             : operatingCondition.check(request),
       },
       pollingCadence,
+      epoch,
     },
     definition: { definitionContent, definitionBinding },
     resources,
@@ -104,6 +108,7 @@ export async function surroundings(folder: string, labels: Readonly<Record<strin
     apply,
     operatingCondition,
     pollingCadence,
+    epoch,
     entry,
     resources,
     execution,
@@ -138,7 +143,8 @@ export async function steeringFor(
     };
     return { ...opened, transaction };
   };
-  const create = () => createSteering(place.deps, { openDatabase });
+  const create = (mode: Deps["mode"] = "controller") =>
+    createSteering({ ...place.deps, mode }, { openDatabase });
   let asked = 0;
   let module: Module & Lifecycle = await create();
   await module.recover();
@@ -185,9 +191,9 @@ export async function steeringFor(
     database,
     module: () => module,
     /** Over the same records, as a new Controller. */
-    restart: async () => {
+    restart: async (mode?: Deps["mode"]) => {
       await leave();
-      module = await create();
+      module = await create(mode);
       await module.recover();
       return module;
     },

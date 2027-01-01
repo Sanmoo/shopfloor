@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./api/*": "./src/api/*.ts",
+    "./api-test/*": "./api-test/*.ts",
     "./module": "./src/module.ts"
   },
   "scripts": {

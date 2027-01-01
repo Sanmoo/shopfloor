@@ -70,6 +70,7 @@ test("each source finds the tickets with its own label, whatever the case, and o
     publications: [],
     hadToClose: false,
     commentsReadTo: null,
+    commands: [],
   });
 
   // Without the label it is not observed any more, and with it again it is the same ticket.

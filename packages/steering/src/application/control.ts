@@ -1,15 +1,15 @@
 import type { OperatingCondition } from "@factory/administration/api/operating-condition";
 import { answerTo } from "../domain/work/authorization.ts";
+import type { Answer, WorkAct } from "../domain/commands/given.ts";
+import { answerIn, obeyed } from "../domain/work/commands.ts";
 import { checkingAgain, passedStops } from "../domain/work/passing.ts";
 import { settled } from "../domain/work/due.ts";
 import { shownAs } from "../domain/work/status.ts";
 import { concluded } from "../domain/work/outcome.ts";
-import { canceled, controlled, type Work } from "../domain/work/work.ts";
+import { controlled, type Work } from "../domain/work/work.ts";
 import type { CycleRecords, TicketRepository, WorkRepository } from "./ports.ts";
 import { openNotices, standingOf } from "./standing.ts";
 import { changeWork, readWork } from "./work-record.ts";
-
-const byOperator = { code: "canceled-by-operator", text: "cancelado na Instalação" };
 
 /** What makes a Work stop, with nothing but what is recorded here: a defect in another module does not keep an agent going. And what lets a stop go on without the team. */
 export function createControl(deps: {
@@ -72,9 +72,20 @@ export function createControl(deps: {
     },
     /** Decides again, with what is recorded when it runs. */
     run: (unit: string): void => works.update(unit, (work) => decide(unit, work)),
-    /** A person gives it up. Nothing that happens later takes this back, but a merge of its pull request. */
-    cancel: (unit: string): void =>
-      works.update(unit, (work) => decide(unit, canceled(work, byOperator))),
+    /** A person asks for it. It is decided with what the ticket says now, and not with what the Work took on before. `ticket`: its reference. */
+    obey(
+      unit: string,
+      command: { readonly id: string; readonly act: WorkAct },
+      ticket: string,
+    ): Answer {
+      const now = deps.now();
+      const settle = (work: Work) => decide(unit, work);
+      changeWork(works, unit, (work) => {
+        if (answerIn(work, command.id)) return work;
+        return obeyed(follow(unit, work, now), command, { ticket, now, settle });
+      });
+      return answerIn(readWork(works, unit), command.id)!;
+    },
     /** Answers for how long to wait while the Installation is stopping. */
     checkAgain: async (unit: string): Promise<{ readonly waitSeconds: number } | undefined> => {
       const { kind } = await deps.operatingCondition.check({ act: "effect" });
