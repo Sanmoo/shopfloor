@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "types": "tsc -p . --pretty false",
-    "test": "vitest run --config ../../vitest.config.ts",
+    "test": "vitest run --config ../../vitest.config.ts $(find . -name '*.test.ts' ! -path './node_modules/*' ! -path './test/main/*')",
+    "test:main": "vitest run --config ../../vitest.config.ts test/main/",
     "duplication": "jscpd --threshold 3 src"
   },
   "dependencies": {
