@@ -333,6 +333,18 @@ export async function createEngineering(
     now,
     wake,
   });
+  const changeExport = createChangeExport({
+    changes,
+    repositories,
+    commitExports: createCommitExports({
+      directory,
+      log,
+      runGit: run,
+      stopping: stopping.signal,
+    }),
+  });
+  /** Until the last export ends. Cut in the middle, it still has to delete what it wrote in the folder of a person. */
+  let exported: Promise<void> = Promise.resolve();
   return {
     workUnits: createWorkUnits({
       ...definition,
@@ -401,16 +413,13 @@ export async function createEngineering(
       nextCycleAt: cycles.nextAt,
       now,
     }),
-    changeExport: createChangeExport({
-      changes,
-      repositories,
-      commitExports: createCommitExports({
-        directory,
-        log,
-        runGit: run,
-        stopping: stopping.signal,
-      }),
-    }),
+    changeExport: {
+      exportCommits(asked) {
+        const answer = changeExport.exportCommits(asked);
+        exported = Promise.allSettled([exported, answer]).then(() => undefined);
+        return answer;
+      },
+    },
     runEndings: createRunEndings(around),
     resourceChanges: createResourceChanges(around),
     publishActivity,
@@ -450,7 +459,7 @@ export async function createEngineering(
     },
     async stop() {
       stopping.abort();
-      await loop?.stop();
+      await Promise.all([loop?.stop(), exported]);
     },
     close: () => database.close(),
   };

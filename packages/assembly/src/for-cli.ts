@@ -16,25 +16,26 @@ import {
 } from "./opening.ts";
 import { createRecords } from "./records.ts";
 
-/** For who writes outside the Installation, and would leave half of it there. The first signal only calls `stop`, which makes `write` fail and
- *  clean up; then the process ends by that signal, as without this. A second one does not wait. */
+/** For who writes outside the Installation, and would leave half of it there. A signal only calls `stop`, which makes `write` fail and clean
+ *  up; then the process ends by that signal, as without this. */
 async function cleanWhenKilled<Answer>(
   write: () => Promise<Answer>,
   stop: () => Promise<void>,
 ): Promise<Answer> {
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   let received: NodeJS.Signals | undefined;
-  const ignore = () => signals.forEach((signal) => process.off(signal, listener));
-  function listener(signal: NodeJS.Signals) {
+  // Also for the next ones: who closes a terminal sends two SIGHUP at once, its own and the one of the shell.
+  const listener = (signal: NodeJS.Signals) => {
     received = signal;
-    ignore();
     // If it fails, `write` goes on to its end.
     stop().catch(() => undefined);
-  }
+  };
+  const ignore = () => signals.forEach((signal) => process.off(signal, listener));
   signals.forEach((signal) => process.on(signal, listener));
   try {
     return await write();
   } catch (error) {
+    ignore();
     if (received) process.kill(process.pid, received);
     throw error;
   } finally {
