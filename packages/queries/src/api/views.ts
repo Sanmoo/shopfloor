@@ -8,6 +8,11 @@ export type Views = {
   tickets(request: { readonly source: string | null }): Promise<Listed>;
   /** `ticket`: the reference or the URL. */
   ticket(request: { readonly ticket: string }): Promise<Shown>;
+  /** The active ones, in the order of the queue, or the ended ones, the last one first. `limit`: of the ended ones, at most that many, from 1 to
+   *  1000. The active ones are always all there. */
+  works(request: { readonly ended: boolean; readonly limit: number }): Promise<Listed>;
+  /** `unit`: the identity. `unknown`: only if Steering says so. Without Steering, the other parts are still there. */
+  work(request: { readonly unit: string }): Promise<Shown>;
   images(): Promise<Listed>;
   definition(): Promise<Listed>;
   /** `limit`: from 1 to 1000. */

@@ -40,7 +40,7 @@ export function createQueries(deps: {
   readonly executionFailures: ExecutionFailures;
   readonly steeringFailures: SteeringFailures;
   readonly ticketSituation: TicketSituation;
-}): { readonly views: Views; readonly unitReference: UnitReference } {
+}): { readonly views: Omit<Views, "works" | "work">; readonly unitReference: UnitReference } {
   const { log, configurationView, definitionStatus, providerUsage, executionFailures } = deps;
   const { administrationFailures, slotOccupation, imageList, resourceAttention, ticketSituation } =
     deps;
