@@ -206,7 +206,7 @@ export async function createEngineering(
     onFailure: (about, error) => log({ code: "work-not-looked-for", ...about, error }),
   });
   const codeHost = createCodeHost({ directory, github, log, runGit: run });
-  const settle = createSettle({ publications, pullRequests });
+  const settle = createSettle({ changes, publications, pullRequests });
   const publishing = { publications, changes, settle, now };
   const publishActivity = createPublishActivity({
     ...publishing,

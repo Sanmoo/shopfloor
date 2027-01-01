@@ -1,3 +1,4 @@
+import type { Change } from "./change.ts";
 import { confirmedTip, type Publication } from "./publication.ts";
 import type { Linked } from "./pull-request.ts";
 
@@ -14,8 +15,9 @@ export const noPullRequest: OwnPullRequest = { tip: null, linked: null };
 export function settledWith(
   own: OwnPullRequest,
   publications: readonly Publication[],
+  change: Pick<Change, "versions">,
 ): OwnPullRequest {
-  const tip = confirmedTip(publications);
+  const tip = confirmedTip(publications, change);
   const links = publications.flatMap(({ pullRequest }) => pullRequest?.linked ?? []);
   const linked = own.linked ?? links[0] ?? null;
   return tip === own.tip && linked === own.linked ? own : { tip, linked };

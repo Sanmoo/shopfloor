@@ -68,6 +68,7 @@ export const graph: Graph = new Map([
   ["c1", { parents: ["a1"], files: { "pay.ts": "1" } }],
   ["x1", { parents: [], files: { "pay.ts": "x" } }],
   ["c2", { parents: ["c1"], files: { "pay.ts": "2" } }],
+  ["c3", { parents: ["c2"], files: { "pay.ts": "3" } }],
   // Beside `c1`.
   ["d1", { parents: ["a1"], files: { "pay.ts": "d" } }],
   ["e1", { parents: ["c1"], files: { "pay.ts": "e" }, isEmergency: true }],

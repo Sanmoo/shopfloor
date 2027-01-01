@@ -32,7 +32,7 @@ export function createSituations({
       if (change === "damaged" || ofUnit === "damaged" || kept === "damaged")
         return { kind: "unreadable" } as const;
       // A fall may have left there what is not here yet.
-      const own = settledWith(kept, ofUnit);
+      const own = settledWith(kept, ofUnit, change);
       return { kind: "known", ...knownOf({ change, own, publications: ofUnit }) } as const;
     };
   return {
