@@ -16,6 +16,32 @@ import {
 } from "./opening.ts";
 import { createRecords } from "./records.ts";
 
+/** For who writes outside the Installation, and would leave half of it there. The first signal only calls `stop`, which makes `write` fail and
+ *  clean up; then the process ends by that signal, as without this. A second one does not wait. */
+async function cleanWhenKilled<Answer>(
+  write: () => Promise<Answer>,
+  stop: () => Promise<void>,
+): Promise<Answer> {
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  let received: NodeJS.Signals | undefined;
+  const ignore = () => signals.forEach((signal) => process.off(signal, listener));
+  function listener(signal: NodeJS.Signals) {
+    received = signal;
+    ignore();
+    // If it fails, `write` goes on to its end.
+    stop().catch(() => undefined);
+  }
+  signals.forEach((signal) => process.on(signal, listener));
+  try {
+    return await write();
+  } catch (error) {
+    if (received) process.kill(process.pid, received);
+    throw error;
+  } finally {
+    ignore();
+  }
+}
+
 /** The contracts of the Controller, if there is one, or of modules created here, which no Controller shares: until `close`, this
  *  process has the lock. `seconds`: the deadline of each call to the Controller. */
 export async function openForCli(
@@ -99,7 +125,13 @@ export async function openForCli(
       const absent = async () => {
         throw lost.length > 0 ? new UnopenedDatabases(lost) : new Error(`${name} is not exposed`);
       };
-      return exposedIn(created, exposed, name) ?? absent;
+      const call = exposedIn(created, exposed, name) ?? absent;
+      if (name !== "change-export.exportCommits") return call;
+      return (argument) =>
+        cleanWhenKilled(
+          () => call(argument),
+          () => created.engineering.stop(),
+        );
     });
   }
 
