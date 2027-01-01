@@ -19,7 +19,8 @@ export const systemClock: Clock = {
   elapsed: () => performance.now(),
   async sleep(ms, signal) {
     try {
-      await wait(ms, undefined, { signal });
+      // For what is already late, Node would write a warning in the log of the Controller.
+      await wait(Math.max(0, ms), undefined, { signal });
     } catch {
       // Only the signal gets here, and to end early is what it asked for.
     }
