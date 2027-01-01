@@ -408,6 +408,21 @@ test("what cannot be read now is not what it was: nobody knows", async () => {
   expect(github.asked).toEqual([]);
 });
 
+test("the clock goes back a little while GitHub answers: the one of before is not an answer of now", async () => {
+  const { work, clock, read, one, github } = reviewing();
+  await work();
+  one.state = "closed";
+  clock.set(at("09:59:50"));
+  // After it was sent, and before it is recorded.
+  github.halves!.has = () => {
+    clock.set(at("10:00:05"));
+    return false;
+  };
+  expect(await read(w1)).toEqual([{ kind: "inconclusive" }]);
+  await clock.advance(1000);
+  expect(await read(w1)).toEqual([{ kind: "closed" }]);
+});
+
 test("a defect while the target of one is looked at does not hold the others", async () => {
   const { merge, one, other, app, read, local, logged } = reviewing();
   merge(one, "a2");

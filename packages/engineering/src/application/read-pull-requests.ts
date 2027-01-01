@@ -17,11 +17,12 @@ export function createReadPullRequests(deps: {
 }) {
   const { pullRequests, readings, onFailure, now } = deps;
 
-  /** Reads it again: a publication may have changed it while GitHub answered. */
-  function record(unit: string, seen: Sighting): void {
+  /** Reads it again: a publication may have changed it while GitHub answered. Says whether the record has it now: if the clock went back, it may keep the one of before. */
+  function record(unit: string, seen: Sighting): boolean {
     const own = pullRequests.find(unit)!;
     const linked = observed(own.linked!, seen, now());
     if (linked !== own.linked) pullRequests.save(unit, { ...own, linked });
+    return linked.state === "merged" || linked.readAt === seen.sentAt;
   }
 
   return async (
@@ -39,8 +40,7 @@ export function createReadPullRequests(deps: {
           const seen = reading.found.get(node);
           if (!seen) continue;
           try {
-            record(unit, seen);
-            recorded.push(unit);
+            if (record(unit, seen)) recorded.push(unit);
           } catch (error) {
             onFailure(unit, error);
           }
