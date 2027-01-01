@@ -15,8 +15,10 @@ const cancellation = {
   cause: { code: "label-removed" },
   label,
   nextLabel: label,
+  isTicketClosed: false,
   pullRequest: null,
-  hasCode: false,
+  code: "none",
+  isAtRisk: false,
   superseded: [],
 } as const;
 const removal = { type: "admission-label", label } as const;

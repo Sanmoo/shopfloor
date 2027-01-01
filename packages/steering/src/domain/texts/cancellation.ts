@@ -21,13 +21,19 @@ export type Cancellation = {
   readonly label: string;
   /** The one that admits a ticket now. null: the source left the Definition, and nobody can start again. */
   readonly nextLabel: string | null;
+  /** Whatever canceled it: with the ticket closed, the label admits nobody. */
+  readonly isTicketClosed: boolean;
   readonly pullRequest: {
     readonly number: number;
     readonly branch: string;
     readonly isOpen: boolean;
+    /** It was merged, and it is not a delivery. `into`: null when nobody knows where it went. `target`: where it had to go. */
+    readonly merge: { readonly into: string | null; readonly target: string } | null;
   } | null;
-  /** The Installation keeps commits of this Work. */
-  readonly hasCode: boolean;
+  /** What the Installation keeps of the commits of this Work. `part`: something else was lost, or may still be. */
+  readonly code: "whole" | "part" | "none";
+  /** The last thing that an agent did could not be saved, and is still there. */
+  readonly isAtRisk: boolean;
   /** The notices that were still open: `a1`. */
   readonly superseded: readonly string[];
 };
@@ -47,7 +53,14 @@ function reasonOf({ cause, label }: Cancellation): string {
   }
 }
 
-function codeOf({ cause, pullRequest, hasCode }: Cancellation): string {
+function codeOf({ cause, pullRequest, code }: Cancellation): string {
+  if (pullRequest?.merge) {
+    const { into, target } = pullRequest.merge;
+    const merged = `O PR #${pullRequest.number} foi integrado`;
+    return into === null
+      ? `${merged}, e a Factory não conseguiu confirmar em que branch.`
+      : `${merged} em ${quoted(into)}, e não em ${quoted(target)}. Não conta como entrega.`;
+  }
   if (pullRequest) {
     const { number, branch } = pullRequest;
     const kept = `O PR #${number} e a branch ${quoted(branch)} ficam no GitHub. A Factory não cuida mais deles.`;
@@ -55,18 +68,28 @@ function codeOf({ cause, pullRequest, hasCode }: Cancellation): string {
     if (cause.code === "delivered-elsewhere") return kept;
     return `${kept} Se o PR for integrado, o Ticket conta como entregue.`;
   }
-  return hasCode
-    ? "O código feito até aqui está guardado na Instalação. Quem a administra pode exportá-lo."
-    : "Nenhum código foi guardado.";
+  return codeKept[code];
 }
 
-function restartOf({ cause, pullRequest, nextLabel }: Cancellation): string | null {
+const codeKept = {
+  whole: "O código feito até aqui está guardado na Instalação. Quem a administra pode exportá-lo.",
+  part: "Parte do código feito está guardada na Instalação. Quem a administra pode exportá-la.",
+  none: "Nenhum código foi guardado.",
+};
+
+/** With the label again, the ticket would only hear a refusal. */
+const isForAnother = ({ cause, pullRequest }: Cancellation): boolean =>
+  cause.code === "delivered-elsewhere" ||
+  (cause.code !== "has-sub-issues" && pullRequest?.merge?.into === null);
+
+function restartOf(facts: Cancellation): string | null {
+  const { cause, pullRequest, nextLabel, isTicketClosed } = facts;
   if (nextLabel === null) return null;
-  const { code } = cause;
-  if (code === "delivered-elsewhere") return "Para uma demanda nova, abra outro Ticket.";
-  if (code === "has-sub-issues") return `Ponha a label ${quoted(nextLabel)} em cada sub-issue.`;
+  if (isForAnother(facts)) return "Para uma demanda nova, abra outro Ticket.";
+  if (cause.code === "has-sub-issues")
+    return `Ponha a label ${quoted(nextLabel)} em cada sub-issue.`;
   const steps = [
-    ...(code === "ticket-closed" ? ["reabra o Ticket"] : []),
+    ...(isTicketClosed ? ["reabra o Ticket"] : []),
     ...(pullRequest?.isOpen ? [`feche o PR #${pullRequest.number}`] : []),
   ];
   const before = steps.length > 0 ? `${steps.join(", ")} e ` : "";
@@ -74,9 +97,12 @@ function restartOf({ cause, pullRequest, nextLabel }: Cancellation): string | nu
 }
 
 export function cancellationText(facts: Cancellation): string {
-  const { cycle, superseded } = facts;
+  const { cycle, isAtRisk, superseded } = facts;
   const lines = [
     codeOf(facts),
+    isAtRisk
+      ? "A Factory não conseguiu guardar o último trabalho do agente. Ele ainda está na Instalação, e quem a administra decide o que fazer com ele."
+      : null,
     superseded.length > 0 ? `Estes Avisos não valem mais: ${listed(superseded)}.` : null,
     restartOf(facts),
   ];

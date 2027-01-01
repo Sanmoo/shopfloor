@@ -17,11 +17,13 @@ const canceled = {
   cause: { code: "canceled-by-operator" },
   label: "go",
   nextLabel: "go",
+  isTicketClosed: false,
   pullRequest: null,
-  hasCode: false,
+  code: "none",
+  isAtRisk: false,
   superseded: [],
 } as const;
-const pullRequest = { number: 57, branch: "factory/41-0f9b6c1e", isOpen: true };
+const pullRequest = { number: 57, branch: "factory/41-0f9b6c1e", isOpen: true, merge: null };
 const bodyOfCanceled = (text: string) =>
   `<!-- factory:cancellation:${id} w1 ${unit} -->\n**Trabalho w1 cancelado**\n\n${text}`;
 const withPullRequest =
@@ -38,20 +40,43 @@ const causes = {
 - Para recomeçar: ponha a label \`go\` de novo.`),
     ],
     [
-      "code was kept, and eleven notices were open",
+      "code was kept, eleven notices were open, and the ticket is closed",
       {
         ...canceled,
-        hasCode: true,
+        isTicketClosed: true,
+        code: "whole",
         superseded: Array.from({ length: 11 }, (_, index) => `a${index + 1}`),
       },
       bodyOfCanceled(`O cancelamento foi pedido na Instalação da Factory.
 
 - O código feito até aqui está guardado na Instalação. Quem a administra pode exportá-lo.
 - Estes Avisos não valem mais: a1, a2, a3, a4, a5, a6, a7, a8, a9, a10 e mais 1; veja na CLI.
-- Para recomeçar: ponha a label \`go\` de novo.`),
+- Para recomeçar: reabra o Ticket e ponha a label \`go\` de novo.`),
     ],
   ],
   "label-removed": [
+    [
+      "nobody knows where the pull request was merged",
+      {
+        ...canceled,
+        cause: { code: "label-removed" },
+        pullRequest: { ...pullRequest, isOpen: false, merge: { into: null, target: "main" } },
+        code: "whole",
+      },
+      bodyOfCanceled(`A label \`go\` foi retirada.
+
+- O PR #57 foi integrado, e a Factory não conseguiu confirmar em que branch.
+- Para uma demanda nova, abra outro Ticket.`),
+    ],
+    [
+      "the last thing that an agent did could not be saved",
+      { ...canceled, cause: { code: "label-removed" }, code: "part", isAtRisk: true },
+      bodyOfCanceled(`A label \`go\` foi retirada.
+
+- Parte do código feito está guardada na Instalação. Quem a administra pode exportá-la.
+- A Factory não conseguiu guardar o último trabalho do agente. Ele ainda está na Instalação, e quem a administra decide o que fazer com ele.
+- Para recomeçar: ponha a label \`go\` de novo.`),
+    ],
     [
       "the pull request is open, and the label has another name now",
       { ...canceled, cause: { code: "label-removed" }, nextLabel: "do it", pullRequest },
@@ -72,7 +97,7 @@ ${withPullRequest}
   "ticket-closed": [
     [
       "the pull request is open",
-      { ...canceled, cause: { code: "ticket-closed" }, pullRequest },
+      { ...canceled, cause: { code: "ticket-closed" }, isTicketClosed: true, pullRequest },
       bodyOfCanceled(`O Ticket foi fechado.
 
 ${withPullRequest}
@@ -83,12 +108,29 @@ ${withPullRequest}
       {
         ...canceled,
         cause: { code: "ticket-closed" },
+        isTicketClosed: true,
         pullRequest: { ...pullRequest, isOpen: false },
       },
       bodyOfCanceled(`O Ticket foi fechado.
 
 ${withPullRequest}
 - Para recomeçar: reabra o Ticket e ponha a label \`go\` de novo.`),
+    ],
+    [
+      "the pull request was merged into another branch, and somebody opened the ticket again",
+      {
+        ...canceled,
+        cause: { code: "ticket-closed" },
+        pullRequest: {
+          ...pullRequest,
+          isOpen: false,
+          merge: { into: "release/2.x", target: "main" },
+        },
+      },
+      bodyOfCanceled(`O Ticket foi fechado.
+
+- O PR #57 foi integrado em \`release/2.x\`, e não em \`main\`. Não conta como entrega.
+- Para recomeçar: ponha a label \`go\` de novo.`),
     ],
   ],
   "has-sub-issues": [
