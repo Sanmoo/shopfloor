@@ -7,7 +7,7 @@ import * as execution from "@factory/execution/module";
 import { createQueries } from "@factory/queries/module";
 import * as resources from "@factory/resources/module";
 import type { Clock } from "@factory/shared/clock";
-import { createGitHub } from "@factory/shared/github";
+import { createGitHub, type GitHub, type Send } from "@factory/shared/github";
 import type { Log } from "@factory/shared/log";
 import { openRateLimiter, readWindows } from "@factory/shared/rate-limiter";
 import * as steering from "@factory/steering/module";
@@ -22,6 +22,22 @@ export type Context = {
   readonly logOf: (module: string) => Log;
   /** The stop was confirmed. */
   readonly exit: (result: "confirmed") => void;
+};
+
+/** What a test of the whole Factory puts in the place of what is outside of this process. The Release gives nothing here. */
+export type Adapters = {
+  readonly administration: Partial<administration.Adapters>;
+  readonly definition: Partial<definition.Adapters>;
+  readonly resources: Partial<resources.Adapters>;
+  readonly execution: Partial<execution.Adapters>;
+  readonly engineering: Partial<engineering.Adapters>;
+  readonly steering: Partial<steering.Adapters>;
+  /** In the place of `fetch`, for GitHub. */
+  readonly send: Send;
+  /** What the access of each module to GitHub goes through. */
+  readonly access: (github: GitHub) => GitHub;
+  /** The folder that has `linux-amd64/factory-sandbox`. */
+  readonly sandboxPrograms: string;
 };
 
 /** Creates the module `name`, which closes at the end, or when another one fails. */
@@ -55,7 +71,7 @@ export type Modules = {
 const records = { administration, definition, resources, execution, engineering, steering };
 
 /** Compiled, beside `factory.mjs`. In a worktree it does not exist: only the construction of an image reads it. */
-const sandboxPrograms = join(import.meta.dirname, "../../../sandbox-program");
+const compiledPrograms = join(import.meta.dirname, "../../../sandbox-program");
 
 /** Who has to answer each question of Administration and of Definition. */
 type RequiredParticipant = {
@@ -86,7 +102,23 @@ export const modules = {
   exposed: usedFunctions,
   records,
   machineChecks: execution.machineChecks,
-  async create({ root, release, mode, clock, logOf, exit }, open) {
+  async create(
+    { root, release, mode, clock, logOf, exit }: Context,
+    open: Open,
+    adapters: Partial<Adapters> = {},
+  ) {
+    const { send = fetch, access = (github) => github } = adapters;
+    const { sandboxPrograms = compiledPrograms } = adapters;
+    const create = {
+      administration: (deps: administration.Deps) =>
+        administration.createAdministration(deps, adapters.administration),
+      definition: (deps: definition.Deps) => definition.createDefinition(deps, adapters.definition),
+      resources: (deps: resources.Deps) => resources.createResources(deps, adapters.resources),
+      execution: (deps: execution.Deps) => execution.createExecution(deps, adapters.execution),
+      engineering: (deps: engineering.Deps) =>
+        engineering.createEngineering(deps, adapters.engineering),
+      steering: (deps: steering.Deps) => steering.createSteering(deps, adapters.steering),
+    };
     const folderOf = (module: keyof typeof records) => join(root, "records", module);
     const limits = join(root, "records", "provider-limits.json");
     const limiter = await openRateLimiter({ file: limits, clock, log: logOf("assembly") });
@@ -166,7 +198,7 @@ export const modules = {
     };
 
     const created = await open("administration", () =>
-      administration.createAdministration({
+      create.administration({
         ...participants,
         directory: folderOf("administration"),
         root,
@@ -179,14 +211,14 @@ export const modules = {
         exit,
       }),
     );
-    const github = createGitHub({ limiter, clock, account: () => created.account() });
+    const github = createGitHub({ limiter, clock, send, account: () => created.account() });
     const ofDefinition = await open("definition", () =>
-      definition.createDefinition({
+      create.definition({
         ...participants,
         directory: folderOf("definition"),
         clock,
         log: logOf("definition"),
-        github: github.of("definition"),
+        github: access(github.of("definition")),
         epoch: created.epoch,
         operatingCondition: created.operatingCondition,
         configurationHold: created.configurationHold,
@@ -195,7 +227,7 @@ export const modules = {
       }),
     );
     const ofResources = await open("resources", () =>
-      resources.createResources({
+      create.resources({
         directory: folderOf("resources"),
         credentials: join(root, "credentials"),
         sandboxPrograms,
@@ -212,7 +244,7 @@ export const modules = {
       }),
     );
     const ofExecution = await open("execution", () =>
-      execution.createExecution({
+      create.execution({
         directory: folderOf("execution"),
         clock,
         log: logOf("execution"),
@@ -243,12 +275,12 @@ export const modules = {
       }),
     );
     const ofEngineering = await open("engineering", () =>
-      engineering.createEngineering({
+      create.engineering({
         directory: folderOf("engineering"),
         off: [],
         clock,
         log: logOf("engineering"),
-        github: github.of("engineering"),
+        github: access(github.of("engineering")),
         administration: {
           operatingCondition: created.operatingCondition,
           pollingCadence: created.pollingCadence,
@@ -275,13 +307,13 @@ export const modules = {
     );
     // Every module before it asks it for something: without its type here, TypeScript would go round in circles.
     const ofSteering: steering.Module & steering.Lifecycle = await open("steering", () =>
-      steering.createSteering({
+      create.steering({
         directory: folderOf("steering"),
         mode,
         off: [],
         clock,
         log: logOf("steering"),
-        github: github.of("steering"),
+        github: access(github.of("steering")),
         administration: {
           operatingCondition: created.operatingCondition,
           pollingCadence: created.pollingCadence,

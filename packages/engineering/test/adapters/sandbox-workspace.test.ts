@@ -13,7 +13,7 @@ import {
   readProgram,
   tipsProgram,
 } from "../../src/adapters/sandbox-programs.ts";
-import { runHere } from "../sandbox.ts";
+import { runHere } from "../doubles/sandbox.ts";
 import { temporaryFolder } from "../folder.ts";
 import { commitTo, git } from "../git.ts";
 

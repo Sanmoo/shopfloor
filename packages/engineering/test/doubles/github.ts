@@ -371,7 +371,7 @@ export function readingsIn(
 
 /** As it answers over HTTP. Of the fates, it only knows `refused`: the others are troubles of `github-fake`. */
 export function worldOf(state: GitHubState): World {
-  const refIn = ({ branches }: RepositoryState, name: string) =>
+  const refIn = ({ branches }: Pick<RepositoryState, "branches">, name: string) =>
     name in branches
       ? {
           id: `ref of ${name}`,
@@ -421,8 +421,11 @@ export function worldOf(state: GitHubState): World {
         .map((one) => pullRequestOf(repository, one)),
     )[0];
   type Page = { first: number; after?: string | null; headRefName: string };
-  const answer = (found: RepositoryState | undefined) =>
-    found && {
+  function answer(found: RepositoryState | undefined) {
+    if (found === undefined) return undefined;
+    // Once for each answer: a test may look for them on the disk.
+    const { branches } = found;
+    return {
       __typename: "Repository",
       databaseId: found.number,
       id: found.node,
@@ -430,12 +433,12 @@ export function worldOf(state: GitHubState): World {
       isArchived: found.isArchived ?? false,
       isPrivate: found.hasApp === undefined,
       ref: ({ qualifiedName }: { qualifiedName: string }) =>
-        refIn(found, qualifiedName.replace("refs/heads/", "")),
+        refIn({ branches }, qualifiedName.replace("refs/heads/", "")),
       refs: ({ refPrefix, first }: { refPrefix: string; first: number }) => ({
-        nodes: Object.keys(found.branches)
+        nodes: Object.keys(branches)
           .filter((name) => `refs/heads/${name}`.startsWith(refPrefix))
           .slice(0, first)
-          .map((name) => refIn(found, name)),
+          .map((name) => refIn({ branches }, name)),
       }),
       pullRequests({ first, after, headRefName }: Page) {
         const all = found.pullRequests.filter(({ head }) => head === headRefName);
@@ -447,6 +450,7 @@ export function worldOf(state: GitHubState): World {
         };
       },
     };
+  }
 
   /** The request for a pull request. */
   function create(path: string, asked: Asked) {

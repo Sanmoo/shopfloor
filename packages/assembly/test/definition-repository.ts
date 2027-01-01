@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import { runGit } from "@factory/shared/command";
 import { assert, vi } from "vitest";
 import { send } from "./github.ts";
@@ -54,6 +54,15 @@ entries:
   "prompts/build.md": "Implemente o Ticket.\n",
   "environments/node/Dockerfile": "FROM debian:13\n",
 };
+
+const model = join(import.meta.dirname, "../../../model-definition");
+/** The Definition that goes in the Release, by the path of each file. Its example target is `acme/app`. */
+export async function modelDefinition(): Promise<Record<string, string>> {
+  const entries = await readdir(model, { recursive: true, withFileTypes: true });
+  const paths = entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+  const read = async (path: string) => [relative(model, path), await readFile(path, "utf8")];
+  return Object.fromEntries(await Promise.all(paths.map(read)));
+}
 
 /** The team's repository, in the place that `config.yaml` says, and GitHub, which has the targets. */
 export async function repositoryIn(root: string, content: Record<string, string> = files) {

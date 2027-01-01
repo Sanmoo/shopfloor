@@ -15,8 +15,9 @@ export type Move = { readonly costMicroUsd?: number | null } & (
 ); // only in memory: such as a commit in the workspace of Engineering
 
 /** `number` counts the turns of that agent in that run, from 1, also across invocations. */
-export type AgentScript = (turn: {
+export type AgentTurn = {
   readonly order: AgentOrder;
   readonly message: TurnMessage;
   readonly number: number;
-}) => readonly Move[];
+};
+export type AgentScript = (turn: AgentTurn) => readonly Move[];

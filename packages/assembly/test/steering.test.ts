@@ -1,39 +1,18 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
-import type * as resources from "@factory/resources/module";
-import type * as github from "@factory/shared/github";
 import { openDatabase } from "@factory/shared/sqlite";
 import { beforeAll, expect, test, type TestContext, vi } from "vitest";
 import { files, repositoryIn } from "./definition-repository.ts";
 import { gitHubWorld } from "./github-world.ts";
+import { sandboxProgramsFor } from "./installation.ts";
 import { installedFor, keepCompiled, programs } from "./installed.ts";
 
 beforeAll(keepCompiled);
 
-const given = vi.hoisted(
-  () => ({}) as { provider: Awaited<ReturnType<typeof gitHubWorld>>["provider"]; programs: string },
-);
-vi.mock("@factory/shared/github", async (importOriginal) => {
-  const real = await importOriginal<typeof github>();
-  const createGitHub: typeof real.createGitHub = (deps) => {
-    const { provider } = given;
-    const created = real.createGitHub({ ...deps, send: provider.send });
-    return { of: (module) => provider.withGit(created.of(module)) };
-  };
-  return { ...real, createGitHub };
-});
-// In a worktree, nobody compiled the program that goes in an image.
-vi.mock("@factory/resources/module", async (importOriginal) => {
-  const real = await importOriginal<typeof resources>();
-  const createResources = (deps: resources.Deps) =>
-    real.createResources({ ...deps, sandboxPrograms: given.programs });
-  return { ...real, createResources };
-});
-
 /** An Installation with a Definition, and the GitHub of its target. */
 async function working(t: TestContext) {
   const installation = await installedFor(t);
-  const { root, clock, line } = installation;
+  const { root, clock, adapters, line } = installation;
   const said = async (typed: string) => {
     const { code, out } = (await line(typed)) as { code: number; out: string };
     return { code, out: out.replaceAll(/ {2,}/g, " ") };
@@ -41,13 +20,11 @@ async function working(t: TestContext) {
   const until = async (isSo: () => Promise<boolean>) => {
     while (!(await isSo()) && !t.signal.aborted) await clock.advance(5000);
   };
-  given.programs = join(root, "programs");
-  await mkdir(join(given.programs, "linux-amd64"), { recursive: true });
-  await writeFile(join(given.programs, "linux-amd64/factory-sandbox"), "the program");
-
   const first = await repositoryIn(root);
-  const world = await gitHubWorld(t, clock, first);
-  given.provider = world.provider;
+  const world = await gitHubWorld(t, clock, "acme/shop");
+  adapters.sandboxPrograms = await sandboxProgramsFor(t);
+  adapters.send = world.provider.send;
+  adapters.access = (access) => world.provider.withGit(access);
   expect(await said("factory config apply")).toMatchObject({ code: 0 });
   expect(await said(`factory definition apply ${first.commit}`)).toMatchObject({ code: 0 });
   /** The Work has its code, and waits for the image of its Sandbox: nobody builds one here. */
@@ -78,7 +55,7 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
     // The ticket enters after Steering said that nobody uses the agent.
     vi.spyOn(candidateValidation, "validate").mockImplementationOnce(async (asked) => {
       const answer = await validate(asked);
-      issue.resolve(world.open(41));
+      issue.resolve(world.open(41, "ready-for-agent"));
       await clock.advance(60_000);
       // The check has 110 s of that clock, and to enter is real I/O: from here on, it does not move.
       await vi.waitFor(
@@ -146,21 +123,22 @@ async function keeping(
   let unit = "";
   let kept = "";
   const code = await live({}, async (...[, , , , , { ticketSituation }]) => {
-    world.open(41);
+    world.open(41, "ready-for-agent");
     await preparing();
     const ticket = await ticketSituation.read({ ticket: "acme/shop#41" });
     unit = (ticket as { openUnit: string }).openUnit;
     // No agent runs here.
+    const start = await git("-C", world.path, "rev-parse", "main");
     const copies = join(root, "records/engineering/repositories");
     const copy = join(copies, (await readdir(copies))[0]!);
-    const tree = `${first.commit}^{tree}`;
-    kept = await git("-C", copy, "commit-tree", "-p", first.commit, "-m", "one more", tree);
+    const tree = `${start}^{tree}`;
+    kept = await git("-C", copy, "commit-tree", "-p", start, "-m", "one more", tree);
     await git("-C", copy, "update-ref", `refs/units/${unit}/${kept}`, kept);
     const records = openDatabase(join(root, "records/engineering/records.db"), [""]);
     records.transaction((db) =>
       db.run(
         "UPDATE changes SET document = json_set(document, '$.startCommit', ?, '$.loose', json_array(?))",
-        first.commit,
+        start,
         kept,
       ),
     );
@@ -175,7 +153,7 @@ test("the commits of a Work go to a folder of the person, also without its ticke
   // The folder is of who runs the line, and who writes is the Controller.
   const line = "factory work acme/shop#41 export exported";
   let exported = {};
-  const { root, said, git, folder, unit, kept } = await keeping(t, async (ask) => {
+  const { root, said, world, git, folder, unit, kept } = await keeping(t, async (ask) => {
     exported = await ask(line);
   });
   const file = join(folder, `${unit}.bundle`);
@@ -186,7 +164,7 @@ test("the commits of a Work go to a folder of the person, also without its ticke
   // With only the commit of the target, `git` opens it.
   const clone = join(root, "clone");
   await git("init", "--quiet", "--bare", clone);
-  await git("-C", clone, "fetch", "--quiet", "--depth=1", join(root, "definition"), "main");
+  await git("-C", clone, "fetch", "--quiet", "--depth=1", `file://${world.path}`, "main");
   await git("-C", clone, "fetch", "--quiet", file, "refs/*:refs/units/*");
   expect(await git("-C", clone, "log", "--format=%H", "--all")).toContain(kept);
   const written = await readFile(file);
@@ -211,10 +189,11 @@ PATH='${programs}' exec git "$@"
 `;
 
 test("a signal in the middle of an export leaves nothing in the folder of the person", async (t) => {
-  const { root, run, said, folder, unit } = await keeping(t);
+  const { root, adapters, run, said, folder, unit } = await keeping(t);
+  const own = adapters.sandboxPrograms!;
   const asked = join(root, "asked");
-  await writeFile(join(given.programs, "git"), slowGit(asked), { mode: 0o700 });
-  const path = [given.programs, programs].join(delimiter);
+  await writeFile(join(own, "git"), slowGit(asked), { mode: 0o700 });
+  const path = [own, programs].join(delimiter);
   const typed = `factory work ${unit} export ${folder}`;
   /** `interrupt`: once `git` writes in the folder. */
   const cut = async <Ended>(ended: Promise<Ended>, interrupt: () => void) => {
