@@ -15,14 +15,14 @@ import { runController } from "../src/controller.ts";
 import { openForCli } from "../src/for-cli.ts";
 import { modules, type Context, type Modules } from "../src/modules.ts";
 
-/** A `config.yaml` that the Release accepts. */
+/** A `config.yaml` that the Release accepts. The App is the one whose comments the GitHub of `github-world.ts` gives to the Factory. */
 export const example = `version: 1
 definition:
   repository: acme/factory-definition
   branch: main
   apply: explicit
 githubApp:
-  id: 123456
+  id: 1
   privateKey: github-app.pem
 sandboxProviders:
   - name: main
