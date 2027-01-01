@@ -4,8 +4,6 @@ Para quem instala a Factory e cuida dela numa máquina. Os comandos do dia a dia
 
 A **Factory** transforma Tickets, que são issues do GitHub, em PRs. Ela roda na sua máquina, os agentes escrevem o código, e uma pessoa revisa e faz o merge.
 
-**O que esta Release já faz:** instala, confere e aplica a configuração e a Definição, inicia, mostra a situação e para. Ela ainda não lê Tickets, não chama agentes e não acessa a Lizard. No GitHub, só lê a Definição e os alvos dela. Os capítulos do que falta dizem «Ainda não está nesta Release.»
-
 | Palavra         | O que é                                                                             |
 | --------------- | ----------------------------------------------------------------------------------- |
 | **Release**     | Uma versão da Factory, num arquivo `.tar.gz`                                        |
@@ -146,7 +144,7 @@ Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de se
 
 ## O `config.yaml`
 
-`factory setup` deixa em branco o que só você sabe. Antes de preencher, siga [O GitHub App](#o-github-app) e [A conta da Lizard](#a-conta-da-lizard): é de lá que vem quase tudo. **Para só experimentar esta Release,** os valores do exemplo abaixo bastam para iniciar e parar: nada confere a Lizard. Para conferir e aplicar uma Definição, o App tem de ser de verdade, porque a Factory lê os alvos no GitHub.
+`factory setup` deixa em branco o que só você sabe. Antes de preencher, siga [O GitHub App](#o-github-app) e [A conta da Lizard](#a-conta-da-lizard): é de lá que vem quase tudo.
 
 `version`, `definition.apply` e, em `sandboxProviders`, `name`, `type` e `capacity` já vêm preenchidos. Não os mude, menos o `name`, se quiser. Faltam estes:
 
@@ -227,11 +225,10 @@ timeZone: UTC # o fuso das telas, como America/Sao_Paulo ou -03:00
 
    ```text
    {"code":"controller-starting","at":"2026-12-29T22:27:56.717Z","module":"assembly"}
-   {"code":"slot-changes-failed","at":"2026-12-29T22:27:56.759Z","module":"resources","error":"Error: this Release does not have Steering…"}
    {"code":"controller-started","at":"2026-12-29T22:27:56.763Z","module":"assembly"}
    ```
 
-   Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai. A linha `slot-changes-failed`, aqui encurtada, é esperada nesta Release e não pede nada: ela sai a cada partida, parada e Configuração aplicada.
+   Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai.
 
 4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada: siga [Escrever a Definição](usage.md#escrever-a-definição).
 
@@ -332,6 +329,8 @@ Daí em diante:
 
 **Até a 1.0, uma Release nova não lê os registros da anterior.** Eles são encerrados, vão para `archive/`, e a Release nova começa outros. O `config.yaml` e as credenciais ficam. O exemplo vai da 0.1.0 para a 0.2.0.
 
+**Quem monta a própria Release, a partir da `main`, encerra os registros antes de atualizar o código,** com os passos 1 e 2, e dá à nova outro número: a Factory só guarda os registros encerrados quando a versão muda. Se o código já mudou e a versão não, `factory run` e `factory records close` dizem que um banco de `records/` «não abre: o arquivo não existe». Nada se estragou: volte ao código antigo e encerre com ele.
+
 1. Pare o Controlador e espere que ele saia: `factory status` tem de dizer «parado».
 
    ```sh
@@ -349,7 +348,7 @@ Daí em diante:
    …
    ```
 
-2. Encerre os registros, ainda com a Release antiga. Se algo falta, a resposta diz o quê, e nada muda: inicie de novo, resolva e repita desde o passo 1.
+2. Encerre os registros, ainda com a Release antiga. Se algo falta, a resposta diz o quê, e nada muda: inicie de novo, resolva e repita desde o passo 1. Se falta confirmar algo num repositório que não existe mais, ou de onde o App saiu, tire a fonte dele da Definição, e aplique-a.
 
    ```sh
    factory records close
@@ -458,7 +457,7 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
    lizard login
    ```
 
-2. **Deixe este passo para quando a sua Release usar a Lizard.** Em <https://lizard.build>, abra **Settings** › **Billing** e comece um plano pago. O menor é o Pro. Numa conta nova, ele começa por um teste de 7 dias, que não basta: apaga cada Sandbox depois de uma hora. Encerre-o com `lizard billing start-now`, que cobra o primeiro mês na hora. **O plano se renova todo mês, e o uso acima do incluído é cobrado à parte.**
+2. Em <https://lizard.build>, abra **Settings** › **Billing** e comece um plano pago. O menor é o Pro. Numa conta nova, ele começa por um teste de 7 dias, que não basta: apaga cada Sandbox depois de uma hora. Encerre-o com `lizard billing start-now`, que cobra o primeiro mês na hora. **O plano se renova todo mês, e o uso acima do incluído é cobrado à parte.**
 3. Crie um projeto só para esta Instalação.
 
    ```sh
@@ -495,8 +494,6 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
    | `project`  | O `id` do passo 4                                                                      |
    | `region`   | Onde as Sandboxes rodam. Sem ele, `us-east-1`                                          |
    | `size`     | O tamanho de cada Sandbox: `small`, `medium`, `large` ou `big`. Sem ele, `small`       |
-
-O resto deste capítulo vale a partir da Release que cria Sandboxes. Os comandos `factory problem`, `factory resource` e `factory image` já estão nesta, mas ainda não têm o que mostrar da Lizard.
 
 ### Trocar ou tirar um Provedor
 
@@ -576,7 +573,7 @@ A Factory encerra cada Sandbox que cria. Duas coisas podem ficar, e só você as
 
 Os comandos dos agentes rodam numa Sandbox, e quem diz o que há dentro dela é um `Dockerfile` seu, um para cada alvo: o sistema, o `git`, a linguagem e as ferramentas do projeto. Com ele, a Factory constrói na Lizard uma **Imagem**, que é de onde nasce cada Sandbox do alvo.
 
-Esta Release ainda não cria Sandboxes, mas `factory definition check` já recusa um alvo sem o `Dockerfile`. Você pode conferi-lo antes, na sua máquina. Para isso, ela precisa do Docker.
+`factory definition check` recusa um alvo sem o `Dockerfile`. Você pode conferi-lo antes, na sua máquina. Para isso, ela precisa do Docker.
 
 ### Escrever e conferir o `Dockerfile`
 
@@ -674,7 +671,7 @@ Esta Release ainda não cria Sandboxes, mas `factory definition check` já recus
 
 ## O login da Anthropic
 
-Só para quem usa a assinatura da Anthropic, que é o caso da [Definição modelo](usage.md#começar-pela-definição-modelo). Os agentes chegam ao modelo pelo Claude Code, com um login guardado numa pasta de `credentials/`, à parte do que você usa no dia a dia. Esta Release ainda não chama agentes: isto pode esperar a que chamar.
+Só para quem usa a assinatura da Anthropic, que é o caso da [Definição modelo](usage.md#começar-pela-definição-modelo). Os agentes chegam ao modelo pelo Claude Code, com um login guardado numa pasta de `credentials/`, à parte do que você usa no dia a dia.
 
 **A assinatura é de quem instala a Factory.** Use a sua, e não a de outra pessoa. Com ela, a sua Factory atende os Tickets de todo o time, também os que outra pessoa escreveu.
 
@@ -746,12 +743,11 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 ### Antes, veja se não é outra coisa
 
 - **Disco cheio não é registro estragado.** Nada se perdeu. A mensagem é «A CLI não conseguiu ler ou gravar na pasta da Instalação», ou o registro do Controlador tem uma linha `storage-failed`. Olhe o `reason` dela. Com `malformed` ou `not a database`, o banco está estragado: siga este capítulo. Com outro texto, os registros estão inteiros. Quase sempre é o disco cheio, que também aparece como `disk I/O error`: confira com `df -h ~/factory`, libere espaço e inicie de novo. Se o systemd desistiu, rode antes `systemctl --user reset-failed factory.service`.
-- **A cópia de um repositório do GitHub, antes de um agente entregar código.** Ainda não está nesta Release. A mensagem é «a versão guardada não está íntegra». Os commits dos agentes só existem nessa cópia, e nenhum comando mostra se há algum. Se um agente já trabalhou naquele repositório, ou na dúvida, não a apague, e siga este capítulo. Se nenhum trabalhou, nada se perdeu: pare o Controlador, apague a pasta `records/engineering/repositories/<número>.git`, em que o número é o do repositório no GitHub, e inicie de novo. A Factory copia tudo outra vez.
+- **A cópia de um repositório do GitHub, antes de um agente entregar código.** A mensagem é «a versão guardada não está íntegra». Os commits dos agentes só existem nessa cópia, e nenhum comando mostra se há algum. Se um agente já trabalhou naquele repositório, ou na dúvida, não a apague, e siga este capítulo. Se nenhum trabalhou, nada se perdeu: pare o Controlador, apague a pasta `records/engineering/repositories/<número>.git`, em que o número é o do repositório no GitHub, e inicie de novo. A Factory copia tudo outra vez.
+- **Um Ticket ou um Trabalho só.** Se é isso que não pode ser lido, o resto continua a andar. Siga este capítulo só para trocar de Release ou aplicar outra Definição. Antes, espere os outros Trabalhos terminarem: na Instalação nova, um Ticket que já teve trabalho pede um Ticket novo. Se o Trabalho estragado ocupa a única Vaga, nada mais anda: siga já.
 - **Uma cópia estragada da Definição também não é.** `factory status` a mostra, com a linha que a conserta.
 
 ### Começar uma Instalação nova
-
-Os passos 2 a 5 e o 9 são sobre o trabalho com Tickets, que ainda não está nesta Release. Até lá, pule-os.
 
 1. Pare o Controlador.
 
