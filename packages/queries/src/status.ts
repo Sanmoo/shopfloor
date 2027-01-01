@@ -99,7 +99,7 @@ type Answers = readonly [
   Tickets | null,
   Works,
 ];
-/** `ended`: only the last ones. */
+/** `ended`: only the last ones, and more than what is shown: one that is over may still hold a slot, which goes by its name. */
 type Works = Readonly<Record<"needsPerson" | "active" | "ended", WorkList>>;
 
 const listed = (list: WorkList) => readableIn(list?.works ?? []);
@@ -261,15 +261,17 @@ const stateOfSlot: Record<Slots["slots"][number]["state"], string> = {
 };
 
 const goingOn: readonly WorkStatusCode[] = ["running", "canceling"];
+const isGoingOn = ({ status }: WorkSummary) => goingOn.includes(status.code);
 /** More than that would push away what matters. */
 const shownOfQueue = 10;
+const shownOfEnded = 3;
 
 function worksIn([, , , , , works]: Answers, { show }: Common): readonly Part[] {
   const waiting = new Set(listed(works.needsPerson).map(({ unit }) => unit));
   const active = listed(works.active);
-  const isGoingOn = ({ status }: WorkSummary) => goingOn.includes(status.code);
   const queue = active.filter((work) => !isGoingOn(work) && !waiting.has(work.unit));
   const left = queue.length - shownOfQueue;
+  const ended = listed(works.ended);
   const rowsOf = (all: readonly WorkSummary[]) =>
     all.map((work) => [nameOf(work), ...momentOf(work, show)]);
   return [
@@ -283,9 +285,10 @@ function worksIn([, , , , , works]: Answers, { show }: Common): readonly Part[] 
       { main: "Situação" },
     ),
     ...(left > 0 ? [note(`E mais ${left}. Para ver todos: \`factory work\`.`)] : []),
-    table("Encerrados", ["O quê", "Desfecho", "Fim"], rowsOf(listed(works.ended)), {
+    table("Encerrados", ["O quê", "Desfecho", "Fim"], rowsOf(ended.slice(0, shownOfEnded)), {
       main: "Desfecho",
     }),
+    ...(ended.length > shownOfEnded ? [note("Para ver todos: `factory work --ended`.")] : []),
   ];
 }
 
@@ -295,11 +298,20 @@ function takenIn([, , slots, , , works]: Answers, { show }: Common): readonly Pa
     const work = known.find((one) => one.unit === unit);
     return work ? nameOf(work) : unit;
   };
+  // What is above already says that a Work at work has its slot.
+  const atWork = new Set(
+    listed(works.active)
+      .filter(isGoingOn)
+      .map(({ unit }) => unit),
+  );
+  const told = (slots?.slots ?? []).filter(
+    ({ owner, state }) => state === "ending" || !atWork.has(owner.unit),
+  );
   return [
     table(
       "Vagas ocupadas",
       ["Para quem", "Provedor", "Situação", "Desde", "O que falta para soltar"],
-      (slots?.slots ?? []).map(({ owner, provider, state, since, waiting }) => [
+      told.map(({ owner, provider, state, since, waiting }) => [
         nameOfOwner(owner.unit),
         provider,
         stateOfSlot[state],

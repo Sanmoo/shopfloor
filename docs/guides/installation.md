@@ -567,7 +567,7 @@ A Factory encerra cada Sandbox que cria. Duas coisas podem ficar, e só você as
 - **As Imagens antigas.** `factory image` mostra cada Imagem, se está em uso e o nome dela na Lizard. Numa tabela à parte, «Podem ser apagadas na Lizard», estão as que sobraram de uma construção interrompida. Uma Imagem apagada por engano é construída de novo quando fizer falta.
 - **Uma Sandbox parada.** A Factory pede uma vez que a Lizard a apague, e não insiste. Se ela sobrou, já não roda nem segura nada.
 
-**De vez em quando, com a Factory parada, abra o projeto no painel da Lizard.** Se `factory status` não mostra nenhuma Vaga ocupada e há uma Sandbox ligada, encerre-a: ela só gasta. É raro, mas a Lizard pode criar uma Sandbox que a Factory não vê, e nenhuma tela avisa.
+**De vez em quando, com a Factory parada, abra o projeto no painel da Lizard.** Se a linha «Vagas» de `factory status` começa com 0 e há uma Sandbox ligada, encerre-a: ela só gasta. É raro, mas a Lizard pode criar uma Sandbox que a Factory não vê, e nenhuma tela avisa.
 
 ## O ambiente de cada alvo
 
