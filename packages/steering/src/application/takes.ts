@@ -1,14 +1,10 @@
-import { type Act, readCommand } from "../domain/commands/command.ts";
+import { readCommand } from "../domain/commands/command.ts";
 import type { WorkAct } from "../domain/commands/given.ts";
 import type { Takes } from "../domain/ticket/situation.ts";
 import type { Ticket } from "../domain/ticket/ticket.ts";
 import type { Work } from "../domain/work/work.ts";
 import { isTakenInStop } from "./commands.ts";
 import type { createControl } from "./control.ts";
-
-/** What this Release does already: to offer another one would be to offer a defect. */
-const isDone = (act: Act): act is WorkAct =>
-  act.type !== "check" && act.type !== "discard-notice" && act.type !== "discard-work";
 
 /** More than any limit leaves. */
 const most = "100000";
@@ -24,9 +20,8 @@ export const takesOf =
     isHeld: boolean,
   ): Takes =>
   (form) => {
-    const reading = readCommand(form.replaceAll("<n>", most));
-    if (reading.kind !== "read" || !isDone(reading.act)) return false;
-    const { act } = reading;
+    // Only the forms of a notice, or of a Work that goes on, come here: the ticket decides the others.
+    const { act } = readCommand(form.replaceAll("<n>", most)) as { readonly act: WorkAct };
     if (isHeld && !isTakenInStop(ticket, { kind: "read", act })) return false;
     const answer = control.foresee(unit, work, act, ticket);
     return answer === "pending" || answer.kind !== "refused";

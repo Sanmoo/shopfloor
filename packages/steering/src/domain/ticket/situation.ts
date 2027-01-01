@@ -4,6 +4,7 @@ import type { Written } from "../commands/command.ts";
 import type { Given } from "../commands/given.ts";
 import { commandLine } from "../texts/command.ts";
 import { effectFacts, isStoppingFact } from "../texts/situation.ts";
+import { isReply } from "./commands.ts";
 import type { Effect } from "./effect.ts";
 import { lastingEffects } from "./effects.ts";
 import { type ShownNotice, shownIn } from "./notices.ts";
@@ -83,7 +84,6 @@ export function commandShown({ by, at, text, answer }: Given): KnownTicket["comm
   const given = { by, at, text };
   if (answer === null) return { ...given, state: "received", result: null };
   // Only its end, or who carries it out, says what came of it.
-  if (answer === "pending" || answer.kind === "errand")
-    return { ...given, state: "pending", result: null };
+  if (!isReply(answer)) return { ...given, state: "pending", result: null };
   return { ...given, state: answer.kind, result: answer.text };
 }

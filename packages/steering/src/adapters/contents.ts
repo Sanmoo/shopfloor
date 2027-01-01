@@ -4,6 +4,8 @@ import { openContentStore } from "@factory/shared/files";
 import type { Log } from "@factory/shared/log";
 import type { Contents } from "../application/ports.ts";
 
+export const sha256 = (text: string): string => hash("sha256", text);
+
 export async function openContents(directory: string, log: Log): Promise<Contents> {
   const store = await openContentStore(directory);
   return {

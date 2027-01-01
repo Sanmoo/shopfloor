@@ -47,7 +47,7 @@ import type { SteeringFailures } from "./api/steering-failures.ts";
 import type { TicketCommands } from "./api/ticket-commands.ts";
 import type { TicketSituation } from "./api/ticket-situation.ts";
 import type { WorkSituation } from "./api/work-situation.ts";
-import { openContents } from "./adapters/contents.ts";
+import { openContents, sha256 } from "./adapters/contents.ts";
 import { deadlineOf } from "./adapters/deadline.ts";
 import { readingRepository } from "./adapters/readings.ts";
 import { cycleIn, steps, ticketsIn } from "./adapters/records.ts";
@@ -246,6 +246,7 @@ export async function createSteering(
     epoch: administration.epoch,
     wake,
     newId: randomUUID,
+    sha256,
   });
   const debts = createPay({ ...shared, tellOutcome: createTellOutcome(shared) });
   const work = createWork({

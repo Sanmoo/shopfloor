@@ -14,6 +14,8 @@ export type TicketCommandsSetup = {
   rest: () => Promise<void>;
   /** Before `open`: the agent stopped, because its activity spent 90 of its 90 minutes. The ticket has the notice `a1`, which says so. */
   exhaust: () => Promise<void>;
+  /** Before `open`: the Work was canceled, and a commit of its agent could not be saved. Later: there is another one. */
+  retain: () => Promise<void>;
   /** Somebody merges the pull request of the Work, and nobody told the Factory yet. */
   merge: () => void;
   /** The record of the ticket cannot be read. */
@@ -135,6 +137,31 @@ export const ticketCommandsContractTests = contractTests<TicketCommands, TicketC
             next: "factory ticket acme/a#41 limit minutes <n>",
           });
           return answer;
+        },
+        "what a Work that is over could not save: only what was shown is given up": async (
+          setup,
+        ) => {
+          const { open, late, retain } = setup;
+          await retain();
+          const commands = await open();
+          const give = async (text: string, id: string) =>
+            (await late(commands.give(request(text, id)))) as Extract<Answer, { kind: "refused" }>;
+          const first = await give("w1 discard", "1-c1");
+          assert.deepInclude(first, { kind: "refused", code: "discard-to-confirm" });
+          const textOfNext = ({ next }: typeof first) =>
+            next!.replace(`factory ticket ${ticket} `, "");
+          assert.match(textOfNext(first), /^w1 discard [0-9a-f]{6}$/);
+          await retain();
+          const second = await give(textOfNext(first), "1-c2");
+          assert.equal(second.code, "discard-to-confirm");
+          assert.notEqual(second.next, first.next);
+          // Repeated, it still does not accept anything.
+          assert.deepEqual(await give(textOfNext(first), "1-c2"), second);
+          const over = await give(textOfNext(second), "1-c3");
+          assert.equal<string>(over.kind, "accepted");
+          const again = await give(textOfNext(second), "1-c4");
+          assert.deepInclude(again, { kind: "refused", code: "ref-closed" });
+          return first;
         },
         "a notice that does not exist": async ({ open }) => {
           const answer = await (await open()).give(request("a9 resume"));

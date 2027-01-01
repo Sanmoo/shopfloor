@@ -70,10 +70,23 @@ test("a command that somebody still carries out is pending", () => {
     before: null,
     hadEffect: false,
     done: [],
+    loss: null,
   } as const;
   const given = { by: "ana", at: now, text: "a1 resume" };
   expect(commandShown({ id: "1", ...given, asks: { kind: "read", act }, answer: errand })).toEqual({
     ...given,
+    state: "pending",
+    result: null,
+  });
+  const discard = {
+    kind: "discard-work",
+    unit: "u1",
+    cycle: 1,
+    episode: null,
+    code: null,
+  } as const;
+  const asks = { kind: "read", act: { type: "discard-work", cycle: 1, code: null } } as const;
+  expect(commandShown({ id: "2", ...given, asks, answer: discard })).toMatchObject({
     state: "pending",
     result: null,
   });

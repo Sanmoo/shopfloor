@@ -1,4 +1,5 @@
 import { sampleChange } from "@factory/engineering/api-test/change-situation";
+import { sampleRisk } from "@factory/engineering/api-test/preservation-risk";
 import { sampleReadiness } from "@factory/engineering/api-test/readiness-situation";
 import { sampleStop } from "@factory/execution/api-test/run-events";
 import { textOf } from "@factory/shared/clock";
@@ -10,6 +11,7 @@ import {
 import { cycleIn, ticketsIn } from "../../src/adapters/records.ts";
 import { readCommand } from "../../src/domain/commands/command.ts";
 import { noCycle } from "../../src/domain/cycle.ts";
+import { nothingAtRisk, toConfirm, wasDiscardedAfterEnd } from "../../src/domain/texts/discard.ts";
 import {
   closedNotice,
   limitDone,
@@ -28,10 +30,11 @@ import {
   wasLimited,
   wasResumed,
 } from "../../src/domain/texts/reply.ts";
-import type { NoticeAct, WorkAct } from "../../src/domain/commands/given.ts";
+import type { NoticeAct, WorkAct, WorkDiscardAct } from "../../src/domain/commands/given.ts";
 import { admitted } from "../../src/domain/ticket/entry.ts";
 import { newTicket } from "../../src/domain/ticket/ticket.ts";
-import { registered, runAsked } from "../../src/domain/work/work.ts";
+import { ended } from "../../src/domain/work/outcome.ts";
+import { canceled, registered, runAsked } from "../../src/domain/work/work.ts";
 import { label } from "../application/installation.ts";
 import { openUnit } from "../open-unit.ts";
 import { asked, newWork, spent } from "../runs.ts";
@@ -49,7 +52,18 @@ ticketCommandsContractTests("stand-in", async () => {
   const limits = { minutes: 240, cost: 30_000_000 };
   /** null: there is no notice. */
   let activity: { minutes: number; isResumed: boolean } | null = null;
-  const answerAbout = (act: NoticeAct) => {
+  /** How many commits of a Work that is over could not be saved. */
+  let left = 0;
+  const discarded = ({ code }: WorkDiscardAct) => {
+    if (left === 0) return nothingAtRisk;
+    const known = `00000${left}`;
+    const loss = { commits: Array(left).fill("`c3d4e5f`"), dataMissing: false, safePoint: null };
+    const next = `factory ticket ${ticket} w1 discard ${known}`;
+    if (code !== known) return toConfirm(loss, { line: next, code: known, goesOn: false });
+    left = 0;
+    return wasDiscardedAfterEnd(1, loss);
+  };
+  const answerAbout = (act: Exclude<NoticeAct, { type: "discard-notice" }>) => {
     const limits = act.type === "resume-notice" ? act.limits : [act.limit];
     const value = limits.find(({ limit }) => limit === "minutes")?.value;
     if (activity === null) return unknownNotice(act.notice, []);
@@ -69,8 +83,10 @@ ticketCommandsContractTests("stand-in", async () => {
     activity = { minutes: value!, isResumed: act.type === "resume-notice" };
     return wasCarriedOut({ notice: 1, hadEffect: true, done }, false, "Estado: em execução.");
   };
-  const answerTo = (act: WorkAct) => {
+  const answerTo = (act: Exclude<WorkAct, { type: "discard-notice" }> | WorkDiscardAct) => {
     switch (act.type) {
+      case "discard-work":
+        return discarded(act);
       case "resume-notice":
       case "limit-notice":
         return answerAbout(act);
@@ -102,7 +118,7 @@ ticketCommandsContractTests("stand-in", async () => {
     if (reading.kind === "malformed")
       return { kind: "malformed", forms: [`factory ticket ${ticket} cancel — one`] };
     return reading.kind === "read"
-      ? answerTo(reading.act as WorkAct)
+      ? answerTo(reading.act as Parameters<typeof answerTo>[0])
       : outOfRange(ticket, reading.limit, reading.form);
   };
   return {
@@ -114,6 +130,7 @@ ticketCommandsContractTests("stand-in", async () => {
     late: (answer) => answer,
     rest: async () => void (agent = "still"),
     exhaust: async () => void (activity = { minutes: 90, isResumed: false }),
+    retain: async () => void (left += 1),
     merge: () => void (isMerged = true),
     damage: () => void commands.tickets.set(ticket, "unreadable"),
     stop: () => void (commands.isStopping = true),
@@ -160,7 +177,8 @@ async function commandedFor(t: TestContext) {
 
 ticketCommandsContractTests("real", async (t) => {
   const place = await commandedFor(t);
-  const { unit, module, restart, clock, engineering, operatingCondition, database, epoch } = place;
+  const { unit, module, restart, clock, engineering, operatingCondition, database, epoch, works } =
+    place;
   const { stopActs } = place.execution;
   return {
     async open(mode = "controller") {
@@ -205,6 +223,24 @@ ticketCommandsContractTests("real", async (t) => {
         const ticket = tickets.find("github:1:41");
         assert(typeof ticket === "object" && ticket.notices.open[0]?.number === 1);
       });
+    },
+    async retain() {
+      const { episodes } = engineering.preservationRisk;
+      const before = episodes.get("e1");
+      const added = { commit: `c${episodes.size}`.padEnd(40, "0"), subject: "ajusta" };
+      const risk = sampleRisk({ atRisk: [...(before?.risk.atRisk ?? []), added] });
+      episodes.set("e1", { unit, risk, isOpen: true });
+      const { cause } = risk;
+      if (before) return;
+      const openedAt = textOf(clock.now());
+      const episode = { episode: "e1", openedAt, lastTriedAt: openedAt, cause };
+      engineering.changeSituation.kept.set(unit, sampleChange({ episodes: [episode] }));
+      const head = { unit, run: "r1", number: 1, at: openedAt, spent };
+      const retained = { allocation: "slot of r1", episode: "e1", cause };
+      await module().runEndings.ended({ ...head, retained });
+      works.update(unit, (work) =>
+        ended(canceled(work, { code: "label-removed", text: "" }), openedAt),
+      );
     },
     merge() {
       const integration = { kind: "integrated" } as const;

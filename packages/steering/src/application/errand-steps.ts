@@ -1,4 +1,4 @@
-import type { Errand, Given, Reply } from "../domain/commands/given.ts";
+import type { Errand, Given, Loss, Reply } from "../domain/commands/given.ts";
 import { afterwardsRefused } from "../domain/texts/notice-reply.ts";
 import { answered, errandIn } from "../domain/ticket/commands.ts";
 import type { TicketRepository } from "./ports.ts";
@@ -31,6 +31,11 @@ export function createSteps({
       return errand ? answered(ticket, command.id, next(errand)) : ticket;
     });
   }
+  /** The team accepted it, and Engineering has it. */
+  function lose(place: Place, loss: Loss): undefined {
+    record(place, (errand) => ({ ...errand, tasks: errand.tasks.slice(1), loss }));
+    wake(place.unit);
+  }
   /** `text`: what changed, or null. */
   function finish(place: Place, text: string | null, hadEffect = true): undefined {
     record(place, (errand) => ({
@@ -51,6 +56,7 @@ export function createSteps({
       return { waitSeconds: secondsBetweenLooks };
     },
     finish,
+    lose,
     /** It was over already, and not because of this. */
     pass: (place: Place): undefined => finish(place, null, false),
     refuse: (place: Place, reply: Reply): undefined => {
