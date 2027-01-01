@@ -24,7 +24,7 @@ import type {
 import { type Cycle, type Followed, noCycle } from "../domain/cycle.ts";
 import type { Change, Outcome } from "../domain/change.ts";
 import { type Comment, objectOf as commentOf } from "../domain/comment.ts";
-import { isOwing } from "../domain/episode.ts";
+import { isOwing, objectOf as episodeOf } from "../domain/episode.ts";
 import { type Merge, objectOf as mergeOf } from "../domain/merge.ts";
 import type { OwnPullRequest } from "../domain/own-pull-request.ts";
 import {
@@ -200,11 +200,16 @@ export function changesIn(database: Database, clock: Clock): ChangeRepository {
       changes.where("repository = ? AND branch = ?", repository.toLowerCase(), branch).length > 0,
     create: (unit, aggregate) => void changes.create(unit, { aggregate, answer }),
     update: (unit, decide, answered) =>
-      void changes.update(unit, (current) => ({
-        aggregate: decide(current),
-        answer,
-        records: answered ? [{ ...answered, kind: "answered" }] : [],
-      })),
+      void changes.update(unit, (current) => {
+        const aggregate = decide(current);
+        const open = new Set(current.episodes.flatMap((each) => (each.isOpen ? each.id : [])));
+        // A fall right after this would leave the failures of what is over.
+        const over = aggregate.episodes
+          .filter(({ id, isOpen }) => open.has(id) && !isOpen)
+          .map(({ id }) => ({ kind: "forget", object: episodeOf(id) }) as const);
+        const kept = answered ? [{ ...answered, kind: "answered" } as const] : [];
+        return { aggregate, answer, records: [...over, ...kept] };
+      }),
     owing: () => readable("is_owing = 1"),
     looking: () => readable("TRUE").filter(({ change }) => change.looks.length > 0),
     damaged: () =>

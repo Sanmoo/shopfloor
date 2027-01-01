@@ -154,6 +154,8 @@ export const paid = (change: Change, debt: Debt): Change => ({
 /** The ones that Resources still has to be told something about. */
 export const sandboxesOwing = ({ debts }: Change): ReadonlySet<string> =>
   new Set(debts.map(({ sandbox }) => sandbox));
+/** In the work loop. */
+export const objectOf = (episode: string) => `episode/${episode}`;
 /** The ones that the team asked to try again. */
 export const askedIn = ({ episodes }: Change): readonly Episode[] =>
   episodes.filter(({ isOpen, askedBy }) => isOpen && askedBy !== null);

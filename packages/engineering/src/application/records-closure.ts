@@ -54,10 +54,19 @@ function missingInChange(change: Change): readonly Missing[] {
   ];
 }
 
-/** A comment that the Factory no longer writes by itself does not count: it may stay so for good, and it is not work. */
-function missingOnGitHub(publications: readonly Publication[], comment: Comment) {
+/**
+ * A comment that the Factory no longer writes by itself does not count: it may stay so for good, and it is not work. Nor does what the Factory no
+ * longer looks for, after the end of the unit: nobody may ever read that repository again, and the commits that may not be there are unpublished.
+ */
+function missingOnGitHub(
+  publications: readonly Publication[],
+  comment: Comment,
+  hasEnded: boolean,
+) {
   const isWriting = comment.sending !== null && comment.blocked === null;
-  const sendings = publications.filter((each) => pendingIn(each) !== null).length;
+  const sendings = publications
+    .flatMap((each) => pendingIn(each) ?? [])
+    .filter(({ nextAt }) => !hasEnded || nextAt !== null).length;
   const missing = { cause: "Um envio ao GitHub ainda não tem resposta.", action: waitOrCheck };
   return Array<Missing>(sendings + Number(isWriting)).fill(missing);
 }
@@ -67,7 +76,8 @@ function missingInMerge({ linked }: OwnPullRequest, hasEnded: boolean): readonly
   const merge = linked?.merge;
   if (!merge || merge.isTold || (merge.outcome === null && hasEnded)) return [];
   const cause = `A integração do PR #${linked.number} ainda não foi confirmada.`;
-  return [{ cause, action: waitOrCheck }];
+  // Nobody has to find out what is only to be told.
+  return [{ cause, action: merge.outcome === null ? waitOrCheck : wait }];
 }
 
 /** Whether the Installation has the only copy of some commit of the unit. */
@@ -102,10 +112,11 @@ export function createRecordsClosure({
     const kept = readable(pullRequests.read(unit) ?? noPullRequest, noPullRequest);
     // A fall may have left there what is not here yet.
     const own = known ? settledWith(kept, ofUnit, known) : kept;
+    const hasEnded = known?.endedAt !== null;
     const missing = [
       ...(known ? missingInChange(known) : []),
-      ...missingOnGitHub(ofUnit, comment),
-      ...missingInMerge(own, known?.endedAt !== null),
+      ...missingOnGitHub(ofUnit, comment, hasEnded),
+      ...missingInMerge(own, hasEnded),
     ];
     const subject = `Trabalho ${plain(branch)}`;
     return {

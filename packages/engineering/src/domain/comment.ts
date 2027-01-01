@@ -211,11 +211,14 @@ export function confirmed(comment: Comment, { body, ...linked }: Written): Comme
 }
 
 const enoughAbsences = 3;
-/** After a look that does not show what was sent. Without three in a row, it may still arrive. */
-function missed(comment: Comment, now: string): Meaning {
+/**
+ * After a look that does not show what was sent. Without three in a row, it may still arrive. `isAsked`: by the team, and it does not count, because
+ * many may come in the same second, before GitHub shows what it has.
+ */
+function missed(comment: Comment, isAsked: boolean, now: string): Meaning {
   const { sending } = comment;
   if (sending === null) return { comment, mayWrite: true };
-  const absences = sending.absences + 1;
+  const absences = sending.absences + Number(!isAsked);
   return absences === enoughAbsences
     ? { comment: { ...comment, sending: null }, mayWrite: true }
     : { comment: stepped({ ...comment, sending: { ...sending, absences } }, now), mayWrite: false };
@@ -228,11 +231,11 @@ type Meaning = { readonly comment: Comment; readonly mayWrite: boolean };
 const withoutBody = ({ node, number }: Written) => ({ node, number });
 
 /** The one that the Factory knows is there. */
-function seenAgain(current: Comment, written: Written, now: string): Meaning {
+function seenAgain(current: Comment, written: Written, isAsked: boolean, now: string): Meaning {
   const { sending, confirmed: known } = current;
   if (sending !== null && isSame(written.body, sending.body))
     return { comment: confirmed(current, written), mayWrite: false };
-  const { comment, mayWrite } = missed(current, now);
+  const { comment, mayWrite } = missed(current, isAsked, now);
   const isEdited = known !== null && !isSame(written.body, known.body);
   return { comment: isEdited ? { ...comment, editedAt: now } : comment, mayWrite };
 }
@@ -248,14 +251,15 @@ function seenGone(gone: Comment, other: Written | undefined, isAsked: boolean, n
 /** What the look means. `mayWrite`: what is there is known, and another writing may leave. */
 export function seen(before: Comment, { linked, others }: Seen, now: string): Meaning {
   // This is the look that the team asked for: it does not bring back what somebody deletes after it.
+  const { isToCheck: isAsked } = before;
   const current = { ...before, isToCheck: false };
-  if (linked !== null) return seenAgain(current, linked, now);
+  if (linked !== null) return seenAgain(current, linked, isAsked, now);
   const gone = { ...current, linked: null, confirmed: null, sending: null, editedAt: null };
   if (others.length > 1)
     return { comment: blockedBy(gone, "comment-duplicated", now), mayWrite: false };
   const [found] = others;
-  if (current.linked !== null) return seenGone(gone, found, before.isToCheck, now);
-  if (found === undefined) return missed(current, now);
+  if (current.linked !== null) return seenGone(gone, found, isAsked, now);
+  if (found === undefined) return missed(current, isAsked, now);
   const { sending } = current;
   // Only its own sending could have created it, whatever somebody wrote there since.
   return sending === null

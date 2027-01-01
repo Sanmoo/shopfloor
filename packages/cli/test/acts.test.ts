@@ -170,7 +170,7 @@ describe("what a context answers goes to the standard output, with its code", ()
       out: `\
 Os registros estão encerrados. O Controlador não parte mais com eles.
 
-Estes Trabalhos têm commits que nunca foram publicados. Para guardar cada um:
+Estes Trabalhos têm commits que nunca foram publicados, ou a Factory não sabe se o envio chegou. Para guardar cada um:
 
   factory work 1c0e export <pasta>
   factory work 9d2a export <pasta>
