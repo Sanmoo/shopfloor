@@ -200,26 +200,34 @@ test("the commits of the branch come, also when HEAD is where the Installation a
 
 const as = "-c user.name=x -c user.email=x@example.invalid";
 
-test("a repository inside the code is never accepted without its files, and what the agent reads solves it", async (t) => {
-  const { commit, inside, inspect, prepare, folderOf, expectSound } = await working(t);
-  await inside(`mkdir web; git init --quiet web; echo x > web/page.html; cd web
-    git add page.html; git ${as} commit --quiet -m web`);
-  const wrong = {
-    kind: "correctable",
-    reasons: [{ code: "untracked-files", text: onlyHere("web/") }],
-  };
-  expect(await inspect(1)).toEqual(wrong);
-  await commit("c1");
-  expect(await inspect(2)).toEqual(wrong);
-  // In another sandbox, the folder is empty.
-  await prepare({ attempt: 2, sandbox: "S2" });
-  expect(await inside("ls web", "S2")).toBe("");
-  expect(await inspect(1, { attempt: 2, sandbox: "S2" })).toEqual(wrong);
+const makesWeb = `mkdir web; git init --quiet web; echo x > web/page.html; cd web
+    git add page.html; git ${as} commit --quiet -m web`;
+const withoutWeb = {
+  kind: "correctable",
+  reasons: [{ code: "untracked-files", text: onlyHere("web/") }],
+};
 
+test("a repository inside the code is not accepted without its files, and what the agent reads solves it", async (t) => {
+  const { commit, inside, inspect, folderOf, expectSound } = await working(t);
+  await inside(makesWeb);
+  expect(await inspect(1)).toEqual(withoutWeb);
+  await commit("c1");
+  expect(await inspect(2)).toEqual(withoutWeb);
   await inside("rm -rf web/.git; git rm -r --quiet --cached --ignore-unmatch web");
   const c2 = await commit("c2");
   expect(await inspect(3)).toEqual(acceptable(c2));
   expect(await git(folderOf(777), ["show", `${c2}:web/page.html`])).toBe("x");
+  await expectSound();
+});
+
+test("a repository inside the code is not accepted in a commit either, also in another sandbox, where its folder is empty", async (t) => {
+  const { commit, inside, inspect, prepare, expectSound } = await working(t);
+  await inside(makesWeb);
+  await commit("c1");
+  expect(await inspect(1)).toEqual(withoutWeb);
+  await prepare({ attempt: 2, sandbox: "S2" });
+  expect(await inside("ls web", "S2")).toBe("");
+  expect(await inspect(1, { attempt: 2, sandbox: "S2" })).toEqual(withoutWeb);
   await expectSound();
 });
 
@@ -285,13 +293,15 @@ test("a repository that somebody else has is not a submodule only because of tha
   await expectSound();
 });
 
+/** What an activity that may only read asks. */
+const reader = { position: "1", mayModify: false };
+
 test("a sandbox that is not at the code of the next activity is changed for another", async (t) => {
   const { commit, inside, inspect, prepare, expectSound } = await working(t);
   const c1 = await commit("c1");
   await inspect(1);
   await inside("git reset --quiet --hard origin/main");
   expect(await inspect(2)).toEqual(acceptable(c1));
-  const reader = { position: "1", mayModify: false };
   expect(await prepare(reader)).toMatchObject({ kind: "sandbox-unusable" });
   const other = { ...reader, attempt: 2, sandbox: "S2" };
   expect(await prepare(other)).toMatchObject({ checkouts: [{ commit: c1 }] });
@@ -301,7 +311,6 @@ test("a sandbox that is not at the code of the next activity is changed for anot
 
 test("an activity that may only read loses nothing for what it did not change, and is told only what is true", async (t) => {
   const { inside, inspect, prepare, vanish, expectSound } = await working(t);
-  const reader = { position: "1", mayModify: false };
   await prepare(reader);
   await inside(`mkdir coverage; echo x > coverage/index.html
     echo x > code.txt; git stash --quiet; git checkout --quiet --detach`);
@@ -329,11 +338,20 @@ test("one that only looks at an older commit goes back, and that commit is not r
   await inspect(1);
   await commit("c2", "--amend");
   await inspect(2);
-  const reader = { position: "1", mayModify: false };
   await prepare(reader);
   // Accepted before, and no longer behind the branch.
   await inside(`git checkout --quiet --detach ${c1}`);
   expect(await inspect(3, reader)).toMatchObject(correctable("not-on-branch"));
+  vanish("S1");
+  expect(await prepare({ ...reader, attempt: 2, sandbox: "S2" })).toMatchObject({ recovery: [] });
+  await expectSound();
+});
+
+test("one that looks at the target goes back, and there it may not change a file either", async (t) => {
+  const { commit, inside, inspect, prepare, vanish, expectSound } = await working(t);
+  await commit("c1");
+  await inspect(1);
+  await prepare(reader);
   await inside("git checkout --quiet --detach origin/main");
   const text = `HEAD is not on the branch \`${branch}\`. Go back to it.`;
   expect(await inspect(1, reader)).toEqual({
