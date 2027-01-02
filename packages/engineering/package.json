@@ -11,7 +11,7 @@
   },
   "scripts": {
     "types": "tsc -p . --pretty false",
-    "test": "vitest run --config ../../vitest.config.ts",
+    "test": "../../scripts/in-memory.sh vitest run --config ../../vitest.config.ts",
     "duplication": "jscpd --threshold 3 src"
   },
   "dependencies": {
