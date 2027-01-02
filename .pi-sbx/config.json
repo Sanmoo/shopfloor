@@ -1,0 +1,4 @@
+{
+  "postCopy": "npm ci",
+  "profiles": { "lizard": { "adapter": "lizard", "environment": "dev", "size": "medium" } }
+}
