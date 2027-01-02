@@ -45,7 +45,7 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
     "processes/standard.yaml": processes,
   });
 
-  const code = await live({}, async (...[, , , , , steering]) => {
+  const code = await live({}, async (...[, , resources, , , steering]) => {
     const { candidateValidation, liveBindings, installationChanges } = steering;
     // The first reading of GitHub, which finds nothing.
     const hasRead = () => world.provider.calls.some(({ module }) => module === "steering");
@@ -89,6 +89,15 @@ test("a label becomes a Work that asks for its image, nobody takes what it uses 
     expect((await said("factory status")).out).toContain("\nVagas 1 de 1\n");
     const [claim] = (await issue.promise).comments;
     expect(claim!.body).toContain("\nA Factory assumiu este Ticket.\n");
+
+    const { safeStop, slotOccupation } = resources;
+    // What gives the slot back is real work, and the clock of the stop does not wait for it.
+    vi.spyOn(safeStop, "check").mockImplementationOnce(async () => {
+      const isFree = async () => (await slotOccupation.read()).total.taken === 0;
+      // If it never comes back, the status after the stop says so.
+      await vi.waitUntil(isFree, { interval: 1, timeout: 3000 }).catch(() => {});
+      return await safeStop.check();
+    });
   });
   expect(code).toBe(0);
   expect((await said("factory status")).out).toContain("\nVagas 0 de 1\n");
