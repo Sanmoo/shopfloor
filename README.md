@@ -11,8 +11,8 @@ As Releases ficam [aqui](https://github.com/Sanmoo/shopfloor/releases). A versã
 
 ## Onde está cada coisa
 
-- **Como instalar e usar a Factory:** no [guia de instalação](docs/guides/installation.md) e no
-  [guia de uso](docs/guides/usage.md).
+- **Como instalar a Factory:** no [guia de instalação](docs/guides/installation.md).
+- **Como pedir um trabalho, revisar o PR e dizer à Factory como trabalhar:** no [guia de uso](docs/guides/usage.md).
 - **Especificações e tickets:** nas [issues](https://github.com/Sanmoo/shopfloor/issues) deste repositório. Cada
   especificação é uma issue, e os tickets são sub-issues dela.
 - **Decisões que deram origem a esta versão:** no

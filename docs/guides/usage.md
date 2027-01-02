@@ -21,11 +21,11 @@ Ela roda na máquina de alguém do time. Os comandos deste capítulo, que começ
 
 A partir daí, a issue é um **Ticket.** É assim que a Factory a chama nos comentários dela.
 
-**A label é uma autorização,** e vale para o texto que está na issue naquela hora. Quem pode pôr labels no repositório pode dá-la.
+**A label é uma autorização.** A Factory lê a issue em cerca de um minuto, e é esse texto que vale: o comentário dela diz a hora da leitura. Quem pode pôr labels no repositório pode dá-la.
 
 - **O agente recebe** o título, a descrição e os comentários de quem pode escrever no repositório.
 - **Fica de fora, sem aviso,** o comentário de outra pessoa ou de um programa. Se ele importa, repita-o num comentário seu antes de pôr a label.
-- **Não entra** o que for escrito ou editado depois que a Factory assume o Ticket. Para mudar o pedido, [recomece](#cancelar-e-recomeçar).
+- **Não entra** o que for escrito ou editado depois da leitura. Para mudar o pedido, [recomece](#cancelar-e-recomeçar).
 - **Se quem abriu a issue não é do time e muda o texto depois da label,** a Factory não assume o Ticket, mesmo que o time também mexa no texto depois. Leia o que está lá: se serve, retire a label e ponha-a de novo. Se o autor não para de mudar, abra você uma issue com o que foi aprovado.
 
 ### O que escrever na issue
@@ -34,7 +34,7 @@ O **Builder,** o agente que escreve o código, trabalha só com o que está escr
 
 - **Diz por onde testar:** a função, a rota ou o comando em que o comportamento novo aparece. Uma linha basta, na issue ou na issue-mãe. Sem ela, o Builder escolhe por onde, testa ali e avisa no PR. Mas ele pode escolher mal.
 - **Cita a issue-mãe na seção `Parent`,** se há uma. O Builder a lê como parte do pedido. Ela e qualquer outra issue citada têm de ser do mesmo repositório.
-- **Só cita documentos que abrem sem senha:** arquivos do próprio repositório e páginas públicas.
+- **Só cita documentos que abrem sem senha:** arquivos do próprio repositório e páginas públicas. O que uma imagem mostra, diga também em texto.
 - **Não pede coisas contrárias.** Entre dois textos que divergem, o Builder segue o mais novo.
 
 ```markdown
@@ -47,14 +47,14 @@ Testar pela função `total`, de `src/cart.ts`.
 #40
 ```
 
-**Se falta algo, ou o pedido se contradiz,** o Builder não adivinha. Se ainda não mudou o código, ele para, e a issue recebe um comentário com o motivo. Se já mudou, o PR sai com o que há, e a dúvida vai nos alertas dele.
+**Se falta algo, ou o pedido se contradiz,** o Builder não adivinha. Se ainda não mudou o código, ele para, e a issue recebe um comentário com o motivo: corrija-a e [recomece](#cancelar-e-recomeçar). Se já mudou, o PR sai com o que há, e a dúvida vai nos alertas dele.
 
 ### O que aparece, e quando
 
 | Quando                             | O que aparece                                                                                                                                                    |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cerca de um minuto depois da label | Um comentário na issue: «**Trabalho w1.** A Factory assumiu este Ticket.» Um **Trabalho** é cada vez que ela atende o Ticket: `w1` é o primeiro, `w2`, o segundo |
-| Enquanto o agente trabalha         | Nada. Pode levar horas, e a Factory atende um Ticket por vez: os outros esperam na fila                                                                          |
+| Enquanto o agente trabalha         | Nada. Pode levar horas, e a Factory atende um Ticket por vez: os outros, já com o comentário acima, esperam na fila                                              |
 | Quando ela precisa de alguém       | Um comentário na issue, com o que houve e o que fazer. É um [Aviso](#quando-a-factory-precisa-de-você)                                                           |
 | Quando o código está pronto        | O PR, em rascunho, ligado à issue, com um comentário da Factory. Veja [Revisar o PR](#revisar-o-pr)                                                              |
 | Depois que você integra o PR       | Nenhum comentário. A Factory retira a label e fecha a issue, se ela ainda está aberta                                                                            |
@@ -62,7 +62,7 @@ Testar pela função `total`, de `src/cart.ts`.
 
 Num comentário ou num PR da Factory, o que vem depois da frase «Daqui em diante, quem escreve é o agente» ela não conferiu. Não rode um comando que apareça ali.
 
-Para saber a qualquer hora o que anda, o que está na fila e o que espera você, rode `factory status`. A tela está em [Ver a situação](#ver-a-situação).
+Para saber a qualquer hora o que anda e o que espera você, rode [`factory status`](#ver-a-situação).
 
 ### Se nada aparece na issue
 
@@ -102,7 +102,7 @@ Ela para e escreve um **Aviso** na issue: o que houve, quem resolve e o que dá 
 > - Na CLI da Instalação, `factory ticket 'ana/loja#41' a1 resume minutes <n>`: aumenta o limite desta atividade e continua. O número é o novo limite total dela, em minutos, maior que 241.
 > - Para desistir: retire a label `ready-for-agent`.
 
-`a1` é o número do Aviso. Uma **atividade** é um passo do trabalho, e `build` é o de escrever o código. «Na CLI da Instalação» é no terminal da máquina em que a Factory roda. Copie a linha de lá, com as aspas, e troque `<n>` por um número:
+`a1` é o número do Aviso. «Quem cuida deste Ticket» é quem pediu o trabalho. Uma **atividade** é um passo do trabalho, e `build` é o de escrever o código. «Na CLI da Instalação» é no terminal da máquina em que a Factory roda. Copie a linha de lá, com as aspas, e troque `<n>` por um número:
 
 | A linha                                             | O que faz                                                                                                                                 |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -117,13 +117,13 @@ Se a cota da assinatura do modelo acaba, não sai um Aviso: o Trabalho espera e 
 
 ### Interromper, ou mudar o limite
 
-Estas linhas servem também com o agente trabalhando. `ana/loja#41` é a issue 41 do repositório `ana/loja`:
+Estas linhas servem também com o agente trabalhando, e nenhuma deixa comentário na issue. `ana/loja#41` é a issue 41 do repositório `ana/loja`:
 
-| Você quer                                                             | A linha                                                                                          |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Parar por agora. O que foi feito fica guardado                        | `factory ticket 'ana/loja#41' interrupt`                                                         |
-| Continuar o que você parou                                            | `factory ticket 'ana/loja#41' resume`                                                            |
-| Mudar quanto o Trabalho inteiro pode gastar, em minutos ou em dólares | `factory ticket 'ana/loja#41' limit minutes 600` ou `factory ticket 'ana/loja#41' limit cost 60` |
+| Você quer                                                                        | A linha                                                                                          |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Parar por agora. O que foi feito fica guardado, e a vez passa ao próximo da fila | `factory ticket 'ana/loja#41' interrupt`                                                         |
+| Continuar o que você parou. Se outro está em andamento, ele espera               | `factory ticket 'ana/loja#41' resume`                                                            |
+| Mudar quanto o Trabalho inteiro pode gastar, em minutos ou em dólares            | `factory ticket 'ana/loja#41' limit minutes 600` ou `factory ticket 'ana/loja#41' limit cost 60` |
 
 ### Revisar o PR
 
@@ -131,20 +131,20 @@ Estas linhas servem também com o agente trabalhando. `ana/loja#41` é a issue 4
 
 Comece pelo comentário da Factory. Ele traz os alertas do agente, o que ficou diferente do pedido, a revisão que os próprios agentes fizeram e, no começo, o estado do Trabalho na hora que ele diz. «Esta versão da Factory não avalia a prontidão» quer dizer que ela não diz se o PR está pronto: quem diz é você.
 
-Se algo está errado, ou se um check falha, há dois caminhos:
+Se algo está errado, se um check falha ou se você não quer o PR:
 
 - **Corrija na própria branch e integre.** Conta como entregue.
 - **Ou [recomece](#cancelar-e-recomeçar),** com o que faltou escrito na issue.
+- **Ou desista:** retire a label e feche o PR. Só fechar o PR não encerra o Trabalho, que continua à espera.
 
-E três cuidados:
+E dois cuidados:
 
 - **Não mude a branch de destino do PR.** Integrado em outra, ele não conta como entrega, e a Factory avisa na issue.
-- **Fechar o PR sem integrar não encerra o Trabalho.** Ele continua à espera até alguém reabrir o PR ou cancelar.
 - **Não edite nem apague o comentário da Factory.** O editado, ela escreve de novo na próxima vez que tem algo a dizer. O apagado, só volta com `factory ticket 'ana/loja#41' check`.
 
 ### Cancelar, e recomeçar
 
-**Para cancelar,** retire a label ou feche a issue. No terminal da Factory, `factory ticket 'ana/loja#41' cancel` faz o mesmo. Não dá para desfazer. Ela para o agente e então escreve «Trabalho w1 cancelado» na issue. Costuma levar um ou dois minutos. Se o GitHub não diz o que houve com o PR, pode levar meia hora.
+**Para cancelar,** retire a label ou feche a issue. No terminal da Factory, `factory ticket 'ana/loja#41' cancel` faz o mesmo, e a Factory retira a label. Não dá para desfazer. Ela para o agente e então escreve «Trabalho w1 cancelado» na issue. Costuma levar um ou dois minutos. Se o GitHub não diz o que houve com o PR, pode levar meia hora.
 
 O PR e a branch ficam no GitHub, e a Factory não cuida mais deles. O código que não chegou a um PR [continua guardado](#o-código-do-trabalho) na máquina dela.
 
@@ -193,22 +193,22 @@ O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e 
 
    `app` e `app-issues` são nomes seus. Se trocar o do alvo, troque também o `target` da fonte.
 
-3. Prepare o repositório do alvo: crie nele a label `ready-for-agent` e o [`.factory/Dockerfile`](installation.md#o-ambiente-de-cada-alvo), e instale nele o [GitHub App](installation.md#o-github-app).
-4. Prepare a Instalação: instale o Claude Code, no passo 5 de [Baixar e extrair](installation.md#baixar-e-extrair), e faça [o login da Anthropic](installation.md#o-login-da-anthropic). Sem o Claude Code, a Factory recusa a Definição modelo; sem o login, os agentes dela não começam.
-
-5. Commite. **A Factory lê o commit,** e não os arquivos da pasta.
+3. No repositório do alvo, crie a label `ready-for-agent`. Ele já tem de estar no [GitHub App](installation.md#o-github-app) e ter o [`.factory/Dockerfile`](installation.md#o-ambiente-de-cada-alvo), no GitHub.
+4. Commite. **A Factory lê o commit,** e não os arquivos da pasta.
 
    ```sh
    git add -A
    git commit -m "Primeira Definição"
    ```
 
-6. Diga à Factory onde a Definição está. No `config.yaml`, `definition.repository` é o caminho inteiro desta pasta, como `/home/ana/factory-definition`, e `definition.branch`, `main`. Depois, `factory config apply`. Se preferir guardá-la no GitHub, faça o push dela, instale o GitHub App também nesse repositório e ponha `dono/nome` em `definition.repository`.
-7. Confira e aplique com a linha que a conferência mostra. As telas estão em [`definition`](#definition).
+5. Em `definition.repository`, do `config.yaml`, tem de estar o caminho inteiro desta pasta. Se não está, ponha-o e rode `factory config apply`. Se preferir guardá-la no GitHub, faça o push dela, instale o GitHub App também nesse repositório e ponha ali `dono/nome`.
+6. Confira e aplique com a linha que a conferência mostra. As telas estão em [`definition`](#definition).
 
    ```sh
    factory definition check
    ```
+
+7. Com o Controlador rodando, por `factory run`, [peça um trabalho pequeno](#pedir-um-trabalho). Só ele prova a chave da Lizard, o [login da Anthropic](installation.md#o-login-da-anthropic) e a construção do `Dockerfile`. Se algo falha, `factory status` e `factory problem` dizem o quê.
 
 ### O que cada arquivo diz
 
@@ -230,7 +230,7 @@ O exemplo usa um repositório desta máquina, `/home/ana/factory-definition`, e 
 | `activity: build`        | O Builder trabalha, com o prompt `prompts/build.md`. Com `modifiesChange: true`, os commits dele são o que vai para o PR                              |
 | `result`, dentro dela    | O que ele entrega no fim. `title` e `body`, do PR, só são exigidos se ele fez commits; `justification`, só se não fez                                 |
 | `choose: next`           | Uma escolha: houve mudança no código?                                                                                                                 |
-| `end: nothing-to-change` | Não houve. O processo acaba, e o Ticket recebe um Aviso, que é um comentário da Factory que chama uma pessoa, com a `justification`                   |
+| `end: nothing-to-change` | Não houve. O processo acaba, e o Ticket recebe um [Aviso](#quando-a-factory-precisa-de-você), com a `justification`                                   |
 | `publish: pull-request`  | Houve. A Factory abre o PR, em rascunho. `show` diz o que ela mostra nele: os alertas, as diferenças em relação ao que foi pedido e a revisão interna |
 | `end: published`         | O processo acaba                                                                                                                                      |
 
@@ -278,7 +278,7 @@ profiles:
 
 ### Mudar a Definição depois
 
-Edite, commite, confira e aplique, como nos passos 5 e 7 do começo. Aplicar nunca interrompe o agente que está rodando. Um Trabalho que já começou segue assim:
+Edite, commite, confira e aplique, como nos passos 4 e 6 do começo. Aplicar nunca interrompe o agente que está rodando. Um Trabalho que já começou segue assim:
 
 | O que mudou                                                          | O que vale para ele                                       |
 | -------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -296,7 +296,7 @@ diff -r ~/factory/releases/0.1.0/model-definition ~/factory/releases/0.2.0/model
 ### Cuidados
 
 - **Quem escreve no repositório da Definição muda o que a Factory faz.** Proteja-o como código, e leia a tela da conferência antes de aplicar. Passar nela não quer dizer que a mudança é desejada.
-- **Um servidor MCP por `http` recebe a credencial sem criptografia.** Use `http` só na própria máquina ou numa rede de confiança.
+- **Um [servidor MCP](#factoryyaml) por `http` recebe a credencial sem criptografia.** Use `http` só na própria máquina ou numa rede de confiança.
 - **`changesWorkflows: true` pede também a permissão Workflows no GitHub App,** que vale para todos os repositórios dele.
 - **Restringir `allowedDestinations` alcança os Trabalhos em andamento.** O agente que está rodando termina; o seguinte pode não começar.
 - **Para renomear ou tirar um agente em uso,** mantenha o arquivo antigo até os Trabalhos em andamento acabarem, mesmo que a conferência avise que nada o usa.
@@ -653,7 +653,7 @@ factory definition check [commit]           Confere um commit, ou a ponta da bra
 factory definition apply <commit>           Aplica um commit
 ```
 
-Aplicar pede duas linhas. A primeira confere a ponta da branch, sem mudar nada, e mostra a segunda pronta para copiar, com o commit inteiro. Nestes exemplos, a Definição está num repositório desta máquina, `/home/ana/factory-definition`.
+Aplicar pede duas linhas. A primeira confere a ponta da branch, sem mudar nada, e mostra a segunda pronta para copiar, com o commit inteiro.
 
 ```sh
 factory definition check
@@ -983,7 +983,7 @@ A mensagem começa por «O Controlador está com a Instalação» e diz que ele 
 
 ## O código do Trabalho
 
-**A branch do Trabalho é só da Factory.** Ela se chama, na Definição modelo, `factory/41-776e7e5e`: o número do Ticket e o começo do UUID do Trabalho. O agente não envia nada ao GitHub: quem envia a branch, abre o PR e escreve nele é a Factory. Se alguém muda a branch antes de a Factory terminar de publicar, ela para e avisa no Ticket.
+**Até o PR abrir, a branch do Trabalho é só da Factory.** Ela se chama, na Definição modelo, `factory/41-776e7e5e`: o número do Ticket e o começo do UUID do Trabalho. O agente não envia nada ao GitHub: quem envia a branch, abre o PR e escreve nele é a Factory. Se alguém muda a branch antes disso, ela para e avisa no Ticket.
 
 ### Exportar os commits
 

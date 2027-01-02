@@ -16,7 +16,7 @@ A **Factory** transforma Tickets, que são issues do GitHub, em PRs. Ela roda na
 | **Provedor**    | A conta da Lizard em que a Factory cria as Sandboxes, como está no `config.yaml`    |
 | **Vaga**        | O lugar de uma Sandbox. Nesta Release há uma só: um Trabalho por vez tem um agente  |
 | **Trabalho**    | O que a Factory faz por um Ticket, do começo ao PR                                  |
-| **Execução**    | A parte da Factory que roda os agentes. Aparece nas mensagens                       |
+| **Execução**    | A parte que roda os agentes. Outras, nas mensagens: Condução, Engenharia, Recursos  |
 
 **Na primeira vez, siga esta ordem:** [o que a máquina precisa ter](#o-que-a-máquina-precisa-ter), [baixar e extrair](#baixar-e-extrair), [pôr `factory` no `PATH`](#pôr-factory-no-path), [as pastas](#as-pastas), [o GitHub App](#o-github-app), [a conta da Lizard](#a-conta-da-lizard), [o login da Anthropic](#o-login-da-anthropic), [o `config.yaml`](#o-configyaml), [aplicar e iniciar](#aplicar-iniciar-e-parar), [o ambiente de cada alvo](#o-ambiente-de-cada-alvo) e [a Definição](usage.md#escrever-a-definição). Por último, se quiser, [o systemd](#deixar-rodando-com-o-systemd).
 
@@ -35,7 +35,7 @@ Nos exemplos, a pessoa se chama `ana`, e a Instalação fica em `/home/ana/facto
 - **Node:** está em <https://nodejs.org/en/download>. A Factory usa o que estiver no `PATH`.
 - **Git:** o Debian 13 e o Ubuntu 26.04 já trazem um que serve. O Debian 12 e o Ubuntu 24.04 trazem um mais antigo: instale outro, como diz o [site do Git](https://git-scm.com/downloads/linux).
 - **`bubblewrap`:** isola os agentes do resto da máquina. Sem ele, a Factory não inicia.
-- **systemd:** não é obrigatório. Serve para [deixar a Factory rodando](#deixar-rodando-com-o-systemd).
+- **Fora da máquina:** ser dono, no GitHub, da conta ou da organização dos alvos; uma assinatura paga do Claude, da Anthropic; e um plano pago da Lizard, que custava US$ 19 por mês em dezembro de 2026.
 
 **No Ubuntu, libere os namespaces de usuário.** O sistema os bloqueia, e o `bwrap` falha. Os dois comandos abaixo liberam agora e depois de cada reboot. Eles tiram essa proteção da máquina inteira, e não só para a Factory.
 
@@ -80,13 +80,13 @@ As Releases ficam em <https://github.com/Sanmoo/shopfloor/releases>. Os comandos
    tar -xzf factory-0.1.0.tar.gz
    ```
 
-5. **Só para quem usa a assinatura da Anthropic:** instale o Claude Code, com a Factory parada. Ele não vem na Release, por causa da licença dele, e ocupa cerca de 330 MB. Cada Release nova pede o comando de novo.
+5. Instale o Claude Code, por onde os agentes chegam ao modelo. Ele não vem na Release, por causa da licença dele, e ocupa cerca de 330 MB. Cada Release nova pede o comando de novo, com a Factory parada.
 
    ```sh
    (cd releases/0.1.0 && npm ci --omit=dev)
    ```
 
-   Sem ele, a Factory recusa uma Definição que usa a assinatura da Anthropic, e não parte com uma assim já aplicada. A mensagem traz este comando.
+   Sem ele, a Factory recusa a Definição e, com uma já aplicada, não parte. A mensagem traz este comando.
 
    Se ele falha no meio, por exemplo sem rede, nenhum comando `factory` funciona até ele terminar: rode-o de novo, ou extraia a Release outra vez.
 
@@ -152,7 +152,7 @@ Cada credencial é um arquivo comum de `credentials/`, e não um link. Tem de se
 
 | Campo obrigatório             | De onde vem                                                                                                                                                                                                                                                            |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `definition.repository`       | O repositório da Definição, que você cria: um repositório do GitHub, como `dono/nome`, na mesma conta do App, ou o caminho absoluto de um repositório Git desta máquina. O repositório pode estar vazio até você [escrever a Definição](usage.md#escrever-a-definição) |
+| `definition.repository`       | Onde fica a Definição, que você só cria ao [escrevê-la](usage.md#escrever-a-definição): o caminho inteiro de uma pasta desta máquina, que é o que o guia de uso segue; ou um repositório do GitHub, como `dono/nome`, na mesma conta do App. Ainda não precisa existir |
 | `definition.branch`           | A branch desse repositório que vale. Quase sempre `main`                                                                                                                                                                                                               |
 | `githubApp.id`                | O «App ID», do passo 5 de [O GitHub App](#o-github-app)                                                                                                                                                                                                                |
 | `githubApp.privateKey`        | O nome do arquivo em `credentials/`, do passo 7 de [O GitHub App](#o-github-app)                                                                                                                                                                                       |
@@ -164,7 +164,7 @@ Um exemplo inteiro. Troque os valores pelos seus:
 ```yaml
 version: 1
 definition:
-  repository: acme/factory-definition # ou o caminho absoluto de um repositório Git local
+  repository: /home/ana/factory-definition # ou dono/nome, no GitHub
   branch: main
   apply: explicit # o time confirma cada versão da Definição
 githubApp:
@@ -232,13 +232,13 @@ timeZone: UTC # o fuso das telas, como America/Sao_Paulo ou -03:00
 
    Essas linhas são o **registro do Controlador**, que algumas mensagens mandam ler. Não são os registros de `records/`. Se ele não pode partir, diz por quê e sai.
 
-4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada: siga [Escrever a Definição](usage.md#escrever-a-definição).
+4. Em outro terminal, veja a situação. O [guia de uso](usage.md#ver-a-situação) explica a tela. Numa Instalação nova, ela diz que não há Definição aplicada. Deixe o Controlador rodando e siga para [o ambiente de cada alvo](#o-ambiente-de-cada-alvo).
 
    ```sh
    factory status
    ```
 
-5. Pare. O Controlador sai quando o progresso está guardado e nada mais roda. Enquanto ele não sai, `factory status` mostra o que falta. `Ctrl+C` no terminal dele faz o mesmo pedido.
+5. **Para parar, quando precisar:** o Controlador sai quando o progresso está guardado e nada mais roda. Enquanto ele não sai, `factory status` mostra o que falta. `Ctrl+C` no terminal dele faz o mesmo pedido.
 
    ```sh
    factory stop
@@ -352,7 +352,7 @@ Daí em diante:
    O Controlador está parado. Isto é o que estava gravado.
    ```
 
-2. Encerre os registros, ainda com a Release antiga. Se algo falta, a resposta diz o quê, e nada muda: inicie de novo, resolva e repita desde o passo 1. Se falta confirmar algo num repositório que não existe mais, ou de onde o App saiu, tire a fonte dele da Definição, e aplique-a.
+2. Encerre os registros, ainda com a Release antiga. Se algo falta, a resposta diz o quê, e nada muda: inicie de novo, resolva e repita desde o passo 1. Se falta confirmar algo num repositório que não existe mais, ou de onde o App saiu, tire-o de `targets` e de `sources`, na Definição, e aplique-a.
 
    ```sh
    factory records close
@@ -363,12 +363,13 @@ Daí em diante:
    Os registros estão encerrados. O Controlador não parte mais com eles.
    ```
 
-3. Baixe a Release nova para a pasta da Instalação, como em [Baixar e extrair](#baixar-e-extrair). Confira, extraia e aponte o link para ela. Se você usa a assinatura da Anthropic, instale também o Claude Code, como no passo 5 de lá.
+3. Baixe a Release nova para a pasta da Instalação, como em [Baixar e extrair](#baixar-e-extrair). Confira, extraia, instale nela o Claude Code e aponte o link para ela.
 
    ```sh
    cd ~/factory
    sha256sum -c factory-0.2.0.tar.gz.sha256
    tar -xzf factory-0.2.0.tar.gz
+   (cd releases/0.2.0 && npm ci --omit=dev)
    ln -sfn releases/0.2.0/factory.mjs factory
    ```
 
@@ -456,14 +457,14 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
 
 **A máquina tem de alcançar a Lizard sem proxy.** Um proxy dado ao Node por variável de ambiente, como `HTTPS_PROXY`, não vale para ela.
 
-1. Instale o programa e entre na conta, ou crie uma. O segundo comando abre o navegador. Se ele oferecer o teste do Pro, recuse: em 7 dias, o teste vira plano pago sozinho.
+1. Instale o programa e entre na conta, ou crie uma. O segundo comando abre o navegador. Se ele oferecer o teste do Pro, recuse: o plano é o passo 2.
 
    ```sh
    npm install -g @lizard-build/cli
    lizard login
    ```
 
-2. Em <https://lizard.build>, abra **Settings** › **Billing** e comece um plano pago. O menor é o Pro. Numa conta nova, ele começa por um teste de 7 dias, que não basta: apaga cada Sandbox depois de uma hora. Encerre-o com `lizard billing start-now`, que cobra o primeiro mês na hora. **O plano se renova todo mês, e o uso acima do incluído é cobrado à parte.**
+2. Em <https://lizard.build>, abra **Settings** › **Billing** e comece um plano pago. O menor é o Pro, e serve. Numa conta nova, ele começa por um teste de 7 dias, que não basta: apaga cada Sandbox depois de uma hora. Encerre-o com `lizard billing start-now`, que cobra o primeiro mês na hora. **O plano se renova todo mês, e o uso acima do incluído é cobrado à parte.**
 3. Crie um projeto só para esta Instalação.
 
    ```sh
@@ -485,21 +486,10 @@ A Lizard fornece as Sandboxes. Os passos usam o programa dela, `lizard`, e são 
    Grave-a sozinha num arquivo. O comando espera você colar a chave e apertar Enter. Ela não aparece na tela nem fica no histórico do terminal. `lizard-key` é o `key` do `config.yaml`.
 
    ```sh
-   read -rs chave
-   (umask 077; printf %s "$chave" > ~/factory/credentials/lizard-key); unset chave
+   read -rs chave && (umask 077; printf %s "$chave" > ~/factory/credentials/lizard-key); unset chave
    ```
 
-6. No `config.yaml`, preencha o Provedor, que é um item de `sandboxProviders`. Depois, [confira e aplique](#aplicar-iniciar-e-parar).
-
-   | Campo      | O que pôr                                                                              |
-   | ---------- | -------------------------------------------------------------------------------------- |
-   | `name`     | Um nome seu para este Provedor. É o que aparece nas mensagens                          |
-   | `type`     | `lizard`                                                                               |
-   | `capacity` | Quantas Sandboxes ele pode ter ao mesmo tempo. A soma dos Provedores é 1 nesta Release |
-   | `key`      | O nome do arquivo do passo 5, sem a pasta: `lizard-key`                                |
-   | `project`  | O `id` do passo 4                                                                      |
-   | `region`   | Onde as Sandboxes rodam. Sem ele, `us-east-1`                                          |
-   | `size`     | O tamanho de cada Sandbox: `small`, `medium`, `large` ou `big`. Sem ele, `small`       |
+6. Guarde o `id` e o nome `lizard-key`: são o `project` e o `key` de `sandboxProviders`, no [`config.yaml`](#o-configyaml).
 
 ### Trocar ou tirar um Provedor
 
@@ -596,7 +586,7 @@ Os comandos dos agentes rodam numa Sandbox, e quem diz o que há dentro dela é 
      | tar -xJ --no-same-owner -C /usr/local --strip-components=1
    ```
 
-2. Troque a última parte pelo que o seu projeto usa, seguindo [As regras do `Dockerfile`](#as-regras-do-dockerfile).
+2. Troque a última parte pela linguagem e pelas ferramentas do seu projeto. As dependências dele ficam de fora: o agente as baixa quando trabalha. Siga [As regras do `Dockerfile`](#as-regras-do-dockerfile).
 3. Construa a imagem, na pasta do repositório.
 
    ```sh
@@ -671,7 +661,7 @@ Os comandos dos agentes rodam numa Sandbox, e quem diz o que há dentro dela é 
 
 ## O login da Anthropic
 
-Só para quem usa a assinatura da Anthropic, que é o caso da [Definição modelo](usage.md#começar-pela-definição-modelo). Os agentes chegam ao modelo pelo Claude Code, com um login guardado numa pasta de `credentials/`, à parte do que você usa no dia a dia.
+Nesta Release, os agentes só usam modelos da Anthropic, e pela assinatura. Chegam a eles pelo Claude Code, com um login guardado numa pasta de `credentials/`, à parte do que você usa no dia a dia.
 
 **A assinatura é de quem instala a Factory.** Use a sua, e não a de outra pessoa. Com ela, a sua Factory atende os Tickets de todo o time, também os que outra pessoa escreveu.
 
@@ -717,8 +707,7 @@ O que o modelo vê pode acabar num PR. Se algum alvo é público, prefira o toke
    Depois, grave-o. O comando espera você colar o token e apertar Enter, e não o mostra na tela.
 
    ```sh
-   read -rs token
-   (umask 077; printf '{ "env": { "CLAUDE_CODE_OAUTH_TOKEN": "%s" } }\n' "$token" > ~/factory/credentials/claude-login/settings.json); unset token
+   read -rs token && (umask 077; printf '{ "env": { "CLAUDE_CODE_OAUTH_TOKEN": "%s" } }\n' "$token" > ~/factory/credentials/claude-login/settings.json); unset token
    ```
 
    **Anote a data em que ele vence,** e troque-o antes: a Factory não avisa.
@@ -765,7 +754,7 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 
    Se a resposta é outra, veja se `factory status` diz «O Controlador está parado.»: basta para seguir.
 
-   Se o registro estragado é o de uma Sandbox, o de uma Concessão ou o de uma Execução do processo com um agente sem fim confirmado, a parada começa e nunca termina. Force a saída: com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s; sem ele, feche o terminal em que a Factory roda.
+   Se a tabela «Registros estragados», de `factory problem`, mostra uma Sandbox, uma Concessão ou uma Execução do processo, a parada pode começar e nunca terminar. Se não termina, force a saída: com o systemd, rode `systemctl --user stop factory.service`, que mata o processo depois de 120 s; sem ele, feche o terminal em que a Factory roda.
 
 2. Exporte os commits que interessam, para uma pasta fora da Instalação. `factory work` e `factory work --ended` dão os Trabalhos, e a tela de cada um mostra, na linha «Código», o comando que os exporta.
 
@@ -776,7 +765,7 @@ Uma mensagem da Factory mandou você seguir este capítulo: um arquivo de `recor
 
    Se o banco que não abre é o de Condução, `records/steering/records.db`, ou o de Administração, `records/administration/records.db`, as duas listas não saem, e só serve o UUID do Trabalho. Ele está no comentário em que a Factory assumiu o Ticket, numa linha que o GitHub esconde, como `<!-- factory:claim:… w1 776e7e5e-5ea3-43e2-8bf9-521bfcc70226 -->`: abra o comentário para editar, copie o código depois de `w1` e saia sem salvar. Se é o de Engenharia, `records/engineering/records.db`, não há como exportar: o que já foi publicado está no GitHub. O que fazer com o arquivo está em [O código do Trabalho](usage.md#o-código-do-trabalho).
 
-3. Copie, pela Lizard, o que só existe numa Sandbox, ou aceite perdê-lo.
+3. Se um agente trabalhava na hora, o que a Factory não guardou só existe na Sandbox. `lizard sandbox list --project <projeto>` mostra as do projeto, e `lizard sandbox ssh <sandbox>` entra numa: o código está em `/workspace/checkout`. Copie o que interessa, ou aceite perdê-lo.
 4. Em todos os alvos, tire dos Tickets abertos a label que os põe na fila da Factory.
 5. No painel da Lizard, encerre as Sandboxes do projeto desta Instalação.
 6. Crie a Instalação nova em outra pasta, com a mesma Release, a mesma configuração e as mesmas credenciais. Os registros não vão junto.
