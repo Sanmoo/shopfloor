@@ -88,6 +88,8 @@ Quem limita o tempo é o job do Actions: 10 minutos no `ci` e 15 no `test:full`.
 
 **O Turborepo escolhe e executa.** O `turbo.json` diz de que arquivos cada tarefa depende. Ele compara a árvore de trabalho com o ancestral comum da base, contando commits, edições sem commit, arquivos novos e apagados. Uma base que não existe é falha.
 
+**Duas tarefas por vez.** O Vitest já divide uma parte entre as CPUs. Com as 10 por vez do Turborepo, em 4 CPUs, um teste passava dos 10 segundos, e o todo não acabava antes.
+
 | O que muda                                                                                                                                        | Tipos                                     | Testes                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
 | Interno de uma parte                                                                                                                              | Ela e a montagem                          | Todos os dela                                                  |

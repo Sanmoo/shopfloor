@@ -12,8 +12,8 @@
   "scripts": {
     "person": "node scripts/person/main.ts",
     "release:build": "node scripts/release/build.ts",
-    "test:ci": "TURBO_SCM_BASE=${TURBO_SCM_BASE:-origin/main} turbo run types test test:main test:go duplication format:check lint boundaries commits --affected --continue --output-logs=errors-only",
-    "test:full": "turbo run types test test:main test:go duplication format:check lint boundaries --force --continue --output-logs=errors-only",
+    "test:ci": "TURBO_SCM_BASE=${TURBO_SCM_BASE:-origin/main} turbo run --concurrency=2 types test test:main test:go duplication format:check lint boundaries commits --affected --continue --output-logs=errors-only",
+    "test:full": "turbo run --concurrency=2 types test test:main test:go duplication format:check lint boundaries --force --continue --output-logs=errors-only",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --disable-nested-config --type-aware",
