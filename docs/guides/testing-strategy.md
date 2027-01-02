@@ -134,6 +134,8 @@ Os pacotes de `scripts/` e `acceptance/` também são do monorepo, mas não são
 
 Os testes em Go rodam com `go test -race`.
 
+**Numa Sandbox da Lizard, aberta pelo `pi-sbx`, dois testes em Go não servem de prova.** `TestLateInterruptWhenTheProcessNumberIsOfAnother` falha sempre, porque o kernel de lá não tem `ns_last_pid`, e `TestAPathThatChangesDuringTheOperation` falha às vezes. Para esses dois, vale o Actions. Qualquer outra falha conta.
+
 **Um teste só conta como aprovado se passou de verdade**
 
 | Situação                                                                                                                   | Quem reprova                                                                  |
