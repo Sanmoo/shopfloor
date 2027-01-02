@@ -22,7 +22,5 @@ RUN case "$(uname -m)" in \
       *) echo "rtk: unsupported arch $(uname -m)" >&2; exit 1 ;; \
     esac \
  && curl -fsSL "https://github.com/rtk-ai/rtk/releases/download/v0.51.0/rtk-$t.tar.gz" | tar -xz --no-same-owner -C /usr/local/bin rtk
-# The default is 10 tasks at once: on the 4 processors of `medium`, a test then passes the limit of 10 s, and the whole takes the same.
-ENV TURBO_CONCURRENCY=2
 # As root, the permission tests fail.
 USER node
