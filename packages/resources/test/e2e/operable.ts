@@ -48,19 +48,31 @@ export const offered = ({ clock, module }: Place, request = r1) =>
     return answer.resource;
   }, 5000);
 
-/** W1 is over, 10 seconds ago. */
-export async function letGo({ clock, module }: Place, resource: string) {
+/** W1 is over, 10 seconds ago, and the provider has nothing of it any more. */
+export async function letGo(
+  { clock, module, world }: Awaited<ReturnType<typeof requested>>,
+  resource: string,
+) {
   await module.sandboxes.releaseUse({ resource });
   await module.sandboxPreservation.release({ resource });
   await module.slots.end(s1);
   await clock.advance(10_000);
+  // After a fall, the loop starts the real program again, and the clock does not wait for it.
+  await vi.waitFor(async () => {
+    await clock.advance(0);
+    expectDeleted(world);
+  }, 5000);
+}
+
+function expectDeleted({ instances }: ReturnType<typeof providerWorld>) {
+  const states = [...instances.values()].map(({ state }) => state);
+  expect(new Set(states)).toEqual(new Set(["deleted"]));
 }
 
 export async function expectNothingLeft(
-  { instances }: ReturnType<typeof providerWorld>,
+  world: ReturnType<typeof providerWorld>,
   machines: readonly Machine[],
 ) {
-  const states = [...instances.values()].map(({ state }) => state);
-  expect(new Set(states)).toEqual(new Set(["deleted"]));
+  expectDeleted(world);
   for (const machine of machines) expect(await machine.running()).toEqual([]);
 }
