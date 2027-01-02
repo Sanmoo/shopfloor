@@ -197,30 +197,43 @@ case "$*" in *"bundle create"*) echo $$ > '${asked}'; exec sleep 60;; esac
 PATH='${programs}' exec git "$@"
 `;
 
-test("a signal in the middle of an export leaves nothing in the folder of the person", async (t) => {
+/** The commits of a Work, which a line begins to write with a `git` that never ends. */
+async function cutting(t: TestContext) {
   const { root, adapters, run, said, folder, unit } = await keeping(t);
   const own = adapters.sandboxPrograms!;
   const asked = join(root, "asked");
   await writeFile(join(own, "git"), slowGit(asked), { mode: 0o700 });
-  const path = [own, programs].join(delimiter);
-  const typed = `factory work ${unit} export ${folder}`;
-  /** `interrupt`: once `git` writes in the folder. */
-  const cut = async <Ended>(ended: Promise<Ended>, interrupt: () => void) => {
-    await vi.waitFor(() => readFile(asked), { interval: 5, timeout: 9000 });
-    expect(await readdir(folder)).toHaveLength(1);
-    interrupt();
-    const answer = await ended;
-    expect(await readdir(folder)).toEqual([]);
-    const writer = Number(await readFile(asked, "utf8"));
-    expect(() => process.kill(writer, 0)).toThrow("ESRCH");
-    await rm(asked);
-    return answer;
+  return {
+    run,
+    said,
+    path: [own, programs].join(delimiter),
+    typed: `factory work ${unit} export ${folder}`,
+    /** `interrupt`: once `git` writes in the folder. */
+    cut: async <Ended>(ended: Promise<Ended>, interrupt: () => void) => {
+      await vi.waitFor(() => readFile(asked), { interval: 5, timeout: 9000 });
+      expect(await readdir(folder)).toHaveLength(1);
+      interrupt();
+      const answer = await ended;
+      expect(await readdir(folder)).toEqual([]);
+      const writer = Number(await readFile(asked, "utf8"));
+      expect(() => process.kill(writer, 0)).toThrow("ESRCH");
+      await rm(asked);
+      return answer;
+    },
   };
+}
+
+test("a signal in the middle of an export leaves nothing in the folder of the person", async (t) => {
+  const { run, said, path, typed, cut } = await cutting(t);
   const exporting = run(typed, { path });
   const killed = await cut(exporting.ended(), () => exporting.send("SIGINT"));
   expect(killed).toMatchObject({ signal: "SIGINT", out: "", err: "" });
+  expect(await said(typed)).toMatchObject({ code: 0 });
+});
 
-  // Each signal does the same, and a whole process for each one would take a second.
+// A whole process for each one would take a second.
+test("each signal does the same in an export, and the next one writes the commits", async (t) => {
+  const { said, path, typed, cut } = await cutting(t);
   vi.stubEnv("PATH", path);
   t.onTestFinished(() => void vi.unstubAllEnvs());
   const kill = process.kill.bind(process);
