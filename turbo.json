@@ -13,7 +13,9 @@
     "tsconfig.base.json",
     ".oxlintrc.json",
     "vitest.config.ts",
-    ".github/**"
+    ".github/**",
+    // The tests of Engineering and of the assembly run through it.
+    "scripts/in-memory.sh"
   ],
   // One task for each CPU: most of them are tests, and too many at once would reach their limits.
   "concurrency": "100%",
