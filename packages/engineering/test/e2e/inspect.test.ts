@@ -1,6 +1,6 @@
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { assert, expect, test } from "vitest";
+import { assert, expect, test, type TestContext } from "vitest";
 import { temporaryFolder } from "../folder.ts";
 import { commitOnly, commitTo, git } from "../git.ts";
 import { w1 } from "./engineering.ts";
@@ -223,39 +223,65 @@ test("a repository inside the code is never accepted without its files, and what
   await expectSound();
 });
 
-test("what the agent did in a submodule is not accepted while only the sandbox has it", async (t) => {
+/** The code has a submodule, and the agent brought it, from the repository of `directory`. */
+async function withSubmodule(t: TestContext) {
   const directory = await temporaryFolder(t);
   await git(directory, ["init", "--quiet", "--bare"]);
   const lib = await commitOnly(directory, "refs/heads/main", { "lib.txt": "1" });
-  const { commit, inside, inspect, prepare, expectSound } = await working(t, {
+  const place = await working(t, {
     ".gitmodules": `[submodule "a lib"]\n\tpath = a lib\n\turl = https://example.invalid/lib.git\n`,
     "a lib": { submodule: lib },
     "code.txt": "a1\n",
   });
-  await inside(`git clone --quiet --branch main '${directory}' 'a lib'`);
+  await place.inside(`git clone --quiet --branch main '${directory}' 'a lib'`);
+  return {
+    ...place,
+    directory,
+    wrong: { kind: "correctable", reasons: [{ text: onlyHere("a lib/") }] },
+    commitInside: () =>
+      place.inside(`cd 'a lib'; echo 2 > more.txt; git add more.txt
+        git ${as} commit --quiet -m more`),
+  };
+}
+
+test("what the agent did in a submodule is not accepted while only the sandbox has it", async (t) => {
+  const { commit, commitInside, inside, inspect, wrong, expectSound } = await withSubmodule(t);
   expect(await inspect(1)).toEqual(acceptable(null));
-  const wrong = { kind: "correctable", reasons: [{ text: onlyHere("a lib/") }] };
   await inside("echo 2 > 'a lib/more.txt'");
   expect(await inspect(2)).toMatchObject(wrong);
-  await inside(`cd 'a lib'; git add more.txt; git ${as} commit --quiet -m more`);
+  await commitInside();
   const c1 = await commit("c1");
   expect(await inspect(3)).toMatchObject(wrong);
-  // In another sandbox, the folder is empty.
+  await inside("git -C 'a lib' push --quiet origin HEAD:main");
+  expect(await inspect(4)).toEqual(acceptable(c1));
+  await expectSound();
+});
+
+test("in another sandbox, the folder of a submodule is empty, and nobody has to bring what was already accepted", async (t) => {
+  const { commit, commitInside, inside, inspect, prepare, wrong, expectSound } =
+    await withSubmodule(t);
+  await commitInside();
+  const c1 = await commit("c1");
+  expect(await inspect(1)).toMatchObject(wrong);
   const other = { attempt: 2, sandbox: "S2" };
   await prepare(other);
   expect(await inspect(1, other)).toMatchObject(wrong);
   await inside("git -C 'a lib' push --quiet origin HEAD:main");
-  expect(await inspect(4)).toEqual(acceptable(c1));
-  // A repository that somebody else has is not a submodule only because of that.
-  await inside(`git clone --quiet --branch main '${directory}' copied`);
-  await commit("c2");
-  expect(await inspect(5)).toMatchObject({ reasons: [{ text: onlyHere("copied/") }] });
-  await inside(`rm -rf copied; git reset --quiet --hard ${c1}`);
-  expect(await inspect(6)).toEqual(acceptable(c1));
-  // Nobody has to bring what was already accepted.
+  expect(await inspect(2)).toEqual(acceptable(c1));
   const next = { position: "1", sandbox: "S2" };
   expect(await prepare(next)).toMatchObject({ kind: "ready", checkouts: [{ commit: c1 }] });
   expect(await inspect(1, next)).toEqual(acceptable(c1));
+  await expectSound();
+});
+
+test("a repository that somebody else has is not a submodule only because of that", async (t) => {
+  const { commit, directory, inside, inspect, expectSound } = await withSubmodule(t);
+  const c1 = await commit("c1");
+  await inside(`git clone --quiet --branch main '${directory}' copied`);
+  await commit("c2");
+  expect(await inspect(1)).toMatchObject({ reasons: [{ text: onlyHere("copied/") }] });
+  await inside(`rm -rf copied; git reset --quiet --hard ${c1}`);
+  expect(await inspect(2)).toEqual(acceptable(c1));
   await expectSound();
 });
 
